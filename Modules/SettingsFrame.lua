@@ -496,8 +496,15 @@ function Widgets.range(parent)
             return tostring(math.floor(value * 100 + 0.5) / 100)
         end,
     }
+    -- A slider reports values off its step (2.9999998, or anywhere along the
+    -- bar on a click); round to the step as AceGUI's slider does.
+    local function Snap(value)
+        return w.min + math.floor((value - w.min) / w.step + 0.5) * w.step
+    end
     slider:RegisterCallback(MinimalSliderWithSteppersMixin.Event.OnValueChanged, function(_, value)
-        if not w.applying and value ~= w.option.get() then Set(w.option, value) end
+        if w.applying then return end
+        value = Snap(value)
+        if value ~= w.option.get() then Set(w.option, value) end
     end, w)
     Tooltip(slider.Slider, w)
     function w:Apply(item)
@@ -505,7 +512,7 @@ function Widgets.range(parent)
         local option = item.option
         local value, min, max, step = option.get(), option.min, option.max, option.step or 1
         -- Left alone while unchanged, so a refresh never interrupts a drag.
-        if self.min ~= min or self.max ~= max or self.step ~= step or slider.Slider:GetValue() ~= value then
+        if self.min ~= min or self.max ~= max or self.step ~= step or Snap(slider.Slider:GetValue()) ~= value then
             self.applying = true
             slider:Init(value, min, max, (max - min) / step, formatters)
             self.applying = false
@@ -687,11 +694,10 @@ end
 
 local backgrounds = {}
 
+-- Widgets still in use stay shown: hiding one mid-drag ends the drag, so a
+-- slider moved one step per drag.
 local function Layout(items)
-    for kind, pool in pairs(pools) do
-        used[kind] = 0
-        for _, widget in ipairs(pool) do widget:Hide() end
-    end
+    for kind in pairs(pools) do used[kind] = 0 end
     for _, background in ipairs(backgrounds) do background:Hide() end
 
     -- A darker panel behind each card's rows sets it apart from the next.
@@ -728,6 +734,9 @@ local function Layout(items)
             end
             if item.card then cardTop = y end
         end
+    end
+    for kind, pool in pairs(pools) do
+        for i = used[kind] + 1, #pool do pool[i]:Hide() end
     end
     CloseCard()
     content:SetHeight(math.max(y, 1))
