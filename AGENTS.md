@@ -245,8 +245,9 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   never on inspect there; shields, off-hand frills and ranged scopes per expansion.
   Labels sit on the side facing the model; with a ranged slot the off hand's goes
   above it. Tested in `tests/enchant-text.lua`, run by the module-loading check.
-- `Modules/CheapestItem.lua`: outlines the bag stack with the lowest total
-  vendor value (sell price x count) on the Blizzard
+- `Modules/CheapestItem.lua`: outlines the `db.global.cheapestItemCount` (1-10,
+  default 1, Items to Highlight slider) bag stacks with the lowest total
+  vendor value (sell price x count), ties to the earlier bag and slot, on the Blizzard
   combined/individual bag frames and the `Bag.lua` frame
   (`db.global.highlightCheapestItem`, toggle on the Bags page). It reruns from
   the end of `BagItemLevel`, which already fires on every bag change and open.

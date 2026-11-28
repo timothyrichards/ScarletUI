@@ -184,7 +184,42 @@ ScarletUI.db.global.highlightCheapestItem = false
 ScarletUI:UpdateCheapestItem()
 assert(not pricey.cheapestGlow.shown and not custom.cheapestGlow.shown, "Highlight toggle failed")
 C_EquipmentSet = nil
-print("PASS: cheapest bag item highlight, stack value, ignored item kinds, equipment sets, and toggle")
+
+-- N cheapest: values 30, 10, 20, 10, 50, so N=1 is slot 2 (tie with 4 goes to the earlier slot)
+-- and N=3 is slots 2, 3, 4. Every highlighted item gets the hint and Alt+Click.
+items[13] = { 10, 15 }
+stacks = { { itemID = 1, stackCount = 10 }, { itemID = 13, stackCount = 1 }, { itemID = 13, stackCount = 2 },
+    { itemID = 2, stackCount = 1 }, { itemID = 13, stackCount = 5 } }
+C_Container.GetContainerNumSlots = function() return #stacks end
+ContainerFrameCombinedBags, ContainerFrame1 = nil, nil
+local slots = {}
+for slot = 1, 5 do slots[slot] = button(0, slot) end
+ScarletUI.bagSlots = slots
+ScarletUI.db.global.highlightCheapestItem = true
+local function highlighted()
+    local list = {}
+    for slot = 1, 5 do local glow = slots[slot].cheapestGlow; if glow and glow.shown then list[#list + 1] = slot end end
+    return table.concat(list, ",")
+end
+ScarletUI:UpdateCheapestItem()
+assert(highlighted() == "2", "N=1 highlighted " .. highlighted())
+ScarletUI.db.global.cheapestItemCount = 3
+ScarletUI:UpdateCheapestItem()
+assert(highlighted() == "2,3,4", "N=3 highlighted " .. highlighted())
+tooltipLines = {}
+for slot = 1, 5 do
+    GameTooltip.owner = slots[slot]
+    tooltipScripts.OnTooltipSetItem(GameTooltip)
+end
+assert(#tooltipLines == 3 and tooltipLines[1]:find("One of your cheapest", 1, true), "N=3 tooltip hints wrong")
+slots[4]:OnClick("LeftButton")
+assert(ScarletUI.db.global.cheapestItemExclusions[2] and highlighted() == "1,2,3", "N=3 quick-exclude: " .. highlighted())
+slots[4]:OnClick("LeftButton")
+assert(highlighted() == "2,3,4", "N=3 undo: " .. highlighted())
+ScarletUI.db.global.cheapestItemCount = 10
+ScarletUI:UpdateCheapestItem()
+assert(highlighted() == "1,2,3,4,5", "N above the item count")
+print("PASS: cheapest bag item highlight, stack value, ignored item kinds, equipment sets, toggle, and N cheapest")
 
 -- Inspect must work when only the namespaced item-level API exists.
 local itemLink = "|cnIQ2:|Hitem:6214::::::::12:1487:::::::::|h[Heavy Copper Maul]|h|r"
