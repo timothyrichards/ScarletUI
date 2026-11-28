@@ -16,7 +16,8 @@
 -- never holds a protected frame in combat; the rows are disabled then.
 
 local ICON = "Interface\\Icons\\UI_Transmog_ShowEquippedGear" -- Blizzard's Appearances side tab
-local ROW_HEIGHT = 36
+-- GearSetButtonTemplate's size and its pane's list padding (top 3, spacing 2).
+local ROW_HEIGHT, ROW_GAP, LIST_TOP, ICON_SIZE = 44, 2, 3, 36
 
 local api = C_TransmogOutfitInfo
 local tab, pane, list, empty, hint
@@ -48,12 +49,15 @@ local function ShowTooltip(row)
     if InCombat() then
         GameTooltip:AddLine("Outfits can't be changed in combat.", 1, 0.2, 0.2, true)
     elseif row.worn then
-        GameTooltip:AddLine("Click to take it off and show your equipped gear.", 0.6, 0.6, 0.6, true)
+        GameTooltip:AddLine("Worn. Click to take it off and show your equipped gear.", 0.6, 0.6, 0.6, true)
     else
         GameTooltip:AddLine("Click to wear it.", 0.6, 0.6, 0.6, true)
     end
     GameTooltip:Show()
 end
+
+local function Enter(row) row.hover:Show(); ShowTooltip(row) end
+local function Leave(row) row.hover:Hide(); GameTooltip:Hide() end
 
 local function SecureOverlay(row, index)
     if InCombatLockdown() then return end
@@ -70,8 +74,8 @@ local function SecureOverlay(row, index)
         overlay:SetAttribute("useOnKeyDown", false)
         overlay:SetAttribute("type", "outfit")
         overlay:SetScript("PostClick", function() PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON) end)
-        overlay:SetScript("OnEnter", function() row:LockHighlight(); ShowTooltip(row) end)
-        overlay:SetScript("OnLeave", function() row:UnlockHighlight(); GameTooltip:Hide() end)
+        overlay:SetScript("OnEnter", function() Enter(row) end)
+        overlay:SetScript("OnLeave", function() Leave(row) end)
         row.overlay = overlay
     end
     overlay:SetAttribute("outfit-index", index)
@@ -81,30 +85,44 @@ local function SecureOverlay(row, index)
     overlay:Show()
 end
 
+-- Forever's outfit card behind the name (GearSetButtonTemplate); elsewhere the
+-- Titles pane's highlight bar over the whole row, or nothing.
+local function Card(row, sublevel, atlas, file, alpha)
+    local card = row:CreateTexture(nil, "BACKGROUND", nil, sublevel)
+    if Atlas(card, atlas) then
+        card:SetSize(152, 49)
+        card:SetPoint("TOPLEFT", 42, 0)
+    elseif file then
+        card:SetAllPoints()
+        card:SetTexture(file)
+        card:SetBlendMode("ADD")
+        card:SetAlpha(alpha)
+    end
+    return card
+end
+
+-- Laid out as Forever's GearSetButtonTemplate (the Equipment Manager pane).
 local function Row(i)
     if rows[i] then return rows[i] end
     local row = CreateFrame("Button", nil, list)
     row:SetHeight(ROW_HEIGHT)
-    row:SetPoint("TOPLEFT", 0, -(i - 1) * (ROW_HEIGHT + 2))
+    row:SetPoint("TOPLEFT", 0, -LIST_TOP - (i - 1) * (ROW_HEIGHT + ROW_GAP))
     row:SetPoint("RIGHT")
-    row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-    row.slot = row:CreateTexture(nil, "BACKGROUND")
-    row.slot:SetPoint("LEFT", 2, 0)
-    if not Atlas(row.slot, "UI-Character-Info-GearSlot") then row.slot:SetSize(34, 34) end
-    row.icon = row:CreateTexture(nil, "ARTWORK")
-    row.icon:SetSize(30, 30)
-    row.icon:SetPoint("CENTER", row.slot)
-    row.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-    row.check = row:CreateTexture(nil, "OVERLAY")
-    row.check:SetSize(22, 22)
-    row.check:SetPoint("RIGHT", -2, 0)
-    row.check:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
-    row.label = row:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    row.label:SetPoint("LEFT", row.slot, "RIGHT", 8, 0)
-    row.label:SetPoint("RIGHT", row.check, "LEFT", -4, 0)
-    row.label:SetJustifyH("LEFT")
-    row:SetScript("OnEnter", ShowTooltip)
-    row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    Card(row, 0, "UI-Character-Info-OutfitCard")
+    row.hover = Card(row, 1, "UI-Character-Info-OutfitCard-Hover", "Interface\\FriendsFrame\\UI-FriendsFrame-HighlightBar-Blue", 1)
+    row.hover:Hide()
+    row.selected = Card(row, 2, "UI-Character-Info-OutfitCard-Selected", "Interface\\FriendsFrame\\UI-FriendsFrame-HighlightBar", 0.4)
+    row.icon = row:CreateTexture(nil, "ARTWORK", nil, -1)
+    row.icon:SetSize(ICON_SIZE, ICON_SIZE)
+    row.icon:SetPoint("LEFT", 4, 0)
+    row.icon:SetTexCoord(0.03125, 0.96875, 0.03125, 0.96875)
+    local border = row:CreateTexture(nil, "ARTWORK")
+    if Atlas(border, "UI-Character-Info-OutfitIcon-Frame") then border:SetPoint("CENTER", row.icon) end
+    row.label = row:CreateFontString(nil, "ARTWORK", "GameFontNormalLeft")
+    row.label:SetSize(129, 38)
+    row.label:SetPoint("LEFT", 55, 0)
+    row:SetScript("OnEnter", Enter)
+    row:SetScript("OnLeave", Leave)
     rows[i] = row
     return row
 end
@@ -121,8 +139,8 @@ local function Refresh()
         row.icon:SetTexture(outfit.icon)
         row.icon:SetDesaturated(disabled)
         row.label:SetText(outfit.name)
-        row.label:SetFontObject(disabled and "GameFontDisable" or row.worn and "GameFontHighlight" or "GameFontNormal")
-        row.check:SetShown(row.worn)
+        row.label:SetFontObject(disabled and "GameFontDisableLeft" or "GameFontNormalLeft")
+        row.selected:SetShown(row.worn)
         row:Show()
         SecureOverlay(row, not disabled and outfit.playerFacingOutfitIndex or nil)
     end
@@ -130,10 +148,9 @@ local function Refresh()
         SecureOverlay(rows[i], nil)
         rows[i]:Hide()
     end
-    list:SetHeight(math.max(1, #outfits * (ROW_HEIGHT + 2)))
+    list:SetHeight(LIST_TOP + #outfits * (ROW_HEIGHT + ROW_GAP))
     empty:SetShown(#outfits == 0)
-    hint:SetText(combat and "|cffff3333Outfits can't be changed in combat.|r"
-        or "Click an outfit to wear it. Click the worn one to show your equipped gear.")
+    hint:SetShown(combat)
 end
 
 -- Forever's mode tabs, or Retail's insets.
@@ -200,6 +217,12 @@ function ScarletUI:SetupTransmogTab()
     local bg = pane:CreateTexture(nil, "BACKGROUND")
     if not Atlas(bg, "UI-Character-Info-Stat-BG") then bg:SetColorTexture(0.06, 0.06, 0.06, 1) end
     bg:SetAllPoints()
+    -- The inner frame Forever's Titles and Equipment Manager panes draw.
+    local border = pane:CreateTexture(nil, "BORDER")
+    if Atlas(border, "common-insideframe") then
+        border:SetPoint("TOPLEFT", 1, 1)
+        border:SetPoint("BOTTOMRIGHT", -4, 2)
+    end
 
     local title = pane:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
     title:SetPoint("TOP", 0, -14)
@@ -208,17 +231,19 @@ function ScarletUI:SetupTransmogTab()
     divider:SetPoint("TOP", title, "BOTTOM", 0, -4)
     if not Atlas(divider, "UI-Character-Info-ScrollLine") then divider:SetSize(1, 1) end
 
-    hint = pane:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    hint:SetPoint("BOTTOMLEFT", 14, 12)
-    hint:SetPoint("BOTTOMRIGHT", -14, 12)
+    -- How to use a row is in its tooltip; the pane only says why rows are greyed.
+    hint = pane:CreateFontString(nil, "ARTWORK", "GameFontRedSmall")
+    hint:SetPoint("BOTTOM", 0, 12)
+    hint:SetText("Outfits can't be changed in combat.")
+    hint:Hide()
 
-    -- ScrollFrameTemplate has the thin modern bar; fall back as the settings window does.
-    local ok, scroll = pcall(CreateFrame, "ScrollFrame", nil, pane, "ScrollFrameTemplate")
-    if not ok then scroll = CreateFrame("ScrollFrame", nil, pane, "UIPanelScrollFrameTemplate") end
-    scroll:SetPoint("TOPLEFT", 12, -44)
-    scroll:SetPoint("BOTTOMRIGHT", -26, 44)
+    -- The Equipment Manager pane's list area; the thin bar shows only when the list overflows.
+    local scroll = CreateFrame("ScrollFrame", nil, pane, "ScrollFrameTemplate")
+    scroll.ScrollBar:SetHideIfUnscrollable(true)
+    scroll:SetPoint("TOPLEFT", 5, -44)
+    scroll:SetPoint("BOTTOMRIGHT", -20, 30)
     list = CreateFrame("Frame", nil, scroll)
-    list:SetSize(180, 1)
+    list:SetSize(208, 1)
     scroll:SetScrollChild(list)
     scroll:SetScript("OnSizeChanged", function(_, width) list:SetWidth(width) end)
 
