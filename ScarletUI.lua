@@ -243,6 +243,8 @@ function ScarletUI:SlashCommand(msg)
         self:ToggleXPPerHour()
     elseif msg == "move" then
         self:OpenEditMode()
+    elseif msg == "loot" then
+        self:ToggleLootRollMover()
     elseif msg == "debug" then
         self.debugContainer:SetShown(not self.debugContainer:IsShown())
     elseif msg == "wfprobe" and self.WindfuryProbe then
@@ -255,6 +257,7 @@ function ScarletUI:SlashCommand(msg)
         self:Print("- /sui bank or /sui chars: Toggle the saved bags, bank, gold, and rested XP of each character.")
         self:Print("- /sui xp: Toggle the XP per hour readout above the experience bar.")
         self:Print("- /sui move: Open Blizzard Edit Mode.")
+        self:Print("- /sui loot: Unlock the loot roll frames to drag them; again to lock.")
         self:Print("- /sui debug: Toggle the debug frame.")
         self:Print("- /sui threatdebug: Print what the threat calls return for each nameplate.")
         self:Print("- /sui help: Display this message.")
