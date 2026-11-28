@@ -61,7 +61,10 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   attach only out of combat and come off in `PLAYER_REGEN_DISABLED`, so the
   window holds no protected frame in combat; the rows are disabled then. The old
   AceConfig panel cannot switch. The window refreshes on
-  `TRANSMOG_DISPLAYED_OUTFIT_CHANGED` and `TRANSMOG_OUTFITS_CHANGED`.
+  `TRANSMOG_DISPLAYED_OUTFIT_CHANGED` and `TRANSMOG_OUTFITS_CHANGED`. A red
+  question mark beside an outfit is its real icon (134400, INV_Misc_QuestionMark):
+  Blizzard's new-outfit popup preselects it, and its own outfit list draws the
+  same `icon`. Pick another at the Transmogrifier (right-click, Edit).
 - `Modules/Helpers.lua`: client detection and shared helpers.
 - `Modules/SettingsFrame.lua`: the settings window (`ScarletUISettings`) that
   `/sui`, the minimap icon, and the Esc menu button open. The Blizzard AddOns
