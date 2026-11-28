@@ -261,11 +261,13 @@ end
 -- (GroupLootFrame1-4, bonus roll frames) upward from GroupLootContainer's bottom, one
 -- reservedSize per slot. A closed roll empties its slot (rollFrames[i] = nil) and the
 -- next roll refills the lowest empty one, so Blizzard leaves a gap where a roll closed.
--- A post-hook (RemoveFrame runs Update too) re-anchors them, to our frame or the
--- container, in the order they appeared, so the stack has no holes and a new roll
+-- A post-hook (RemoveFrame runs Update too) re-anchors them to our frame, in the
+-- order they appeared, so the stack has no holes and a new roll
 -- always goes on top. Nothing is written to Blizzard's frames and none of them is
 -- protected, so this runs in combat too; the container keeps its managed spot.
 local lootMover, lootUnlocked = nil, false
+local LOOT_DIALOG = "ScarletUI_LootRollMover"
+local LOOT_DEFAULT = { "BOTTOM", "BOTTOM", 0, 825 } -- nothing saved: fresh installs and Reset
 local lootSeq, lootRollID, lootSlots, lootCount = {}, {}, {}, 0
 
 local function AnchorLootRolls(anchor)
@@ -297,17 +299,15 @@ local function AnchorLootRolls(anchor)
     end
 end
 
+local ClampLootOffset
+
 local function PlaceLootMover()
-    local pos = ScarletUI.db.global.lootRollPosition
+    local pos = ScarletUI.db.global.lootRollPosition or LOOT_DEFAULT
+    local x, y = pos[3], pos[4]
+    if pos[1] == "BOTTOM" and pos[2] == "BOTTOM" then x, y = ClampLootOffset(x, y) end -- Y 825 on a short screen
     lootMover:ClearAllPoints()
-    if pos then
-        lootMover:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
-    elseif GroupLootContainer:GetBottom() then
-        lootMover:SetPoint("BOTTOM", GroupLootContainer, "BOTTOM")
-    else -- the container has never been laid out this session
-        lootMover:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 300)
-    end
-    AnchorLootRolls(pos and lootMover or GroupLootContainer)
+    lootMover:SetPoint(pos[1], UIParent, pos[2], x, y)
+    AnchorLootRolls(lootMover)
 end
 
 function ScarletUI:ToggleLootRollMover(on)
@@ -316,17 +316,26 @@ function ScarletUI:ToggleLootRollMover(on)
         return
     end
     if on == nil then on = not lootUnlocked end
-    if on and not lootUnlocked then PlaceLootMover() end
+    if on == lootUnlocked then return end
     lootUnlocked = on
     lootMover:EnableMouse(on)
-    if not on then lootMover:EnableKeyboard(false) end
     lootMover.box:SetShown(on)
+    -- The X/Y popup comes and goes with the placeholder; the placeholder's OnUpdate
+    -- locks it when the popup is closed (its X button, Escape).
+    local dialog = LibStub("AceConfigDialog-3.0")
+    if on then
+        PlaceLootMover()
+        dialog:Open(LOOT_DIALOG)
+    else
+        lootMover:EnableKeyboard(false)
+        dialog:Close(LOOT_DIALOG)
+    end
 end
 
 function ScarletUI:ResetLootRollPosition()
     self.db.global.lootRollPosition = nil
     if lootMover then PlaceLootMover() end
-    LibStub("AceConfigRegistry-3.0"):NotifyChange("ScarletUI")
+    LibStub("AceConfigRegistry-3.0"):NotifyChange(LOOT_DIALOG)
 end
 
 -- Sliders, readout and nudges share one frame, also the saved one: the mover's
@@ -344,25 +353,75 @@ end
 -- anything is saved, or for a v1.8.0 spot saved with whatever anchor the drag picked.
 -- Whole pixels, on screen. A v1.8.0 drag that happened to pick BOTTOM saved raw
 -- client offsets (-332.46), so saved values go through this too.
-local function ClampLootOffset(x, y)
+function ClampLootOffset(x, y)
     local maxX, maxY = ScarletUI:GetLootRollRange()
     return math.max(-maxX, math.min(maxX, Round(x))), math.max(0, math.min(maxY, Round(y)))
 end
 
 function ScarletUI:GetLootRollOffset(fromScreen)
-    local pos = self.db.global.lootRollPosition
-    if not fromScreen and pos and pos[1] == "BOTTOM" and pos[2] == "BOTTOM" then return ClampLootOffset(pos[3], pos[4]) end
+    local pos = self.db.global.lootRollPosition or LOOT_DEFAULT
+    if not fromScreen and pos[1] == "BOTTOM" and pos[2] == "BOTTOM" then return ClampLootOffset(pos[3], pos[4]) end
     local x, bottom
     if lootMover then x, bottom = lootMover:GetCenter(), lootMover:GetBottom() end
-    if not (x and bottom) then return 0, 300 end -- not laid out yet: the fallback spot
+    if not (x and bottom) then return ClampLootOffset(LOOT_DEFAULT[3], LOOT_DEFAULT[4]) end -- not laid out yet
     return Round(x - UIParent:GetCenter()), Round(bottom - UIParent:GetBottom())
 end
 
-function ScarletUI:SetLootRollOffset(x, y)
+-- fromDialog: the popup's own sliders, which redraw themselves on mouse-up; a refresh
+-- mid-drag would rebuild the slider under the cursor.
+function ScarletUI:SetLootRollOffset(x, y, fromDialog)
     x, y = ClampLootOffset(x, y)
     self.db.global.lootRollPosition = { "BOTTOM", "BOTTOM", x, y }
     if lootMover then PlaceLootMover() end
-    LibStub("AceConfigRegistry-3.0"):NotifyChange("ScarletUI")
+    if not fromDialog then LibStub("AceConfigRegistry-3.0"):NotifyChange(LOOT_DIALOG) end
+end
+
+-- The popup /sui loot opens, like the old movers' ScarletUI_Movers window.
+function ScarletUI:GetLootRollOptions()
+    local maxX, maxY = self:GetLootRollRange()
+    return {
+        name = "Loot Roll Frames",
+        type = "group",
+        args = {
+            hint = {
+                name = "Drag the placeholder or use the arrow keys over it. Right-click it or close this window to lock.",
+                type = "description",
+                order = 1,
+            },
+            x = {
+                name = "Loot Roll X",
+                desc = "Pixels from the middle of the screen to the middle of the loot roll frames.",
+                type = "range",
+                min = -maxX,
+                max = maxX,
+                step = 1,
+                width = "full",
+                order = 2,
+                get = function() return (self:GetLootRollOffset()) end,
+                set = function(_, val) self:SetLootRollOffset(val, select(2, self:GetLootRollOffset()), true) end,
+            },
+            y = {
+                name = "Loot Roll Y",
+                desc = "Pixels from the bottom of the screen to the bottom of the first loot roll frame.",
+                type = "range",
+                min = 0,
+                max = maxY,
+                step = 1,
+                width = "full",
+                order = 3,
+                get = function() return select(2, self:GetLootRollOffset()) end,
+                set = function(_, val) self:SetLootRollOffset(self:GetLootRollOffset(), val, true) end,
+            },
+            reset = {
+                name = "Reset Loot Roll Position",
+                desc = ("Put the loot roll frames back at x %d, y %d."):format(LOOT_DEFAULT[3], LOOT_DEFAULT[4]),
+                type = "execute",
+                width = "double",
+                order = 4,
+                func = function() self:ResetLootRollPosition() end,
+            },
+        },
+    }
 end
 
 function ScarletUI:SetupLootRollMover()
@@ -419,13 +478,17 @@ function ScarletUI:SetupLootRollMover()
     local coords = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     coords:SetPoint("TOP", 0, -6)
     box:SetScript("OnUpdate", function()
+        if not LibStub("AceConfigDialog-3.0").OpenFrames[LOOT_DIALOG] then
+            ScarletUI:ToggleLootRollMover(false) -- the popup was closed
+            return
+        end
         coords:SetFormattedText("x %d, y %d", ScarletUI:GetLootRollOffset(true))
     end)
 
+    LibStub("AceConfig-3.0"):RegisterOptionsTable(LOOT_DIALOG, function() return ScarletUI:GetLootRollOptions() end)
+    LibStub("AceConfigDialog-3.0"):SetDefaultSize(LOOT_DIALOG, 400, 230)
     PlaceLootMover()
-    hooksecurefunc("GroupLootContainer_Update", function()
-        AnchorLootRolls(ScarletUI.db.global.lootRollPosition and mover or GroupLootContainer)
-    end)
+    hooksecurefunc("GroupLootContainer_Update", function() AnchorLootRolls(mover) end)
 end
 
 function ScarletUI:SetupFrameTweaks()

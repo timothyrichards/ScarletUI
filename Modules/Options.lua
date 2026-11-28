@@ -32,8 +32,6 @@ function ScarletUI:Options()
 end
 
 function ScarletUI:GetGeneralSettingsPage(database, order)
-    local lootRollMaxX, lootRollMaxY = 0, 0
-    if self.GetLootRollRange then lootRollMaxX, lootRollMaxY = self:GetLootRollRange() end
     return {
         name = "General",
         desc = "Interface tweaks, item levels, tracking, and shortcuts.",
@@ -144,49 +142,13 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                     },
                     moveLootRolls = {
                         name = "Move Loot Roll Frames",
-                        desc = "Show a placeholder for the Need/Greed/Pass roll frames to drag where you want them; right-click it or click again to lock. Also toggled by /sui loot.",
+                        desc = "Show a placeholder for the Need/Greed/Pass roll frames to drag where you want them, with a small window of X/Y sliders and Reset. Right-click the placeholder, close the window, or click again to lock. Also toggled by /sui loot.",
                         type = "execute",
                         hidden = function() return not GroupLootContainer end,
                         width = 1.5,
                         order = 10,
                         arg = { button = "Move" },
                         func = function() self:ToggleLootRollMover() end,
-                    },
-                    resetLootRolls = {
-                        name = "Reset Loot Roll Position",
-                        desc = "Put the loot roll frames back where Blizzard places them.",
-                        type = "execute",
-                        hidden = function() return not GroupLootContainer end,
-                        width = 1.5,
-                        order = 11,
-                        arg = { button = "Reset" },
-                        func = function() self:ResetLootRollPosition() end,
-                    },
-                    lootRollX = {
-                        name = "Loot Roll X",
-                        desc = "Pixels from the middle of the screen to the middle of the loot roll frames. Dragging the placeholder or the arrow keys over it set this too.",
-                        type = "range",
-                        hidden = function() return not GroupLootContainer end,
-                        min = -lootRollMaxX,
-                        max = lootRollMaxX,
-                        step = 1,
-                        width = 1.5,
-                        order = 12,
-                        get = function(_) return (self:GetLootRollOffset()) end,
-                        set = function(_, val) self:SetLootRollOffset(val, select(2, self:GetLootRollOffset())) end,
-                    },
-                    lootRollY = {
-                        name = "Loot Roll Y",
-                        desc = "Pixels from the bottom of the screen to the bottom of the first loot roll frame.",
-                        type = "range",
-                        hidden = function() return not GroupLootContainer end,
-                        min = 0,
-                        max = lootRollMaxY,
-                        step = 1,
-                        width = 1.5,
-                        order = 13,
-                        get = function(_) return select(2, self:GetLootRollOffset()) end,
-                        set = function(_, val) self:SetLootRollOffset(self:GetLootRollOffset(), val) end,
                     },
                 }
             },

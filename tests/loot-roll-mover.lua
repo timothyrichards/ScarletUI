@@ -3,7 +3,26 @@
 local printed = {}
 ScarletUI = { db = { global = {} }, Print = function(_, msg) printed[#printed + 1] = msg end }
 local notified = 0
-LibStub = function() return { NotifyChange = function() notified = notified + 1 end } end
+-- AceConfigDialog closes on its next OnUpdate (Flush); a closed frame leaves OpenFrames.
+local dialog = { OpenFrames = {}, closing = {} }
+function dialog:Open(app) self.OpenFrames[app] = true end
+function dialog:Close(app) if self.OpenFrames[app] then self.closing[app] = true end end
+function dialog:SetDefaultSize(app, w, h) self.size = { app, w, h } end
+local function Flush()
+    for app in pairs(dialog.closing) do dialog.OpenFrames[app] = nil end
+    dialog.closing = {}
+end
+local registered = {}
+local libs = {
+    ["AceConfigDialog-3.0"] = dialog,
+    ["AceConfig-3.0"] = { RegisterOptionsTable = function(_, app, fn) registered[app] = fn end },
+    ["AceConfigRegistry-3.0"] = { NotifyChange = function(_, app)
+        assert(app == "ScarletUI_LootRollMover", "the popup refreshes, not the settings window")
+        notified = notified + 1
+    end },
+}
+LibStub = function(name) return assert(libs[name], name) end
+local APP = "ScarletUI_LootRollMover"
 local combat, shift = false, false
 InCombatLockdown = function() return combat end
 IsShiftKeyDown = function() return shift end
@@ -87,21 +106,33 @@ assert(mover and hooks.GroupLootContainer_Update)
 ScarletUI:SetupLootRollMover() -- reruns don't hook twice
 assert(mover == ScarletUILootRollMover)
 
--- Nothing saved: the rolls keep Blizzard's anchor, without its empty slot 2, and the
--- mover waits at a fallback spot.
-GroupLootContainer_Update(GroupLootContainer)
-assert(On(roll1, GroupLootContainer, 50) and On(roll3, GroupLootContainer, 150))
-assert(mover.points[1][2] == UIParent and not mover.box.shown and not mover.mouse)
+assert(registered[APP] and dialog.size[1] == APP and not dialog.OpenFrames[APP])
 
--- Unlocked, the placeholder shows; a drag saves the spot and the rolls stack upward from it.
+-- Nothing saved: the mover sits at the default x 0, y 825, and the rolls stack on it
+-- without Blizzard's empty slot 2. Nothing is written to the saved variables.
+GroupLootContainer_Update(GroupLootContainer)
+assert(On(roll1, mover, 50) and On(roll3, mover, 150))
+local p = mover.points[1]
+assert(p[1] == "BOTTOM" and p[2] == UIParent and p[3] == "BOTTOM" and p[4] == 0 and p[5] == 825)
+assert(not mover.box.shown and not mover.mouse and ScarletUI.db.global.lootRollPosition == nil)
+assert(ScarletUI:GetLootRollOffset() == 0 and select(2, ScarletUI:GetLootRollOffset()) == 825)
+
+-- Unlocked, the placeholder shows with the X/Y popup; a drag saves the spot and the rolls
+-- stack upward from it.
 ScarletUI:ToggleLootRollMover()
-assert(mover.box.shown and mover.mouse)
+assert(mover.box.shown and mover.mouse and dialog.OpenFrames[APP])
+-- The popup: X, Y and Reset, ranged to keep the 256x100 placeholder on a 1920x1080 screen.
+local opts = registered[APP]().args
+assert(opts.x.type == "range" and opts.x.min == -832 and opts.x.max == 832)
+assert(opts.y.type == "range" and opts.y.min == 0 and opts.y.max == 980 and opts.reset.type == "execute")
+assert(opts.x.get() == 0 and opts.y.get() == 825)
 mover.scripts.OnDragStop(mover)
 -- It's saved bottom center to bottom center, rounded to whole pixels, whatever the client picked.
 local pos = ScarletUI.db.global.lootRollPosition
 assert(pos[1] == "BOTTOM" and pos[2] == "BOTTOM" and pos[3] == -332 and pos[4] == 600)
 assert(mover.points[1][1] == "BOTTOM" and mover.points[1][4] == -332 and mover.points[1][5] == 600)
 assert(notified == 1, "the X/Y sliders follow a drag")
+assert(opts.x.get() == -332 and opts.y.get() == 600)
 assert(On(roll1, mover, 50) and On(roll3, mover, 150))
 -- A later roll takes Blizzard's empty slot 2 but goes on top; the others stay put.
 local roll2 = Frame()
@@ -143,6 +174,10 @@ ScarletUI:SetLootRollOffset(5000, -20)
 pos = ScarletUI.db.global.lootRollPosition
 assert(pos[3] == 832 and pos[4] == 0, "clamped to the screen")
 ScarletUI:SetLootRollOffset(13, 400)
+-- The popup's sliders move it too, without refreshing the slider being dragged.
+opts.x.set(nil, 40); opts.y.set(nil, 450)
+assert(mover.cx == 1000 and mover.bottom == 450 and notified == 4)
+ScarletUI:SetLootRollOffset(13, 400)
 
 -- Arrow keys: only while hovered, 1 px or 10 with Shift; other keys pass through.
 local function Key(key) mover.scripts.OnKeyDown(mover, key) end
@@ -168,10 +203,25 @@ mover.scripts.OnLeave(mover); mover.scripts.OnEnter(mover)
 assert(not mover.keyboard)
 combat = false
 
--- Right-click locks it, keyboard and all.
+-- Right-click locks it, keyboard and all, and closes the popup.
 mover.scripts.OnEnter(mover)
 mover.scripts.OnMouseUp(mover, "RightButton")
-assert(not mover.box.shown and not mover.mouse and not mover.keyboard)
+assert(not mover.box.shown and not mover.mouse and not mover.keyboard and dialog.closing[APP])
+Flush()
+-- Closing the popup (its X, Escape) locks the placeholder on its next frame.
+ScarletUI:ToggleLootRollMover()
+assert(mover.box.shown and dialog.OpenFrames[APP])
+dialog.OpenFrames[APP] = nil
+mover.box.scripts.OnUpdate(mover.box)
+assert(not mover.box.shown and not mover.mouse)
+-- /sui loot (or Move) again locks it and closes the popup.
+ScarletUI:ToggleLootRollMover()
+assert(mover.box.shown and dialog.OpenFrames[APP])
+ScarletUI:ToggleLootRollMover()
+assert(not mover.box.shown and dialog.closing[APP])
+Flush()
+ScarletUI:ToggleLootRollMover(false) -- already locked: nothing to do
+assert(not next(dialog.closing))
 
 -- Gamepad UI has its own loot frame; leave everything to Blizzard there.
 InputUtil = { IsGamepadUIEnabled = function() return true end }
@@ -180,15 +230,22 @@ hooks.GroupLootContainer_Update(GroupLootContainer)
 assert(#roll1.points == 0)
 InputUtil = nil
 
--- Reset: the rolls go back to the container and stay there.
-GroupLootContainer.GetBottom = function() return 120 end
-ScarletUI:ResetLootRollPosition()
-assert(ScarletUI.db.global.lootRollPosition == nil and notified == 9)
-assert(On(roll1, GroupLootContainer, 50) and On(roll3, GroupLootContainer, 150))
-assert(mover.points[1][2] == GroupLootContainer, "the placeholder starts where Blizzard puts the rolls")
+-- Reset: back to the default x 0, y 825, and the rolls stay on the mover.
+local before = notified
+opts.reset.func()
+assert(ScarletUI.db.global.lootRollPosition == nil and notified == before + 1)
+p = mover.points[1]
+assert(p[2] == UIParent and p[4] == 0 and p[5] == 825)
+assert(On(roll1, mover, 50) and On(roll3, mover, 150))
 rolls[2] = roll2
 GroupLootContainer_Update(GroupLootContainer)
-assert(On(roll3, GroupLootContainer, 150) and On(roll2, GroupLootContainer, 250))
+assert(On(roll3, mover, 150) and On(roll2, mover, 250))
+-- A short screen (768 high) can't fit y 825: the default comes down to 668, unsaved.
+UIParent.h = 768
+ScarletUI:ResetLootRollPosition()
+assert(mover.points[1][5] == 668 and select(2, ScarletUI:GetLootRollOffset()) == 668)
+assert(ScarletUI.db.global.lootRollPosition == nil)
+UIParent.h = 1080
 
 -- A saved spot is restored at login.
 ScarletUI.db.global.lootRollPosition = { "TOP", "TOP", 10, -200 }
@@ -196,7 +253,7 @@ ScarletUILootRollMover = nil
 dofile("Modules/FrameTweaks.lua")
 ScarletUI:SetupLootRollMover()
 mover = ScarletUILootRollMover
-local p = mover.points[1]
+p = mover.points[1]
 assert(p[1] == "TOP" and p[2] == UIParent and p[3] == "TOP" and p[4] == 10 and p[5] == -200)
 assert(On(roll1, mover, 50))
 -- That v1.8.0 spot reads back in the bottom-center frame from the screen, and a nudge saves it so.
