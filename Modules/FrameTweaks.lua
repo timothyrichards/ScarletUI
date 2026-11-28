@@ -298,12 +298,44 @@ function ScarletUI:ToggleLootRollMover(on)
     if on and not lootUnlocked then PlaceLootMover() end
     lootUnlocked = on
     lootMover:EnableMouse(on)
+    if not on then lootMover:EnableKeyboard(false) end
     lootMover.box:SetShown(on)
 end
 
 function ScarletUI:ResetLootRollPosition()
     self.db.global.lootRollPosition = nil
     if lootMover then PlaceLootMover() end
+    LibStub("AceConfigRegistry-3.0"):NotifyChange("ScarletUI")
+end
+
+-- Sliders, readout and nudges share one frame, also the saved one: the mover's
+-- bottom center against the screen's, in whole UI pixels.
+local function Round(v) return math.floor(v + 0.5) end
+
+-- How far the mover's bottom center can go from the screen's and stay on screen.
+function ScarletUI:GetLootRollRange()
+    if not lootMover then return 0, 0 end
+    local w, h = lootMover:GetSize()
+    return math.floor((UIParent:GetWidth() - w) / 2), math.floor(UIParent:GetHeight() - h)
+end
+
+-- The saved offset, or where the mover sits on screen: mid-drag (fromScreen), before
+-- anything is saved, or for a v1.8.0 spot saved with whatever anchor the drag picked.
+function ScarletUI:GetLootRollOffset(fromScreen)
+    local pos = self.db.global.lootRollPosition
+    if not fromScreen and pos and pos[1] == "BOTTOM" and pos[2] == "BOTTOM" then return pos[3], pos[4] end
+    local x, bottom
+    if lootMover then x, bottom = lootMover:GetCenter(), lootMover:GetBottom() end
+    if not (x and bottom) then return 0, 300 end -- not laid out yet: the fallback spot
+    return Round(x - UIParent:GetCenter()), Round(bottom - UIParent:GetBottom())
+end
+
+function ScarletUI:SetLootRollOffset(x, y)
+    local maxX, maxY = self:GetLootRollRange()
+    x, y = math.max(-maxX, math.min(maxX, Round(x))), math.max(0, math.min(maxY, Round(y)))
+    self.db.global.lootRollPosition = { "BOTTOM", "BOTTOM", x, y }
+    if lootMover then PlaceLootMover() end
+    LibStub("AceConfigRegistry-3.0"):NotifyChange("ScarletUI")
 end
 
 function ScarletUI:SetupLootRollMover()
@@ -319,12 +351,28 @@ function ScarletUI:SetupLootRollMover()
     mover:SetScript("OnDragStart", mover.StartMoving)
     mover:SetScript("OnDragStop", function()
         mover:StopMovingOrSizing()
-        local point, _, relativePoint, x, y = mover:GetPoint()
-        ScarletUI.db.global.lootRollPosition = { point, relativePoint, x, y }
-        AnchorLootRolls(mover)
+        ScarletUI:SetLootRollOffset(ScarletUI:GetLootRollOffset(true))
     end)
     mover:SetScript("OnMouseUp", function(_, button)
         if button == "RightButton" then ScarletUI:ToggleLootRollMover(false) end
+    end)
+    -- Arrow keys nudge it, only while the cursor is over the unlocked placeholder and
+    -- never in combat (SetPropagateKeyboardInput is protected there); other keys pass on.
+    mover:SetScript("OnEnter", function()
+        if not InCombatLockdown() then mover:EnableKeyboard(true) end
+    end)
+    mover:SetScript("OnLeave", function() mover:EnableKeyboard(false) end)
+    mover:RegisterEvent("PLAYER_REGEN_DISABLED")
+    mover:SetScript("OnEvent", function() mover:EnableKeyboard(false) end)
+    local nudges = { LEFT = { -1, 0 }, RIGHT = { 1, 0 }, UP = { 0, 1 }, DOWN = { 0, -1 } }
+    mover:SetScript("OnKeyDown", function(_, key)
+        if InCombatLockdown() then mover:EnableKeyboard(false) return end
+        local nudge = nudges[key]
+        mover:SetPropagateKeyboardInput(not nudge)
+        if not nudge then return end
+        local step = IsShiftKeyDown() and 10 or 1
+        local x, y = ScarletUI:GetLootRollOffset()
+        ScarletUI:SetLootRollOffset(x + nudge[1] * step, y + nudge[2] * step)
     end)
 
     -- The placeholder: where the first roll goes while unlocked.
@@ -340,7 +388,12 @@ function ScarletUI:SetupLootRollMover()
     title:SetText("Loot Roll Frames")
     local hint = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     hint:SetPoint("TOP", title, "BOTTOM", 0, -6)
-    hint:SetText("Drag to move; right-click to lock.\nMore rolls stack upward from here.")
+    hint:SetText("Drag, or arrow keys (Shift: 10 px), to move;\nright-click to lock. More rolls stack upward.")
+    local coords = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    coords:SetPoint("TOP", 0, -6)
+    box:SetScript("OnUpdate", function()
+        coords:SetFormattedText("x %d, y %d", ScarletUI:GetLootRollOffset(true))
+    end)
 
     PlaceLootMover()
     hooksecurefunc("GroupLootContainer_Update", function()

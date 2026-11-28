@@ -32,6 +32,8 @@ function ScarletUI:Options()
 end
 
 function ScarletUI:GetGeneralSettingsPage(database, order)
+    local lootRollMaxX, lootRollMaxY = 0, 0
+    if self.GetLootRollRange then lootRollMaxX, lootRollMaxY = self:GetLootRollRange() end
     return {
         name = "General",
         desc = "Interface tweaks, item levels, tracking, and shortcuts.",
@@ -159,6 +161,32 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                         order = 11,
                         arg = { button = "Reset" },
                         func = function() self:ResetLootRollPosition() end,
+                    },
+                    lootRollX = {
+                        name = "Loot Roll X",
+                        desc = "Pixels from the middle of the screen to the middle of the loot roll frames. Dragging the placeholder or the arrow keys over it set this too.",
+                        type = "range",
+                        hidden = function() return not GroupLootContainer end,
+                        min = -lootRollMaxX,
+                        max = lootRollMaxX,
+                        step = 1,
+                        width = 1.5,
+                        order = 12,
+                        get = function(_) return (self:GetLootRollOffset()) end,
+                        set = function(_, val) self:SetLootRollOffset(val, select(2, self:GetLootRollOffset())) end,
+                    },
+                    lootRollY = {
+                        name = "Loot Roll Y",
+                        desc = "Pixels from the bottom of the screen to the bottom of the first loot roll frame.",
+                        type = "range",
+                        hidden = function() return not GroupLootContainer end,
+                        min = 0,
+                        max = lootRollMaxY,
+                        step = 1,
+                        width = 1.5,
+                        order = 13,
+                        get = function(_) return select(2, self:GetLootRollOffset()) end,
+                        set = function(_, val) self:SetLootRollOffset(self:GetLootRollOffset(), val) end,
                     },
                 }
             },

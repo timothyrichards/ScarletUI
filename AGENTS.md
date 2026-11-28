@@ -220,8 +220,10 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   naming it stops in-combat calls. A 0.1s `OnUpdate` runs only while the target is
   attackable (`PLAYER_TARGET_CHANGED`, `UNIT_FACTION`). Tested in
   `tests/hunter-dead-zone.lua`.
-  It also moves the group loot roll frames (`db.global.lootRollPosition`, `{ point,
-  relativePoint, x, y }` on `UIParent`; nil keeps Blizzard's spot). Every client's
+  It also moves the group loot roll frames (`db.global.lootRollPosition`, `{ "BOTTOM",
+  "BOTTOM", x, y }` on `UIParent`, whole pixels, the mover's bottom center from the
+  screen's; nil keeps Blizzard's spot; a v1.8.0 spot with another anchor still loads and
+  `GetLootRollOffset` reads it from the screen until the next move saves it). Every client's
   `GroupLootContainer_Update` stacks `GroupLootContainer.rollFrames` (GroupLootFrame1-4 and
   bonus roll frames) upward from the container's bottom, `reservedSize` apart; a
   `hooksecurefunc` post-hook re-anchors them the same way to `ScarletUILootRollMover`, so
@@ -229,7 +231,12 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   still stack above it); nothing is written to Blizzard's frames, and none is protected, so
   it works in combat. Skipped while Gamepad UI is on. `/sui loot` and the Move button
   (Interface group) show a draggable placeholder; right-click or toggle again locks it,
-  Reset clears the spot. Tested in `tests/loot-roll-mover.lua`.
+  Reset clears the spot. Loot Roll X/Y sliders (`GetLootRollRange` keeps it on screen),
+  the placeholder's x/y readout, and arrow-key nudges (1 px, Shift 10) all go through
+  `SetLootRollOffset`, which rounds, clamps and calls `NotifyChange`. Keys are taken only
+  while the cursor is over the unlocked placeholder and never in combat
+  (`SetPropagateKeyboardInput` is protected there); other keys propagate. Tested in
+  `tests/loot-roll-mover.lua`.
 - `Modules/Chat.lua`: chat tabs and font size. It reruns on every
   `UPDATE_FLOATING_CHAT_WINDOWS`, so don't call dock, tab, or edit-box functions
   (`FCFDock_SelectWindow`, voice transcription updates) there unless something
