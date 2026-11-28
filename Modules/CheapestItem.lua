@@ -129,11 +129,12 @@ local function HookItemClick(button)
 end
 
 -- A muted hint on the highlighted item's tooltip, whose owner is its bag button.
-local HINT = "Cheapest item. Alt+Click: never highlight this item"
 local function AddHint(tooltip)
     local owner = tooltip == GameTooltip and tooltip:GetOwner()
     if owner and owner.cheapestGlow and owner.cheapestGlow:IsShown() then
-        tooltip:AddLine(HINT, 0.5, 0.5, 0.5)
+        local many = (ScarletUI.db.global.cheapestItemCount or 1) > 1
+        tooltip:AddLine((many and "One of your cheapest items" or "Cheapest item")
+            .. ". Alt+Click: never highlight this item", 0.5, 0.5, 0.5)
         return true
     end
 end
@@ -148,12 +149,12 @@ local function HookTooltip()
     end
 end
 
--- Bag and slot of the stack with the lowest vendor value (sell price x count).
--- Unsellable items, consumables, spell and crafting reagents, quest items, profession tools, equipment set items,
--- and the player's exclusions are ignored.
+-- The `count` stacks with the lowest vendor value (sell price x count), as a set of bag * 100 + slot.
+-- Ties go to the earlier bag and slot. Unsellable items, consumables, spell and crafting reagents,
+-- quest items, profession tools, equipment set items, and the player's exclusions are ignored.
 -- ponytail: uncached items are skipped until the next bag update; listen to GET_ITEM_INFO_RECEIVED if that shows up.
-function ScarletUI:FindCheapestBagItem()
-    local cheapestBag, cheapestSlot, cheapestValue
+function ScarletUI:FindCheapestBagItems(count)
+    local candidates = {}
     local setItems = GetEquipmentSetItems()
     local excluded = self.db.global.cheapestItemExclusions
     for bag = BACKPACK_CONTAINER, NUM_BAG_SLOTS do
@@ -163,15 +164,20 @@ function ScarletUI:FindCheapestBagItem()
                 local sellPrice, classID, subclassID, _, _, _, isCraftingReagent = select(11, GetItemInfo(info.itemID))
                 if sellPrice and sellPrice > 0
                     and not IsIgnored(bag, slot, info.itemID, classID, subclassID, isCraftingReagent) then
-                    local value = sellPrice * info.stackCount
-                    if not cheapestValue or value < cheapestValue then
-                        cheapestBag, cheapestSlot, cheapestValue = bag, slot, value
-                    end
+                    candidates[#candidates + 1] = { value = sellPrice * info.stackCount, key = bag * 100 + slot }
                 end
             end
         end
     end
-    return cheapestBag, cheapestSlot
+    table.sort(candidates, function(a, b)
+        if a.value ~= b.value then return a.value < b.value end
+        return a.key < b.key
+    end)
+    local cheapest = {}
+    for i = 1, math.min(count, #candidates) do
+        cheapest[candidates[i].key] = true
+    end
+    return cheapest
 end
 
 local function SetGlow(button, show)
@@ -199,9 +205,9 @@ function ScarletUI:UpdateCheapestItem()
         tooltipHooked = true
         HookTooltip()
     end
-    local bag, slot
+    local cheapest = {}
     if self.db.global.highlightCheapestItem then
-        bag, slot = self:FindCheapestBagItem()
+        cheapest = self:FindCheapestBagItems(self.db.global.cheapestItemCount or 1)
     end
 
     -- Blizzard bags: the combined backpack and individual bag frames
@@ -211,7 +217,7 @@ function ScarletUI:UpdateCheapestItem()
             -- Frames not opened yet enumerate empty entries up to their bag size.
             for _, button in frame:EnumerateValidItems() do
                 if button then
-                    SetGlow(button, button:GetBagID() == bag and button:GetID() == slot)
+                    SetGlow(button, cheapest[button:GetBagID() * 100 + button:GetID()] == true)
                 end
             end
         elseif frame then
@@ -220,7 +226,7 @@ function ScarletUI:UpdateCheapestItem()
             for j = 1, MAX_CONTAINER_ITEMS or 36 do
                 local button = _G[frame:GetName() .. "Item" .. j]
                 if button then
-                    SetGlow(button, frameBag == bag and button:GetID() == slot)
+                    SetGlow(button, cheapest[frameBag * 100 + button:GetID()] == true)
                 end
             end
         end
@@ -228,6 +234,6 @@ function ScarletUI:UpdateCheapestItem()
 
     -- Custom bag frame from Bag.lua (Era, TBC, and Mists)
     for index, button in pairs(self.bagSlots or {}) do
-        SetGlow(button, bag ~= nil and index == bag * 100 + slot)
+        SetGlow(button, cheapest[index] == true)
     end
 end

@@ -816,6 +816,22 @@ function ScarletUI:GetBagSettingsPage(database, defaults, order)
                     self:UpdateCheapestItem()
                 end,
             },
+            cheapestItemCount = {
+                name = "Items to Highlight",
+                desc = "How many of the cheapest items in your bags to outline.",
+                type = "range",
+                min = 1,
+                max = 10,
+                step = 1,
+                width = 1.5,
+                order = 0.5,
+                disabled = function() return not database.highlightCheapestItem end,
+                get = function(_) return database.cheapestItemCount end,
+                set = function(_, val)
+                    database.cheapestItemCount = val
+                    self:UpdateCheapestItem()
+                end,
+            },
             excludeItem = {
                 name = "Exclude Item",
                 desc = "Alt+Click an item in your bags to keep it from being highlighted, and again to undo. You can also drop an item here, click in the box and Shift-click an item, or type an item's name or paste its link and press Enter. Excluded items are listed below.",

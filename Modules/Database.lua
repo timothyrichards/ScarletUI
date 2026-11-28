@@ -20,6 +20,7 @@ ScarletUI.defaults = {
         itemLevelColorOverride = false,
         itemLevelColor = { r = 1, g = 1, b = 1 },
         highlightCheapestItem = true,
+        cheapestItemCount = 1,
         -- Item IDs the cheapest-item highlight never picks.
         cheapestItemExclusions = {},
         expandCharacterInfo = true,
