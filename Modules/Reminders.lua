@@ -183,8 +183,12 @@ end
 
 -- The use spell's own aura is hidden, but it also applies the ordinary Food
 -- (433) or Drink (430) aura, which ends when the player stands up. Every rank
--- shares the name. Nothing when an answer is secret (in combat on Forever).
+-- shares the name. Nothing when the answer cannot be trusted: a client with
+-- secret values (Forever) keeps the player's auras from addons in combat, where
+-- the lookup comes back secret or as nil, as if the meal had ended.
+local SECRET_AURAS = issecretvalue ~= nil
 local function HasEatingAura()
+    if SECRET_AURAS and (InCombatLockdown() or UnitAffectingCombat("player")) then return nil end
     local byName = C_UnitAuras.GetAuraDataBySpellName
     for _, spellID in ipairs({ 433, 430 }) do
         local name = byName and C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spellID)
@@ -525,7 +529,8 @@ function ScarletUI:SetupXPFood()
                 end
                 return true
             elseif event == "UNIT_AURA" and wellFedAt then
-                -- A secret answer leaves it as it was; the countdown still ends at Well Fed.
+                -- An unknown answer (Forever, in combat) leaves it as it was; the
+                -- countdown still ends at Well Fed.
                 local eating = HasEatingAura()
                 if eating then
                     sawEating = true
