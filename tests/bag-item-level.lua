@@ -203,6 +203,10 @@ local function highlighted()
 end
 ScarletUI:UpdateCheapestItem()
 assert(highlighted() == "2", "N=1 highlighted " .. highlighted())
+-- v1.6.0 saved the slider's raw value; 2.9999998 is still 3.
+ScarletUI.db.global.cheapestItemCount = 2.9999998
+ScarletUI:UpdateCheapestItem()
+assert(highlighted() == "2,3,4", "Saved 2.9999998 highlighted " .. highlighted())
 ScarletUI.db.global.cheapestItemCount = 3
 ScarletUI:UpdateCheapestItem()
 assert(highlighted() == "2,3,4", "N=3 highlighted " .. highlighted())

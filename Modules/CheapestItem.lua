@@ -128,11 +128,16 @@ local function HookItemClick(button)
     end
 end
 
+-- How many items to highlight. v1.6.0 saved the slider's raw value (2.9999998 for 3).
+local function Count()
+    return math.floor((ScarletUI.db.global.cheapestItemCount or 1) + 0.5)
+end
+
 -- A muted hint on the highlighted item's tooltip, whose owner is its bag button.
 local function AddHint(tooltip)
     local owner = tooltip == GameTooltip and tooltip:GetOwner()
     if owner and owner.cheapestGlow and owner.cheapestGlow:IsShown() then
-        local many = (ScarletUI.db.global.cheapestItemCount or 1) > 1
+        local many = Count() > 1
         tooltip:AddLine((many and "One of your cheapest items" or "Cheapest item")
             .. ". Alt+Click: never highlight this item", 0.5, 0.5, 0.5)
         return true
@@ -207,7 +212,7 @@ function ScarletUI:UpdateCheapestItem()
     end
     local cheapest = {}
     if self.db.global.highlightCheapestItem then
-        cheapest = self:FindCheapestBagItems(self.db.global.cheapestItemCount or 1)
+        cheapest = self:FindCheapestBagItems(Count())
     end
 
     -- Blizzard bags: the combined backpack and individual bag frames
