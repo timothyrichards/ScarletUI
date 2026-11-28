@@ -82,8 +82,15 @@ Frame.__index = function(_, key)
     if key == "SetSize" then return function(self, w, h) self.width, self.height = w, h end end
     if key == "SetFontObject" then return function(self, font) self.font = font end end
     if key == "SetHeight" then return function(self, h) self.height = h end end
-    if key == "GetFrameLevel" then return function() return 10 end end
-    if key == "CreateFontString" or key == "CreateTexture" then return function(self) return NewFrame(nil, nil, self) end end
+    if key == "SetAllPoints" then return function(self, target) self.allPoints = target or self.parent end end
+    if key == "SetFrameStrata" then return function(self, strata) self.strata = strata end end
+    if key == "SetFrameLevel" then return function(self, level) self.level = level end end
+    if key == "GetFrameLevel" then return function(self) return self.level or 10 end end
+    if key == "CreateFontString" or key == "CreateTexture" then return function(self, _, layer)
+        local region = NewFrame(nil, nil, self)
+        region.layer = layer
+        return region
+    end end
     return noop
 end
 CreateFrame, SOUNDKIT, GameTooltip = NewFrame, {}, { SetOwner = noop, SetText = noop, AddLine = noop, Show = noop, Hide = noop }
@@ -110,6 +117,17 @@ for i = 1, 6 do tabs[i] = NewFrame(); tabs[i].SelectedTexture = NewFrame() end
 tabs[1].SelectedTexture.shown = true
 local characterFrame = NewFrame(nil, "CharacterFrame")
 characterFrame.RightPaneHost, characterFrame.LeftPaneHost = NewFrame(), NewFrame()
+-- The frame trim and Forever's pane divider, which Blizzard's panes sit under.
+local function Art(atlas)
+    local region = NewFrame()
+    region.GetAtlas = function() return atlas end
+    region.IsVisible = function() return true end
+    return region
+end
+characterFrame.NineSlice = { BottomEdge = Art("_UI-Frame-Metal-EdgeBottom"), RightEdge = Art("!UI-Frame-Metal-EdgeRight") }
+local divider, dividerFrame = Art("common-framedivider"), NewFrame()
+dividerFrame.GetRegions = function() return divider end
+characterFrame.RightPaneHost.GetChildren = function() return dividerFrame end
 characterFrame.ModeTabs = Guard({ Tabs = Guard(tabs) })
 characterFrame.SetSelectedModeTabByFrame = noop
 characterFrame.UpdateTabLayout = noop
@@ -120,6 +138,7 @@ local outfits = {
     { outfitID = 9, name = "Outfit 2", icon = 134400, situationCategories = {}, playerFacingOutfitIndex = 2 },
     { outfitID = 7, name = "Outfit 1", icon = 134400, situationCategories = {}, playerFacingOutfitIndex = 1 },
 }
+C_Texture = { GetAtlasInfo = function() return {} end } -- Forever's atlases
 C_TransmogOutfitInfo = {
     GetOutfitsInfo = function() return outfits end,
     GetActiveOutfitID = function() return 7 end,
@@ -159,9 +178,18 @@ MouseClick(overlay)
 assert(#outfitCalls == 1, #outfitCalls .. " outfit switches from one click")
 assert(outfitCalls[1][1] == 2 and outfitCalls[1][2] == true)
 
--- Layout, as Forever's Equipment Manager rows: rows don't overlap, the icon
--- fits its row, the name sits just right of the icon, the worn outfit is the
--- selected row, both names share one font, and the scroll bar hides until needed.
+-- Layout, as Forever's Equipment Manager pane. The pane takes the right pane's
+-- area, inside the character frame, and redraws the frame's trim and the pane
+-- divider over itself so it ends where Blizzard's panes do. Rows don't
+-- overlap, the icon fits its row, the name sits just right of the icon, the
+-- worn outfit has the green tick (no highlight), and both names share one font.
+assert(pane.allPoints == characterFrame.RightPaneHost and pane.strata == "HIGH")
+for _, source in ipairs({ characterFrame.NineSlice.BottomEdge, characterFrame.NineSlice.RightEdge, divider }) do
+    local copy
+    for _, f in ipairs(frames) do if f.allPoints == source then copy = f end end
+    assert(copy and copy.layer == "OVERLAY" and copy.shown, "frame art not redrawn over the pane")
+    assert(copy.parent.parent == pane and copy.parent:GetFrameLevel() > pane:GetFrameLevel())
+end
 local rows = {}
 for _, f in ipairs(frames) do if f.outfit then rows[#rows + 1] = f end end
 assert(#rows == 2)
@@ -172,12 +200,44 @@ for _, row in ipairs(rows) do
     assert(row.icon.height <= row.height, "icon taller than its row")
     local labelX = row.label.points[1][2]
     assert(labelX > iconX + row.icon.width and labelX - (iconX + row.icon.width) <= 16, "name not next to its icon")
-    assert(row.selected.shown == row.worn and row.check == nil)
+    assert(row.check.shown == row.worn and row.selected == nil)
 end
 assert(rows[1].worn ~= rows[2].worn and rows[1].label.font == rows[2].label.font)
-for _, f in ipairs(frames) do
-    if rawget(f, "ScrollBar") then assert(f.ScrollBar.hideIfUnscrollable, "scroll bar shown with nothing to scroll") end
+
+-- The list and its scroll bar (always shown, as the Equipment Manager's) are
+-- centred in the inner frame: equal margins from the rows' left edge and from
+-- the bar's arrows (MinimalScrollBar: 8 wide, 17-wide arrows) to its sides.
+local scroll
+for _, f in ipairs(frames) do if rawget(f, "ScrollBar") then scroll = f end end
+local list = rows[1].parent
+local border = scroll.points[1][2]
+assert(scroll.points[1][3] == "TOP" and scroll.points[2][2] == border and scroll.points[2][3] == "BOTTOM")
+assert(border.points[1][1] == "TOPLEFT" and border.points[2][1] == "BOTTOMRIGHT")
+local left, right = scroll.points[1][4], scroll.points[2][4]
+assert(right - left == list.width, "list not as wide as its rows")
+for _, region in ipairs(frames) do
+    if region.parent == rows[1] and region.points and region.points[1][2] == 42 then
+        assert(42 + region.width == list.width, "outfit card wider than the list")
+    end
 end
+assert(rows[1].width <= list.width)
+local bar = scroll.ScrollBar
+assert(bar.hideIfUnscrollable == false, "scroll bar hidden, unlike the Equipment Manager's")
+assert(bar.points[1][2] == scroll and bar.points[1][3] == "TOPRIGHT")
+local barLeft = right + bar.points[1][4]
+assert(barLeft > right, "scroll bar over the rows")
+local arrowsRight = barLeft + 8 / 2 + 17 / 2
+assert(math.abs(left + arrowsRight) < 0.01, "outfit list not centred: " .. -left .. " left, " .. arrowsRight .. " right")
+-- The inner frame runs to the pane's bottom, as the Equipment Manager's does,
+-- with the list ending above a footer strip.
+local inset = border.parent
+assert(inset.parent == pane and inset.points[2][1] == "BOTTOMRIGHT" and inset.points[2][2] == nil)
+assert(scroll.points[2][5] > 0, "list runs into the footer")
+
+-- The tab sits under the last Blizzard tab with their 2 gap, in the pane's strata.
+local anchor = tab.points[#tab.points]
+assert(anchor[1] == "TOPLEFT" and anchor[2] == tabs[6] and anchor[3] == "BOTTOMLEFT" and anchor[4] == 0 and anchor[5] == -2)
+assert(tab.strata == "HIGH")
 
 -- Combat: the overlays come off in PLAYER_REGEN_DISABLED, which the client
 -- sends once, before the lockdown, and stay off until combat ends.
