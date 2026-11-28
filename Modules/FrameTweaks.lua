@@ -257,10 +257,102 @@ function ScarletUI:SetupHunterDeadZone()
     Update()
 end
 
+-- Loot roll frames. Every client's GroupLootContainer_Update stacks the rolls
+-- (GroupLootFrame1-4, bonus roll frames) upward from GroupLootContainer's bottom, one
+-- reservedSize apart. A post-hook re-anchors them to our own frame the same way, so
+-- later rolls still stack. Nothing is written to Blizzard's frames and none of them is
+-- protected, so this runs in combat too; the container keeps its managed spot.
+local lootMover, lootUnlocked = nil, false
+
+local function AnchorLootRolls(anchor)
+    local container = GroupLootContainer
+    if InputUtil and InputUtil.IsGamepadUIEnabled and InputUtil.IsGamepadUIEnabled() then return end
+    for i = 1, container.maxIndex or 0 do
+        local frame = container.rollFrames[i]
+        if frame then
+            frame:ClearAllPoints()
+            frame:SetPoint("CENTER", anchor, "BOTTOM", 0, container.reservedSize * (i - 0.5))
+        end
+    end
+end
+
+local function PlaceLootMover()
+    local pos = ScarletUI.db.global.lootRollPosition
+    lootMover:ClearAllPoints()
+    if pos then
+        lootMover:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
+    elseif GroupLootContainer:GetBottom() then
+        lootMover:SetPoint("BOTTOM", GroupLootContainer, "BOTTOM")
+    else -- the container has never been laid out this session
+        lootMover:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 300)
+    end
+    AnchorLootRolls(pos and lootMover or GroupLootContainer)
+end
+
+function ScarletUI:ToggleLootRollMover(on)
+    if not lootMover then
+        self:Print("This client has no group loot roll frames to move.")
+        return
+    end
+    if on == nil then on = not lootUnlocked end
+    if on and not lootUnlocked then PlaceLootMover() end
+    lootUnlocked = on
+    lootMover:EnableMouse(on)
+    lootMover.box:SetShown(on)
+end
+
+function ScarletUI:ResetLootRollPosition()
+    self.db.global.lootRollPosition = nil
+    if lootMover then PlaceLootMover() end
+end
+
+function ScarletUI:SetupLootRollMover()
+    if lootMover or not GroupLootContainer or not GroupLootContainer_Update then return end
+    local mover = CreateFrame("Frame", "ScarletUILootRollMover", UIParent)
+    lootMover = mover
+    mover:SetSize(GroupLootContainer:GetWidth() or 256, GroupLootContainer.reservedSize or 100)
+    mover:SetFrameStrata("DIALOG")
+    mover:SetClampedToScreen(true)
+    mover:SetMovable(true)
+    mover:EnableMouse(false)
+    mover:RegisterForDrag("LeftButton")
+    mover:SetScript("OnDragStart", mover.StartMoving)
+    mover:SetScript("OnDragStop", function()
+        mover:StopMovingOrSizing()
+        local point, _, relativePoint, x, y = mover:GetPoint()
+        ScarletUI.db.global.lootRollPosition = { point, relativePoint, x, y }
+        AnchorLootRolls(mover)
+    end)
+    mover:SetScript("OnMouseUp", function(_, button)
+        if button == "RightButton" then ScarletUI:ToggleLootRollMover(false) end
+    end)
+
+    -- The placeholder: where the first roll goes while unlocked.
+    local box = CreateFrame("Frame", nil, mover)
+    mover.box = box
+    box:SetAllPoints()
+    box:Hide()
+    local bg = box:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0, 0, 0, 0.6)
+    local title = box:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    title:SetPoint("CENTER", 0, 12)
+    title:SetText("Loot Roll Frames")
+    local hint = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    hint:SetPoint("TOP", title, "BOTTOM", 0, -6)
+    hint:SetText("Drag to move; right-click to lock.\nMore rolls stack upward from here.")
+
+    PlaceLootMover()
+    hooksecurefunc("GroupLootContainer_Update", function()
+        if ScarletUI.db.global.lootRollPosition then AnchorLootRolls(mover) end
+    end)
+end
+
 function ScarletUI:SetupFrameTweaks()
     self:SetupMicroMenuArt()
     self:SetupBuffCollapse()
     self:SetupBagPortraitHooks()
+    self:SetupLootRollMover()
     if not self.gamepadBagBarHooked and GamepadBagBar and InputUtil and ContainerFrameCombinedBags then
         self.gamepadBagBarHooked = true
         UpdateGamepadBagBar()

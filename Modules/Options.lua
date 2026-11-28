@@ -140,6 +140,26 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                             self:SetupExpandCharacterInfo()
                         end,
                     },
+                    moveLootRolls = {
+                        name = "Move Loot Roll Frames",
+                        desc = "Show a placeholder for the Need/Greed/Pass roll frames to drag where you want them; right-click it or click again to lock. Also toggled by /sui loot.",
+                        type = "execute",
+                        hidden = function() return not GroupLootContainer end,
+                        width = 1.5,
+                        order = 10,
+                        arg = { button = "Move" },
+                        func = function() self:ToggleLootRollMover() end,
+                    },
+                    resetLootRolls = {
+                        name = "Reset Loot Roll Position",
+                        desc = "Put the loot roll frames back where Blizzard places them.",
+                        type = "execute",
+                        hidden = function() return not GroupLootContainer end,
+                        width = 1.5,
+                        order = 11,
+                        arg = { button = "Reset" },
+                        func = function() self:ResetLootRollPosition() end,
+                    },
                 }
             },
             itemLevel = {

@@ -220,6 +220,16 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   naming it stops in-combat calls. A 0.1s `OnUpdate` runs only while the target is
   attackable (`PLAYER_TARGET_CHANGED`, `UNIT_FACTION`). Tested in
   `tests/hunter-dead-zone.lua`.
+  It also moves the group loot roll frames (`db.global.lootRollPosition`, `{ point,
+  relativePoint, x, y }` on `UIParent`; nil keeps Blizzard's spot). Every client's
+  `GroupLootContainer_Update` stacks `GroupLootContainer.rollFrames` (GroupLootFrame1-4 and
+  bonus roll frames) upward from the container's bottom, `reservedSize` apart; a
+  `hooksecurefunc` post-hook re-anchors them the same way to `ScarletUILootRollMover`, so
+  later rolls keep stacking. The container stays in Blizzard's managed bottom layout (alerts
+  still stack above it); nothing is written to Blizzard's frames, and none is protected, so
+  it works in combat. Skipped while Gamepad UI is on. `/sui loot` and the Move button
+  (Interface group) show a draggable placeholder; right-click or toggle again locks it,
+  Reset clears the spot. Tested in `tests/loot-roll-mover.lua`.
 - `Modules/Chat.lua`: chat tabs and font size. It reruns on every
   `UPDATE_FLOATING_CHAT_WINDOWS`, so don't call dock, tab, or edit-box functions
   (`FCFDock_SelectWindow`, voice transcription updates) there unless something
