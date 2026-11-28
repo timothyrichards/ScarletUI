@@ -203,26 +203,55 @@ local function SetGlow(button, show)
     end
 end
 
+-- Junk (poor quality) as ScarletUI's bags show it: a gray icon with a gold coin top left.
+-- `locked` keeps Blizzard's gray on an item picked up.
+function ScarletUI.SetJunkStyle(button, isJunk, locked)
+    if isJunk and not button.junkCoin then
+        button.junkCoin = button:CreateTexture(nil, "OVERLAY")
+        button.junkCoin:SetSize(14, 14)
+        button.junkCoin:SetPoint("TOPLEFT", button, "TOPLEFT", 1, -1)
+        button.junkCoin:SetTexture("Interface\\MoneyFrame\\UI-GoldIcon")
+    end
+    if button.junkCoin then button.junkCoin:SetShown(isJunk) end
+    SetItemButtonDesaturated(button, isJunk or locked)
+end
+
+-- Blizzard's bags un-gray every icon on each update and item unlock; keep junk gray.
+local function KeepJunkGray(button, desaturated)
+    if not desaturated and button and button.junkCoin and button.junkCoin:IsShown() then
+        SetItemButtonDesaturated(button, true)
+    end
+end
+
+-- Cheapest-item glow and junk style on one Blizzard bag button.
+local function MarkBlizzardButton(button, bag, cheapest)
+    local slot = button:GetID()
+    SetGlow(button, cheapest[bag * 100 + slot] == true)
+    local info = C_Container.GetContainerItemInfo(bag, slot)
+    ScarletUI.SetJunkStyle(button, info and info.quality == 0 or false, info and info.isLocked)
+end
+
 -- Runs from BagItemLevel, which already fires on every bag change and bag open.
-local tooltipHooked
+local firstRun = true
 function ScarletUI:UpdateCheapestItem()
-    if not tooltipHooked then
-        tooltipHooked = true
+    if firstRun then
+        firstRun = false
         HookTooltip()
+        hooksecurefunc("SetItemButtonDesaturated", KeepJunkGray)
     end
     local cheapest = {}
     if self.db.global.highlightCheapestItem then
         cheapest = self:FindCheapestBagItems(Count())
     end
 
-    -- Blizzard bags: the combined backpack and individual bag frames
+    -- Blizzard bags: the combined backpack and individual bag frames. Bag.lua styles its own junk.
     for i = 0, NUM_CONTAINER_FRAMES or 0 do
         local frame = i == 0 and ContainerFrameCombinedBags or _G["ContainerFrame" .. i]
         if frame and frame.EnumerateValidItems then
             -- Frames not opened yet enumerate empty entries up to their bag size.
             for _, button in frame:EnumerateValidItems() do
                 if button then
-                    SetGlow(button, cheapest[button:GetBagID() * 100 + button:GetID()] == true)
+                    MarkBlizzardButton(button, button:GetBagID(), cheapest)
                 end
             end
         elseif frame then
@@ -231,7 +260,7 @@ function ScarletUI:UpdateCheapestItem()
             for j = 1, MAX_CONTAINER_ITEMS or 36 do
                 local button = _G[frame:GetName() .. "Item" .. j]
                 if button then
-                    SetGlow(button, cheapest[frameBag * 100 + button:GetID()] == true)
+                    MarkBlizzardButton(button, frameBag, cheapest)
                 end
             end
         end

@@ -19,6 +19,8 @@ C_Timer = { After = function(_, callback) callback() end }
 CharacterFrame = { HookScript = noop }
 EventRegistry = { RegisterCallback = noop }
 hooksecurefunc = noop
+C_Container.GetContainerItemInfo = noop
+SetItemButtonDesaturated = noop
 local tooltipScripts, tooltipLines = {}, {}
 GameTooltip = {
     HookScript = function(_, script, hook) tooltipScripts[script] = hook end,
@@ -224,6 +226,45 @@ ScarletUI.db.global.cheapestItemCount = 10
 ScarletUI:UpdateCheapestItem()
 assert(highlighted() == "1,2,3,4,5", "N above the item count")
 print("PASS: cheapest bag item highlight, stack value, ignored item kinds, equipment sets, toggle, and N cheapest")
+
+-- Junk in Blizzard's bags (combined and legacy frames) looks like ScarletUI's bags: a gray
+-- icon and a gold coin. It stays gray when Blizzard un-grays icons on update or unlock,
+-- and clears once the slot holds something else.
+hooksecurefunc = function(name, hook)
+    local original = _G[name]
+    _G[name] = function(...) original(...) hook(...) end
+end
+for _, modern in ipairs({ true, false }) do
+    SetItemButtonDesaturated = function(button, on) button.gray = on and true or false end
+    stacks = { { itemID = 1, stackCount = 3, quality = 0 }, { itemID = 2, stackCount = 1, quality = 2 } }
+    C_Container.GetContainerNumSlots = function() return #stacks end
+    local junk, gear = button(0, 1), button(0, 2)
+    if modern then
+        ContainerFrameCombinedBags, ContainerFrame1 = { EnumerateValidItems = function() return ipairs({ junk, gear }) end }, nil
+    else
+        ContainerFrameCombinedBags = nil
+        ContainerFrame1 = { GetID = function() return 0 end, GetName = function() return "ContainerFrame1" end }
+        ContainerFrame1Item1, ContainerFrame1Item2 = gear, junk
+    end
+    ScarletUI = { db = { global = { highlightCheapestItem = false, cheapestItemExclusions = {} } } }
+    dofile("Modules/CheapestItem.lua")
+    ScarletUI:UpdateCheapestItem()
+    assert(junk.junkCoin.shown and junk.gray, "Junk not grayed with a coin")
+    assert(not gear.gray and not gear.junkCoin, "Non-junk item styled as junk")
+    SetItemButtonDesaturated(junk, false) -- Blizzard's item update
+    SetItemButtonDesaturated(gear, false)
+    assert(junk.gray and not gear.gray, "Blizzard's update un-grayed junk")
+    stacks[1] = { itemID = 2, stackCount = 1, quality = 2 }
+    stacks[2] = { itemID = 2, stackCount = 1, quality = 2, isLocked = true }
+    ScarletUI:UpdateCheapestItem()
+    assert(not junk.junkCoin.shown and not junk.gray, "Stale junk style on a slot that no longer holds junk")
+    assert(gear.gray, "Picked-up item lost Blizzard's gray")
+    stacks[1] = nil
+    ScarletUI:UpdateCheapestItem()
+    assert(not junk.junkCoin.shown and not junk.gray, "Empty slot kept the junk style")
+end
+hooksecurefunc = noop
+print("PASS: Blizzard bag junk gray and coin, kept through Blizzard updates, cleared when the slot changes")
 
 -- Inspect must work when only the namespaced item-level API exists.
 local itemLink = "|cnIQ2:|Hitem:6214::::::::12:1487:::::::::|h[Heavy Copper Maul]|h|r"
