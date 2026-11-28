@@ -885,81 +885,67 @@ function ScarletUI:SetupPriorityDebuffs()
     self.priorityDebuffs = split(database.priorityDebuffs)
 end
 
-function ScarletUI:SetupDropdownButton(module)
-    local nameplatesModule = self.db.global.nameplatesModule
-    if self.dropdownEventRegistered then
-        return
+function ScarletUI:SetTankNames(value)
+    local module = self.db.global.nameplatesModule
+    module.tankNames = value
+    self:SetupTanks(module)
+    if ThreatOnly() then
+        self:RefreshForeverThreatColors()
+    else
+        refreshAllThreat = true
     end
+end
 
-    self.dropdownEventRegistered = true
-    hooksecurefunc("UnitPopup_ShowMenu", function(_, which, unit, ...)
-        if not module.dropdownMenuButton then
-            return
+-- Tank Names match UnitName's realmless name, so the menu adds and removes that, keeping the
+-- other entries as the player typed them.
+function ScarletUI:ToggleTankName(name)
+    local kept, found = {}, false
+    for entry in self.db.global.nameplatesModule.tankNames:gmatch("[^,]+") do
+        entry = trim(entry)
+        if entry == name then
+            found = true
+        elseif entry ~= "" then
+            kept[#kept + 1] = entry
         end
+    end
+    if not found then kept[#kept + 1] = name end
+    self:SetTankNames(table.concat(kept, ","))
+    AceConfigRegistry:NotifyChange("ScarletUI")
+end
 
-        -- if the menu is already open or the unit can't cooperate with the player then return
-        if UIDROPDOWNMENU_MENU_LEVEL > 1 or not UnitIsPlayer(unit) or (not UnitCanCooperate("player", unit) and not UnitIsPlayer(unit)) then
-            return
-        end
+-- The friendly player a unit menu is for, as Tank Names spells it, or nil.
+local function UnitMenuPlayerName(contextData)
+    local unit, name = contextData and contextData.unit, nil
+    if unit then
+        if not (UnitIsPlayer(unit) and UnitCanCooperate("player", unit)) or UnitIsUnit(unit, "player") then return end
+        name = UnitName(unit)
+    else
+        -- Chat and friends list menus have only a name, which may carry a realm.
+        name = contextData and contextData.name
+        name = name and not IsSecret(name) and name:match("^[^-]+")
+        if name == UnitName("player") then return end
+    end
+    if name and not IsSecret(name) and name ~= "" then return name end
+end
 
-        -- add separator to dropdown
-        UIDropDownMenu_AddSeparator()
-
-        -- add ScarletUI title to dropdown
-        local title = UIDropDownMenu_CreateInfo();
-        title.text = "ScarletUI"
-        title.notCheckable = true
-        title.isTitle = true
-        UIDropDownMenu_AddButton(title)
-
-        local tankNames = {}
-        local function updateTankNames()
-            local count = 0;
-            for key, value in pairs(self.tanks) do
-                if value then
-                    table.insert(tankNames, key)
-                    nameplatesModule.tankNames = table.concat(tankNames, ",");
-                end
-
-                count = count + 1
-            end
-
-            if count == 0 then
-                nameplatesModule.tankNames = ""
-            end
-
-            AceConfigRegistry:NotifyChange("ScarletUI")
-        end
-
-        -- add the "Add/Remove Tank" button to the context menu
-        local button = UIDropDownMenu_CreateInfo();
-        button.notCheckable = true
-        button.owner = which
-        button.colorCode = "|cff00b3ff"
-        button.text = "Add Tank"
-        button.value = "Add_Tank"
-        button.func = function()
-            local name, _ = UnitName(unit)
-            self.tanks[name] = true
-            updateTankNames()
-        end;
-
-        for tank, _ in pairs(self.tanks) do
-            local name, _ = UnitName(unit)
-            if name == tank then
-                button.text = "Remove Tank"
-                button.value = "Remove_Tank"
-                button.func = function()
-                    self.tanks[tank] = nil
-                    updateTankNames()
-                end;
-
-                break
-            end
-        end
-
-        UIDropDownMenu_AddButton(button)
-    end)
+-- Blizzard's Menu API extends its unit menus without tainting them; older clients get no entry.
+local UNIT_MENUS = { "PLAYER", "PARTY", "RAID_PLAYER", "RAID", "FOCUS", "FRIEND" }
+function ScarletUI:SetupUnitMenu()
+    if self.unitMenuRegistered or not (Menu and Menu.ModifyMenu) then return end
+    self.unitMenuRegistered = true
+    local function AddTankEntry(_, rootDescription, contextData)
+        if not self.db.global.nameplatesModule.dropdownMenuButton then return end
+        local name = UnitMenuPlayerName(contextData)
+        if not name then return end
+        rootDescription:CreateDivider()
+        rootDescription:CreateTitle("Scarlet UI")
+        rootDescription:CreateButton(self.tanks[name] and "Remove Tank" or "Add Tank", function()
+            self:ToggleTankName(name)
+        end)
+    end
+    for _, which in ipairs(UNIT_MENUS) do
+        Menu.ModifyMenu("MENU_UNIT_" .. which, AddTankEntry)
+    end
 end
 
 function ScarletUI:SetupNameplates()
@@ -972,7 +958,7 @@ function ScarletUI:SetupNameplates()
     self:SetupTanks(nameplatesModule)
     self:SetupSpecialUnits(nameplatesModule)
     self:SetupPriorityDebuffs()
-    --self:SetupDropdownButton(nameplatesModule)
+    self:SetupUnitMenu()
 
     if not self.nameplateEventsRegistered then
         self.nameplateEventsRegistered = true
@@ -1518,10 +1504,17 @@ function ScarletUI:GetNameplatesModuleSettingsPage(database, defaults, order)
                         width = "full",
                         order = 3,
                         get = function(_) return module.tankNames end,
-                        set = function(_, value)
-                            module.tankNames = value
-                            self:SetupTanks(module)
-                        end,
+                        set = function(_, value) self:SetTankNames(value) end,
+                    },
+                    dropdownMenuButton = {
+                        name = "Add Tank in Player Menus",
+                        desc = "Put Add Tank or Remove Tank in the right-click menu of friendly players. It edits Tank Names.",
+                        type = "toggle",
+                        width = "full",
+                        order = 3.5,
+                        hidden = function() return not (Menu and Menu.ModifyMenu) end,
+                        get = function(_) return module.dropdownMenuButton end,
+                        set = function(_, val) module.dropdownMenuButton = val end,
                     },
                 },
             },
@@ -1578,11 +1571,6 @@ function ScarletUI:GetNameplatesModuleSettingsPage(database, defaults, order)
         -- Threat colors repaint Blizzard's own threat health bar colors.
         local colors = args.threatColors
         local Refresh = function() self:RefreshForeverThreatColors() end
-        local setTankNames = colors.args.tankNames.set
-        colors.args.tankNames.set = function(info, value)
-            setTankNames(info, value)
-            Refresh()
-        end
         colors.args.threatColored.desc = "Use the colors below when Blizzard colors an enemy nameplate's health bar by threat. "
             .. "Blizzard's nameplate threat display setting must include the health bar color. "
             .. "In combat the game may hide threat from add-ons; Blizzard's colors show until it doesn't."
