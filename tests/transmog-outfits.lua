@@ -149,11 +149,13 @@ MouseClick(overlay)
 assert(#outfitCalls == 1, #outfitCalls .. " outfit switches from one click")
 assert(outfitCalls[1][1] == 2 and outfitCalls[1][2] == true)
 
--- Combat: the overlays come off before the lockdown and stay off until it ends.
-pane.scripts.OnEvent(pane, "PLAYER_REGEN_DISABLED")
-combat = true
+-- Combat: the overlays come off in PLAYER_REGEN_DISABLED, which the client
+-- sends once, before the lockdown, and stay off until combat ends.
 pane.scripts.OnEvent(pane, "PLAYER_REGEN_DISABLED")
 assert(#Overlays() == 0 and overlay.parent == nil)
+combat = true
+pane:Hide(); pane:Show() -- reopened in combat
+assert(#Overlays() == 0)
 combat = false
 pane.scripts.OnEvent(pane, "PLAYER_REGEN_ENABLED")
 assert(#Overlays() == 2)

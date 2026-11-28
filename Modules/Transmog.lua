@@ -21,6 +21,10 @@ local ROW_HEIGHT = 36
 local api = C_TransmogOutfitInfo
 local tab, pane, list, empty, hint
 local rows = {}
+-- Set in PLAYER_REGEN_DISABLED, where InCombatLockdown() is still false.
+local inCombat = false
+
+local function InCombat() return inCombat or InCombatLockdown() end
 
 local function Atlas(texture, atlas)
     if C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(atlas) then
@@ -41,7 +45,7 @@ local function ShowTooltip(row)
     GameTooltip:SetText(outfit.name, 1, 0.82, 0)
     local situations = table.concat(outfit.situationCategories or {}, ", ")
     if situations ~= "" then GameTooltip:AddLine("Situations: " .. situations .. ".", 1, 1, 1, true) end
-    if InCombatLockdown() then
+    if InCombat() then
         GameTooltip:AddLine("Outfits can't be changed in combat.", 1, 0.2, 0.2, true)
     elseif row.worn then
         GameTooltip:AddLine("Click to take it off and show your equipped gear.", 0.6, 0.6, 0.6, true)
@@ -109,7 +113,7 @@ local function Refresh()
     if not pane:IsShown() then return end
     local outfits = api.GetOutfitsInfo() or {}
     table.sort(outfits, function(a, b) return a.playerFacingOutfitIndex < b.playerFacingOutfitIndex end)
-    local active, combat = api.GetActiveOutfitID(), InCombatLockdown()
+    local active, combat = api.GetActiveOutfitID(), InCombat()
     for i, outfit in ipairs(outfits) do
         local row = Row(i)
         local disabled = outfit.isDisabled or combat
@@ -230,7 +234,10 @@ function ScarletUI:SetupTransmogTab()
     pane:RegisterEvent("TRANSMOG_OUTFITS_CHANGED")
     pane:SetScript("OnEvent", function(_, event)
         if event == "PLAYER_REGEN_DISABLED" then
+            inCombat = true
             for _, row in ipairs(rows) do if row.overlay then Detach(row.overlay) end end
+        elseif event == "PLAYER_REGEN_ENABLED" then
+            inCombat = false
         end
         Refresh()
     end)
