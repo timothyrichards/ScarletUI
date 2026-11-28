@@ -186,9 +186,8 @@ end
 -- shares the name. Nothing when the answer cannot be trusted: a client with
 -- secret values (Forever) keeps the player's auras from addons in combat, where
 -- the lookup comes back secret or as nil, as if the meal had ended.
-local SECRET_AURAS = issecretvalue ~= nil
 local function HasEatingAura()
-    if SECRET_AURAS and (InCombatLockdown() or UnitAffectingCombat("player")) then return nil end
+    if issecretvalue and (InCombatLockdown() or UnitAffectingCombat("player")) then return nil end
     local byName = C_UnitAuras.GetAuraDataBySpellName
     for _, spellID in ipairs({ 433, 430 }) do
         local name = byName and C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spellID)
@@ -502,6 +501,8 @@ function ScarletUI:SetupXPFood()
         Find = function(settings)
             -- Out of combat the countdown rides on the icon again.
             timer:SetParent(icon)
+            -- A meal cut short in combat, where the Food aura could not be read, ends now.
+            if wellFedAt and sawEating and HasEatingAura() == false then StopEating() end
             if HasBuff() then return end
             local level = UnitLevel("player")
             local foods, shown = FindItems(function(itemID)

@@ -1251,7 +1251,7 @@ local function FoodWidget(kind, name, parent, template)
     foodWidgets[#foodWidgets + 1] = widget
     return setmetatable(widget, { __index = function() return noop end })
 end
-local savedCreateFrame, savedUnitLevel = CreateFrame, UnitLevel
+local savedCreateFrame, savedUnitLevel, savedAffecting = CreateFrame, UnitLevel, UnitAffectingCombat
 CreateFrame = FoodWidget
 local SECRET_AURA = {}
 -- Spiced Wolf Meat needs level 1, Bristle Whisker Catfish 15, Mithril Head Trout 25.
@@ -1387,11 +1387,12 @@ local savedUIParent = UIParent
 UIParent = {}
 assert(foodTimer.parent == foodIcon)
 -- Entering combat: the event comes first, then the lockdown.
-local savedLockdown, savedAffecting, fighting = InCombatLockdown, UnitAffectingCombat, false
+local savedLockdown, fighting = InCombatLockdown, false
 InCombatLockdown = function() return fighting end
 UnitAffectingCombat = function() return fighting end
 local function Fight() Food("PLAYER_REGEN_DISABLED"); fighting = true end
 local function Peace() fighting = false; Food("PLAYER_REGEN_ENABLED") end
+issecretvalue = function(v) return v == SECRET_AURA end -- Forever
 -- Combat mid-meal hides the secure icon but the countdown keeps showing.
 Eat(); eatingAura = {}; Food("UNIT_AURA"); Fight()
 assert(not foodIcon.shown and Counting() and foodTimer.parent == UIParent)
@@ -1404,15 +1405,23 @@ clock = clock + 5; foodTimer.scripts.OnUpdate(); assert(Counting() and foodTimer
 -- It runs until Well Fed, through combat.
 clock = clock + 1; foodTimer.scripts.OnUpdate(); assert(not Counting() and not foodIcon.shown)
 Peace(); assert(foodIcon.shown and not Counting())
+-- A meal cut short in combat ends when combat does, where the Food aura is read again.
+Eat(); eatingAura = {}; Food("UNIT_AURA"); Fight(); eatingAura = nil; Food("UNIT_AURA"); assert(Counting())
+Peace(); assert(foodIcon.shown and not Counting() and foodTimer.parent == foodIcon)
 -- A meal still going when combat ends is back on the icon, where standing up ends it again.
-Eat(); eatingAura = {}; Food("UNIT_AURA"); Fight(); eatingAura = nil; Food("UNIT_AURA"); Peace()
+Eat(); eatingAura = {}; Food("UNIT_AURA"); Fight(); Peace()
 assert(foodIcon.shown and Counting() and foodTimer.parent == foodIcon)
-Food("UNIT_AURA"); assert(not Counting() and foodIcon.shown)
+eatingAura = nil; Food("UNIT_AURA"); assert(not Counting() and foodIcon.shown)
 -- The plain reminder still hides in combat, and nothing starts there.
 Fight(); assert(not foodIcon.shown and not Counting())
 Eat(); assert(not Counting())
 Peace(); assert(foodIcon.shown and not Counting())
-InCombatLockdown, UnitAffectingCombat = savedLockdown, savedAffecting
+-- A client without secret values reads the Food aura in combat: standing up ends it there.
+issecretvalue = nil
+Eat(); eatingAura = {}; Food("UNIT_AURA"); Fight(); assert(Counting())
+eatingAura = nil; Food("UNIT_AURA"); assert(not Counting())
+Peace(); assert(foodIcon.shown and not Counting())
+InCombatLockdown = savedLockdown
 UIParent = savedUIParent
 -- A higher level unlocks the better food; food that is too high or absent hides the icon.
 foodLevel = 30; Food("PLAYER_LEVEL_UP"); assert(foodIcon.shown and foodIcon.itemID == 8364 and Eats() == "/use item:8364")
@@ -1626,6 +1635,7 @@ ScarletUI.db.global.remindersPage = nil
 C_Timer, GetWeaponEnchantInfo, GetInventoryItemID, UnitClass = savedTimer, nil, nil, nil
 CreateFrame, IsControlKeyDown = savedCreateFrame, nil
 UnitLevel, C_Container, C_Item, C_UnitAuras, IsPlayerAtEffectiveMaxLevel = savedUnitLevel, nil, nil, nil, nil
+UnitAffectingCombat = savedAffecting
 C_Spell, GetTime = savedSpell, savedGetTime
 end
 
