@@ -2135,3 +2135,6 @@ dofile("tests/enchant-text.lua")
 
 -- Also replaces the ScarletUI global and frame mocks.
 dofile("tests/settings-slider.lua")
+
+-- Also replaces the ScarletUI global.
+dofile("tests/unit-menu.lua")
