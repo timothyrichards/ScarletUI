@@ -1,12 +1,15 @@
 -- Run from the addon root: lua tests/transmog-outfits.lua
--- The /sui Transmog page, through the real settings window: a mouse click on an
--- outfit's secure overlay must reach Blizzard's "outfit" secure action. The
--- overlay takes "AnyUp" clicks, so with ActionButtonUseKeyDown on (its default)
--- the template ignored every click unless the button sets useOnKeyDown false.
+-- The Transmog side tab on the character panel (Forever's mode tabs). A mouse
+-- click on an outfit row's secure overlay must reach Blizzard's "outfit" secure
+-- action once (the overlay takes "AnyUp" clicks, so with ActionButtonUseKeyDown
+-- on, its default, the template ignored every click unless the button sets
+-- useOnKeyDown false). Overlays come off when combat starts, the pane closes when
+-- a Blizzard tab is selected, and nothing is written into Blizzard's frames.
 local function noop() end
 local frames = {}
 local Frame = {}
 local outfitCalls = {}
+local combat = false
 
 -- SecureActionButton_OnClick and SECURE_ACTIONS.outfit, as far as the overlay uses them.
 local function SecureClick(self, down)
@@ -20,14 +23,16 @@ local function SecureClick(self, down)
 end
 
 local function NewFrame(_, name, parent, template)
-    local f = setmetatable({ scripts = {}, shown = true, parent = parent }, Frame)
+    local f = setmetatable({ scripts = {}, events = {}, shown = true, parent = parent }, Frame)
     frames[#frames + 1] = f
     if name then _G[name] = f end
     if template == "SecureActionButtonTemplate" then
         f.secure, f.attributes, f.clicks = true, {}, {}
         function f:SetAttribute(key, value) self.attributes[key] = value end
         function f:RegisterForClicks(...) self.clicks = { ... } end
-        function f:SetParent(p) self.parent = p end
+    elseif template == "LargeSideTabButtonTemplate" then
+        f.Icon, f.SelectedTexture = NewFrame(), NewFrame()
+        function f:SetCustomOnMouseUpHandler(handler) self.customMouseUpHandler = handler end
     end
     return f
 end
@@ -45,53 +50,115 @@ local function MouseClick(f)
     end
 end
 
-local FIELDS = { CloseButton = true, TitleText = true, Slider = true }
-Frame.__index = function(_, key)
-    if FIELDS[key] or key:match("^%l") then return nil end
-    if key == "SetScript" then return function(self, script, handler) self.scripts[script] = handler end end
-    if key == "Show" then return function(self) self.shown = true end end
-    if key == "Hide" then return function(self) self.shown = false end end
-    if key == "SetShown" then return function(self, shown) self.shown = shown end end
-    if key == "IsShown" then return function(self) return self.shown end end
-    if key == "GetStringHeight" or key == "GetFrameLevel" or key == "GetWidth" or key == "GetHeight" then
-        return function() return 10 end
+local function Visible(f)
+    while f do
+        if not f.shown then return false end
+        f = f.parent
     end
-    if key == "GetText" then return function() return "" end end
-    if key == "CreateFontString" or key == "CreateTexture" then return function(self) return NewFrame("Region", nil, self) end end
+    return true
+end
+
+Frame.__index = function(_, key)
+    if key:match("^%l") or key == "Icon" or key == "SelectedTexture" then return nil end
+    if key == "SetScript" then return function(self, script, handler) self.scripts[script] = handler end end
+    if key == "HookScript" then return function(self, script, handler) self.scripts[script] = handler end end
+    if key == "RegisterEvent" then return function(self, event) self.events[event] = true end end
+    if key == "SetParent" then return function(self, p) self.parent = p end end
+    if key == "Show" then return function(self)
+        local was = self.shown
+        self.shown = true
+        if not was and self.scripts.OnShow then self.scripts.OnShow(self) end
+    end end
+    if key == "Hide" then return function(self) self.shown = false end end
+    if key == "SetShown" then return function(self, shown) if shown then self:Show() else self:Hide() end end end
+    if key == "IsShown" then return function(self) return self.shown end end
+    if key == "GetFrameLevel" then return function() return 10 end end
+    if key == "CreateFontString" or key == "CreateTexture" then return function(self) return NewFrame(nil, nil, self) end end
     return noop
 end
-CreateFrame, UIParent, UISpecialFrames, SOUNDKIT = NewFrame, NewFrame(), {}, {}
-PlaySound, hooksecurefunc, tinsert = noop, noop, table.insert
-InCombatLockdown = function() return false end
-LibStub = function() return { RegisterCallback = noop, NotifyChange = noop } end
-C_Timer = { After = function(_, callback) callback() end }
-GameTooltip = { HookScript = noop }
+CreateFrame, SOUNDKIT, GameTooltip = NewFrame, {}, { SetOwner = noop, SetText = noop, AddLine = noop, Show = noop, Hide = noop }
+PlaySound = noop
+InCombatLockdown = function() return combat end
 
+-- hooksecurefunc, as the client: a post-hook, written past any guard.
+local hooks = {}
+hooksecurefunc = function(target, method, hook)
+    if type(target) == "string" then target, method, hook = _G, target, method end
+    local original = target[method]
+    rawset(target, method, function(...) original(...); hook(...) end)
+    hooks[method] = true
+end
+
+-- Forever's CharacterFrame: six mode tabs and a right-hand pane. Any field
+-- the addon writes into it, or into its tab list, would taint Blizzard's code.
+local function Guard(t)
+    return setmetatable(t, { __index = getmetatable(t) and Frame.__index,
+        __newindex = function(_, k) error("wrote CharacterFrame field " .. tostring(k), 2) end })
+end
+local tabs = {}
+for i = 1, 6 do tabs[i] = NewFrame(); tabs[i].SelectedTexture = NewFrame() end
+tabs[1].SelectedTexture.shown = true
+local characterFrame = NewFrame(nil, "CharacterFrame")
+characterFrame.RightPaneHost, characterFrame.LeftPaneHost = NewFrame(), NewFrame()
+characterFrame.ModeTabs = Guard({ Tabs = Guard(tabs) })
+characterFrame.SetSelectedModeTabByFrame = noop
+characterFrame.UpdateTabLayout = noop
+Guard(characterFrame)
+ToggleCharacter = noop
+
+local outfits = {
+    { outfitID = 9, name = "Outfit 2", icon = 134400, situationCategories = {}, playerFacingOutfitIndex = 2 },
+    { outfitID = 7, name = "Outfit 1", icon = 134400, situationCategories = {}, playerFacingOutfitIndex = 1 },
+}
 C_TransmogOutfitInfo = {
-    GetOutfitsInfo = function() return {
-        { outfitID = 7, name = "Outfit 1", icon = 134400, situationCategories = {}, playerFacingOutfitIndex = 1 },
-        { outfitID = 9, name = "Outfit 2", icon = 134400, situationCategories = {}, playerFacingOutfitIndex = 2 },
-    } end,
+    GetOutfitsInfo = function() return outfits end,
     GetActiveOutfitID = function() return 7 end,
     ChangeToOutfit = function(index, allowRemove) outfitCalls[#outfitCalls + 1] = { index, allowRemove } end,
 }
 
-ScarletUI = { db = { global = {} }, retail = true }
-ScarletUI.InCombat = function() return false end
-dofile("Modules/Options.lua")
-ScarletUI.Options = function(self) return { args = { transmogSettings = self:GetTransmogSettingsPage(1) } } end
-dofile("Modules/SettingsFrame.lua")
-ScarletUI:ToggleSettingsFrame(true)
-ScarletUISettings.scripts.OnShow()
+-- No tab on clients without the outfit API.
+ScarletUI = { retail = true }
+local api = C_TransmogOutfitInfo
+C_TransmogOutfitInfo = nil
+dofile("Modules/Transmog.lua")
+ScarletUI:SetupTransmogTab()
+assert(ScarletUITransmogTab == nil)
 
-local overlays = {}
-for _, f in ipairs(frames) do if f.secure then overlays[#overlays + 1] = f end end
-assert(#overlays == 2, #overlays .. " secure overlays")
+C_TransmogOutfitInfo = api
+dofile("Modules/Transmog.lua")
+ScarletUI:SetupTransmogTab()
+ScarletUI:SetupTransmogTab() -- Setup reruns after a reset
+local tab, pane = ScarletUITransmogTab, ScarletUITransmogPane
+assert(tab and tab.parent == characterFrame.ModeTabs and not pane.shown)
+assert(hooks.ToggleCharacter and hooks.SetSelectedModeTabByFrame and hooks.UpdateTabLayout)
+
+tab.customMouseUpHandler(tab, "LeftButton", true)
+assert(pane.shown and tab.SelectedTexture.shown and not tabs[1].SelectedTexture.shown)
+
+local function Overlays()
+    local list = {}
+    for _, f in ipairs(frames) do if f.secure and Visible(f) then list[#list + 1] = f end end
+    return list
+end
+assert(#Overlays() == 2, #Overlays() .. " secure overlays")
 local overlay
-for _, f in ipairs(overlays) do if f.attributes["outfit-index"] == 2 then overlay = f end end
-assert(overlay and overlay.shown and overlay.attributes.type == "outfit")
+for _, f in ipairs(Overlays()) do if f.attributes["outfit-index"] == 2 then overlay = f end end
+assert(overlay and overlay.attributes.type == "outfit")
 
 MouseClick(overlay)
 assert(#outfitCalls == 1, #outfitCalls .. " outfit switches from one click")
 assert(outfitCalls[1][1] == 2 and outfitCalls[1][2] == true)
-print("PASS: a click on a Transmog outfit row reaches Blizzard's outfit secure action once")
+
+-- Combat: the overlays come off before the lockdown and stay off until it ends.
+pane.scripts.OnEvent(pane, "PLAYER_REGEN_DISABLED")
+combat = true
+pane.scripts.OnEvent(pane, "PLAYER_REGEN_DISABLED")
+assert(#Overlays() == 0 and overlay.parent == nil)
+combat = false
+pane.scripts.OnEvent(pane, "PLAYER_REGEN_ENABLED")
+assert(#Overlays() == 2)
+
+-- Selecting a Blizzard tab hands the area back.
+characterFrame:SetSelectedModeTabByFrame("ReputationFrame")
+assert(not pane.shown and not tab.SelectedTexture.shown)
+print("PASS: the Transmog character tab switches outfits through the secure action, drops its overlays in combat, and writes nothing into CharacterFrame")

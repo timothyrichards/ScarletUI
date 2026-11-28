@@ -21,7 +21,6 @@ function ScarletUI:Options()
             fishingSettings = self:GetFishingSettingsPage(database, 6),
             remindersSettings = self:GetRemindersSettingsPage(database, 6.1),
             statDisplaySettings = self:GetStatDisplaySettingsPage(database, 6.2),
-            transmogSettings = self:GetTransmogSettingsPage(6.25),
             gimmicksSettings = self:GetGimmicksSettingsPage(database, 6.3),
             auctionSettings = self:GetAuctionSettingsPage(database, 6.5),
             -- Nameplates load on Era, TBC, Mists, and Forever (threat numbers and colors only).
@@ -602,46 +601,6 @@ function ScarletUI:GetGimmicksSettingsPage(database, order)
             },
         },
     }
-end
-
--- A switch per transmog outfit saved at a Transmogrifier, Retail and Forever.
--- Switching is protected (ClearOutfit is ADDON_ACTION_FORBIDDEN), so each
--- option's `arg.secure` holds the attributes of Blizzard's "outfit" secure
--- action, which the settings window lays over the row as a secure button. Its
--- default action toggles: clicking the worn outfit shows the equipped gear.
--- The list is read again on every Options() call, so new outfits show up.
-function ScarletUI:GetTransmogSettingsPage(order)
-    local api = C_TransmogOutfitInfo
-    local page = {
-        name = "Transmog",
-        desc = "Switch between the outfits you saved at a Transmogrifier, from anywhere. Turning the outfit you wear off shows your equipped gear.",
-        type = "group",
-        hidden = not (self.retail and api and api.GetOutfitsInfo),
-        order = order,
-        args = {},
-    }
-    if page.hidden then return page end
-
-    for _, outfit in ipairs(api.GetOutfitsInfo() or {}) do
-        local situations = table.concat(outfit.situationCategories or {}, ", ")
-        page.args["outfit" .. outfit.outfitID] = {
-            name = "|T" .. outfit.icon .. ":16|t " .. outfit.name,
-            desc = situations ~= "" and ("Situations: " .. situations .. ".") or nil,
-            type = "toggle",
-            width = 1.5,
-            order = outfit.playerFacingOutfitIndex,
-            disabled = function() return outfit.isDisabled or self:InCombat() end,
-            arg = { secure = { type = "outfit", ["outfit-index"] = outfit.playerFacingOutfitIndex } },
-            get = function() return api.GetActiveOutfitID() == outfit.outfitID end,
-            -- Only reached from the old AceConfig panel, which has no secure buttons.
-            set = function() self:Print("Switch outfits from /sui; the old settings panel cannot.") end,
-        }
-    end
-    if not next(page.args) then
-        page.args.none = { type = "description", order = 0, fontSize = "medium",
-            name = "No outfits yet. Save one at a Transmogrifier and it shows up here." }
-    end
-    return page
 end
 
 -- Features that read Auctionator's prices. Without Auctionator the page is
