@@ -1038,11 +1038,9 @@ end
 -- it is up counts on ("WINDFURY! x2").
 --
 -- Era, TBC, and Mists read the combat log. Forever and Retail close it to
--- addons, so there the proc is the player's cast of a Windfury spell they do
--- not know themselves (the proc, not the totem or the weapon imbue), and no
--- damage is shown.
--- ponytail: that cast is unverified on Forever and Retail; if nothing shows,
--- a /run probe of UNIT_SPELLCAST_SUCCEEDED in a fight would tell.
+-- addons and no damage is shown; there a proc is either cue (see WindfuryCue).
+-- ponytail: neither cue is confirmed on Forever yet; /sui wfprobe logs what
+-- the client sends so a fight log can settle it.
 ---------------------------------------------------------------------------
 
 -- The combat log rule. No WoW API here, so the tests can run it.
@@ -1081,6 +1079,38 @@ function Gimmicks.WindfuryEvent(wf, now, ...)
     -- A Windfury hit is one of the extra attacks, if any are owed.
     wf.owed = hit and math.max(0, wf.owed - 1) or wf.owed + (select(15, ...) or 1)
     return hit, fresh
+end
+
+-- The Forever and Retail rule, also API-free. A cue is one of:
+--   UNIT_SPELLCAST_SUCCEEDED  the player's cast of a Windfury spell they do
+--                             not know (the proc, not the totem or the imbue);
+--                             `value` is its name, `known` IsPlayerSpell.
+--   COMBAT_TEXT_UPDATE        "EXTRA_ATTACKS" (its type is never secret, the
+--                             spell is), while a shaman is in the party.
+-- Cues within SAME_PROC are one proc. Returns whether this one starts a proc.
+-- ponytail: extra attacks from Hand of Justice with a shaman around show too;
+-- the combat text's spell name is secret, so they cannot be told apart.
+function Gimmicks.WindfuryCue(wf, now, event, value, known, shamanNear)
+    local cue
+    if event == "COMBAT_TEXT_UPDATE" then
+        cue = value == "EXTRA_ATTACKS" and shamanNear
+    else
+        cue = type(value) == "string" and value:find("Windfury") and not known
+    end
+    if not cue then return false end
+    local fresh = not wf.last or now - wf.last > SAME_PROC
+    wf.last = now
+    return fresh
+end
+
+-- The player is a shaman or one is in their party (their raid group too).
+-- A class hidden as a secret counts as a shaman.
+local function ShamanNear()
+    for _, unit in ipairs({ "player", "party1", "party2", "party3", "party4" }) do
+        local class = select(2, UnitClass(unit))
+        if IsSecret(class) or class == "SHAMAN" then return true end
+    end
+    return false
 end
 
 local WF_HOLD, WF_FADE, WF_HITS = 2, 0.5, 6 -- seconds up, seconds fading, hits listed
@@ -1213,15 +1243,18 @@ local function BuildWindfury()
     end)
 
     wfEvents = CreateFrame("Frame")
-    wfEvents:SetScript("OnEvent", function(_, event, _, _, spellID)
+    wfEvents:SetScript("OnEvent", function(_, event, arg1, _, spellID)
         if event == "COMBAT_LOG_EVENT_UNFILTERED" then
             if select(4, CombatLogGetCurrentEventInfo()) ~= player then return end
             local hit, fresh = Gimmicks.WindfuryEvent(wfState, GetTime(), CombatLogGetCurrentEventInfo())
             if fresh then WindfuryProc() end
             if hit then WindfuryHit(hit) end
+        elseif event == "COMBAT_TEXT_UPDATE" then -- Forever and Retail
+            if IsSecret(arg1) or arg1 ~= "EXTRA_ATTACKS" then return end
+            if Gimmicks.WindfuryCue(wfState, GetTime(), event, arg1, nil, ShamanNear()) then WindfuryProc() end
         elseif not IsSecret(spellID) then -- UNIT_SPELLCAST_SUCCEEDED, Forever and Retail
             local name = C_Spell.GetSpellName(spellID)
-            if name and name:find("Windfury") and not IsPlayerSpell(spellID) then WindfuryProc() end
+            if Gimmicks.WindfuryCue(wfState, GetTime(), event, name, IsPlayerSpell(spellID)) then WindfuryProc() end
         end
     end)
 end
@@ -1268,19 +1301,23 @@ function ScarletUI:UpdateWindfury()
     WindfuryPlace()
     if self.retail then
         wfEvents:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+        wfEvents:RegisterEvent("COMBAT_TEXT_UPDATE")
     else
         wfEvents:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
     end
 end
 
 ---------------------------------------------------------------------------
--- ponytail: temporary Windfury probe (/sui wfprobe). While on it records the
--- player's events that could mark a proc into ScarletUIDB
--- (global.wfProbe, the last WFP_LINES lines). Remove once Forever's Windfury
--- signal is found.
+-- ponytail: temporary Windfury probe (/sui wfprobe). For WFP_TIME seconds, or
+-- until /sui wfprobe again, it records the events that could mark a proc into
+-- ScarletUIDB (global.wfProbe, the last WFP_LINES lines) and prints the
+-- likely ones to chat. Remove once Forever's Windfury signal is confirmed.
 ---------------------------------------------------------------------------
-local WFP_LINES = 300
-local wfpFrame
+local WFP_LINES, WFP_TIME = 1500, 60
+-- Windfury spell IDs from Era, TBC, and Forever (8512, the totem), to ask
+-- whether their casts and auras are secret.
+local WFP_SPELLS = { 8512, 8515, 8516, 10608, 10610, 10613, 10614, 25504, 25584, 33757 }
+local wfpFrame, wfpSwing, wfpEnchant
 
 local function WfpText(value)
     if IsSecret(value) then return "SECRET" end
@@ -1293,6 +1330,12 @@ local function WfpLog(...)
     for i = 1, select("#", ...) do parts[#parts + 1] = WfpText((select(i, ...))) end
     if #log >= WFP_LINES then table.remove(log, 1) end
     log[#log + 1] = table.concat(parts, " ")
+    return log[#log]
+end
+
+-- Log and print: the lines worth seeing as they happen.
+local function WfpShow(...)
+    ScarletUI:Print("wfprobe " .. WfpLog(...))
 end
 
 local function WfpSpellName(spellID)
@@ -1303,14 +1346,49 @@ local function WfpSpellName(spellID)
     return WfpText(name) .. " known=" .. (okKnown and WfpText(known) or "ERR")
 end
 
+local function WfpSecrecy(spellID)
+    if not C_Secrets then return "noC_Secrets" end
+    local okCast, cast = pcall(C_Secrets.GetSpellCastSecrecy, spellID)
+    local okAura, aura = pcall(C_Secrets.GetSpellAuraSecrecy, spellID)
+    return "castSecrecy=" .. (okCast and WfpText(cast) or "ERR") .. " auraSecrecy=" .. (okAura and WfpText(aura) or "ERR")
+end
+
+-- The main hand's temporary enchant (Windfury Totem's in Era), when it changes.
+local function WfpEnchant()
+    local ok, has, ms, charges, id = pcall(GetWeaponEnchantInfo)
+    local text = ok and (WfpText(has) .. " id=" .. WfpText(id) .. " charges=" .. WfpText(charges)) or "ERR"
+    if text == wfpEnchant then return end
+    wfpEnchant = text
+    WfpLog("ENCHANT mainhand", text, "ms=" .. (ok and WfpText(ms) or "ERR"))
+end
+
 local function WfpEvent(_, event, ...)
+    WfpEnchant()
     if event == "UNIT_SPELLCAST_SUCCEEDED" or event == "UNIT_SPELLCAST_START" then
         local unit, castGUID, spellID = ...
         local name = WfpSpellName(spellID)
-        -- Other units only when it is a Windfury spell.
-        if IsSecret(unit) or unit == "player" or name:find("Windfury") then
+        if name:find("Windfury") then
+            WfpShow(event, unit, castGUID, spellID, name, WfpSecrecy(spellID))
+        elseif IsSecret(unit) or unit == "player" then -- other units only when it is a Windfury spell
             WfpLog(event, unit, castGUID, spellID, name)
         end
+    elseif event == "COMBAT_TEXT_UPDATE" then
+        local kind = ...
+        local ok, data, arg3, arg4 = pcall(function() return C_CombatText.GetCurrentEventInfo() end)
+        local log = WfpLog
+        if not IsSecret(kind) and kind == "EXTRA_ATTACKS" then log = WfpShow end
+        log(event, kind, ok, data, arg3, arg4)
+    elseif event == "PLAYER_SWING" then
+        -- A main-hand swing well before the weapon is due is an extra attack.
+        local duration, kind = ...
+        local now, gap = GetTime(), nil
+        if not IsSecret(kind) and kind == 0 then
+            gap = wfpSwing and now - wfpSwing
+            wfpSwing = now
+        end
+        local log, text = WfpLog, gap and string.format("gap=%.3f", gap) or ""
+        if gap and not IsSecret(duration) and gap < duration * 0.6 then log, text = WfpShow, text .. " EARLY" end
+        log(event, duration, kind, text)
     elseif event == "UNIT_AURA" then
         local unit, info = ...
         local parts = {}
@@ -1327,24 +1405,31 @@ local function WfpEvent(_, event, ...)
             WfpLog(event, unpack(info, 1, 21))
         end)
         if not ok then WfpLog(event, "ERR", err) end
-    else -- PLAYER_SWING, UNIT_COMBAT
+    else -- UNIT_COMBAT, UNIT_INVENTORY_CHANGED
         WfpLog(event, ...)
     end
 end
 
+local function WfpStop()
+    wfpFrame:UnregisterAllEvents()
+    wfpFrame.on = false
+    WfpLog("STOP")
+    ScarletUI:Print("Windfury probe off, " .. #ScarletUI.db.global.wfProbe .. " lines. /reload to save them.")
+end
+
 local function WindfuryProbe()
-    local db = ScarletUI.db.global
-    if wfpFrame and wfpFrame.on then
-        wfpFrame:UnregisterAllEvents()
-        wfpFrame.on = false
-        WfpLog("STOP")
-        ScarletUI:Print("Windfury probe off, " .. #db.wfProbe .. " lines. /reload to save them.")
-        return
-    end
+    if wfpFrame and wfpFrame.on then return WfpStop() end
     wfpFrame = wfpFrame or CreateFrame("Frame")
     wfpFrame:SetScript("OnEvent", WfpEvent)
-    db.wfProbe = {}
+    ScarletUI.db.global.wfProbe = {}
+    wfpSwing, wfpEnchant = nil, nil
     WfpLog("START", ScarletUI:GetWoWVersion(), (select(4, GetBuildInfo())), ScarletUI.retail)
+    WfpLog("FCT", "enableFloatingCombatText=" .. WfpText((C_CVar and C_CVar.GetCVar or GetCVar)("enableFloatingCombatText")),
+        "activeUnit=" .. WfpText(C_CombatText and C_CombatText.GetActiveUnit and C_CombatText.GetActiveUnit()))
+    for _, unit in ipairs({ "player", "party1", "party2", "party3", "party4" }) do
+        if UnitExists(unit) then WfpLog("UNIT", unit, select(2, UnitClass(unit))) end
+    end
+    for _, spellID in ipairs(WFP_SPELLS) do WfpLog("SPELL", spellID, WfpSpellName(spellID), WfpSecrecy(spellID)) end
     local function Try(register, ...)
         local ok, err = pcall(register, wfpFrame, ...)
         WfpLog("register", ..., ok, err)
@@ -1352,10 +1437,17 @@ local function WindfuryProbe()
     Try(wfpFrame.RegisterEvent, "UNIT_SPELLCAST_SUCCEEDED")
     Try(wfpFrame.RegisterUnitEvent, "UNIT_SPELLCAST_START", "player")
     Try(wfpFrame.RegisterEvent, "PLAYER_SWING")
+    Try(wfpFrame.RegisterEvent, "COMBAT_TEXT_UPDATE")
     Try(wfpFrame.RegisterUnitEvent, "UNIT_AURA", "player")
+    Try(wfpFrame.RegisterUnitEvent, "UNIT_INVENTORY_CHANGED", "player")
     Try(wfpFrame.RegisterUnitEvent, "UNIT_COMBAT", "target")
     Try(wfpFrame.RegisterEvent, "COMBAT_LOG_EVENT_UNFILTERED")
     wfpFrame.on = true
-    ScarletUI:Print("Windfury probe on. Fight until Windfury procs, then /sui wfprobe again and /reload.")
+    local run = {}
+    wfpFrame.run = run
+    C_Timer.After(WFP_TIME, function()
+        if wfpFrame.on and wfpFrame.run == run then WfpStop() end
+    end)
+    ScarletUI:Print("Windfury probe on for " .. WFP_TIME .. " seconds: fight beside a Windfury Totem, then /reload.")
 end
 ScarletUI.WindfuryProbe = WindfuryProbe

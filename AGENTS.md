@@ -558,6 +558,12 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   `healthBar`. Forever can return threat values as secrets
   (`C_Secrets.ShouldUnitThreatValuesBeSecret`). A secret value from another group
   member is left out of the lead, and a secret value for the player hides the number.
+  `SetupUnitMenu` adds a divider, a "Scarlet UI" title, and Add Tank / Remove Tank
+  to Blizzard's `MENU_UNIT_PLAYER`, `PARTY`, `RAID_PLAYER`, `RAID`, `FOCUS`, and `FRIEND`
+  menus through `Menu.ModifyMenu` (friendly players other than yourself), switched by
+  `dropdownMenuButton`. Clients without `Menu.ModifyMenu` get no entry; never fall back
+  to `UIDropDownMenu`/`UnitPopup_ShowMenu` hooks, which tainted. It edits Tank Names with
+  the realmless `UnitName`, the name Tank Names matches. Tested in `tests/unit-menu.lua`.
 - `embeds.xml`: bundled library loading; `.pkgmeta`: CurseForge packaging and
   external Ace3, LibStub, serialization, and LibEditModeOverride dependencies.
 
