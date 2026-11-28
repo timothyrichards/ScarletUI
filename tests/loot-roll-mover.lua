@@ -33,6 +33,7 @@ ScarletUI:ToggleLootRollMover()
 assert(#printed == 1 and not ScarletUILootRollMover and not hooks.GroupLootContainer_Update)
 
 local roll1, roll3 = Frame(), Frame()
+roll1.rollID, roll3.rollID = 1, 3
 GroupLootContainer = Frame()
 GroupLootContainer.reservedSize, GroupLootContainer.maxIndex = 100, 3
 GroupLootContainer.rollFrames = { roll1, nil, roll3 }
@@ -70,13 +71,30 @@ mover.scripts.OnDragStop(mover)
 local pos = ScarletUI.db.global.lootRollPosition
 assert(pos[1] == "BOTTOMLEFT" and pos[2] == "BOTTOMLEFT" and pos[3] == 500 and pos[4] == 600)
 assert(On(roll1, mover, 50) and On(roll3, mover, 150))
--- A later roll, after Blizzard re-anchors everything, still lands on the mover.
+-- A later roll takes Blizzard's empty slot 2 but goes on top; the others stay put.
 local roll2 = Frame()
-GroupLootContainer.rollFrames[2] = roll2
+roll2.rollID = 2
+local rolls = GroupLootContainer.rollFrames
+rolls[2] = roll2
 GroupLootContainer_Update(GroupLootContainer)
-assert(On(roll1, mover, 50) and On(roll2, mover, 150) and On(roll3, mover, 250))
+assert(On(roll1, mover, 50) and On(roll3, mover, 150) and On(roll2, mover, 250))
 -- The middle roll closes (Blizzard empties its slot and updates): the third moves up.
-GroupLootContainer.rollFrames[2] = nil
+rolls[3] = nil
+GroupLootContainer_Update(GroupLootContainer)
+assert(On(roll1, mover, 50) and On(roll2, mover, 150))
+-- A roll closes and Blizzard reuses its frame for a waiting roll in the same update:
+-- that is a new roll, so it goes on top.
+roll1.rollID = 4
+GroupLootContainer_Update(GroupLootContainer)
+assert(On(roll2, mover, 50) and On(roll1, mover, 150))
+-- ReplaceFrame swaps a bonus roll for its won frame in the same slot: it keeps the spot.
+local won = Frame()
+won.rollID = false
+rolls[2] = won
+GroupLootContainer_Update(GroupLootContainer)
+assert(On(won, mover, 50) and On(roll1, mover, 150))
+-- A frame that left the stack starts over when it comes back.
+rolls[2], rolls[3] = nil, roll3
 GroupLootContainer_Update(GroupLootContainer)
 assert(On(roll1, mover, 50) and On(roll3, mover, 150))
 
@@ -97,9 +115,9 @@ ScarletUI:ResetLootRollPosition()
 assert(ScarletUI.db.global.lootRollPosition == nil)
 assert(On(roll1, GroupLootContainer, 50) and On(roll3, GroupLootContainer, 150))
 assert(mover.points[1][2] == GroupLootContainer, "the placeholder starts where Blizzard puts the rolls")
-GroupLootContainer.rollFrames[2] = roll2
+rolls[2] = roll2
 GroupLootContainer_Update(GroupLootContainer)
-assert(On(roll2, GroupLootContainer, 150) and On(roll3, GroupLootContainer, 250))
+assert(On(roll3, GroupLootContainer, 150) and On(roll2, GroupLootContainer, 250))
 
 -- A saved spot is restored at login.
 ScarletUI.db.global.lootRollPosition = { "TOP", "TOP", 10, -200 }

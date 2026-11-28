@@ -261,23 +261,39 @@ end
 -- (GroupLootFrame1-4, bonus roll frames) upward from GroupLootContainer's bottom, one
 -- reservedSize per slot. A closed roll empties its slot (rollFrames[i] = nil) and the
 -- next roll refills the lowest empty one, so Blizzard leaves a gap where a roll closed.
--- A post-hook (RemoveFrame runs Update too) re-anchors them by count instead of slot,
--- in slot order, to our frame or the container, so the stack never has holes. Nothing
--- is written to Blizzard's frames and none of them is protected, so this runs in combat
--- too; the container keeps its managed spot.
+-- A post-hook (RemoveFrame runs Update too) re-anchors them, to our frame or the
+-- container, in the order they appeared, so the stack has no holes and a new roll
+-- always goes on top. Nothing is written to Blizzard's frames and none of them is
+-- protected, so this runs in combat too; the container keeps its managed spot.
 local lootMover, lootUnlocked = nil, false
+local lootSeq, lootRollID, lootSlots, lootCount = {}, {}, {}, 0
 
 local function AnchorLootRolls(anchor)
     local container = GroupLootContainer
     if InputUtil and InputUtil.IsGamepadUIEnabled and InputUtil.IsGamepadUIEnabled() then return end
-    local n = 0
+    local frames, slots, seq = {}, {}, {}
     for i = 1, container.maxIndex or 0 do
         local frame = container.rollFrames[i]
         if frame then
-            n = n + 1
-            frame:ClearAllPoints()
-            frame:SetPoint("CENTER", anchor, "BOTTOM", 0, container.reservedSize * (n - 0.5))
+            local n = lootSeq[frame]
+            if not n or lootRollID[frame] ~= frame.rollID then -- new, or a pooled frame on a new roll
+                local prev = lootSlots[i]
+                if prev and prev ~= frame and not frame.rollID and lootSeq[prev] then
+                    n = lootSeq[prev] -- ReplaceFrame: a bonus roll's won frame keeps its spot
+                else
+                    lootCount = lootCount + 1
+                    n = lootCount
+                end
+            end
+            seq[frame], lootRollID[frame], slots[i] = n, frame.rollID, frame
+            frames[#frames + 1] = frame
         end
+    end
+    lootSeq, lootSlots = seq, slots -- frames that left the stack start over when they return
+    table.sort(frames, function(a, b) return seq[a] < seq[b] end)
+    for n, frame in ipairs(frames) do
+        frame:ClearAllPoints()
+        frame:SetPoint("CENTER", anchor, "BOTTOM", 0, container.reservedSize * (n - 0.5))
     end
 end
 
