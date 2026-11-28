@@ -222,18 +222,22 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   `tests/hunter-dead-zone.lua`.
   It also moves the group loot roll frames (`db.global.lootRollPosition`, `{ "BOTTOM",
   "BOTTOM", x, y }` on `UIParent`, whole pixels, the mover's bottom center from the
-  screen's; nil keeps Blizzard's spot; a v1.8.0 spot with another anchor still loads and
+  screen's; nil means the default x 0, y 825, clamped on short screens; a v1.8.0 spot with another anchor still loads and
   `GetLootRollOffset` reads it from the screen until the next move saves it). Every client's
   `GroupLootContainer_Update` stacks `GroupLootContainer.rollFrames` (GroupLootFrame1-4 and
   bonus roll frames) upward from the container's bottom, `reservedSize` apart; a
-  `hooksecurefunc` post-hook re-anchors them the same way to `ScarletUILootRollMover`, so
+  `hooksecurefunc` post-hook always re-anchors them the same way to `ScarletUILootRollMover`, so
   later rolls keep stacking. The container stays in Blizzard's managed bottom layout (alerts
   still stack above it); nothing is written to Blizzard's frames, and none is protected, so
   it works in combat. Skipped while Gamepad UI is on. `/sui loot` and the Move button
-  (Interface group) show a draggable placeholder; right-click or toggle again locks it,
-  Reset clears the spot. Loot Roll X/Y sliders (`GetLootRollRange` keeps it on screen),
-  the placeholder's x/y readout, and arrow-key nudges (1 px, Shift 10) all go through
-  `SetLootRollOffset`, which rounds, clamps and calls `NotifyChange`. Keys are taken only
+  (Interface group) show a draggable placeholder and open a small AceConfigDialog window,
+  `ScarletUI_LootRollMover` (`GetLootRollOptions`: Loot Roll X/Y sliders, Reset), like the
+  old `ScarletUI_Movers` window; right-click, toggling again, or closing the window locks
+  it (the placeholder's `OnUpdate` locks once `OpenFrames` loses the window). Reset clears
+  the spot. The sliders (`GetLootRollRange` keeps it on screen), the placeholder's x/y
+  readout, and arrow-key nudges (1 px, Shift 10) all go through `SetLootRollOffset`, which
+  rounds, clamps and calls `NotifyChange` on the popup (not for its own sliders, which
+  redraw on mouse-up). Keys are taken only
   while the cursor is over the unlocked placeholder and never in combat
   (`SetPropagateKeyboardInput` is protected there); other keys propagate. Tested in
   `tests/loot-roll-mover.lua`.
