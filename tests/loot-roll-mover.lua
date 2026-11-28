@@ -205,5 +205,9 @@ assert(ScarletUI:GetLootRollOffset() == 10 and select(2, ScarletUI:GetLootRollOf
 mover.scripts.OnKeyDown(mover, "UP")
 pos = ScarletUI.db.global.lootRollPosition
 assert(pos[1] == "BOTTOM" and pos[3] == 10 and pos[4] == 781)
+-- A v1.8.0 drag that picked BOTTOM saved the client's raw, off-pixel offsets; the sliders
+-- still read whole pixels on screen.
+ScarletUI.db.global.lootRollPosition = { "BOTTOM", "BOTTOM", -332.46, 5000.2 }
+assert(ScarletUI:GetLootRollOffset() == -332 and select(2, ScarletUI:GetLootRollOffset()) == 980)
 assert(#printed == 1)
 print("loot-roll-mover ok")

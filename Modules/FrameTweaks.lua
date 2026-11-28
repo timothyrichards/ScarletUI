@@ -342,9 +342,16 @@ end
 
 -- The saved offset, or where the mover sits on screen: mid-drag (fromScreen), before
 -- anything is saved, or for a v1.8.0 spot saved with whatever anchor the drag picked.
+-- Whole pixels, on screen. A v1.8.0 drag that happened to pick BOTTOM saved raw
+-- client offsets (-332.46), so saved values go through this too.
+local function ClampLootOffset(x, y)
+    local maxX, maxY = ScarletUI:GetLootRollRange()
+    return math.max(-maxX, math.min(maxX, Round(x))), math.max(0, math.min(maxY, Round(y)))
+end
+
 function ScarletUI:GetLootRollOffset(fromScreen)
     local pos = self.db.global.lootRollPosition
-    if not fromScreen and pos and pos[1] == "BOTTOM" and pos[2] == "BOTTOM" then return pos[3], pos[4] end
+    if not fromScreen and pos and pos[1] == "BOTTOM" and pos[2] == "BOTTOM" then return ClampLootOffset(pos[3], pos[4]) end
     local x, bottom
     if lootMover then x, bottom = lootMover:GetCenter(), lootMover:GetBottom() end
     if not (x and bottom) then return 0, 300 end -- not laid out yet: the fallback spot
@@ -352,8 +359,7 @@ function ScarletUI:GetLootRollOffset(fromScreen)
 end
 
 function ScarletUI:SetLootRollOffset(x, y)
-    local maxX, maxY = self:GetLootRollRange()
-    x, y = math.max(-maxX, math.min(maxX, Round(x))), math.max(0, math.min(maxY, Round(y)))
+    x, y = ClampLootOffset(x, y)
     self.db.global.lootRollPosition = { "BOTTOM", "BOTTOM", x, y }
     if lootMover then PlaceLootMover() end
     LibStub("AceConfigRegistry-3.0"):NotifyChange("ScarletUI")
