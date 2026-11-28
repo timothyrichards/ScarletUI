@@ -259,19 +259,24 @@ end
 
 -- Loot roll frames. Every client's GroupLootContainer_Update stacks the rolls
 -- (GroupLootFrame1-4, bonus roll frames) upward from GroupLootContainer's bottom, one
--- reservedSize apart. A post-hook re-anchors them to our own frame the same way, so
--- later rolls still stack. Nothing is written to Blizzard's frames and none of them is
--- protected, so this runs in combat too; the container keeps its managed spot.
+-- reservedSize per slot. A closed roll empties its slot (rollFrames[i] = nil) and the
+-- next roll refills the lowest empty one, so Blizzard leaves a gap where a roll closed.
+-- A post-hook (RemoveFrame runs Update too) re-anchors them by count instead of slot,
+-- in slot order, to our frame or the container, so the stack never has holes. Nothing
+-- is written to Blizzard's frames and none of them is protected, so this runs in combat
+-- too; the container keeps its managed spot.
 local lootMover, lootUnlocked = nil, false
 
 local function AnchorLootRolls(anchor)
     local container = GroupLootContainer
     if InputUtil and InputUtil.IsGamepadUIEnabled and InputUtil.IsGamepadUIEnabled() then return end
+    local n = 0
     for i = 1, container.maxIndex or 0 do
         local frame = container.rollFrames[i]
         if frame then
+            n = n + 1
             frame:ClearAllPoints()
-            frame:SetPoint("CENTER", anchor, "BOTTOM", 0, container.reservedSize * (i - 0.5))
+            frame:SetPoint("CENTER", anchor, "BOTTOM", 0, container.reservedSize * (n - 0.5))
         end
     end
 end
@@ -344,7 +349,7 @@ function ScarletUI:SetupLootRollMover()
 
     PlaceLootMover()
     hooksecurefunc("GroupLootContainer_Update", function()
-        if ScarletUI.db.global.lootRollPosition then AnchorLootRolls(mover) end
+        AnchorLootRolls(ScarletUI.db.global.lootRollPosition and mover or GroupLootContainer)
     end)
 end
 
