@@ -265,7 +265,7 @@ end
 -- order they appeared, so the stack has no holes and a new roll
 -- always goes on top. Nothing is written to Blizzard's frames and none of them is
 -- protected, so this runs in combat too; the container keeps its managed spot.
-local lootMover, lootUnlocked = nil, false
+local lootMover, lootUnlocked, settingsWasOpen = nil, false, false
 local LOOT_DIALOG = "ScarletUI_LootRollMover"
 local LOOT_DEFAULT = { "BOTTOM", "BOTTOM", 0, 825 } -- nothing saved: fresh installs and Reset
 local lootSeq, lootRollID, lootSlots, lootCount = {}, {}, {}, 0
@@ -322,14 +322,34 @@ function ScarletUI:ToggleLootRollMover(on)
     lootMover.box:SetShown(on)
     -- The X/Y popup comes and goes with the placeholder; the placeholder's OnUpdate
     -- locks it when the popup is closed (its X button, Escape).
+    -- The settings window steps aside while it's unlocked, and comes back after if it was open.
     local dialog = LibStub("AceConfigDialog-3.0")
     if on then
+        settingsWasOpen = ScarletUISettings and ScarletUISettings:IsShown() or false
+        if settingsWasOpen then self:ToggleSettingsFrame(false) end
         PlaceLootMover()
         dialog:Open(LOOT_DIALOG)
     else
         lootMover:EnableKeyboard(false)
         dialog:Close(LOOT_DIALOG)
+        if settingsWasOpen and not InCombatLockdown() then self:ToggleSettingsFrame(true) end
+        settingsWasOpen = false
     end
+end
+
+-- The popup sits above or below the placeholder, whichever side has more room, and
+-- stays on screen. AceConfigDialog re-centers it on every refresh, so this runs each frame.
+local function AnchorLootPopup(popup)
+    local f = popup.frame
+    local top, bottom = lootMover:GetTop(), lootMover:GetBottom()
+    if not (f and top and bottom) then return end
+    f:ClearAllPoints()
+    if UIParent:GetHeight() - top > bottom then
+        f:SetPoint("BOTTOM", lootMover, "TOP", 0, 4)
+    else
+        f:SetPoint("TOP", lootMover, "BOTTOM", 0, -4)
+    end
+    f:SetClampedToScreen(true)
 end
 
 function ScarletUI:ResetLootRollPosition()
@@ -478,10 +498,12 @@ function ScarletUI:SetupLootRollMover()
     local coords = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     coords:SetPoint("TOP", 0, -6)
     box:SetScript("OnUpdate", function()
-        if not LibStub("AceConfigDialog-3.0").OpenFrames[LOOT_DIALOG] then
+        local popup = LibStub("AceConfigDialog-3.0").OpenFrames[LOOT_DIALOG]
+        if not popup then
             ScarletUI:ToggleLootRollMover(false) -- the popup was closed
             return
         end
+        AnchorLootPopup(popup)
         coords:SetFormattedText("x %d, y %d", ScarletUI:GetLootRollOffset(true))
     end)
 
