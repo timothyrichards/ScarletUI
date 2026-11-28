@@ -402,7 +402,9 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
     with a plain child frame: the Well Fed icon counting down the 10 seconds to
     the buff. The use spell's aura is hidden, so a meal cut short is read from
     the ordinary Food or Drink aura, looked up by name, having been seen and
-    gone.
+    gone. On a client with secret values (Forever) that lookup is not trusted
+    in combat, where it reads as nil or secret, so there the countdown runs to
+    Well Fed on a plain frame on `UIParent` while the secure icon is hidden.
   - Weapon enhancements (`db.global.weaponReminderModule`,
     `ScarletUIWeaponReminder`), Era, TBC, and Forever. Shown for the main hand,
     then the off hand, when it holds a weapon `GetWeaponEnchantInfo` reports no

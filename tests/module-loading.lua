@@ -1251,7 +1251,7 @@ local function FoodWidget(kind, name, parent, template)
     foodWidgets[#foodWidgets + 1] = widget
     return setmetatable(widget, { __index = function() return noop end })
 end
-local savedCreateFrame, savedUnitLevel = CreateFrame, UnitLevel
+local savedCreateFrame, savedUnitLevel, savedAffecting = CreateFrame, UnitLevel, UnitAffectingCombat
 CreateFrame = FoodWidget
 local SECRET_AURA = {}
 -- Spiced Wolf Meat needs level 1, Bristle Whisker Catfish 15, Mithril Head Trout 25.
@@ -1274,6 +1274,7 @@ C_Spell = { GetSpellName = function(id) return ({ [433] = "Food", [430] = "Drink
     GetSpellTexture = function(id) return "buff" .. id end }
 GetTime = function() return clock end
 UnitLevel = function() return foodLevel end
+UnitAffectingCombat = function() return false end
 IsPlayerAtEffectiveMaxLevel = function() return atMax end
 C_Container = { GetContainerNumSlots = function() return 4 end,
     GetContainerItemID = function(bag, slot) return bag == 0 and foodBags[slot] or nil end }
@@ -1385,28 +1386,42 @@ end
 local savedUIParent = UIParent
 UIParent = {}
 assert(foodTimer.parent == foodIcon)
+-- Entering combat: the event comes first, then the lockdown.
+local savedLockdown, fighting = InCombatLockdown, false
+InCombatLockdown = function() return fighting end
+UnitAffectingCombat = function() return fighting end
+local function Fight() Food("PLAYER_REGEN_DISABLED"); fighting = true end
+local function Peace() fighting = false; Food("PLAYER_REGEN_ENABLED") end
+issecretvalue = function(v) return v == SECRET_AURA end -- Forever
 -- Combat mid-meal hides the secure icon but the countdown keeps showing.
-Eat(); Food("PLAYER_REGEN_DISABLED")
+Eat(); eatingAura = {}; Food("UNIT_AURA"); Fight()
 assert(not foodIcon.shown and Counting() and foodTimer.parent == UIParent)
-clock = clock + 4; foodTimer.scripts.OnUpdate(); assert(foodTimer.text.text == 6)
--- A secret Food aura in combat changes nothing; standing up still ends it.
-eatingAura = {}; Food("UNIT_AURA"); assert(Counting())
-eatingAura = SECRET_AURA
-Food("UNIT_AURA"); assert(Counting())
-eatingAura = nil; Food("UNIT_AURA"); assert(not Counting() and foodTimer.parent == foodIcon)
-Food("PLAYER_REGEN_ENABLED"); assert(foodIcon.shown and not Counting())
--- Or it runs until Well Fed, through combat.
-Eat(); Food("PLAYER_REGEN_DISABLED")
-clock = clock + 10; foodTimer.scripts.OnUpdate(); assert(not Counting() and not foodIcon.shown)
-Food("PLAYER_REGEN_ENABLED")
--- A meal still going when combat ends is back on the icon.
-Eat(); Food("PLAYER_REGEN_DISABLED"); Food("PLAYER_REGEN_ENABLED")
+clock = clock + 4; foodTimer.scripts.OnUpdate(); assert(Counting() and foodTimer.text.text == 6)
+-- Forever keeps the player's auras from addons in combat: the Food aura reads
+-- as gone or secret there, and the countdown keeps going.
+eatingAura = nil; Food("UNIT_AURA"); assert(Counting())
+eatingAura = SECRET_AURA; Food("UNIT_AURA"); assert(Counting())
+clock = clock + 5; foodTimer.scripts.OnUpdate(); assert(Counting() and foodTimer.text.text == 1)
+-- It runs until Well Fed, through combat.
+clock = clock + 1; foodTimer.scripts.OnUpdate(); assert(not Counting() and not foodIcon.shown)
+Peace(); assert(foodIcon.shown and not Counting())
+-- A meal cut short in combat ends when combat does, where the Food aura is read again.
+Eat(); eatingAura = {}; Food("UNIT_AURA"); Fight(); eatingAura = nil; Food("UNIT_AURA"); assert(Counting())
+Peace(); assert(foodIcon.shown and not Counting() and foodTimer.parent == foodIcon)
+-- A meal still going when combat ends is back on the icon, where standing up ends it again.
+Eat(); eatingAura = {}; Food("UNIT_AURA"); Fight(); Peace()
 assert(foodIcon.shown and Counting() and foodTimer.parent == foodIcon)
-clock = clock + 10; foodTimer.scripts.OnUpdate(); assert(not Counting())
+eatingAura = nil; Food("UNIT_AURA"); assert(not Counting() and foodIcon.shown)
 -- The plain reminder still hides in combat, and nothing starts there.
-Food("PLAYER_REGEN_DISABLED"); assert(not foodIcon.shown and not Counting())
+Fight(); assert(not foodIcon.shown and not Counting())
 Eat(); assert(not Counting())
-Food("PLAYER_REGEN_ENABLED"); assert(foodIcon.shown and not Counting())
+Peace(); assert(foodIcon.shown and not Counting())
+-- A client without secret values reads the Food aura in combat: standing up ends it there.
+issecretvalue = nil
+Eat(); eatingAura = {}; Food("UNIT_AURA"); Fight(); assert(Counting())
+eatingAura = nil; Food("UNIT_AURA"); assert(not Counting())
+Peace(); assert(foodIcon.shown and not Counting())
+InCombatLockdown = savedLockdown
 UIParent = savedUIParent
 -- A higher level unlocks the better food; food that is too high or absent hides the icon.
 foodLevel = 30; Food("PLAYER_LEVEL_UP"); assert(foodIcon.shown and foodIcon.itemID == 8364 and Eats() == "/use item:8364")
@@ -1620,6 +1635,7 @@ ScarletUI.db.global.remindersPage = nil
 C_Timer, GetWeaponEnchantInfo, GetInventoryItemID, UnitClass = savedTimer, nil, nil, nil
 CreateFrame, IsControlKeyDown = savedCreateFrame, nil
 UnitLevel, C_Container, C_Item, C_UnitAuras, IsPlayerAtEffectiveMaxLevel = savedUnitLevel, nil, nil, nil, nil
+UnitAffectingCombat = savedAffecting
 C_Spell, GetTime = savedSpell, savedGetTime
 end
 
