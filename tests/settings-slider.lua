@@ -97,6 +97,7 @@ ScarletUI = { db = { global = { highlightCheapestItem = true, cheapestItemCount 
 ScarletUI.InCombat = function() return false end
 ScarletUI.IsBagSortSupported = function() return true end
 ScarletUI.GetBagSort = function() return false end
+SetItemButtonDesaturated = noop
 dofile("Modules/CheapestItem.lua")
 dofile("Modules/Options.lua")
 ScarletUI.Options = function(self) return { args = { bagModuleSettings = self:GetBagSettingsPage(self.db.global, {}, 4) } } end

@@ -440,7 +440,9 @@ GameTooltip = { HookScript = noop }
 dofile("Modules/CheapestItem.lua")
 local highlights = ScarletUI:Options().args.bagModuleSettings.args.highlightSettings.args
 assert(highlights.excluded.hidden(), "Empty exclusion list shown")
+hooksecurefunc = noop -- the first refresh hooks Blizzard's SetItemButtonDesaturated
 highlights.excludeItem.set(nil, "|cffffffff|Hitem:2589::::::::60:::::|h[Linen Cloth]|h|r")
+hooksecurefunc = nil
 highlights = ScarletUI:Options().args.bagModuleSettings.args.highlightSettings.args
 local row = highlights.excluded.args.item2589
 assert(not highlights.excluded.hidden() and row.name:find("Linen Cloth", 1, true) and row.arg.button, "Excluded item not listed")

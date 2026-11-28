@@ -372,13 +372,7 @@ local function UpdateBagSlots(bag)
             end
 
             -- Gray out junk items and show coin icon
-            if itemQuality and itemQuality == 0 then
-                SetItemButtonDesaturated(button, true)
-                button.junkCoin:Show()
-            else
-                SetItemButtonDesaturated(button, false)
-                button.junkCoin:Hide()
-            end
+            ScarletUI.SetJunkStyle(button, itemQuality == 0)
 
             -- Update the cooldown
             local start, duration = GetContainerItemCooldown(bag, slot)
@@ -391,12 +385,11 @@ local function UpdateBagSlots(bag)
         else
             SetItemButtonTexture(button, nil)
             SetItemButtonCount(button, 0)
-            SetItemButtonDesaturated(button, false)
+            ScarletUI.SetJunkStyle(button, false)
             if SetItemButtonQuality then
                 SetItemButtonQuality(button, nil)
             end
             button.Cooldown:Hide()
-            button.junkCoin:Hide()
         end
     end
 end
@@ -782,13 +775,7 @@ local function UpdateBank()
                     SetItemButtonQuality(button, itemQuality, containerInfo.hyperlink)
                 end
 
-                if itemQuality and itemQuality == 0 then
-                    SetItemButtonDesaturated(button, true)
-                    button.junkCoin:Show()
-                else
-                    SetItemButtonDesaturated(button, false)
-                    button.junkCoin:Hide()
-                end
+                ScarletUI.SetJunkStyle(button, itemQuality == 0)
 
                 local start, duration = GetContainerItemCooldown(BANK_CONTAINER, slot)
                 if start > 0 and duration > 0 then
@@ -800,12 +787,11 @@ local function UpdateBank()
             else
                 SetItemButtonTexture(button, nil)
                 SetItemButtonCount(button, 0)
-                SetItemButtonDesaturated(button, false)
+                ScarletUI.SetJunkStyle(button, false)
                 if SetItemButtonQuality then
                     SetItemButtonQuality(button, nil)
                 end
                 button.Cooldown:Hide()
-                button.junkCoin:Hide()
             end
         end
     end
@@ -826,13 +812,7 @@ local function UpdateBank()
                         SetItemButtonQuality(button, itemQuality, containerInfo.hyperlink)
                     end
 
-                    if itemQuality and itemQuality == 0 then
-                        SetItemButtonDesaturated(button, true)
-                        button.junkCoin:Show()
-                    else
-                        SetItemButtonDesaturated(button, false)
-                        button.junkCoin:Hide()
-                    end
+                    ScarletUI.SetJunkStyle(button, itemQuality == 0)
 
                     local start, duration = GetContainerItemCooldown(bag, slot)
                     if start > 0 and duration > 0 then
@@ -844,12 +824,11 @@ local function UpdateBank()
                 else
                     SetItemButtonTexture(button, nil)
                     SetItemButtonCount(button, 0)
-                    SetItemButtonDesaturated(button, false)
+                    ScarletUI.SetJunkStyle(button, false)
                     if SetItemButtonQuality then
                         SetItemButtonQuality(button, nil)
                     end
                     button.Cooldown:Hide()
-                    button.junkCoin:Hide()
                 end
             end
         end
@@ -1472,12 +1451,11 @@ function ScarletUI:SetupBags()
             -- Clear item visuals
             SetItemButtonTexture(button, nil)
             SetItemButtonCount(button, 0)
-            SetItemButtonDesaturated(button, false)
+            ScarletUI.SetJunkStyle(button, false)
             if SetItemButtonQuality then
                 SetItemButtonQuality(button, nil)
             end
             button.Cooldown:Hide()
-            button.junkCoin:Hide()
         else
             -- Create new button
             button = CreateFrame("ItemButton", "ScarletUI_Bag" .. bag .. "Slot" .. slot, parentWrapper, "ContainerFrameItemButtonTemplate")
@@ -1491,12 +1469,6 @@ function ScarletUI:SetupBags()
                 button.Cooldown:SetAllPoints()
                 button.Cooldown:Hide()
             end
-
-            button.junkCoin = button:CreateTexture(nil, "OVERLAY")
-            button.junkCoin:SetSize(14, 14)
-            button.junkCoin:SetPoint("TOPLEFT", button, "TOPLEFT", 1, -1)
-            button.junkCoin:SetTexture("Interface\\MoneyFrame\\UI-GoldIcon")
-            button.junkCoin:Hide()
         end
 
         button:Show()
@@ -2041,12 +2013,11 @@ function ScarletUI:SetupBank()
             -- Clear item visuals
             SetItemButtonTexture(button, nil)
             SetItemButtonCount(button, 0)
-            SetItemButtonDesaturated(button, false)
+            ScarletUI.SetJunkStyle(button, false)
             if SetItemButtonQuality then
                 SetItemButtonQuality(button, nil)
             end
             button.Cooldown:Hide()
-            button.junkCoin:Hide()
         else
             -- Create new button
             button = CreateFrame("ItemButton", "ScarletUI_Bank" .. bag .. "Slot" .. slot, bankWrappers[bag], "ContainerFrameItemButtonTemplate")
@@ -2060,12 +2031,6 @@ function ScarletUI:SetupBank()
                 button.Cooldown:SetAllPoints()
                 button.Cooldown:Hide()
             end
-
-            button.junkCoin = button:CreateTexture(nil, "OVERLAY")
-            button.junkCoin:SetSize(14, 14)
-            button.junkCoin:SetPoint("TOPLEFT", button, "TOPLEFT", 1, -1)
-            button.junkCoin:SetTexture("Interface\\MoneyFrame\\UI-GoldIcon")
-            button.junkCoin:Hide()
         end
 
         button:Show()
