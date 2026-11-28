@@ -49,22 +49,27 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   and is the first setting on that page; Bags leads with Custom Bag Frames,
   then Share Sorting Across Characters, and Action Bars with Hide Micro Menu
   Background, then Share Across Characters. AceConfig sorts negative `order` values last.
-  The Transmog page (`GetTransmogSettingsPage`, Retail and Forever) has no
-  switch or saved settings: a toggle per outfit from
-  `C_TransmogOutfitInfo.GetOutfitsInfo`, read on every `Options()` call.
-  Switching is protected (`ClearOutfit` is `ADDON_ACTION_FORBIDDEN`), so each
-  option's `arg.secure` holds attributes for Blizzard's `outfit` secure action
-  (`type`, `outfit-index`; the default action toggles), and the settings window
-  covers that toggle's row with a `SecureActionButtonTemplate` overlay. The overlay
-  sets `useOnKeyDown` false: it takes "AnyUp" clicks, and with the default
-  `ActionButtonUseKeyDown` CVar the template would act only on the press. Overlays
-  attach only out of combat and come off in `PLAYER_REGEN_DISABLED`, so the
-  window holds no protected frame in combat; the rows are disabled then. The old
-  AceConfig panel cannot switch. The window refreshes on
-  `TRANSMOG_DISPLAYED_OUTFIT_CHANGED` and `TRANSMOG_OUTFITS_CHANGED`. A red
-  question mark beside an outfit is its real icon (134400, INV_Misc_QuestionMark):
-  Blizzard's new-outfit popup preselects it, and its own outfit list draws the
-  same `icon`. Pick another at the Transmogrifier (right-click, Edit).
+- `Modules/Transmog.lua`: the Transmog side tab on the character panel (Retail
+  and Forever, only with `C_TransmogOutfitInfo`; no setting). It lists the outfits
+  from `GetOutfitsInfo` in a pane laid over the panel's right-hand area
+  (`RightPaneHost` on Forever, `InsetRight` on Retail; the left area when that is
+  hidden). The tab is our own `LargeSideTabButtonTemplate` (the template behind
+  Forever's mode tabs) under the last shown mode tab, kept out of
+  `CharacterFrame.ModeTabs.Tabs` with its own click handler: nothing is written
+  into Blizzard's frames, and their tab switching is only watched
+  (`hooksecurefunc` on `ToggleCharacter`, `SetSelectedModeTabByFrame`, `Collapse`,
+  `Expand`), which closes the pane. Switching is protected (`ClearOutfit` is
+  `ADDON_ACTION_FORBIDDEN`), so each row is covered by a
+  `SecureActionButtonTemplate` overlay running Blizzard's `outfit` secure action
+  (`outfit-index`; the default action toggles, so the worn outfit shows the
+  equipped gear). The overlay sets `useOnKeyDown` false: it takes "AnyUp" clicks,
+  and with the default `ActionButtonUseKeyDown` CVar the template would act only
+  on the press. Overlays attach only out of combat and come off in
+  `PLAYER_REGEN_DISABLED`, so the panel holds no protected frame in combat; the
+  rows are disabled then. A red question mark beside an outfit is its real icon
+  (134400, INV_Misc_QuestionMark): Blizzard's new-outfit popup preselects it.
+  Pick another at the Transmogrifier (right-click, Edit). `tests/transmog-outfits.lua`
+  fails if the addon writes a field into the fake CharacterFrame.
 - `Modules/Helpers.lua`: client detection and shared helpers.
 - `Modules/SettingsFrame.lua`: the settings window (`ScarletUISettings`) that
   `/sui`, the minimap icon, and the Esc menu button open. The Blizzard AddOns
