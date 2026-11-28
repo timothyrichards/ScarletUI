@@ -19,13 +19,17 @@
 
 local ICON = "Interface\\Icons\\UI_Transmog_ShowEquippedGear" -- Blizzard's Appearances side tab
 -- Forever's Equipment Manager pane (PaperDollFrame.xml): GearSetButtonTemplate
--- is 169x44 with its card running to x 194; the list starts 8 below the inner
--- frame's top, with 3 padding and 2 spacing; the MinimalScrollBar (8 wide,
--- 17-wide arrows) starts 9 right of the rows and 12 below their top.
-local ROW_WIDTH, ROW_HEIGHT, ROW_ART, ROW_GAP, ICON_SIZE = 169, 44, 194, 2, 36
+-- rows are 44 high, the icon card 152x49 from x 42; the list starts 8 below
+-- the inner frame's top, with 3 padding and 2 spacing; the MinimalScrollBar
+-- (8 wide, 17-wide arrows) starts 9 right of the rows and 12 below their top.
+local ROW_HEIGHT, ROW_GAP, ICON_SIZE, CARD_X = 44, 2, 36, 42
 local LIST_Y, LIST_TOP, BAR_GAP, BAR_TOP, BAR_WIDTH, ARROW_WIDTH = 8, 3, 9, 12, 8, 17
--- Rows plus scroll bar, centred between the inner frame's sides.
-local CONTENT = ROW_ART + BAR_GAP + BAR_WIDTH / 2 + ARROW_WIDTH / 2
+-- The scroll bar's reach past the rows' right edge, to its arrows' right edge.
+local BAR_REACH = BAR_GAP + BAR_WIDTH / 2 + ARROW_WIDTH / 2
+-- Equal margins from the inner frame's sides to the rows and to the arrows.
+-- Forever's inner frame is 228 wide (233 - 1 - 4), which leaves the rows the
+-- card's full 194 (42 + 152); narrower panes (Retail's inset) narrow the rows.
+local MARGIN = (228 - BAR_REACH - (CARD_X + 152)) / 2
 -- The strip under the list (the Titles pane leaves 30) holds the combat hint.
 local FOOTER = 30
 -- The character frame's trim the pane can reach (its NineSlice pieces).
@@ -102,8 +106,10 @@ end
 local function Card(row, sublevel, atlas, file)
     local card = row:CreateTexture(nil, "BACKGROUND", nil, sublevel)
     if Atlas(card, atlas) then
-        card:SetSize(152, 49)
-        card:SetPoint("TOPLEFT", 42, 0)
+        -- To the row's right end, as Blizzard's stretched rows are 152 past x 42.
+        card:SetHeight(49)
+        card:SetPoint("TOPLEFT", CARD_X, 0)
+        card:SetPoint("TOPRIGHT")
     elseif file then
         card:SetAllPoints()
         card:SetTexture(file)
@@ -116,18 +122,23 @@ end
 local function Row(i)
     if rows[i] then return rows[i] end
     local row = CreateFrame("Button", nil, list)
-    row:SetSize(ROW_WIDTH, ROW_HEIGHT)
+    -- The list's full width, as Blizzard's ScrollBox stretches its rows, so the
+    -- row (and its secure overlay) covers the whole card.
+    row:SetHeight(ROW_HEIGHT)
     row:SetPoint("TOPLEFT", 0, -LIST_TOP - (i - 1) * (ROW_HEIGHT + ROW_GAP))
+    row:SetPoint("RIGHT")
     Card(row, 0, "UI-Character-Info-OutfitCard")
     row.hover = Card(row, 1, "UI-Character-Info-OutfitCard-Hover", "Interface\\FriendsFrame\\UI-FriendsFrame-HighlightBar-Blue")
     row.hover:Hide()
-    -- The worn outfit gets the green tick the equipped set gets.
+    -- The worn outfit gets the green tick the equipped set gets, at the right
+    -- of the card: template RIGHT -23 on Blizzard's 208-wide rows is x 185,
+    -- 9 short of the card's end.
     row.check = row:CreateTexture(nil, "BORDER")
     if not Atlas(row.check, "UI-Character-Info-Icon-Tick") then
         row.check:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
         row.check:SetSize(20, 20)
     end
-    row.check:SetPoint("RIGHT", -23, 0)
+    row.check:SetPoint("RIGHT", -9, 0)
     row.icon = row:CreateTexture(nil, "ARTWORK", nil, -1)
     row.icon:SetSize(ICON_SIZE, ICON_SIZE)
     row.icon:SetPoint("LEFT", 4, 0)
@@ -135,8 +146,10 @@ local function Row(i)
     local border = row:CreateTexture(nil, "ARTWORK")
     if Atlas(border, "UI-Character-Info-OutfitIcon-Frame") then border:SetPoint("CENTER", row.icon) end
     row.label = row:CreateFontString(nil, "ARTWORK", "GameFontNormalLeft")
-    row.label:SetSize(98, 38)
+    -- Up to the tick, so names never run under it.
+    row.label:SetHeight(38)
     row.label:SetPoint("LEFT", 55, 0)
+    row.label:SetPoint("RIGHT", row.check, "LEFT", -4, 0)
     row:SetScript("OnEnter", Enter)
     row:SetScript("OnLeave", Leave)
     rows[i] = row
@@ -241,9 +254,6 @@ function ScarletUI:SetupTransmogTab()
         tab.Icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     end
     tab.SelectedTexture:Hide()
-    -- The only tab below the column Blizzard sizes for six, where raid frames
-    -- can sit over its bottom edge; the pane's strata keeps it whole.
-    tab:SetFrameStrata("HIGH")
     tab:SetCustomOnMouseUpHandler(function(_, button, upInside)
         if button == "LeftButton" and upInside then Select(true) end
     end)
@@ -286,8 +296,8 @@ function ScarletUI:SetupTransmogTab()
     end
 
     local scroll = CreateFrame("ScrollFrame", nil, inset, "ScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", border, "TOP", -CONTENT / 2, -LIST_Y)
-    scroll:SetPoint("BOTTOMRIGHT", border, "BOTTOM", ROW_ART - CONTENT / 2, FOOTER)
+    scroll:SetPoint("TOPLEFT", border, "TOPLEFT", MARGIN, -LIST_Y)
+    scroll:SetPoint("BOTTOMRIGHT", border, "BOTTOMRIGHT", -(MARGIN + BAR_REACH), FOOTER)
     -- Always shown, as the Equipment Manager's is.
     local bar = scroll.ScrollBar
     bar:SetHideIfUnscrollable(false)
@@ -295,8 +305,9 @@ function ScarletUI:SetupTransmogTab()
     bar:SetPoint("TOPLEFT", scroll, "TOPRIGHT", BAR_GAP, -BAR_TOP)
     bar:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", BAR_GAP, 0)
     list = CreateFrame("Frame", nil, scroll)
-    list:SetSize(ROW_ART, 1)
+    list:SetSize(CARD_X + 152, 1)
     scroll:SetScrollChild(list)
+    scroll:SetScript("OnSizeChanged", function(_, width) list:SetWidth(width) end)
 
     local line = inset:CreateTexture(nil, "BORDER")
     line:SetPoint("TOP", border, "BOTTOM", 0, FOOTER)

@@ -82,6 +82,7 @@ Frame.__index = function(_, key)
     if key == "SetSize" then return function(self, w, h) self.width, self.height = w, h end end
     if key == "SetFontObject" then return function(self, font) self.font = font end end
     if key == "SetHeight" then return function(self, h) self.height = h end end
+    if key == "SetWidth" then return function(self, w) self.width = w end end
     if key == "SetAllPoints" then return function(self, target) self.allPoints = target or self.parent end end
     if key == "SetFrameStrata" then return function(self, strata) self.strata = strata end end
     if key == "SetFrameLevel" then return function(self, level) self.level = level end end
@@ -193,6 +194,7 @@ end
 local rows = {}
 for _, f in ipairs(frames) do if f.outfit then rows[#rows + 1] = f end end
 assert(#rows == 2)
+local list = rows[1].parent
 local step = rows[1].points[1][3] - rows[2].points[1][3]
 assert(step >= rows[1].height, "outfit rows overlap")
 for _, row in ipairs(rows) do
@@ -201,43 +203,53 @@ for _, row in ipairs(rows) do
     local labelX = row.label.points[1][2]
     assert(labelX > iconX + row.icon.width and labelX - (iconX + row.icon.width) <= 16, "name not next to its icon")
     assert(row.check.shown == row.worn and row.selected == nil)
+    -- Rows span the list, as Blizzard's ScrollBox stretches them, and the card
+    -- runs to the row's right end, so the secure overlay covers the whole card.
+    assert(row.points[2][1] == "RIGHT" and row.points[2][2] == nil, "row narrower than the list")
+    local card
+    for _, f in ipairs(frames) do if f.parent == row and f.points and f.points[1][2] == 42 then card = f end end
+    assert(card and card.points[2][1] == "TOPRIGHT" and card.points[2][2] == nil, "card past the row's right end")
+    if row.overlay then assert(row.overlay.allPoints == row, "overlay not covering the row") end
+    -- The tick sits at the card's right end (x 185 of Blizzard's 194 card), and
+    -- the name stops left of it.
+    assert(row.check.points[1][1] == "RIGHT" and 42 + 152 + row.check.points[1][2] == 185)
+    local labelRight = row.label.points[2]
+    assert(labelRight[1] == "RIGHT" and labelRight[2] == row.check and labelRight[3] == "LEFT" and labelRight[4] < 0,
+        "name runs under the tick")
 end
 assert(rows[1].worn ~= rows[2].worn and rows[1].label.font == rows[2].label.font)
 
 -- The list and its scroll bar (always shown, as the Equipment Manager's) are
--- centred in the inner frame: equal margins from the rows' left edge and from
--- the bar's arrows (MinimalScrollBar: 8 wide, 17-wide arrows) to its sides.
+-- centred in the inner frame: equal margins from its sides to the rows' left
+-- edge and to the bar's arrows (MinimalScrollBar: 8 wide, 17-wide arrows).
 local scroll
 for _, f in ipairs(frames) do if rawget(f, "ScrollBar") then scroll = f end end
-local list = rows[1].parent
 local border = scroll.points[1][2]
-assert(scroll.points[1][3] == "TOP" and scroll.points[2][2] == border and scroll.points[2][3] == "BOTTOM")
+assert(scroll.points[1][1] == "TOPLEFT" and scroll.points[1][3] == "TOPLEFT")
+assert(scroll.points[2][1] == "BOTTOMRIGHT" and scroll.points[2][2] == border and scroll.points[2][3] == "BOTTOMRIGHT")
 assert(border.points[1][1] == "TOPLEFT" and border.points[2][1] == "BOTTOMRIGHT")
-local left, right = scroll.points[1][4], scroll.points[2][4]
-assert(right - left == list.width, "list not as wide as its rows")
-for _, region in ipairs(frames) do
-    if region.parent == rows[1] and region.points and region.points[1][2] == 42 then
-        assert(42 + region.width == list.width, "outfit card wider than the list")
-    end
-end
-assert(rows[1].width <= list.width)
 local bar = scroll.ScrollBar
 assert(bar.hideIfUnscrollable == false, "scroll bar hidden, unlike the Equipment Manager's")
-assert(bar.points[1][2] == scroll and bar.points[1][3] == "TOPRIGHT")
-local barLeft = right + bar.points[1][4]
-assert(barLeft > right, "scroll bar over the rows")
-local arrowsRight = barLeft + 8 / 2 + 17 / 2
-assert(math.abs(left + arrowsRight) < 0.01, "outfit list not centred: " .. -left .. " left, " .. arrowsRight .. " right")
+assert(bar.points[1][2] == scroll and bar.points[1][3] == "TOPRIGHT" and bar.points[1][4] > 0, "scroll bar over the rows")
+local leftMargin = scroll.points[1][4]
+local rightMargin = -scroll.points[2][4] - (bar.points[1][4] + 8 / 2 + 17 / 2)
+assert(leftMargin > 0 and math.abs(leftMargin - rightMargin) < 0.01,
+    "outfit list not centred: " .. leftMargin .. " left, " .. rightMargin .. " right")
+-- Forever's inner frame (228 wide) leaves the rows the card's full 194; a
+-- narrower pane (Retail's inset) narrows the list and its rows with it.
+assert(math.abs(228 - scroll.points[1][4] + scroll.points[2][4] - (42 + 152)) < 0.01, "rows not the card's width on Forever")
+scroll.scripts.OnSizeChanged(scroll, 160)
+assert(list.width == 160, "list doesn't follow the pane's width")
 -- The inner frame runs to the pane's bottom, as the Equipment Manager's does,
 -- with the list ending above a footer strip.
 local inset = border.parent
 assert(inset.parent == pane and inset.points[2][1] == "BOTTOMRIGHT" and inset.points[2][2] == nil)
 assert(scroll.points[2][5] > 0, "list runs into the footer")
 
--- The tab sits under the last Blizzard tab with their 2 gap, in the pane's strata.
+-- The tab sits under the last Blizzard tab with their 2 gap, in their strata.
 local anchor = tab.points[#tab.points]
 assert(anchor[1] == "TOPLEFT" and anchor[2] == tabs[6] and anchor[3] == "BOTTOMLEFT" and anchor[4] == 0 and anchor[5] == -2)
-assert(tab.strata == "HIGH")
+assert(tab.strata == nil)
 
 -- Combat: the overlays come off in PLAYER_REGEN_DISABLED, which the client
 -- sends once, before the lockdown, and stay off until combat ends.
