@@ -84,7 +84,10 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   Settings slider and dropdown) so it takes each client's skin; atlas names
   are checked with `C_Texture.GetAtlasInfo` before use. Changes refresh it
   through `RefreshSettings`, which also listens to AceConfigRegistry
-  `NotifyChange`. AceConfig rejects unknown option keys, so layout hints
+  `NotifyChange`. A refresh never hides a row it reuses (that ended slider
+  drags), and slider values are rounded to the option's `step`, as AceGUI
+  does: the client reports them off-step (2.9999998). `tests/settings-slider.lua`
+  covers both. AceConfig rejects unknown option keys, so layout hints
   belong in `NAV`, not in the options table.
 - `Modules/EditModeLayouts.lua`: shared frame definitions and display presets.
   Frame candidates may be dotted paths to child frames without a global name,

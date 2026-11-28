@@ -2130,3 +2130,6 @@ dofile("tests/hunter-dead-zone.lua")
 
 -- Also replaces the ScarletUI global.
 dofile("tests/enchant-text.lua")
+
+-- Also replaces the ScarletUI global and frame mocks.
+dofile("tests/settings-slider.lua")
