@@ -33,6 +33,9 @@ local function NewFrame(_, name, parent, template)
     elseif template == "LargeSideTabButtonTemplate" then
         f.Icon, f.SelectedTexture = NewFrame(), NewFrame()
         function f:SetCustomOnMouseUpHandler(handler) self.customMouseUpHandler = handler end
+    elseif template == "ScrollFrameTemplate" then
+        f.ScrollBar = NewFrame()
+        function f.ScrollBar:SetHideIfUnscrollable(hide) self.hideIfUnscrollable = hide end
     end
     return f
 end
@@ -72,6 +75,13 @@ Frame.__index = function(_, key)
     if key == "Hide" then return function(self) self.shown = false end end
     if key == "SetShown" then return function(self, shown) if shown then self:Show() else self:Hide() end end end
     if key == "IsShown" then return function(self) return self.shown end end
+    if key == "SetPoint" then return function(self, ...)
+        self.points = self.points or {}
+        self.points[#self.points + 1] = { ... }
+    end end
+    if key == "SetSize" then return function(self, w, h) self.width, self.height = w, h end end
+    if key == "SetFontObject" then return function(self, font) self.font = font end end
+    if key == "SetHeight" then return function(self, h) self.height = h end end
     if key == "GetFrameLevel" then return function() return 10 end end
     if key == "CreateFontString" or key == "CreateTexture" then return function(self) return NewFrame(nil, nil, self) end end
     return noop
@@ -148,6 +158,26 @@ assert(overlay and overlay.attributes.type == "outfit")
 MouseClick(overlay)
 assert(#outfitCalls == 1, #outfitCalls .. " outfit switches from one click")
 assert(outfitCalls[1][1] == 2 and outfitCalls[1][2] == true)
+
+-- Layout, as Forever's Equipment Manager rows: rows don't overlap, the icon
+-- fits its row, the name sits just right of the icon, the worn outfit is the
+-- selected row, both names share one font, and the scroll bar hides until needed.
+local rows = {}
+for _, f in ipairs(frames) do if f.outfit then rows[#rows + 1] = f end end
+assert(#rows == 2)
+local step = rows[1].points[1][3] - rows[2].points[1][3]
+assert(step >= rows[1].height, "outfit rows overlap")
+for _, row in ipairs(rows) do
+    local iconX = row.icon.points[1][2]
+    assert(row.icon.height <= row.height, "icon taller than its row")
+    local labelX = row.label.points[1][2]
+    assert(labelX > iconX + row.icon.width and labelX - (iconX + row.icon.width) <= 16, "name not next to its icon")
+    assert(row.selected.shown == row.worn and row.check == nil)
+end
+assert(rows[1].worn ~= rows[2].worn and rows[1].label.font == rows[2].label.font)
+for _, f in ipairs(frames) do
+    if rawget(f, "ScrollBar") then assert(f.ScrollBar.hideIfUnscrollable, "scroll bar shown with nothing to scroll") end
+end
 
 -- Combat: the overlays come off in PLAYER_REGEN_DISABLED, which the client
 -- sends once, before the lockdown, and stay off until combat ends.
