@@ -55,7 +55,9 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   Switching is protected (`ClearOutfit` is `ADDON_ACTION_FORBIDDEN`), so each
   option's `arg.secure` holds attributes for Blizzard's `outfit` secure action
   (`type`, `outfit-index`; the default action toggles), and the settings window
-  covers that toggle's row with a `SecureActionButtonTemplate` overlay. Overlays
+  covers that toggle's row with a `SecureActionButtonTemplate` overlay. The overlay
+  sets `useOnKeyDown` false: it takes "AnyUp" clicks, and with the default
+  `ActionButtonUseKeyDown` CVar the template would act only on the press. Overlays
   attach only out of combat and come off in `PLAYER_REGEN_DISABLED`, so the
   window holds no protected frame in combat; the rows are disabled then. The old
   AceConfig panel cannot switch. The window refreshes on

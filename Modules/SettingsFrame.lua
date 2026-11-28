@@ -317,7 +317,7 @@ end
 
 -- A toggle whose option has `arg.secure` makes a protected call (switching
 -- transmog outfits): a SecureActionButtonTemplate button with those
--- attributes covers its row and takes the click. Overlays are only attached
+-- attributes covers its row and takes the click on release. Overlays are only attached
 -- out of combat and come off in PLAYER_REGEN_DISABLED, before the lockdown,
 -- so the window never holds a protected frame it could not hide or redraw.
 local overlays = {}
@@ -338,6 +338,9 @@ local function SecureOverlay(row, attributes)
     if not overlay then
         overlay = CreateFrame("Button", nil, nil, "SecureActionButtonTemplate")
         overlay:RegisterForClicks("AnyUp")
+        -- Otherwise the ActionButtonUseKeyDown CVar (on by default) makes the
+        -- template act only on the press, which "AnyUp" never delivers.
+        overlay:SetAttribute("useOnKeyDown", false)
         overlay:SetScript("PostClick", function() PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON) end)
         Hover(overlay)
         Tooltip(overlay, row)
