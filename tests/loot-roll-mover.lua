@@ -2,10 +2,15 @@
 -- Loot roll frames: a post-hook on GroupLootContainer_Update re-stacks the rolls on our mover.
 local printed = {}
 ScarletUI = { db = { global = {} }, Print = function(_, msg) printed[#printed + 1] = msg end }
+-- The settings window (Modules/SettingsFrame.lua), as far as the mover uses it.
+local settingsShown = false
+ScarletUISettings = { IsShown = function() return settingsShown end }
+function ScarletUI:ToggleSettingsFrame(show) settingsShown = show end
+local Frame
 local notified = 0
 -- AceConfigDialog closes on its next OnUpdate (Flush); a closed frame leaves OpenFrames.
 local dialog = { OpenFrames = {}, closing = {} }
-function dialog:Open(app) self.OpenFrames[app] = true end
+function dialog:Open(app) self.OpenFrames[app] = self.OpenFrames[app] or { frame = Frame() } end
 function dialog:Close(app) if self.OpenFrames[app] then self.closing[app] = true end end
 function dialog:SetDefaultSize(app, w, h) self.size = { app, w, h } end
 local function Flush()
@@ -28,7 +33,7 @@ InCombatLockdown = function() return combat end
 IsShiftKeyDown = function() return shift end
 dofile("Modules/FrameTweaks.lua")
 
-local function Frame()
+Frame = function()
     local f = { scripts = {}, points = {} }
     function f:ClearAllPoints() self.points = {} end
     function f:SetPoint(...)
@@ -39,6 +44,8 @@ local function Frame()
     end
     function f:GetCenter() return self.cx end
     function f:GetBottom() return self.bottom end
+    function f:GetTop() return self.bottom and self.bottom + self.h end
+    function f:SetClampedToScreen(on) self.clamped = on end
     function f:SetSize(w, h) self.w, self.h = w, h end
     function f:GetSize() return self.w, self.h end
     function f:GetWidth() return self.w end
@@ -267,4 +274,40 @@ assert(pos[1] == "BOTTOM" and pos[3] == 10 and pos[4] == 781)
 ScarletUI.db.global.lootRollPosition = { "BOTTOM", "BOTTOM", -332.46, 5000.2 }
 assert(ScarletUI:GetLootRollOffset() == -332 and select(2, ScarletUI:GetLootRollOffset()) == 980)
 assert(#printed == 1)
+
+-- The settings window steps aside while unlocked and comes back if it was open,
+-- but not in combat.
+settingsShown = true
+ScarletUI:ToggleLootRollMover(true)
+assert(settingsShown == false and dialog.OpenFrames[APP])
+ScarletUI:ToggleLootRollMover(false)
+assert(settingsShown == true)
+Flush()
+ScarletUI:ToggleLootRollMover(true)
+combat = true
+dialog.OpenFrames[APP] = nil -- closed with its X
+mover.box.scripts.OnUpdate(mover.box)
+assert(not mover.box.shown and settingsShown == false, "no reopening in combat")
+combat = false
+ScarletUI:ToggleLootRollMover(true) -- the settings window was closed: it stays closed
+ScarletUI:ToggleLootRollMover(false)
+assert(settingsShown == false)
+Flush()
+
+-- The popup hangs on the placeholder, on the side with more room, clamped to the screen,
+-- and follows it on every frame (AceConfigDialog re-centers it on refresh).
+ScarletUI:SetLootRollOffset(0, 825)
+ScarletUI:ToggleLootRollMover(true)
+local popup = dialog.OpenFrames[APP].frame
+mover.box.scripts.OnUpdate(mover.box)
+p = popup.points
+assert(#p == 1 and p[1][1] == "TOP" and p[1][2] == mover and p[1][3] == "BOTTOM" and popup.clamped)
+-- Moved low on the screen (slider, nudge or drag): it flips above.
+ScarletUI:SetLootRollOffset(0, 100)
+popup.points = { { "CENTER" } } -- a refresh re-centers it
+mover.box.scripts.OnUpdate(mover.box)
+p = popup.points
+assert(#p == 1 and p[1][1] == "BOTTOM" and p[1][2] == mover and p[1][3] == "TOP")
+ScarletUI:ToggleLootRollMover(false)
+Flush()
 print("loot-roll-mover ok")
