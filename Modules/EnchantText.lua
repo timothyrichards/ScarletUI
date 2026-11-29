@@ -11,13 +11,19 @@ EnchantText.NO_ENCHANT = "No enchant"
 local GREEN = GREEN_FONT_COLOR or { r = 0.1, g = 1, b = 0.1 }
 local RED = RED_FONT_COLOR or { r = 1, g = 0.1, b = 0.1 }
 
--- Which side of the slot faces the model. The weapon row is placed in UpdateEnchantTexts.
+-- Which side of the slot faces the model; the weapon row's text goes under each slot.
 local SLOTS = {
     Head = "RIGHT", Neck = "RIGHT", Shoulder = "RIGHT", Back = "RIGHT", Chest = "RIGHT", Wrist = "RIGHT",
     Hands = "LEFT", Waist = "LEFT", Legs = "LEFT", Feet = "LEFT",
     Finger0 = "LEFT", Finger1 = "LEFT", Trinket0 = "LEFT", Trinket1 = "LEFT",
-    MainHand = "LEFT", SecondaryHand = "RIGHT", Ranged = "RIGHT",
+    MainHand = "BOTTOM", SecondaryHand = "BOTTOM", Ranged = "BOTTOM",
 }
+-- Under a weapon slot the text is no wider than the slot plus the gap Blizzard leaves
+-- between weapon slots (5, 6 on Camelot), so neighbours never touch. At 8 points
+-- "No enchant" fits the 37-wide slots; longer text the game cuts with "...", and the
+-- slot's own item tooltip still shows the whole enchant line.
+EnchantText.WEAPON_FONT_SIZE = 8
+EnchantText.WEAPON_GAP = 5
 
 -- Slots each expansion can enchant (by Enchanting or by arcanums, inscriptions,
 -- armor kits, spellthread and scopes). Hand-kept: neck, trinkets, shirt, tabard and
@@ -261,35 +267,31 @@ local function PlayerHasEnchanting()
     return false
 end
 
-local function Label(button)
+local function Label(button, side)
     local label = button.scarletEnchant
     if not label then
         label = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        label:SetFont(label:GetFont(), 10, "OUTLINE")
+        label:SetFont(label:GetFont(), side == "BOTTOM" and EnchantText.WEAPON_FONT_SIZE or 10, "OUTLINE")
         if label.SetWordWrap then
             label:SetWordWrap(false)
+        end
+        if side == "RIGHT" then
+            label:SetPoint("LEFT", button, "RIGHT", 5, 0)
+            label:SetJustifyH("LEFT")
+        elseif side == "LEFT" then
+            label:SetPoint("RIGHT", button, "LEFT", -5, 0)
+            label:SetJustifyH("RIGHT")
+        else
+            -- The slots sit 16 above the frame's bottom (90 above the art's on Classic
+            -- frames), room for one 8-point line under the slot and clear of its item
+            -- level, which is centred on the icon.
+            label:SetPoint("TOP", button, "BOTTOM", 0, -1)
+            label:SetWidth(button:GetWidth() + EnchantText.WEAPON_GAP)
+            label:SetJustifyH("CENTER")
         end
         button.scarletEnchant = label
     end
     return label
-end
-
-local function Place(label, button, side)
-    if label.side == side then
-        return
-    end
-    label.side = side
-    label:ClearAllPoints()
-    if side == "RIGHT" then
-        label:SetPoint("LEFT", button, "RIGHT", 5, 0)
-        label:SetJustifyH("LEFT")
-    elseif side == "LEFT" then
-        label:SetPoint("RIGHT", button, "LEFT", -5, 0)
-        label:SetJustifyH("RIGHT")
-    else
-        label:SetPoint("BOTTOM", button, "TOP", 0, 4)
-        label:SetJustifyH("CENTER")
-    end
 end
 
 -- prefix is the slot buttons' name prefix: "Character" or "Inspect". retries counts
@@ -300,7 +302,6 @@ function ScarletUI:UpdateEnchantTexts(prefix, unit, retries)
     local enabled = self.db.global.enchantText and unit
     local hasEnchanting = enabled and unit == "player" and rules and rules.rings == "enchanter" and PlayerHasEnchanting()
     local rangedButton = interfaceVersion < 50000 and _G[prefix .. "RangedSlot"]
-    local threeWeapons = rangedButton and rangedButton:IsShown()
     local unread = false
 
     for slot, side in pairs(SLOTS) do
@@ -322,11 +323,7 @@ function ScarletUI:UpdateEnchantTexts(prefix, unit, retries)
             end
 
             if text then
-                local label = Label(button)
-                if slot == "SecondaryHand" and threeWeapons then
-                    side = "TOP"
-                end
-                Place(label, button, side)
+                local label = Label(button, side)
                 label:SetText(text)
                 label:SetTextColor(color.r, color.g, color.b)
                 label:Show()

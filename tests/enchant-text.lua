@@ -103,12 +103,16 @@ print("PASS: enchantable slots per expansion, rings for enchanters, shields, fri
 -- The character window
 local function FontString()
     local f = { shown = false }
-    function f:SetFont() end
+    function f:SetFont(_, size) self.size = size end
     function f:GetFont() return "Fonts\\FRIZQT__.TTF", 10 end
     function f:SetWordWrap() end
     function f:ClearAllPoints() self.point = nil end
-    function f:SetPoint(point, _, relative) self.point = point .. ">" .. relative end
-    function f:SetJustifyH() end
+    function f:SetPoint(point, _, relative, x, y)
+        assert(not self.point, "placed once")
+        self.point, self.y = point .. ">" .. relative, y
+    end
+    function f:SetWidth(width) self.width = width end
+    function f:SetJustifyH(justify) self.justify = justify end
     function f:SetText(text) self.text = text end
     function f:SetTextColor(r, g, b) self.color = { r, g, b } end
     function f:Show() self.shown = true end
@@ -116,7 +120,7 @@ local function FontString()
     return f
 end
 local function Button()
-    return { CreateFontString = function() return FontString() end, IsShown = function() return true end }
+    return { CreateFontString = function() return FontString() end, GetWidth = function() return 37 end }
 end
 local slotIDs = {}
 for index, name in ipairs(SLOT_NAMES) do
@@ -160,15 +164,19 @@ ScarletUI:UpdateEnchantTexts("Character", "player")
 local head = Label("Character", "Head")
 assert(head.text == "+30 Spell Dmg & Heal" and head.shown and head.point == "LEFT>RIGHT", head.text)
 assert(head.color[2] > 0.9 and head.color[1] < 0.3, "enchants are green")
-assert(Label("Character", "MainHand").text == "Crusader" and Label("Character", "MainHand").point == "RIGHT>LEFT")
+assert(head.size == 10 and head.width == nil, "side text keeps its size and runs free")
+local mainHand = Label("Character", "MainHand")
+assert(mainHand.text == "Crusader" and mainHand.point == "TOP>BOTTOM" and mainHand.justify == "CENTER")
+assert(mainHand.y < 0, "under the slot, clear of the item level centred on it")
+assert(mainHand.size == 8 and mainHand.width == 42, "small, and no wider than the slot and its gap")
 local back = Label("Character", "Back")
 assert(back.text == "No enchant" and back.color[1] == 1 and back.color[2] < 0.3, "missing enchants are red")
 local shield = Label("Character", "SecondaryHand")
-assert(shield.text == "No enchant" and shield.point == "BOTTOM>TOP", "the middle weapon's text goes above it")
+assert(shield.text == "No enchant" and shield.point == "TOP>BOTTOM" and shield.width == 42, "every weapon's text goes under it")
 assert(Label("Character", "Neck") == nil and Label("Character", "Trinket0") == nil and Label("Character", "Finger0") == nil)
 assert(Label("Character", "Ranged") == nil, "wands take no scope")
 assert(Label("Character", "Hands") == nil, "empty slots stay blank")
-print("PASS: character window enchants, No enchant on enchantable slots only, placed toward the model")
+print("PASS: character window enchants, No enchant on enchantable slots only, toward the model or under the weapon")
 
 -- Enchant texts are cached by enchant ID; reads of an uncached item retry.
 local calls = tooltipCalls
@@ -217,6 +225,7 @@ IsPlayerSpell = function(spellID) return spellID == 28029 end
 Equip("player", { Finger0 = "item:3::0", Ranged = "item:7::0" })
 ScarletUI:UpdateEnchantTexts("Character", "player")
 assert(Label("Character", "Finger0").text == "No enchant" and Label("Character", "Ranged").text == "No enchant")
+assert(Label("Character", "Ranged").point == "TOP>BOTTOM" and Label("Character", "Ranged").width == 42, "the ranged slot's too")
 InspectFrame = { unit = "target" }
 Equip("target", { Finger0 = "item:3::0", Back = "item:10:1900:0" })
 ScarletUI:UpdateEnchantTexts("Inspect", "target")
@@ -227,12 +236,13 @@ ScarletUI:UpdateEnchantTexts("Character", "player")
 assert(not Label("Character", "Finger0").shown, "rings need Enchanting in TBC")
 print("PASS: TBC rings for enchanters, scopes, inspect window")
 
--- Mists and Retail have no ranged slot: the off hand's text goes to its right.
+-- Mists and Retail have no ranged slot: both weapons' text still goes under them.
 version = { "MOP", 50504 }
 CharacterRangedSlot = nil
 Equip("player", { MainHand = "item:4::0", SecondaryHand = "item:6::0" })
 ScarletUI:UpdateEnchantTexts("Character", "player")
-assert(Label("Character", "SecondaryHand").point == "LEFT>RIGHT" and Label("Character", "MainHand").point == "RIGHT>LEFT")
+assert(Label("Character", "SecondaryHand").point == "TOP>BOTTOM" and Label("Character", "MainHand").point == "TOP>BOTTOM")
+assert(Label("Character", "SecondaryHand").text == "No enchant", "Mists off-hand frills")
 print("PASS: two-weapon layout")
 
 -- Classic tooltips: the enchant is the green line the unenchanted item lacks.
