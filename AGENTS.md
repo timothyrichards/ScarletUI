@@ -47,8 +47,15 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   list: each feature's enable toggle sits on its own page (Bags, Chat, Fishing, Reminders, Stat Display,
   Nameplates, CVars, Action Bars, and the Minimap Tracking group on General)
   and is the first setting on that page; Bags leads with Custom Bag Frames,
-  then Share Sorting Across Characters, and Action Bars with Hide Micro Menu
-  Background, then Share Across Characters. AceConfig sorts negative `order` values last.
+  then Share Sorting Across Characters, and Action Bars with Bigger Icons (Era,
+  TBC, Mists) and Hide Micro Menu Background (Forever), then Share Across
+  Characters. Minimap Tracking leads with the two Always Find switches, then the
+  Switch Interval, then sharing. The Interface group holds only inline groups, one
+  card each: Experience Bar, Map and Tooltips, Mana Bar and Swing Timer (Five
+  Second Rule and the hunter toggles), and Buff and Loot Frames. Settings that only
+  work with a switch on are `disabled` (never `hidden`) while it is off; an option's
+  own `disabled` replaces its group's in AceConfig, so it checks the group's too.
+  AceConfig sorts negative `order` values last.
 - `Modules/Transmog.lua`: the Transmog side tab on the character panel (Retail
   and Forever, only with `C_TransmogOutfitInfo`; no setting). It lists the outfits
   from `GetOutfitsInfo` in a pane laid over the panel's right-hand area
@@ -76,18 +83,28 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   settings entry still shows the AceConfig panel. Settings come
   from `ScarletUI:Options()`, so each is defined once (in AceConfig's table
   format), but navigation and layout are its own. `NAV` lists the left-hand
-  pages under section headers, each page naming the option groups it shows by
-  path; top-level pages missing from `NAV` are appended. `CollectSettings`
-  flattens a group into rows: its own settings form one card and each child
-  group another. Every setting is one row, name and the description's first
+  pages under section headers (Display, Items, Gameplay, Setup; fifteen pages
+  on Era fill the list, so a new page needs a merge or a scrolling list), each
+  page naming the option groups it shows by path; top-level pages missing from
+  `NAV` are appended. The Setup section's General page is the Edit Mode
+  Profile, Shortcuts, and Reset groups. `CollectSettings` flattens a group into
+  rows: its own settings form one card and each child group another, titled;
+  inside a titled card, child groups and `type = "header"` options are sections
+  (gold title and a rule; settings after a section get a bare rule). Empty cards
+  and sections never show. Every setting is one row, name and the description's first
   sentence at the left (tooltip has the rest) and the control at the right.
-  Every Features page has a master switch and a status light in the list:
+  Every Display, Items, and Gameplay page has a master switch and a status light in the list:
   the group's own `enabled` toggle where that turns the whole page off, and
   otherwise (`master = true` in `NAV`: Interface, Item Level, Bags, Action Bars,
   Minimap Tracking, Reminders, Auction Prices) an "Enable <page>" row. That one is not a module flag:
   `SetSettingsPageEnabled` turns off every toggle and OFF-able select on the
   page through its own setter and remembers what was on in
-  `db.global.settingsMasters[page id]`, restoring it when switched back on.
+  `db.global.settingsMasters[page id]`, keyed by option key (so keys on such
+  a page must differ, hidden ones too; the module-loading check enforces it),
+  restoring it when switched back on. Saves from before 1.13 keyed it
+  `"<card>/<key>"`; only the part after the slash is read. 1.13 moved Bigger Icons
+  from Interface to Action Bars, and `OnInitialize` moves its entry along (or
+  turns it back on when Action Bars is on).
   The CVar list's numbered label/input/Default/Remove options are drawn as one
   row per CVar. The search box filters settings across all pages. It is built
   from Blizzard templates (`PortraitFrameTemplate`, `InsetFrameTemplate`, the
@@ -180,7 +197,7 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
 - `Modules/Tracking.lua`: shares minimap tracking menu checkboxes across
   characters via `db.global.trackingModule.states`, keyed by entry name and
   merged on logout so entries a character lacks keep their shared state.
-  `alwaysOn` (keyed by spell ID, Minimap Tracking group on the General page) turns Find
+  `alwaysOn` (keyed by spell ID, the Always Find switches on the Minimap Tracking page) turns Find
   Minerals and Find Herbs back on at login and on `PLAYER_ALIVE`/`PLAYER_UNGHOST`,
   since Classic rules drop tracking on death; it runs even with sharing off.
   Both default on. Each apply turns on one inactive entry, so on clients that
@@ -205,14 +222,14 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   Remove the hotfix once Blizzard fixes it.
   It also collapses inactive tracked buffs in the Cooldown Manager
   (`db.global.collapseInactiveBuffs`: `OFF`, `START`, or `END`; off by default,
-  select in the Interface group). Blizzard hides an inactive buff item but keeps
+  select in the Interface page's Buff and Loot Frames card). Blizzard hides an inactive buff item but keeps
   its slot; a post-hook on each buff viewer's `Layout` records the slot anchors,
   then shown items are re-anchored into the slots at one end, again on every
   item `OnShow`/`OnHide`. Keep its state in locals, never on Blizzard's frames.
   On Forever, for hunters, it shades the end of Blizzard's ranged swing timer
   (`SwingTimerRangedFrame.StatusBar`, our own texture) with Auto Shot's 0.5s
   windup, when moving cancels the shot (`db.global.autoShotClip`, on by
-  default, toggle on the Edit Mode Profile page). Its width is
+  default, toggle in the Interface page's Mana Bar and Swing Timer card). Its width is
   `ScarletUI.AutoShotClip(swing, haste)` of the bar: the windup shortened by
   `GetRangedHaste` (assumed, unchecked in game) over the ranged swing from
   `PLAYER_SWING` or `UnitAttackSpeed`. Tested in `tests/auto-shot-clip.lua`. The saved
@@ -220,8 +237,8 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   For hunters it also tints that bar red with a "Dead zone" label (our own frame
   on `SwingTimerRangedFrame`, so the bar's out-of-range dimming doesn't fade it)
   while the hostile target is out of melee but inside Auto Shot's 8 yd minimum
-  (`db.global.hunterDeadZone`, on by default, toggle on the Edit Mode Profile
-  page). `ScarletUI.TargetInDeadZone()` needs melee out of range
+  (`db.global.hunterDeadZone`, on by default, toggle in the Interface page's
+  Mana Bar and Swing Timer card). `ScarletUI.TargetInDeadZone()` needs melee out of range
   (`C_SwingTimer.IsTargetWithinSwingRange(0)`, or Raptor Strike's range with no
   melee weapon), Auto Shot (75) out of range, and `CheckInteractDistance(target, 2)`
   (trade, 8-11 yd) true, since Auto Shot also reads out of range past 35 yd. Nil
@@ -240,7 +257,7 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   later rolls keep stacking. The container stays in Blizzard's managed bottom layout (alerts
   still stack above it); nothing is written to Blizzard's frames, and none is protected, so
   it works in combat. Skipped while Gamepad UI is on. `/sui loot` and the Move button
-  (Interface group) show a draggable placeholder and open a small AceConfigDialog window,
+  (Loot Roll Position, Interface page) show a draggable placeholder and open a small AceConfigDialog window,
   `ScarletUI_LootRollMover` (`GetLootRollOptions`: Loot Roll X/Y sliders, Reset), like the
   old `ScarletUI_Movers` window; right-click, toggling again, or closing the window locks
   it (the placeholder's `OnUpdate` locks once `OpenFrames` loses the window). Reset clears
@@ -309,7 +326,8 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   `ChatFrameUtil.InsertLink`, and `ChatEdit_InsertLink`, which on current clients is a
   copy of the other taken before any hook, so add-ons calling it bypass that hook. The
   first hook to take a click clears focus, so the others skip it.
-- `Modules/TidyIcons.lua`: icon adjustments.
+- `Modules/TidyIcons.lua`: Bigger Icons (`tidyIconsEnabled`, Action Bars page), zoomed
+  action bar icons; Era, TBC, and Mists without ElvUI.
 - `Modules/Tooltips.lua`: appends percent of max mana to GameTooltip spell cost
   lines via post-hooks only (`TooltipDataProcessor` or `OnTooltipSetSpell`).
   Item tooltips that list bundles as "- 20 Vision Dust" rows (Waylaid Crate)
@@ -355,21 +373,21 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   are left alone. Retail and Mists show levels natively and skip setup.
 - `Modules/FiveSecondRule.lua`: after the player casts a spell that costs mana, a
   line crosses the player frame mana bar for 5 seconds until spirit regeneration
-  resumes (`db.global.fiveSecondRule`, Interface group on the General page).
+  resumes (`db.global.fiveSecondRule`, Mana Bar and Swing Timer card on the Interface page).
   Classic Era and Forever only. Forever returns `UnitPower` mana as a secret value,
   so casts come from the player's `UNIT_SPELLCAST_SUCCEEDED` (not secret for the
   player) and `GetSpellPowerCost`, never from mana changes. Hidden while the bar
   shows rage or energy.
 - `Modules/QuestXPBar.lua`: draws in gold the part of the experience bar that
   turning in every completed quest in the log would fill, clamped to the end of
-  the bar (`db.global.questXPBar`, Interface group on the General page). The
+  the bar (`db.global.questXPBar`, Quest XP Preview, Experience Bar card on the Interface page). The
   texture sits on the `StatusBar` of each `isExpBar` frame in
   `StatusTrackingBarManager.barContainers`, anchored to the fill texture. Set up
   wherever `GetQuestLogRewardXP` exists; Blizzard's Era and TBC quest log shows
   no XP reward, and whether the function returns any there is unverified.
 - `Modules/XPPerHour.lua`: a readout above `StatusTrackingBarManager` ("12.4k
-  xp/hr  TTL 1h 12m", `db.global.xpPerHour`, default on, Interface group on the
-  General page and `/sui xp`). Session average (XP since login or reset over
+  xp/hr  TTL 1h 12m", `db.global.xpPerHour`, default on, Experience Bar card on the
+  Interface page and `/sui xp`). Session average (XP since login or reset over
   elapsed time, divisor floored at 60 s), chosen over a rolling window because
   kill-sized XP lumps make a window jump. `PLAYER_XP_UPDATE` deltas; a drop in XP
   is a level-up and adds back the previous level's max. Hidden at max level, with
@@ -594,14 +612,14 @@ selection uses UIParent dimensions: aspect ratio at least 2.1 selects Ultrawide;
 otherwise width at most 1500 selects Compact; other displays use Standard.
 
 Layout schema version is currently 22. Existing saved layouts are not silently
-replaced when definitions change. `/sui` > Edit Mode Profile > Update Profile
+replaced when definitions change. `/sui` > General > Edit Mode Profile > Update Profile
 applies current defaults to the current display's ScarletUI profile and activates
 it. A reload alone does not update that saved layout. Bump the schema version
 when changing preset definitions so status and prompt metadata can track changes.
 Choosing Keep Current sets `db.global.editMode.suppressPrompts`, disabling all
 automatic Edit Mode install/switch prompts for the account on that client, across
 characters, display variants, reloads, and schema updates. Manual profile actions
-remain available in the Edit Mode Profile settings page.
+remain available in the Edit Mode Profile card of the General settings page.
 
 `ScarletUIDB` stores addon settings through AceDB. `db.global` holds feature
 settings, CVar overrides, and Edit Mode installation metadata keyed by client and
