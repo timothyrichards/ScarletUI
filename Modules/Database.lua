@@ -2,7 +2,6 @@ local AceConfigRegistry = LibStub("AceConfigRegistry-3.0")
 
 ScarletUI.defaults = {
     global = {
-        installationComplete = false,
         tidyIconsEnabled = true,
         spellCostPercent = true,
         crateFillCosts = true,
@@ -147,7 +146,6 @@ ScarletUI.defaults = {
 
 ScarletUI.originalUIDefaults = {
     global = {
-        installationComplete = false,
         tidyIconsEnabled = false,
         spellCostPercent = false,
         crateFillCosts = false,
@@ -205,6 +203,10 @@ ScarletUI.originalUIDefaults = {
 }
 
 -- Run before AceDB fills defaults: older versions omitted enabled=true on logout.
+-- Also the only place a fresh install is told apart from an existing one: a
+-- fresh one gets the welcome window (welcome "pending" until it is answered;
+-- no AceDB default, so the value always survives logout), an existing one never
+-- sees it unasked.
 function ScarletUI:PrepareCVarSettings()
     local saved = self.db and self.db.sv or ScarletUIDB
     local existing = type(saved) == "table" and next(saved) ~= nil
@@ -213,6 +215,7 @@ function ScarletUI:PrepareCVarSettings()
         ScarletUIDB = saved
     end
     saved.global = saved.global or {}
+    if saved.global.welcome == nil then saved.global.welcome = existing and "done" or "pending" end
     saved.global.CVarModule = saved.global.CVarModule or {}
     local module = saved.global.CVarModule
     if module.onboarding == nil then

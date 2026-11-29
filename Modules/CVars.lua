@@ -252,7 +252,9 @@ StaticPopupDialogs.SCARLET_CVAR_REVIEW = {
 
 function ScarletUI:ShowCVarSetupDialog()
     local state = self.db.global.CVarModule.onboarding
-    if (state ~= "offer" and state ~= "review") or self.cvarDialogScheduled or self:InCombat() then return end
+    -- A fresh install is asked in the welcome window instead.
+    if (state ~= "offer" and state ~= "review") or self.cvarDialogScheduled or self:InCombat()
+        or self.db.global.welcome == "pending" then return end
     self.cvarDialogScheduled = true
     -- Wait until applying CVars and closing the previous dialog have finished.
     C_Timer.After(0, function()

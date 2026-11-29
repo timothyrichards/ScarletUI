@@ -717,11 +717,14 @@ local function Entries()
     local options = ScarletUI:Options()
     local entries, listed, header = {}, {}, nil
     local function Add(spec)
-        local page = { id = spec[1], master = spec.master, groups = {} }
+        local page = { id = spec[1], master = spec.master, groups = {}, paths = {} }
         for _, path in ipairs(spec) do
             listed[path:match("^[^.]+")] = true
             local group = Resolve(options, path)
-            if group and not Value(group, "hidden") then page.groups[#page.groups + 1] = group end
+            if group and not Value(group, "hidden") then
+                page.groups[#page.groups + 1] = group
+                page.paths[#page.paths + 1] = path
+            end
         end
         local first = page.groups[1]
         if not first then return end
@@ -967,4 +970,35 @@ function ScarletUI:ToggleSettingsFrame(show)
     if not frame then Build() end
     if show == nil then show = not frame:IsShown() end
     frame:SetShown(show)
+end
+
+-- Links from elsewhere (the welcome window) name an option group by its path
+-- in Options().args, never a NAV position, so they survive pages being
+-- regrouped: the page is whichever one shows that group, a group inside it,
+-- or the group holding it. Nil (and false) when no page shows it on this client.
+local function FindPage(path)
+    for _, entry in ipairs(Entries()) do
+        for _, shown in ipairs(entry.paths or {}) do
+            if shown == path or shown:sub(1, #path + 1) == path .. "." or path:sub(1, #shown + 1) == shown .. "." then
+                return entry
+            end
+        end
+    end
+end
+
+function ScarletUI:SettingsPageName(path)
+    local page = FindPage(path)
+    return page and page.name
+end
+
+function ScarletUI:OpenSettingsPage(path)
+    local page = FindPage(path)
+    if not page then return false end
+    if not frame then Build() end
+    selected = page.id
+    if search:GetText() ~= "" then search:SetText("") end
+    scroll:SetVerticalScroll(0)
+    if frame:IsShown() then Render() else frame:Show() end
+    frame:Raise()
+    return true
 end

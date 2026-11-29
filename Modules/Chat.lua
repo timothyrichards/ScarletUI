@@ -22,7 +22,8 @@ end
 function ScarletUI:SetupChatTabs()
     local module = self.db.global.chatModule;
     local tabs = module.tabs
-    if not module.enabled then
+    -- A fresh install chooses the tabs in the welcome window first.
+    if not module.enabled or self.db.global.welcome == "pending" then
         return
     end
 

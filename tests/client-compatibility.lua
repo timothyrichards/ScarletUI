@@ -35,7 +35,9 @@ for _, case in ipairs({
         initialized = true
     end
     ScarletUI.Setup = function() setup = true end
-    ScarletUI.Print = noop
+    local lines = 0
+    ScarletUI.Print = function() lines = lines + 1 end
+    ScarletUI.db = { global = {} }
     ScarletUI:OnEnable()
     assert(initialized and setup, "Client setup did not run")
 
@@ -45,6 +47,7 @@ for _, case in ipairs({
     ScarletUI.InitializeEditMode = noop
     ScarletUI:OnEnable()
     assert(ScarletUI.lightWeightMode and ScarletUI.retail == case[3])
+    assert(lines == 1, "The login chat line shows once per account")
 end
 
 local function manifestFiles(path)
@@ -77,4 +80,4 @@ for client, expected in pairs({ Camelot = { 16001, modern .. "\nModules\\Namepla
     manifest:close()
     assert(manifestFiles(path) == expected[2], client .. " must load the expected modules in order")
 end
-print("PASS: client detection, modern UI selection, ElvUI compatibility, and client manifests")
+print("PASS: client detection, modern UI selection, ElvUI compatibility, the login line shown once, and client manifests")

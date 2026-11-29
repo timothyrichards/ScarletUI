@@ -2,7 +2,7 @@
 ## Title: Scarlet UI
 ## Author: ScarletPaladin
 ## Notes: Misc UI features/modifications preferred by ScarletPaladin
-## Version: 1.12.4
+## Version: 1.13.0
 ## SavedVariables: ScarletUIDB
 ## LoadSavedVariablesFirst: 1
 ## X-Curse-Project-ID: 858380
@@ -37,6 +37,7 @@ Modules\ItemLevel.lua
 Modules\EnchantText.lua
 Modules\Options.lua
 Modules\SettingsFrame.lua
+Modules\Welcome.lua
 Modules\Tracking.lua
 Modules\Transmog.lua
 Modules\TidyIcons.lua

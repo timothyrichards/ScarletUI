@@ -364,7 +364,9 @@ function ScarletUI:OpenEditMode()
 end
 
 function ScarletUI:EvaluateEditModeProfilePrompt()
-    if self.db.global.editMode.suppressPrompts or not self.editModeReady then
+    -- A fresh install is asked in the welcome window instead.
+    if self.db.global.editMode.suppressPrompts or not self.editModeReady
+        or self.db.global.welcome == "pending" then
         return
     end
 
