@@ -80,6 +80,7 @@ Frame.__index = function(_, key)
         self.points[#self.points + 1] = { ... }
     end end
     if key == "SetSize" then return function(self, w, h) self.width, self.height = w, h end end
+    if key == "SetText" then return function(self, text) self.text = text end end
     if key == "SetFontObject" then return function(self, font) self.font = font end end
     if key == "SetHeight" then return function(self, h) self.height = h end end
     if key == "SetWidth" then return function(self, w) self.width = w end end
@@ -133,7 +134,15 @@ characterFrame.ModeTabs = Guard({ Tabs = Guard(tabs) })
 characterFrame.SetSelectedModeTabByFrame = noop
 characterFrame.UpdateTabLayout = noop
 Guard(characterFrame)
-ToggleCharacter = noop
+-- Forever's ToggleCharacter(tab, true) from another page: shows the subframe,
+-- then RefreshDisplay selects its mode tab.
+local toggles = {}
+PaperDollFrame = NewFrame()
+ToggleCharacter = function(frameName, onlyShow)
+    toggles[#toggles + 1] = { frameName, onlyShow }
+    _G[frameName]:Show()
+    characterFrame:SetSelectedModeTabByFrame(frameName)
+end
 
 local outfits = {
     { outfitID = 9, name = "Outfit 2", icon = 134400, situationCategories = {}, playerFacingOutfitIndex = 2 },
@@ -265,4 +274,57 @@ assert(#Overlays() == 2)
 -- Selecting a Blizzard tab hands the area back.
 characterFrame:SetSelectedModeTabByFrame("ReputationFrame")
 assert(not pane.shown and not tab.SelectedTexture.shown)
-print("PASS: the Transmog character tab switches outfits through the secure action, drops its overlays in combat, and writes nothing into CharacterFrame")
+-- From another page (Reputation), the tab brings the character page up with
+-- the pane, through the call Blizzard's Character tab makes, in combat too.
+for _, inCombat in ipairs({ false, true }) do
+    combat = inCombat
+    PaperDollFrame.shown = false
+    local before = #toggles
+    tab.customMouseUpHandler(tab, "LeftButton", true)
+    assert(#toggles == before + 1 and toggles[#toggles][1] == "PaperDollFrame" and toggles[#toggles][2] == true)
+    assert(PaperDollFrame.shown and pane.shown and tab.SelectedTexture.shown, "character page not opened with the pane")
+    characterFrame:SetSelectedModeTabByFrame("ReputationFrame")
+end
+combat = false
+-- Already on the character page: no second switch.
+PaperDollFrame.shown = true
+local before = #toggles
+tab.customMouseUpHandler(tab, "LeftButton", true)
+assert(#toggles == before and pane.shown)
+characterFrame:SetSelectedModeTabByFrame("ReputationFrame")
+
+-- The owner's v1.12.2 pane: two outfits, Outfit 1 worn, and only Outfit 1
+-- listed under "No outfits yet", because Refresh stopped after row 1 (there,
+-- in the secure overlay). Every outfit is listed and the empty text, hidden
+-- until a refresh finds no outfits, stays hidden even when an overlay fails.
+local first = #frames + 1
+dofile("Modules/Transmog.lua")
+ScarletUI:SetupTransmogTab()
+local empty
+for i = first, #frames do
+    if frames[i].text and frames[i].text:match("^No outfits yet") then empty = frames[i] end
+end
+assert(empty and not empty.shown, "empty-state text shown before any refresh")
+local create = CreateFrame
+CreateFrame = function(kind, name, parent, template)
+    if template == "SecureActionButtonTemplate" then error("overlay failed") end
+    return create(kind, name, parent, template)
+end
+local ok = pcall(ScarletUITransmogTab.customMouseUpHandler, ScarletUITransmogTab, "LeftButton", true)
+CreateFrame = create
+assert(not ok, "the overlay error was swallowed")
+local listed = {}
+for i = first, #frames do
+    if frames[i].outfit and frames[i].shown then listed[frames[i].label.text] = frames[i].worn end
+end
+assert(listed["Outfit 1"] == true and listed["Outfit 2"] == false, "an outfit is missing from the list")
+assert(not empty.shown, "empty-state text shown over listed outfits")
+-- With no outfits the rows go and the empty text shows.
+local saved = outfits
+outfits = {}
+ScarletUITransmogPane.scripts.OnEvent(ScarletUITransmogPane, "TRANSMOG_OUTFITS_CHANGED")
+assert(empty.shown)
+for i = first, #frames do assert(not (frames[i].outfit and frames[i].shown)) end
+outfits = saved
+
+print("PASS: the Transmog character tab switches outfits through the secure action, drops its overlays in combat, opens the character page, lists every outfit, and writes nothing into CharacterFrame")
