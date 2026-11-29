@@ -1,7 +1,10 @@
 -- A Transmog side tab on the character panel (Retail and Forever): lists the
 -- outfits saved at a Transmogrifier and switches between them from anywhere.
 --
--- Taint: nothing here writes into a Blizzard frame or table. The tab is our own
+-- Taint: nothing here writes into a Blizzard frame or table, beyond the
+-- ToggleCharacter("PaperDollFrame", true) call Blizzard's Character tab makes
+-- (it sets CharacterFrame.activeSubframe, which only the portrait, title and
+-- size read; nothing in the character panel is protected). The tab is our own
 -- LargeSideTabButtonTemplate (the template behind Forever's CharacterFrame mode
 -- tabs) with our own click handler, kept out of CharacterFrame.ModeTabs.Tabs;
 -- Blizzard's tab switching is only watched through hooksecurefunc. The pane is
@@ -158,28 +161,35 @@ end
 
 local function Refresh()
     if not pane:IsShown() then return end
+    -- In the API's order, as Blizzard's own outfit list shows them.
     local outfits = api.GetOutfitsInfo() or {}
-    table.sort(outfits, function(a, b) return a.playerFacingOutfitIndex < b.playerFacingOutfitIndex end)
     local active, combat = api.GetActiveOutfitID(), InCombat()
+    local count = 0
     for i, outfit in ipairs(outfits) do
+        count = i
         local row = Row(i)
         local disabled = outfit.isDisabled or combat
-        row.outfit, row.worn = outfit, outfit.outfitID == active
+        row.outfit, row.worn, row.disabled = outfit, outfit.outfitID == active, disabled
         row.icon:SetTexture(outfit.icon)
         row.icon:SetDesaturated(disabled)
         row.label:SetText(outfit.name)
         row.label:SetFontObject(disabled and "GameFontDisableLeft" or "GameFontNormalLeft")
         row.check:SetShown(row.worn)
         row:Show()
-        SecureOverlay(row, not disabled and outfit.playerFacingOutfitIndex or nil)
     end
-    for i = #outfits + 1, #rows do
-        SecureOverlay(rows[i], nil)
+    for i = count + 1, #rows do
+        rows[i].outfit = nil
         rows[i]:Hide()
     end
-    list:SetHeight(LIST_TOP + #outfits * (ROW_HEIGHT + ROW_GAP))
-    empty:SetShown(#outfits == 0)
+    list:SetHeight(LIST_TOP + count * (ROW_HEIGHT + ROW_GAP))
+    empty:SetShown(count == 0)
     hint:SetShown(combat)
+    -- The secure overlays last, once every outfit is listed: a failure in one
+    -- (a 1.12.2 pane showed Outfit 1 under the empty text) can't cost a row.
+    for _, row in ipairs(rows) do
+        local outfit = row.outfit
+        SecureOverlay(row, outfit and not row.disabled and outfit.playerFacingOutfitIndex or nil)
+    end
 end
 
 -- A copy of a piece of Blizzard's frame art, drawn over the pane where it
@@ -255,7 +265,12 @@ function ScarletUI:SetupTransmogTab()
     end
     tab.SelectedTexture:Hide()
     tab:SetCustomOnMouseUpHandler(function(_, button, upInside)
-        if button == "LeftButton" and upInside then Select(true) end
+        if button ~= "LeftButton" or not upInside then return end
+        -- The character page comes up with the pane, through the call
+        -- Blizzard's Character tab makes (CharacterFrame:OnModeTabClicked).
+        -- Its hooks deselect this tab, so it's selected after.
+        if PaperDollFrame and not PaperDollFrame:IsShown() then ToggleCharacter("PaperDollFrame", true) end
+        Select(true)
     end)
     Anchor()
     if CharacterFrame.UpdateTabLayout then hooksecurefunc(CharacterFrame, "UpdateTabLayout", Anchor) end
@@ -323,6 +338,7 @@ function ScarletUI:SetupTransmogTab()
     empty:SetPoint("LEFT", border, 20, 0)
     empty:SetPoint("RIGHT", border, -20, 0)
     empty:SetText("No outfits yet. Save one at a Transmogrifier and it shows up here.")
+    empty:Hide() -- Refresh shows it, only with no outfits
 
     -- The frame's trim and Forever's divider between the panes, back on top.
     trim = CreateFrame("Frame", nil, pane)
