@@ -98,7 +98,36 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   drags), and slider values are rounded to the option's `step`, as AceGUI
   does: the client reports them off-step (2.9999998). `tests/settings-slider.lua`
   covers both. AceConfig rejects unknown option keys, so layout hints
-  belong in `NAV`, not in the options table.
+  belong in `NAV`, not in the options table. Other code links to a page with
+  `OpenSettingsPage(path)` and `SettingsPageName(path)`, `path` being an option
+  group's path in `Options().args` (`gimmicksSettings`, `generalSettings.interface`):
+  the page is whichever shows that group, a group inside it, or the group holding
+  it, so links survive `NAV` being regrouped; nil when this client shows no such page.
+- `Modules/Welcome.lua`: the welcome window (`ScarletUIWelcome`, `/sui welcome`).
+  `PrepareCVarSettings` sets `db.global.welcome` before AceDB: `pending` for a
+  fresh install (empty `ScarletUIDB`), `done` for an existing one; no AceDB
+  default, so it survives logout. While it is `pending`, the CVar offer popup
+  (`ShowCVarSetupDialog`), the Edit Mode install/switch popups
+  (`EvaluateEditModeProfilePrompt`), and the chat tabs and font size
+  (`SetupChatTabs`) wait. A fresh install opens it by itself once per session,
+  2 s after `PLAYER_ENTERING_WORLD` and not in combat (else at
+  `PLAYER_REGEN_ENABLED`). Three pre-ticked choices: recommended CVars
+  (`FinishCVarSetup(true)`, no Got It notice: the row says how to revert), the
+  Edit Mode layout (only with `self.editMode`; `SwitchEditModeProfile`, which
+  installs it when missing, and clears `suppressPrompts`), and chat tabs
+  (`chatModule.enabled`, then `SetupChat`). A row already done is shown ticked
+  and greyed. On the first run Apply declines unticked rows and Skip declines
+  all: CVars `FinishCVarSetup(false)`, Edit Mode `suppressPrompts = true` (account
+  wide, like Keep Current), chat `chatModule.enabled = false`; later runs only
+  apply ticked rows. Closing with X or Escape leaves it pending, so it returns
+  next login. Below, links to the Edit Mode Profile (else Interface), Nameplates,
+  Bags, and Gimmicks pages by option path; a link whose page this client lacks is
+  left out, and each button takes its page's name. Apply and the first-run Skip
+  are disabled in combat; nothing on it is secure. `db.global.loginMessageShown`
+  limits the login chat line to once per account. `/sui help` prints `COMMANDS`
+  in `ScarletUI.lua`, leaving out commands this client lacks;
+  `tests/welcome.lua` fails if a `/sui` subcommand or a `SLASH_` registration
+  has no line there.
 - `Modules/EditModeLayouts.lua`: shared frame definitions and display presets.
   Frame candidates may be dotted paths to child frames without a global name,
   such as Forever's gryphon end caps (`MainActionBar.EndCaps.LeftEndCap`),
@@ -610,8 +639,9 @@ the actual Edit Mode layouts. Old removed-module keys may remain in saved data;
 they must not be required or used by the current setup or options code.
 Chat font size is applied per chat window with `FCF_SetChatWindowFontSize`.
 
-Fresh installs start with CVars disabled and offer an Enable / Leave Disabled
-dialog. Enabling applies overrides, then shows a Got It notice explaining how
+Fresh installs start with CVars disabled and ask in the welcome window
+(`Modules/Welcome.lua`) instead of a popup. Installs from before it that never
+answered still get the Enable / Leave Disabled dialog. Enabling there applies overrides, then shows a Got It notice explaining how
 to restore originals: `/sui` > CVars > turn off Enable CVar Overrides.
 Acknowledging the notice keeps CVars enabled and retains the saved snapshot.
 Choices persist across reloads; an unacknowledged notice returns after login.
@@ -660,9 +690,9 @@ behavior. After changes, verify every TOC entry exists and run `git diff --check
 Check login, `/sui`, `/sui move`, affected frames, and Lua errors in-game when possible.
 No separate build or lint tool is configured.
 
-Commands: `/sui` opens settings,
+Commands: `/sui` opens settings, `/sui welcome` the welcome window,
 `/sui move` opens Blizzard Edit Mode,
-`/sui debug` toggles diagnostics, and `/sui help` lists commands.
+`/sui debug` toggles diagnostics, and `/sui help` lists every command.
 
 ## Local installations
 

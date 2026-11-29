@@ -1,0 +1,358 @@
+-- Run from the addon root: lua tests/welcome.lua
+-- The first-run welcome window: fresh installs get it in place of the CVar and
+-- Edit Mode popups and the silent chat tabs; existing installs don't. Also its
+-- settings links (pages found by option path) and /sui help listing every command.
+local function noop() end
+
+-- Frames: enough of the API for the welcome and settings windows, recording
+-- text, checks, enabled state, and scripts.
+local frames, Frame = {}, {}
+local function NewFrame(_, name, parent, template)
+    local f = setmetatable({ scripts = {}, shown = true, parent = parent, template = template, enabled = true }, Frame)
+    frames[#frames + 1] = f
+    if name then _G[name] = f end
+    return f
+end
+local FIELDS = { CloseButton = true, TitleText = true }
+local METHODS = {
+    SetScript = function(self, script, handler) self.scripts[script] = handler end,
+    Show = function(self)
+        local was = self.shown
+        self.shown = true
+        if not was and self.scripts.OnShow then self.scripts.OnShow(self) end
+    end,
+    Hide = function(self) self.shown = false end,
+    SetShown = function(self, shown) if shown then self:Show() else self:Hide() end end,
+    IsShown = function(self) return self.shown end,
+    SetText = function(self, text) self.text = text end,
+    GetText = function(self) return self.text or "" end,
+    SetChecked = function(self, checked) self.checked = checked and true or false end,
+    GetChecked = function(self) return self.checked end,
+    SetEnabled = function(self, enabled) self.enabled = enabled and true or false end,
+    GetStringHeight = function() return 10 end,
+    GetFrameLevel = function() return 1 end,
+    GetWidth = function() return 10 end,
+    GetHeight = function() return 10 end,
+    CreateFontString = function(self) return NewFrame("FontString", nil, self) end,
+    CreateTexture = function(self) return NewFrame("Texture", nil, self) end,
+}
+Frame.__index = function(_, key)
+    if FIELDS[key] or key:match("^%l") then return nil end
+    return METHODS[key] or noop
+end
+CreateFrame, UIParent, UISpecialFrames, SOUNDKIT = NewFrame, NewFrame(), {}, {}
+PlaySound, hooksecurefunc, tinsert, strtrim = noop, noop, table.insert, function(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
+local combat = false
+InCombatLockdown = function() return combat end
+local timers = {}
+C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end, NewTimer = function(_, fn) timers[#timers + 1] = fn end }
+local function NextFrame()
+    local due = timers
+    timers = {}
+    for _, fn in ipairs(due) do fn() end
+end
+LibStub = function()
+    return { NewAddon = function() return {} end, NotifyChange = noop, RegisterCallback = noop }
+end
+C_AddOns = { IsAddOnLoaded = function() return false end }
+StaticPopupDialogs = {}
+local popups = {}
+StaticPopup_Show = function(name) popups[#popups + 1] = name end
+StaticPopup_Visible, StaticPopup_Hide = noop, noop
+-- Chat: no windows yet, so every tab the module wants is opened.
+CHAT_FRAMES, NUM_CHAT_WINDOWS = {}, 0
+local opened = {}
+FCF_OpenNewWindow = function(name) opened[#opened + 1] = name end
+FCFDock_SelectWindow, GetChatWindowInfo = noop, noop
+-- CVars: every recommended one exists and is off.
+local cvars, writes = {}, 0
+GetCVar = function(name) return cvars[name] or "0" end
+GetCVarDefault = function() return "0" end
+SetCVar = function(name, value) cvars[name], writes = tostring(value), writes + 1 end
+
+GetBuildInfo = function() return nil, nil, nil, 120100 end
+local printed, editMode = {}, true
+local layoutExists, activeLayout, switched = false, nil, 0
+local nameplates = true
+local function Group(name, args, hidden) return { type = "group", name = name, args = args or {}, hidden = hidden } end
+-- A new session: every file loaded afresh, as after a login or /reload.
+local function Session()
+    ScarletUIWelcome, ScarletUISettings = nil, nil
+    SUI_CombatPropertyText = NewFrame() -- the debug frame's line
+    dofile("ScarletUI.lua")
+    for _, name in ipairs({ "Database", "Helpers", "CVars", "Chat", "EditMode", "SettingsFrame", "Welcome" }) do
+        dofile("Modules/" .. name .. ".lua")
+    end
+    ScarletUI.Print = function(_, msg) printed[#printed + 1] = msg end
+    ScarletUI.editModeLayoutSchemaVersion = 22 -- EditModeLayouts.lua's
+    ScarletUI.InitializeEditMode = function(self) self.editMode, self.editModeReady = editMode, editMode end
+    ScarletUI.DoesEditModeProfileExist = function() return layoutExists end
+    ScarletUI.GetActiveEditModeProfile = function() return activeLayout end
+    ScarletUI.GetEditModeVariant = function() return "STANDARD" end
+    ScarletUI.SwitchEditModeProfile = function(self)
+        switched, layoutExists, activeLayout = switched + 1, true, self:GetEditModeProfileName()
+    end
+    ScarletUI.Setup = function(self)
+        self:SetupChat()
+        self:SetupCVars()
+        self:SetupWelcome()
+    end
+    ScarletUI.Options = Options
+end
+-- Settings pages as Options() has them; Threat Colors only where Nameplates.lua loads.
+function Options()
+    return { args = {
+        generalSettings = Group("General", { interface = Group("Interface"), shortcuts = Group("Shortcuts") }),
+        editModeSettings = Group("Edit Mode Profile", nil, function() return not ScarletUI.editMode end),
+        bagModuleSettings = Group("Bags"),
+        gimmicksSettings = Group("Gimmicks", { sealSlots = Group("Seal Slots") }),
+        CVarModuleSettings = Group("CVars"),
+        nameplatesModuleSettings = nameplates and Group("Nameplates") or nil,
+        -- A page NAV doesn't list is appended, and still found.
+        extraSettings = Group("Extra"),
+    } }
+end
+
+-- A login with saved settings `saved` (nil: a fresh install), as AceDB would
+-- fill them: saved values over the defaults.
+local function Fill(target, defaults)
+    for key, value in pairs(defaults) do
+        if type(value) == "table" then
+            target[key] = type(target[key]) == "table" and target[key] or {}
+            Fill(target[key], value)
+        elseif target[key] == nil then
+            target[key] = value
+        end
+    end
+    return target
+end
+local function Login(saved)
+    Session()
+    ScarletUIDB, ScarletUI.db = saved, nil
+    ScarletUI:PrepareCVarSettings()
+    ScarletUI.db = {
+        sv = ScarletUIDB,
+        global = Fill(ScarletUIDB.global, ScarletUI.defaults.global),
+        char = Fill({}, ScarletUI.defaults.char),
+        RegisterCallback = noop,
+    }
+    popups, opened, printed, timers = {}, {}, {}, {}
+end
+local function Fire(event)
+    for _, handler in ipairs(ScarletUI.eventHandlers[event] or {}) do handler(event) end
+end
+-- The way a login reaches the popups and tabs: setup, then Edit Mode's check.
+local function Start()
+    ScarletUI:OnEnable()
+    ScarletUI:EvaluateEditModeProfilePrompt()
+    NextFrame()
+end
+local function Welcome() return ScarletUIWelcome end
+local function WelcomeShown() return Welcome() ~= nil and Welcome().shown end
+local function Find(template, text)
+    for _, f in ipairs(frames) do
+        if f.template == template and f.parent and (f.parent == Welcome() or f.parent.parent == Welcome())
+            and (not text or f.text == text) then return f end
+    end
+end
+-- The welcome's choice rows, top to bottom: { row, check, label }.
+local function Choices()
+    local list = {}
+    for _, f in ipairs(frames) do
+        if f.template == "UICheckButtonTemplate" and f.parent.parent == Welcome() then
+            local label
+            for _, g in ipairs(frames) do
+                if g.parent == f.parent and g.text and not label then label = g end
+            end
+            list[#list + 1] = { row = f.parent, check = f, label = label and label.text }
+        end
+    end
+    return list
+end
+local function Click(f)
+    if f.template == "UICheckButtonTemplate" then f.checked = not f.checked end
+    f.scripts.OnClick(f)
+end
+
+-- 1. A fresh install: the welcome waits for the loading screen, then for
+-- combat to end; no popup and no chat tab comes first.
+Login(nil)
+assert(ScarletUI.db.global.welcome == "pending")
+Start()
+assert(#popups == 0, "A fresh install shows no popup: " .. table.concat(popups, ", "))
+assert(#opened == 0, "Chat tabs wait for the welcome window")
+assert(writes == 0 and not ScarletUI.db.global.CVarModule.enabled)
+assert(#printed == 1 and printed[1]:find("/sui welcome", 1, true), "The login line names /sui welcome")
+assert(not WelcomeShown(), "Nothing shows before the loading screen ends")
+combat = true
+Fire("PLAYER_ENTERING_WORLD")
+NextFrame()
+assert(not WelcomeShown(), "Not in combat")
+combat = false
+Fire("PLAYER_REGEN_ENABLED")
+assert(WelcomeShown(), "Shown once combat ends")
+-- Every row on: CVars, the Edit Mode layout, chat tabs; all pre-checked.
+local rows = Choices()
+assert(#rows == 3 and rows[1].row.shown and rows[2].row.shown and rows[3].row.shown)
+assert(rows[2].label:find("Install", 1, true) and rows[3].label:find("LFG", 1, true) == nil, "Forever and Retail have no LFG tab")
+for _, r in ipairs(rows) do assert(r.check.checked and r.check.enabled) end
+local apply, skip = Find("UIPanelButtonTemplate", "Apply"), Find("UIPanelButtonTemplate", "Skip")
+assert(apply and skip and apply.enabled)
+-- Combat disables Apply; the window can stay open.
+combat = true
+Welcome().scripts.OnEvent(Welcome(), "PLAYER_REGEN_DISABLED")
+assert(not apply.enabled and not skip.enabled)
+ScarletUI:ApplyWelcome(false)
+assert(ScarletUI.db.global.welcome == "pending", "Nothing applies in combat")
+combat = false
+Welcome().scripts.OnEvent(Welcome(), "PLAYER_REGEN_ENABLED")
+assert(apply.enabled)
+-- Closed with the X or Escape it stays pending, and is not reopened this session.
+Welcome():Hide()
+Fire("PLAYER_ENTERING_WORLD")
+NextFrame()
+assert(not Welcome().shown and ScarletUI.db.global.welcome == "pending")
+-- Opened again it applies every ticked row, without a popup.
+ScarletUI:SlashCommand("welcome")
+assert(Welcome().shown)
+Click(apply)
+assert(ScarletUI.db.global.welcome == "done" and not Welcome().shown)
+assert(ScarletUI.db.global.CVarModule.enabled and ScarletUI.db.global.CVarModule.onboarding == "done")
+assert(cvars.raidFramesDisplayClassColor == "1", "Recommended CVars applied")
+assert(switched == 1 and not ScarletUI.db.global.editMode.suppressPrompts)
+assert(#opened == 2 and opened[1] == "Loot" and opened[2] == "Trade", "Chat tabs made")
+assert(#popups == 0, "Still no popup: " .. table.concat(popups, ", "))
+-- The next login is an ordinary one: no welcome, no login line.
+Login(ScarletUIDB)
+Start()
+Fire("PLAYER_ENTERING_WORLD")
+NextFrame()
+assert(#popups == 0 and #printed == 0 and ScarletUI.db.global.welcome == "done")
+print("PASS: a fresh install gets the welcome window after the loading screen and combat, instead of popups and silent chat tabs; Apply sets up every ticked row")
+
+-- 2. /sui welcome later: done rows are ticked and greyed, nothing is redone,
+-- and an unticked row is left alone.
+ScarletUI.db.global.chatModule.enabled = false
+ScarletUI:ShowWelcome()
+apply = Find("UIPanelButtonTemplate", "Apply")
+rows = Choices()
+assert(rows[1].check.checked and not rows[1].check.enabled, "CVars already on")
+assert(rows[2].check.checked and not rows[2].check.enabled, "Layout already active")
+assert(rows[3].check.enabled, "Chat was turned off")
+assert(Find("UIPanelButtonTemplate", "Close"), "Skip reads Close once the welcome is done")
+Click(rows[3].check) -- untick
+assert(not apply.enabled, "Nothing left to apply")
+Click(rows[3].check)
+assert(apply.enabled)
+Click(rows[3].check)
+ScarletUI:ApplyWelcome(false)
+assert(not ScarletUI.db.global.chatModule.enabled and switched == 1, "Unticked later means left alone")
+-- Ticked, it turns chat back on.
+opened = {}
+ScarletUI:ShowWelcome()
+Click(apply)
+assert(ScarletUI.db.global.chatModule.enabled and #opened == 2)
+print("PASS: /sui welcome later shows what is already set up and only applies ticked rows")
+
+-- 3. Skip on a first run declines every row, so no popup comes later.
+layoutExists, activeLayout, switched, writes, cvars = false, nil, 0, 0, {}
+Login(nil)
+Start()
+Fire("PLAYER_ENTERING_WORLD")
+NextFrame()
+assert(WelcomeShown())
+Click(Find("UIPanelButtonTemplate", "Skip"))
+assert(ScarletUI.db.global.welcome == "done" and not Welcome().shown)
+assert(not ScarletUI.db.global.CVarModule.enabled and ScarletUI.db.global.CVarModule.onboarding == "done" and writes == 0)
+assert(ScarletUI.db.global.editMode.suppressPrompts and switched == 0)
+assert(not ScarletUI.db.global.chatModule.enabled and #opened == 0)
+assert(printed[#printed]:find("Nothing was changed", 1, true))
+Login(ScarletUIDB)
+Start()
+assert(#popups == 0 and #opened == 0)
+-- One row unticked on a first run: only that one is declined.
+Login(nil)
+Start()
+ScarletUI:ShowWelcome()
+Click(Choices()[2].check)
+ScarletUI:ApplyWelcome(false)
+assert(ScarletUI.db.global.CVarModule.enabled and #opened == 2)
+assert(switched == 0 and ScarletUI.db.global.editMode.suppressPrompts)
+print("PASS: Skip, or an unticked row, on a first run declines it for the whole account")
+
+-- 4. An existing install sees no welcome and keeps its popups.
+Login({ global = { CVarModule = { onboarding = "offer", enabled = false } } })
+assert(ScarletUI.db.global.welcome == "done")
+Start()
+Fire("PLAYER_ENTERING_WORLD")
+NextFrame()
+assert(not WelcomeShown(), "Existing installs never get it unasked")
+assert(#popups == 2 and popups[1] == "SCARLET_EDIT_MODE_INSTALL" and popups[2] == "SCARLET_CVAR_ENABLE",
+    "The Edit Mode install and CVar offer popups still come: " .. table.concat(popups, ", "))
+assert(#printed == 1, "The login line shows once more, then never")
+Login(ScarletUIDB)
+Start()
+assert(#printed == 0)
+print("PASS: existing installs see no welcome window and keep their popups")
+
+-- 5. Rows and links follow this client: no Edit Mode row without Edit Mode, the
+-- Moving things link falls back to the Interface page, no threat link
+-- without nameplates. Each link opens its page by option path.
+ScarletUI.editMode, nameplates = false, false
+ScarletUI:ShowWelcome()
+assert(WelcomeShown())
+assert(not Choices()[2].row.shown)
+assert(Find("UIPanelButtonTemplate", "Interface") and not Find("UIPanelButtonTemplate", "Nameplates"))
+assert(Find("UIPanelButtonTemplate", "Bags") and Find("UIPanelButtonTemplate", "Gimmicks"))
+ScarletUI.editMode, nameplates = true, true
+ScarletUI:ShowWelcome()
+local link = Find("UIPanelButtonTemplate", "Nameplates")
+assert(link and Choices()[2].row.shown)
+Click(link)
+assert(ScarletUISettings.shown)
+local title
+for _, f in ipairs(frames) do if f.text == "Nameplates" and f ~= link then title = f end end
+assert(title, "The Nameplates page is drawn")
+-- Found by any path into the page, or a page holding the path, or one NAV doesn't list.
+assert(ScarletUI:SettingsPageName("generalSettings.interface") == "Interface")
+assert(ScarletUI:SettingsPageName("generalSettings") == "Interface", "A group inside a page")
+assert(ScarletUI:SettingsPageName("gimmicksSettings.sealSlots") == "Gimmicks", "A group inside the page's group")
+assert(ScarletUI:SettingsPageName("extraSettings") == "Extra")
+assert(ScarletUI:SettingsPageName("gimmicks") == nil and ScarletUI:SettingsPageName("missingSettings") == nil)
+assert(ScarletUI:OpenSettingsPage("missingSettings") == false)
+print("PASS: welcome rows and links follow the client; settings pages are found by option path")
+
+-- 6. /sui help lists every /sui subcommand and every slash command the add-on registers.
+local commands, files = {}, { "ScarletUI.lua" }
+-- Vanilla's manifest loads every module (Bag.lua and Nameplates.lua included).
+for line in io.lines("ScarletUI-Vanilla.toc") do
+    if line:match("^Modules") then files[#files + 1] = (line:gsub("\\", "/"):gsub("%s+$", "")) end
+end
+for _, path in ipairs(files) do
+    local file = assert(io.open(path))
+    local source = file:read("*a")
+    file:close()
+    for sub in source:gmatch('msg == "(%w+)"') do
+        if path == "ScarletUI.lua" then commands[#commands + 1] = "/sui " .. sub end
+    end
+    for line in source:gmatch("[^\n]*SLASH_[%w_]+%d[^\n]*") do
+        for slash in line:gmatch('"(/%w+)"') do commands[#commands + 1] = slash end
+    end
+end
+assert(#commands >= 14, "Found " .. #commands .. " commands")
+ScarletUI.PrintThreatDebug, ScarletUI.WindfuryProbe, GroupLootContainer = noop, noop, {}
+SLASH_SCARLETUIWINDFURY1, SLASH_SCARLETUISEALSLOTS1, SLASH_SCARLETUICRAFTPROFIT1 = "/windfury", "/sealslots", "/craftprofit"
+printed = {}
+ScarletUI:SlashCommand("help")
+local help = table.concat(printed, "\n")
+for _, command in ipairs(commands) do
+    assert(help:find(command .. "[,:]") , "/sui help leaves out " .. command)
+end
+-- Commands this client lacks are left out.
+ScarletUI.PrintThreatDebug, SLASH_SCARLETUISEALSLOTS1, ScarletUI.editMode = nil, nil, false
+printed = {}
+ScarletUI:SlashCommand("help")
+help = table.concat(printed, "\n")
+assert(not help:find("/sealslots") and not help:find("/sui threatdebug") and not help:find("/sui move"))
+assert(help:find("/sui welcome") and help:find("/windfury"))
+print("PASS: /sui help lists every command this client has")

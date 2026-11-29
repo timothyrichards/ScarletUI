@@ -84,7 +84,7 @@ local LINKS = {
             local parts = {}
             if self.editMode then parts[#parts + 1] = "/sui move opens Edit Mode for Blizzard's frames." end
             if GroupLootContainer then parts[#parts + 1] = "/sui loot moves the loot roll frames." end
-            parts[#parts + 1] = "Scarlet UI's own bars move by dragging their icon (Ctrl-click puts one back), and /windfury moves WINDFURY!."
+            parts[#parts + 1] = "Scarlet UI's own bars move by dragging their icon (Ctrl-click puts one back), and /windfury unlocks WINDFURY! to drag."
             return table.concat(parts, " ")
         end,
     },
@@ -98,7 +98,7 @@ local LINKS = {
         pages = { "bagModuleSettings" },
         desc = function(self)
             return (self.SetupBags and "One frame for all your bags and the bank, item levels" or "Item levels")
-                .. " on gear, the cheapest junk outlined for selling (Alt-click keeps an item off it), and the sort direction shared across characters."
+                .. " on gear, the least valuable item outlined to sell when the bags fill up (Alt-click keeps an item off it), and the sort direction shared across characters."
         end,
     },
     {
