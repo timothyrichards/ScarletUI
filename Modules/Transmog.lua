@@ -19,6 +19,12 @@
 -- shows the equipped gear). Those buttons attach only out of combat and come
 -- off in PLAYER_REGEN_DISABLED, before the lockdown, so the character panel
 -- never holds a protected frame in combat; the rows are disabled then.
+-- Protection spreads to everything an overlay's position hangs on (its row,
+-- the list, the list's ScrollFrame, and their anchors), and the client refuses
+-- the overlay if that chain reaches a texture or font string ("Cannot anchor
+-- protected frames to regions"). So from the rows up to the character frame
+-- every anchor is frame to frame: the inner frame and the list take the
+-- header's and the border's offsets instead of anchoring to those textures.
 
 local ICON = "Interface\\Icons\\UI_Transmog_ShowEquippedGear" -- Blizzard's Appearances side tab
 -- Forever's Equipment Manager pane (PaperDollFrame.xml): GearSetButtonTemplate
@@ -299,20 +305,21 @@ function ScarletUI:SetupTransmogTab()
 
     -- The Equipment Manager pane under the header: its inner frame, the list,
     -- a line, and a footer strip (theirs holds buttons, ours the combat hint).
+    -- Placed by offsets, not on the header and border textures: the secure
+    -- overlays hang on the inner frame and the list (see the top of the file).
     local inset = CreateFrame("Frame", nil, pane)
-    inset:SetPoint("TOPLEFT", header, "BOTTOMLEFT")
+    inset:SetPoint("TOPLEFT", pane, "TOPLEFT", 0, -header:GetHeight(true))
     inset:SetPoint("BOTTOMRIGHT")
+    -- common-insideframe's edges, from its area's corners.
+    local left, top, right, bottom = 1, 1, -4, 2
     local border = inset:CreateTexture(nil, "BORDER")
-    if Atlas(border, "common-insideframe") then
-        border:SetPoint("TOPLEFT", 1, 1)
-        border:SetPoint("BOTTOMRIGHT", -4, 2)
-    else
-        border:SetAllPoints()
-    end
+    if not Atlas(border, "common-insideframe") then left, top, right, bottom = 0, 0, 0, 0 end
+    border:SetPoint("TOPLEFT", left, top)
+    border:SetPoint("BOTTOMRIGHT", right, bottom)
 
     local scroll = CreateFrame("ScrollFrame", nil, inset, "ScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", border, "TOPLEFT", MARGIN, -LIST_Y)
-    scroll:SetPoint("BOTTOMRIGHT", border, "BOTTOMRIGHT", -(MARGIN + BAR_REACH), FOOTER)
+    scroll:SetPoint("TOPLEFT", inset, "TOPLEFT", left + MARGIN, top - LIST_Y)
+    scroll:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", right - (MARGIN + BAR_REACH), bottom + FOOTER)
     -- Always shown, as the Equipment Manager's is.
     local bar = scroll.ScrollBar
     bar:SetHideIfUnscrollable(false)

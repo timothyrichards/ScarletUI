@@ -5,6 +5,8 @@
 -- on, its default, the template ignored every click unless the button sets
 -- useOnKeyDown false). Overlays come off when combat starts, the pane closes when
 -- a Blizzard tab is selected, and nothing is written into Blizzard's frames.
+-- The stubs refuse to anchor a protected frame to a chain that reaches a
+-- texture or font string, as Forever does (v1.12.3's BugSack).
 local function noop() end
 local frames = {}
 local Frame = {}
@@ -20,6 +22,33 @@ local function SecureClick(self, down)
         local action = self.attributes.action or "toggle"
         C_TransmogOutfitInfo.ChangeToOutfit(tonumber(self.attributes["outfit-index"]), action == "toggle")
     end
+end
+
+-- What a region's position hangs on: each anchor's target (the parent when a
+-- point names none) and, for a scroll child, its ScrollFrame (SetScrollChild
+-- and SetVerticalScroll are protected for that reason).
+local function Anchors(f)
+    local list = {}
+    for _, point in ipairs(f.points or {}) do
+        list[#list + 1] = type(point[2]) == "table" and point[2] or f.parent
+    end
+    list[#list + 1] = f.allPoints
+    list[#list + 1] = f.scrollFrame
+    return list
+end
+
+-- The client's rule, from the owner's BugSack on Forever (v1.12.3): "Action
+-- [SetPoint] failed because[Cannot anchor protected frames to regions]:
+-- attempted from: Button:SetAllPoints". The overlay's target was a Button, but
+-- its anchors led, through the list's ScrollFrame, to a texture. Protection
+-- spreads to everything a protected frame is anchored to, and a texture or
+-- font string can't be protected, so no protected frame may hang on one.
+local function CheckProtectedAnchor(target, seen)
+    seen = seen or {}
+    if not target or seen[target] then return end
+    seen[target] = true
+    if target.isRegion then error("Action[SetPoint] failed because[Cannot anchor protected frames to regions]", 0) end
+    for _, anchor in ipairs(Anchors(target)) do CheckProtectedAnchor(anchor, seen) end
 end
 
 local function NewFrame(_, name, parent, template)
@@ -76,21 +105,37 @@ Frame.__index = function(_, key)
     if key == "SetShown" then return function(self, shown) if shown then self:Show() else self:Hide() end end end
     if key == "IsShown" then return function(self) return self.shown end end
     if key == "SetPoint" then return function(self, ...)
+        local target = select(2, ...)
+        if self.secure then CheckProtectedAnchor(type(target) == "table" and target or self.parent) end
         self.points = self.points or {}
         self.points[#self.points + 1] = { ... }
     end end
+    if key == "ClearAllPoints" then return function(self) self.points, self.allPoints = nil, nil end end
+    if key == "SetScrollChild" then return function(self, child) child.scrollFrame = self end end
+    if key == "SetAtlas" then return function(self, atlas, useSize)
+        self.atlas = atlas
+        if useSize then
+            local info = C_Texture.GetAtlasInfo(atlas)
+            self.width, self.height = info.width, info.height
+        end
+    end end
+    if key == "GetHeight" then return function(self) return self.height end end
     if key == "SetSize" then return function(self, w, h) self.width, self.height = w, h end end
     if key == "SetText" then return function(self, text) self.text = text end end
     if key == "SetFontObject" then return function(self, font) self.font = font end end
     if key == "SetHeight" then return function(self, h) self.height = h end end
     if key == "SetWidth" then return function(self, w) self.width = w end end
-    if key == "SetAllPoints" then return function(self, target) self.allPoints = target or self.parent end end
+    if key == "SetAllPoints" then return function(self, target)
+        target = target or self.parent
+        if self.secure then CheckProtectedAnchor(target) end
+        self.points, self.allPoints = nil, target
+    end end
     if key == "SetFrameStrata" then return function(self, strata) self.strata = strata end end
     if key == "SetFrameLevel" then return function(self, level) self.level = level end end
     if key == "GetFrameLevel" then return function(self) return self.level or 10 end end
     if key == "CreateFontString" or key == "CreateTexture" then return function(self, _, layer)
         local region = NewFrame(nil, nil, self)
-        region.layer = layer
+        region.layer, region.isRegion = layer, true
         return region
     end end
     return noop
@@ -122,6 +167,7 @@ characterFrame.RightPaneHost, characterFrame.LeftPaneHost = NewFrame(), NewFrame
 -- The frame trim and Forever's pane divider, which Blizzard's panes sit under.
 local function Art(atlas)
     local region = NewFrame()
+    region.isRegion = true
     region.GetAtlas = function() return atlas end
     region.IsVisible = function() return true end
     return region
@@ -148,12 +194,31 @@ local outfits = {
     { outfitID = 9, name = "Outfit 2", icon = 134400, situationCategories = {}, playerFacingOutfitIndex = 2 },
     { outfitID = 7, name = "Outfit 1", icon = 134400, situationCategories = {}, playerFacingOutfitIndex = 1 },
 }
-C_Texture = { GetAtlasInfo = function() return {} end } -- Forever's atlases
+C_Texture = { GetAtlasInfo = function() return { width = 64, height = 40 } end } -- Forever's atlases
 C_TransmogOutfitInfo = {
     GetOutfitsInfo = function() return outfits end,
     GetActiveOutfitID = function() return 7 end,
     ChangeToOutfit = function(index, allowRemove) outfitCalls[#outfitCalls + 1] = { index, allowRemove } end,
 }
+
+-- The stubbed rule itself: through a frame, and through a scroll child.
+do
+    local host = NewFrame()
+    local art = host:CreateTexture()
+    local scroll, child = NewFrame(nil, nil, host), NewFrame()
+    scroll:SetPoint("TOPLEFT", art, "BOTTOMLEFT")
+    scroll:SetScrollChild(child)
+    local button = NewFrame(nil, nil, child, "SecureActionButtonTemplate")
+    for _, anchor in ipairs({ function() button:SetAllPoints() end, function() button:SetPoint("TOP", scroll) end }) do
+        local ok, err = pcall(anchor)
+        assert(not ok and err:match("Cannot anchor protected frames to regions"), "stub let a protected frame hang on a texture")
+    end
+    scroll:ClearAllPoints()
+    scroll:SetPoint("TOPLEFT", host, "TOPLEFT")
+    button:SetAllPoints()
+    assert(button.allPoints == child)
+    button:Hide() -- out of the overlay counts below
+end
 
 -- No tab on clients without the outfit API.
 ScarletUI = { retail = true }
@@ -171,7 +236,11 @@ local tab, pane = ScarletUITransmogTab, ScarletUITransmogPane
 assert(tab and tab.parent == characterFrame.ModeTabs and not pane.shown)
 assert(hooks.ToggleCharacter and hooks.SetSelectedModeTabByFrame and hooks.UpdateTabLayout)
 
-tab.customMouseUpHandler(tab, "LeftButton", true)
+-- Showing the pane attaches the overlays; the client refuses any whose
+-- anchors reach a texture (v1.12.2 and v1.12.3 anchored the list's ScrollFrame
+-- to the inner frame's border and the inner frame to the stone header).
+local ok, err = pcall(tab.customMouseUpHandler, tab, "LeftButton", true)
+assert(ok, err)
 assert(pane.shown and tab.SelectedTexture.shown and not tabs[1].SelectedTexture.shown)
 
 local function Overlays()
@@ -233,27 +302,41 @@ assert(rows[1].worn ~= rows[2].worn and rows[1].label.font == rows[2].label.font
 -- edge and to the bar's arrows (MinimalScrollBar: 8 wide, 17-wide arrows).
 local scroll
 for _, f in ipairs(frames) do if rawget(f, "ScrollBar") then scroll = f end end
-local border = scroll.points[1][2]
+local function Atlased(atlas, parent)
+    for _, f in ipairs(frames) do if f.atlas == atlas and f.parent == parent then return f end end
+end
+-- The list and the inner frame sit on frames, by the offsets of the border and
+-- header textures they line up with (the overlays hang on them).
+local inset = scroll.points[1][2]
+assert(not inset.isRegion and inset.parent == pane and scroll.parent == inset)
 assert(scroll.points[1][1] == "TOPLEFT" and scroll.points[1][3] == "TOPLEFT")
-assert(scroll.points[2][1] == "BOTTOMRIGHT" and scroll.points[2][2] == border and scroll.points[2][3] == "BOTTOMRIGHT")
+assert(scroll.points[2][1] == "BOTTOMRIGHT" and scroll.points[2][2] == inset and scroll.points[2][3] == "BOTTOMRIGHT")
+local header = Atlased("UI-Character-Info-Stat-StoneBG3", pane)
+local top = inset.points[1]
+assert(top[1] == "TOPLEFT" and top[2] == pane and top[3] == "TOPLEFT" and top[4] == 0 and top[5] == -header.height,
+    "inner frame not under the stone header")
+local border = Atlased("common-insideframe", inset)
 assert(border.points[1][1] == "TOPLEFT" and border.points[2][1] == "BOTTOMRIGHT")
+local borderLeft, borderTop = border.points[1][2], border.points[1][3]
+local borderRight, borderBottom = border.points[2][2], border.points[2][3]
+assert(borderTop - scroll.points[1][5] == 8, "list not 8 below the inner frame's top")
 local bar = scroll.ScrollBar
 assert(bar.hideIfUnscrollable == false, "scroll bar hidden, unlike the Equipment Manager's")
 assert(bar.points[1][2] == scroll and bar.points[1][3] == "TOPRIGHT" and bar.points[1][4] > 0, "scroll bar over the rows")
-local leftMargin = scroll.points[1][4]
-local rightMargin = -scroll.points[2][4] - (bar.points[1][4] + 8 / 2 + 17 / 2)
+local leftMargin = scroll.points[1][4] - borderLeft
+local rightMargin = borderRight - scroll.points[2][4] - (bar.points[1][4] + 8 / 2 + 17 / 2)
 assert(leftMargin > 0 and math.abs(leftMargin - rightMargin) < 0.01,
     "outfit list not centred: " .. leftMargin .. " left, " .. rightMargin .. " right")
--- Forever's inner frame (228 wide) leaves the rows the card's full 194; a
--- narrower pane (Retail's inset) narrows the list and its rows with it.
-assert(math.abs(228 - scroll.points[1][4] + scroll.points[2][4] - (42 + 152)) < 0.01, "rows not the card's width on Forever")
+-- Forever's inner frame (228 wide in its 233 pane) leaves the rows the card's
+-- full 194; a narrower pane (Retail's inset) narrows the list and its rows.
+assert(233 - borderLeft + borderRight == 228)
+assert(math.abs(233 - scroll.points[1][4] + scroll.points[2][4] - (42 + 152)) < 0.01, "rows not the card's width on Forever")
 scroll.scripts.OnSizeChanged(scroll, 160)
 assert(list.width == 160, "list doesn't follow the pane's width")
 -- The inner frame runs to the pane's bottom, as the Equipment Manager's does,
 -- with the list ending above a footer strip.
-local inset = border.parent
-assert(inset.parent == pane and inset.points[2][1] == "BOTTOMRIGHT" and inset.points[2][2] == nil)
-assert(scroll.points[2][5] > 0, "list runs into the footer")
+assert(inset.points[2][1] == "BOTTOMRIGHT" and inset.points[2][2] == nil)
+assert(scroll.points[2][5] - borderBottom > 0, "list runs into the footer")
 
 -- The tab sits under the last Blizzard tab with their 2 gap, in their strata.
 local anchor = tab.points[#tab.points]
