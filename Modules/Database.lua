@@ -23,7 +23,6 @@ ScarletUI.defaults = {
         cheapestItemCount = 1,
         -- Item IDs the cheapest-item highlight never picks.
         cheapestItemExclusions = {},
-        expandCharacterInfo = true,
         hideMicroMenuArt = true,
         collapseInactiveBuffs = "OFF",
         minimapIcon = {
@@ -169,7 +168,6 @@ ScarletUI.originalUIDefaults = {
         itemLevelColorOverride = false,
         itemLevelColor = { r = 1, g = 1, b = 1 },
         highlightCheapestItem = false,
-        expandCharacterInfo = false,
         chatModule = {
             enabled = true,
             fontSize = 14,

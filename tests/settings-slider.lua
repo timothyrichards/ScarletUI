@@ -124,4 +124,11 @@ assert(row.shown and (row.hides or 0) == hides, "A refresh hid the slider mid-dr
 slider:SetValue(10)
 NextFrame()
 assert(ScarletUI.db.global.cheapestItemCount == 10 and Highlighted() == 6)
+-- A group inside a card (Excluded Items under Highlights) draws as a section
+-- row, and the slider row above it is still reused.
+ScarletUI.db.global.cheapestItemExclusions[99] = true
+local before = #frames
+ScarletUI:RefreshSettings()
+NextFrame()
+assert(#frames > before and row.shown and (row.hides or 0) == hides)
 print("PASS: settings slider snaps to its step, keeps dragging, and sets the cheapest item count")

@@ -64,24 +64,6 @@ function ScarletUI:GetWoWVersion()
     return versionText, interfaceVersion
 end
 
-function ScarletUI:SetupExpandCharacterInfo()
-    local versionText, interfaceVersion = self:GetWoWVersion()
-    if not self.db.global.expandCharacterInfo or versionText ~= "CATA" then
-        return
-    end
-
-    if not self.characterFrameExpandedEventRegistered then
-        self.characterFrameExpandedEventRegistered = true
-        hooksecurefunc(CharacterFrameExpandButton, "Show", function()
-            if not self.db.global.expandCharacterInfo or CharacterFrame.Expanded then
-                return
-            end
-
-            CharacterFrameExpandButton:Click()
-        end)
-    end
-end
-
 function ScarletUI:SettingDisabled(moduleEnabled, ignoreCombat)
     if self:InCombat() and not ignoreCombat then
         return true

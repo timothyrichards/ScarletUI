@@ -15,25 +15,27 @@ local TEXT_WIDTH = 330 -- a row's name and description; the control takes the re
 -- a page whose groups have no switch of their own; it gets one made of its
 -- settings (see SetSettingsPageEnabled).
 local NAV = {
-    { header = "Features" },
-    { "generalSettings.interface", master = true, desc = "Small interface tweaks and reminders." },
+    { header = "Display" },
+    { "generalSettings.interface", master = true,
+        desc = "Additions to the experience bar, mana bar, swing timer, map, tooltips, and loot frames." },
+    { "actionBarTogglesSettings", master = true },
+    { "chatModuleSettings" },
+    { "nameplatesModuleSettings" },
+    { "statDisplaySettings" },
+    { header = "Items" },
     { "generalSettings.itemLevel", master = true, desc = "Show item levels and enchants on equipment and in bags." },
     { "bagModuleSettings", master = true },
     { "bankCacheSettings" },
-    { "chatModuleSettings" },
-    { "actionBarTogglesSettings", master = true },
-    { "generalSettings.tracking", master = true, desc = "Share minimap tracking across characters and keep gathering tracking on." },
+    { "auctionSettings", master = true },
+    { header = "Gameplay" },
+    { "generalSettings.tracking", master = true, desc = "Keep gathering tracking on and share minimap tracking across characters." },
     { "fishingSettings" },
     { "remindersSettings", master = true },
-    { "statDisplaySettings" },
     { "gimmicksSettings", master = true },
-    { "auctionSettings", master = true },
-    { "nameplatesModuleSettings" },
-    { "CVarModuleSettings" },
     { header = "Setup" },
-    { "editModeSettings" },
-    { "generalSettings.shortcuts", "generalSettings.reset", name = "Shortcuts & Reset",
-        desc = "Ways to open Scarlet UI, and restoring its defaults." },
+    { "editModeSettings", "generalSettings.shortcuts", "generalSettings.reset", name = "General",
+        desc = "Scarlet UI's Edit Mode layout, ways to open these settings, and restoring defaults." },
+    { "CVarModuleSettings" },
 }
 
 local frame, nav, scroll, content, search
@@ -72,55 +74,80 @@ local function Matches(option, text)
     return haystack:lower():find(text, 1, true) ~= nil
 end
 
--- Flattens a group into the rows to draw. { card = title } opens a card ("" for
--- an untitled one) and is only added ahead of a visible setting; { option,
--- disabled } is a setting. The group's own settings form the card named `card`
--- and each child group its own. `text` (lowercase) keeps only settings whose
--- name or description contain it.
-function ScarletUI:CollectSettings(group, text, items, disabled, card)
-    items = items or {}
-    disabled = disabled or Value(group, "disabled") or false
-    card = card or ""
-    local args, open = group.args, false
+-- `state.queue` holds the card and section titles waiting for the next
+-- visible setting, so an empty card or section never shows.
+local function Add(state, row)
+    for _, queued in ipairs(state.queue) do state.items[#state.items + 1] = queued end
+    state.queue = {}
+    state.items[#state.items + 1] = row
+end
+
+local function Section(state, name)
+    local last = state.queue[#state.queue]
+    if last and last.header then state.queue[#state.queue] = nil end
+    state.queue[#state.queue + 1] = { header = name }
+end
+
+local function Collect(state, group, disabled, card)
+    local args = group.args
 
     -- The CVar list is label/input/Default/Remove options per CVar, numbered;
     -- each set is drawn as one row. Its filter field is left out: the
     -- window's own search covers these rows.
     if args.label1 then
+        state.queue = { { card = "Overrides" } }
         local n = 1
         while args["label" .. n] do
             local label = args["label" .. n]
-            if not Value(label, "hidden") and (not text or Value(label, "name"):lower():find(text, 1, true)) then
-                if not open then
-                    items[#items + 1] = { card = "Overrides" }
-                    open = true
-                end
-                items[#items + 1] = {
+            if not Value(label, "hidden") and (not state.text or Value(label, "name"):lower():find(state.text, 1, true)) then
+                Add(state, {
                     cvar = { label = label, input = args["input" .. n], clear = args["clear" .. n], remove = args["remove" .. n] },
                     disabled = disabled,
-                }
+                })
             end
             n = n + 1
         end
-        return items
+        return
     end
 
     for _, option in ipairs(Sorted(args)) do
         if not Value(option, "hidden") then
+            local off = disabled or Value(option, "disabled") or false
             if option.type == "group" then
-                local name = Value(option, "name")
-                self:CollectSettings(option, text, items, disabled, card ~= "" and (card .. " - " .. name) or name)
-                open = false
-            elseif not text or Matches(option, text) then
-                if not open then
-                    items[#items + 1] = { card = card }
-                    open = true
+                local name = Value(option, "name") or ""
+                if card == "" then
+                    -- A child of an untitled card is a card of its own...
+                    state.queue = { { card = name } }
+                    Collect(state, option, off, name)
+                    state.queue = { { card = "" } }
+                else
+                    -- ...and below that, a section of its parent's card.
+                    local before, count = { unpack(state.queue) }, #state.items
+                    if name ~= "" then Section(state, name) end
+                    Collect(state, option, off, card)
+                    -- Settings after it are set apart from the section by a rule.
+                    if #state.items > count then state.queue = { { header = "" } } else state.queue = before end
                 end
-                items[#items + 1] = { option = option, disabled = disabled or Value(option, "disabled") or false }
+            elseif option.type == "header" then
+                Section(state, Value(option, "name") or "")
+            elseif not state.text or Matches(option, state.text) then
+                Add(state, { option = option, disabled = off })
             end
         end
     end
-    return items
+end
+
+-- Flattens a group into the rows to draw. { card = title } opens a card ("" for
+-- an untitled one), { header = title } a section within it ("" for a plain
+-- rule), and { option, disabled } is a setting; cards and sections are only
+-- added ahead of a visible setting. The group's own settings form the card
+-- named `card`. With an untitled card, each child group gets a card of its
+-- own; inside a titled card, child groups and `header` options are sections.
+-- `text` (lowercase) keeps only settings whose name or description contain it.
+function ScarletUI:CollectSettings(group, text, items, disabled, card)
+    local state = { items = items or {}, text = text, queue = { { card = card or "" } } }
+    Collect(state, group, disabled or Value(group, "disabled") or false, card or "")
+    return state.items
 end
 
 -- A page's rows: one card per group when it shows several.
@@ -139,7 +166,8 @@ end
 
 -- The switch of a `master` page. Off turns off every toggle on the page (and
 -- every select that has an OFF value) through its own setter, remembering
--- what was on in db.global.settingsMasters[page.id]; on puts those back.
+-- what was on in db.global.settingsMasters[page.id], by option key (so keys
+-- on one page must differ); on puts those back.
 -- ponytail: the modules know nothing of this, so a setting turned on elsewhere
 -- (the AddOns settings panel) while a page is off stays on. Give modules a real per-category
 -- flag if that ever matters.
@@ -147,19 +175,19 @@ function ScarletUI:SetSettingsPageEnabled(page, on)
     local masters = self.db.global.settingsMasters or {}
     self.db.global.settingsMasters = masters
 
-    local options, card = {}, ""
+    local options = {}
     for _, item in ipairs(PageItems(page)) do
         local option = item.option
-        if item.card then
-            card = item.card
-        elseif option and (option.type == "toggle" or option.type == "select" and Value(option, "values").OFF) then
-            options[card .. "/" .. option.key] = option
+        if option and (option.type == "toggle" or option.type == "select" and Value(option, "values").OFF) then
+            options[option.key] = option
         end
     end
 
     if on then
         for id, value in pairs(masters[page.id] or {}) do
-            if options[id] then options[id].set(nil, value) end
+            -- Before 1.13 the key followed the card title: "Shared Bars/bar1".
+            local option = options[id:match("[^/]*$")]
+            if option then option.set(nil, value) end
         end
         masters[page.id] = nil
     else
@@ -295,6 +323,30 @@ function Widgets.card(parent)
     local label = w:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     label:SetPoint("BOTTOMLEFT", 12, 9)
     function w:Apply(item) label:SetText(item.card) end
+    return w
+end
+
+-- A section within a card: gold text and a rule to its right, or the rule
+-- alone where settings follow a section without one of their own.
+function Widgets.header(parent)
+    local w = CreateFrame("Frame", nil, parent)
+    local label = w:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    label:SetPoint("BOTTOMLEFT", 12, 5)
+    local rule = w:CreateTexture(nil, "ARTWORK")
+    rule:SetColorTexture(0.6, 0.48, 0.28, 0.4)
+    rule:SetHeight(1)
+    function w:Apply(item)
+        label:SetText(item.header)
+        rule:ClearAllPoints()
+        rule:SetPoint("RIGHT", -12, 0)
+        if item.header ~= "" then
+            rule:SetPoint("LEFT", label, "RIGHT", 8, 0)
+            self.height = 26
+        else
+            rule:SetPoint("LEFT", 12, 0)
+            self.height = 12
+        end
+    end
     return w
 end
 
@@ -677,7 +729,8 @@ local function Layout(items)
     end
 
     for _, item in ipairs(items) do
-        local kind = item.title and "title" or item.card and "card" or item.cvar and "cvar" or item.option.type
+        local kind = item.title and "title" or item.card and "card" or item.header and "header"
+            or item.cvar and "cvar" or item.option.type
         if item.title or item.card then CloseCard() end
         if item.card == "" then
             cardTop, y = y, y + 4
@@ -798,7 +851,8 @@ function Render()
             headers = headers + 1
             local header = navHeaders[headers] or nav:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
             navHeaders[headers] = header
-            y = y + (headers > 1 and 10 or 2)
+            -- Four sections and fifteen pages (Era) fill the 470 px list.
+            y = y + (headers > 1 and 8 or 2)
             header:ClearAllPoints()
             header:SetPoint("TOPLEFT", 12, -y)
             header:SetText(entry.header:upper())
