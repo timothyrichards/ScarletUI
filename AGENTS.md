@@ -340,6 +340,15 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   On Forever it also shows the average under the stats pane level text, since
   that client has none. Do not add rows to `PAPERDOLL_STATCATEGORIES`: it taints
   `CharacterFrame:OnShow`, which then fails on secret player health values.
+  `ItemLevelText` also draws the set item outline (`db.global.itemSetOutline`, on by
+  default, toggle in the Item Level group, independent of the item level toggles): a teal
+  `WhiteIconFrame` texture inset 2 px inside the quality border on items with a
+  `GetItemInfo` `setID` (16th return), so every button it labels gets it: character and
+  inspect slots, Blizzard bags (combined and separate frames) and bank (Forever's bank
+  bags are `BankPanel` tabs, scanned as on Retail), `Bag.lua` frames, and the Characters
+  viewer. Set membership is cached per item ID; uncached items wait for
+  `GET_ITEM_INFO_RECEIVED`. Button state lives in weak local tables, not on the buttons.
+  Tested in `tests/item-set-outline.lua`.
 - `Modules/EnchantText.lua`: enchant text beside the character and inspect window
   slots (`db.global.enchantText`, on by default, toggle in the Item Level group). It
   reruns from the end of `CharacterFrameItemLevel` and `InspectFrameItemLevel`, so it
