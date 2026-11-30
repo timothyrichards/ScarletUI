@@ -277,8 +277,9 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   tabard; rings on Retail for everyone, on TBC to Mists only for the player as an
   enchanter (`GetProfessions` skill line 333, else `IsPlayerSpell` on the rank spells),
   never on inspect there; shields, off-hand frills and ranged scopes per expansion.
-  Labels sit on the side facing the model; with a ranged slot the off hand's goes
-  above it. Tested in `tests/enchant-text.lua`, run by the module-loading check.
+  Labels sit on the side facing the model; the weapon row's go centred under each
+  slot at 8 points, no wider than the slot plus its 5-pixel gap (the game cuts longer
+  text with "...", the slot's item tooltip shows it whole). Tested in `tests/enchant-text.lua`, run by the module-loading check.
 - `Modules/CheapestItem.lua`: outlines the `db.global.cheapestItemCount` (1-10,
   default 1, Items to Highlight slider) bag stacks with the lowest total
   vendor value (sell price x count), ties to the earlier bag and slot, on the Blizzard
