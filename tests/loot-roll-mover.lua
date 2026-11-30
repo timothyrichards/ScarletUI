@@ -53,9 +53,22 @@ Frame = function()
     function f:EnableKeyboard(on) self.keyboard = on end
     function f:SetPropagateKeyboardInput(on) self.propagate = on end
     function f:GetPoint() return unpack(self.points[1], 1, 5) end
-    function f:SetScript(name, fn) self.scripts[name] = fn end
-    function f:SetShown(on) self.shown = on end
-    function f:Hide() self.shown = false end
+    -- Like the client: a mouse handler turns the mouse on (SetScript implies EnableMouse(true)).
+    local mouseScripts = { OnEnter = true, OnLeave = true, OnMouseDown = true, OnMouseUp = true }
+    function f:SetScript(name, fn)
+        self.scripts[name] = fn
+        if fn and mouseScripts[name] then self.mouse = true end
+    end
+    function f:SetShown(on)
+        local was = self.shown
+        self.shown = on
+        if was and not on and self.scripts.OnHide then self.scripts.OnHide(self) end
+    end
+    function f:Hide() self:SetShown(false) end
+    function f:RegisterEvent(event) self.events = rawget(self, "events") or {}; self.events[event] = true end
+    -- StartMoving flags the frame user-placed: the client's layout cache would restore it.
+    function f:StartMoving() self.moving, self.userPlaced = true, true end
+    function f:SetUserPlaced(on) self.userPlaced = on end
     function f:EnableMouse(on) self.mouse = on end
     function f:CreateTexture() return Frame() end
     function f:CreateFontString()
@@ -67,6 +80,8 @@ Frame = function()
     end
     -- The client re-anchors a dragged frame to whichever point it likes, off-pixel.
     function f:StopMovingOrSizing()
+        assert(self.moving, "stopped without starting")
+        self.moving = false
         self.points = { { "BOTTOMLEFT", UIParent, "BOTTOMLEFT", 500, 600 } }
         self.cx, self.bottom = 628.4, 600.0000001
     end
@@ -121,19 +136,28 @@ GroupLootContainer_Update(GroupLootContainer)
 assert(On(roll1, mover, 50) and On(roll3, mover, 150))
 local p = mover.points[1]
 assert(p[1] == "BOTTOM" and p[2] == UIParent and p[3] == "BOTTOM" and p[4] == 0 and p[5] == 825)
-assert(not mover.box.shown and not mover.mouse and ScarletUI.db.global.lootRollPosition == nil)
+local box = mover.box
+assert(not box.shown and ScarletUI.db.global.lootRollPosition == nil)
+-- Locked, nothing takes the mouse: the always-shown mover has none (no mouse scripts turn
+-- it back on), and the placeholder that has it is hidden.
+local function CatchesMouse()
+    return mover.mouse or (box.shown and box.mouse) or false
+end
+assert(not CatchesMouse() and not mover.scripts.OnEnter and not mover.scripts.OnMouseUp)
 assert(ScarletUI:GetLootRollOffset() == 0 and select(2, ScarletUI:GetLootRollOffset()) == 825)
 
 -- Unlocked, the placeholder shows with the X/Y popup; a drag saves the spot and the rolls
 -- stack upward from it.
 ScarletUI:ToggleLootRollMover()
-assert(mover.box.shown and mover.mouse and dialog.OpenFrames[APP])
+assert(box.shown and box.mouse and CatchesMouse() and dialog.OpenFrames[APP])
 -- The popup: X, Y and Reset, ranged to keep the 256x100 placeholder on a 1920x1080 screen.
 local opts = registered[APP]().args
 assert(opts.x.type == "range" and opts.x.min == -832 and opts.x.max == 832)
 assert(opts.y.type == "range" and opts.y.min == 0 and opts.y.max == 980 and opts.reset.type == "execute")
 assert(opts.x.get() == 0 and opts.y.get() == 825)
-mover.scripts.OnDragStop(mover)
+box.scripts.OnDragStart(box)
+assert(mover.moving and mover.userPlaced == false, "kept out of the client's layout cache")
+box.scripts.OnDragStop(box)
 -- It's saved bottom center to bottom center, rounded to whole pixels, whatever the client picked.
 local pos = ScarletUI.db.global.lootRollPosition
 assert(pos[1] == "BOTTOM" and pos[2] == "BOTTOM" and pos[3] == -332 and pos[4] == 600)
@@ -187,46 +211,61 @@ assert(mover.cx == 1000 and mover.bottom == 450 and notified == 4)
 ScarletUI:SetLootRollOffset(13, 400)
 
 -- Arrow keys: only while hovered, 1 px or 10 with Shift; other keys pass through.
-local function Key(key) mover.scripts.OnKeyDown(mover, key) end
-mover.scripts.OnEnter(mover)
-assert(mover.keyboard == true)
+local function Key(key) box.scripts.OnKeyDown(box, key) end
+box.scripts.OnEnter(box)
+assert(box.keyboard == true)
 Key("LEFT"); Key("UP")
 assert(pos ~= ScarletUI.db.global.lootRollPosition and ScarletUI:GetLootRollOffset() == 12)
-assert(select(2, ScarletUI:GetLootRollOffset()) == 401 and mover.propagate == false)
+assert(select(2, ScarletUI:GetLootRollOffset()) == 401 and box.propagate == false)
 shift = true; Key("RIGHT"); Key("DOWN"); shift = false
 assert(ScarletUI:GetLootRollOffset() == 22 and select(2, ScarletUI:GetLootRollOffset()) == 391)
 mover.box.scripts.OnUpdate(mover.box)
 assert(mover.box.strings[3].text == "x 22, y 391")
 Key("W")
-assert(mover.propagate == true and ScarletUI:GetLootRollOffset() == 22)
-mover.scripts.OnLeave(mover)
-assert(not mover.keyboard)
--- Combat: entering it drops the keyboard, and hovering then doesn't take it.
-mover.scripts.OnEnter(mover)
+assert(box.propagate == true and ScarletUI:GetLootRollOffset() == 22)
+box.scripts.OnLeave(box)
+assert(not box.keyboard)
+-- Unlocked in combat (/sui loot there), hovering doesn't take the keyboard.
 combat = true
-mover.scripts.OnEvent(mover, "PLAYER_REGEN_DISABLED")
-assert(not mover.keyboard)
-mover.scripts.OnLeave(mover); mover.scripts.OnEnter(mover)
-assert(not mover.keyboard)
+box.scripts.OnEnter(box)
+assert(not box.keyboard)
+Key("UP")
+assert(select(2, ScarletUI:GetLootRollOffset()) == 391)
 combat = false
 
 -- Right-click locks it, keyboard and all, and closes the popup.
-mover.scripts.OnEnter(mover)
-mover.scripts.OnMouseUp(mover, "RightButton")
-assert(not mover.box.shown and not mover.mouse and not mover.keyboard and dialog.closing[APP])
+box.scripts.OnEnter(box)
+box.scripts.OnMouseUp(box, "RightButton")
+assert(not box.shown and not CatchesMouse() and not box.keyboard and dialog.closing[APP])
 Flush()
 -- Closing the popup (its X, Escape) locks the placeholder on its next frame.
 ScarletUI:ToggleLootRollMover()
-assert(mover.box.shown and dialog.OpenFrames[APP])
+assert(box.shown and dialog.OpenFrames[APP])
 dialog.OpenFrames[APP] = nil
-mover.box.scripts.OnUpdate(mover.box)
-assert(not mover.box.shown and not mover.mouse)
--- /sui loot (or Move) again locks it and closes the popup.
+box.scripts.OnUpdate(box)
+assert(not box.shown and not CatchesMouse())
+-- /sui loot (or the Move button) again locks it and closes the popup.
 ScarletUI:ToggleLootRollMover()
-assert(mover.box.shown and dialog.OpenFrames[APP])
+assert(box.shown and dialog.OpenFrames[APP])
 ScarletUI:ToggleLootRollMover()
-assert(not mover.box.shown and dialog.closing[APP])
+assert(not box.shown and not CatchesMouse() and dialog.closing[APP])
 Flush()
+-- Entering combat locks it.
+ScarletUI:ToggleLootRollMover()
+assert(CatchesMouse() and mover.events.PLAYER_REGEN_DISABLED)
+combat = true
+mover.scripts.OnEvent(mover, "PLAYER_REGEN_DISABLED")
+assert(not box.shown and not CatchesMouse() and dialog.closing[APP])
+combat = false
+Flush()
+-- Locked mid-drag: it stops following the cursor and keeps the spot it was dropped on.
+ScarletUI:ToggleLootRollMover()
+box.scripts.OnDragStart(box)
+box.scripts.OnMouseUp(box, "RightButton")
+assert(not mover.moving and not CatchesMouse() and ScarletUI:GetLootRollOffset() == -332)
+box.scripts.OnDragStop(box) -- a late drag stop does nothing more
+Flush()
+ScarletUI:SetLootRollOffset(22, 391)
 ScarletUI:ToggleLootRollMover(false) -- already locked: nothing to do
 assert(not next(dialog.closing))
 
@@ -247,10 +286,11 @@ assert(On(roll1, mover, 50) and On(roll3, mover, 150))
 rolls[2] = roll2
 GroupLootContainer_Update(GroupLootContainer)
 assert(On(roll3, mover, 150) and On(roll2, mover, 250))
--- A short screen (768 high) can't fit y 825: the default comes down to 668, unsaved.
+-- A short screen (768 high) can't fit y 825: the client's clamp brings it down to 668 and
+-- the sliders read that, but the anchor and saved variables stay as they were.
 UIParent.h = 768
 ScarletUI:ResetLootRollPosition()
-assert(mover.points[1][5] == 668 and select(2, ScarletUI:GetLootRollOffset()) == 668)
+assert(mover.points[1][5] == 825 and mover.clamped and select(2, ScarletUI:GetLootRollOffset()) == 668)
 assert(ScarletUI.db.global.lootRollPosition == nil)
 UIParent.h = 1080
 
@@ -266,7 +306,7 @@ assert(On(roll1, mover, 50))
 -- That v1.8.0 spot reads back in the bottom-center frame from the screen, and a nudge saves it so.
 mover.cx, mover.bottom = 970, 780
 assert(ScarletUI:GetLootRollOffset() == 10 and select(2, ScarletUI:GetLootRollOffset()) == 780)
-mover.scripts.OnKeyDown(mover, "UP")
+mover.box.scripts.OnKeyDown(mover.box, "UP")
 pos = ScarletUI.db.global.lootRollPosition
 assert(pos[1] == "BOTTOM" and pos[3] == 10 and pos[4] == 781)
 -- A v1.8.0 drag that picked BOTTOM saved the client's raw, off-pixel offsets; the sliders
@@ -299,6 +339,7 @@ Flush()
 ScarletUI:SetLootRollOffset(0, 825)
 ScarletUI:ToggleLootRollMover(true)
 local popup = dialog.OpenFrames[APP].frame
+box = mover.box
 mover.box.scripts.OnUpdate(mover.box)
 p = popup.points
 assert(#p == 1 and p[1][1] == "TOP" and p[1][2] == mover and p[1][3] == "BOTTOM" and popup.clamped)
@@ -310,4 +351,46 @@ p = popup.points
 assert(#p == 1 and p[1][1] == "BOTTOM" and p[1][2] == mover and p[1][3] == "TOP")
 ScarletUI:ToggleLootRollMover(false)
 Flush()
+
+-- A saved x 0, y 825 stays exactly there: set up while UIParent is still short (before the
+-- UI scale settles, or a small window), through new rolls, a screen or UI scale change,
+-- loading screens (zoning), combat, and a /reload.
+local function At825()
+    local p = ScarletUILootRollMover.points
+    return #p == 1 and p[1][1] == "BOTTOM" and p[1][2] == UIParent and p[1][3] == "BOTTOM"
+        and p[1][4] == 0 and p[1][5] == 825
+end
+for _ = 1, 2 do -- the second pass is the /reload
+    ScarletUI.db.global.lootRollPosition = { "BOTTOM", "BOTTOM", 0, 825 }
+    UIParent.h = 700
+    ScarletUILootRollMover = nil
+    dofile("Modules/FrameTweaks.lua")
+    ScarletUI:SetupLootRollMover()
+    mover = ScarletUILootRollMover
+    box = mover.box
+    assert(At825(), "placed as saved, not clamped to the screen of the moment")
+    assert(not CatchesMouse() and not box.shown, "nothing catches the mouse after a reload")
+    UIParent.h = 1080
+    for _, event in ipairs({ "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED", "PLAYER_ENTERING_WORLD" }) do
+        assert(mover.events[event], event)
+        mover.points = { { "TOPLEFT", UIParent, "TOPLEFT", 3, -4 } } -- something else moved it
+        mover.scripts.OnEvent(mover, event)
+        assert(At825(), event)
+    end
+    GroupLootContainer_Update(GroupLootContainer)
+    combat = true
+    mover.scripts.OnEvent(mover, "PLAYER_REGEN_DISABLED")
+    GroupLootContainer_Update(GroupLootContainer)
+    combat = false
+    assert(At825() and On(roll1, mover, 50))
+    -- Opening and locking it, and a nudge up and back down, leave it where it was.
+    ScarletUI:ToggleLootRollMover(true)
+    local args = registered[APP]().args
+    assert(args.x.get() == 0 and args.y.get() == 825)
+    box.scripts.OnKeyDown(box, "UP"); box.scripts.OnKeyDown(box, "DOWN")
+    ScarletUI:ToggleLootRollMover(false)
+    Flush()
+    pos = ScarletUI.db.global.lootRollPosition
+    assert(At825() and pos[3] == 0 and pos[4] == 825 and not CatchesMouse())
+end
 print("loot-roll-mover ok")

@@ -280,8 +280,13 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   `tests/hunter-dead-zone.lua`.
   It also moves the group loot roll frames (`db.global.lootRollPosition`, `{ "BOTTOM",
   "BOTTOM", x, y }` on `UIParent`, whole pixels, the mover's bottom center from the
-  screen's; nil means the default x 0, y 825, clamped on short screens; a v1.8.0 spot with another anchor still loads and
-  `GetLootRollOffset` reads it from the screen until the next move saves it). Every client's
+  screen's; nil means the default x 0, y 825; a v1.8.0 spot with another anchor still loads and
+  `GetLootRollOffset` reads it from the screen until the next move saves it). The saved spot
+  is anchored exactly as saved, never clamped at placement (that froze a login-time short
+  UIParent's clamp while the sliders read 825): `SetClampedToScreen` keeps it on short
+  screens, and `PLAYER_ENTERING_WORLD`, `DISPLAY_SIZE_CHANGED` and `UI_SCALE_CHANGED`
+  re-place it. A drag calls `SetUserPlaced(false)` after `StartMoving`, so the client's
+  layout cache never restores the named mover. Every client's
   `GroupLootContainer_Update` stacks `GroupLootContainer.rollFrames` (GroupLootFrame1-4 and
   bonus roll frames) upward from the container's bottom, `reservedSize` apart; a
   `hooksecurefunc` post-hook always re-anchors them the same way to `ScarletUILootRollMover`, so
@@ -291,7 +296,11 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   (Loot Roll Position, Interface page) show a draggable placeholder and open a small AceConfigDialog window,
   `ScarletUI_LootRollMover` (`GetLootRollOptions`: Loot Roll X/Y sliders, Reset), like the
   old `ScarletUI_Movers` window; right-click, toggling again, or closing the window locks
-  it (the placeholder's `OnUpdate` locks once `OpenFrames` loses the window). Reset clears
+  it (the placeholder's `OnUpdate` locks once `OpenFrames` loses the window), and so does
+  entering combat; locking mid-drag stops the move and saves where it was dropped. The mover
+  itself is a plain anchor, always shown, with no mouse scripts (setting OnEnter, OnLeave or
+  OnMouseUp implies `EnableMouse(true)`, which made it block clicks unseen after every
+  login); every handler is on the placeholder child, hidden while locked. Reset clears
   the spot. The sliders (`GetLootRollRange` keeps it on screen), the placeholder's x/y
   readout, and arrow-key nudges (1 px, Shift 10) all go through `SetLootRollOffset`, which
   rounds, clamps and calls `NotifyChange` on the popup (not for its own sliders, which
