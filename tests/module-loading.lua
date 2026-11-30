@@ -2148,6 +2148,9 @@ do
     assert(not Cue(wf, 50, SPELL, "Windfury Weapon", true)) -- the shaman's own imbue
     assert(not Cue(wf, 60, SPELL, "Seal of Command", false) and not Cue(wf, 70, SPELL, nil, false))
     assert(Cue(wf, 70, SPELL, "Windfury Attack", false) and wf.last == 70)
+    -- Forever's totem proc by its ID, whatever it is called.
+    assert(Cue(wf, 80, SPELL, nil, false, nil, 10610) and Cue(wf, 90, SPELL, "Windfury Totem", true, nil, 8516))
+    assert(not Cue(wf, 100, SPELL, "Seal of Command", false, nil, 20424))
 
     -- The Forever and Retail wiring: both events reach the splash.
     do
@@ -2198,14 +2201,17 @@ do
         assert(splash.shown == 1)
         OnEvent(events, "UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-3", 8516)
         assert(splash.shown == 2)
+        now = 130
+        OnEvent(events, "UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-5", 10610) -- by ID, no name
+        assert(splash.shown == 3)
         ScarletUI.db.global.gimmicks.windfury.enabled = false
         ScarletUI:UpdateWindfury()
         assert(next(events.events) == nil)
 
         -- The probe: logs what it hears, prints the likely proc cues, stops itself.
         local savedProbe = { C_Timer, GetBuildInfo, UnitExists, GetCVar, ScarletUI.Print, GetWeaponEnchantInfo }
-        local timer, printed = nil, {}
-        C_Timer = { After = function(_, fn) timer = fn end }
+        local timer, wait, printed = nil, nil, {}
+        C_Timer = { After = function(seconds, fn) wait, timer = seconds, fn end }
         GetBuildInfo = function() return "1.60.1", "71139", "", 16001 end
         UnitExists = function(unit) return unit == "player" or unit == "party1" end
         GetCVar = function() return "0" end
@@ -2219,12 +2225,24 @@ do
         probe.scripts.OnEvent(probe, "PLAYER_SWING", 3.3, 0) -- an extra attack
         probe.scripts.OnEvent(probe, "COMBAT_TEXT_UPDATE", "EXTRA_ATTACKS")
         probe.scripts.OnEvent(probe, "UNIT_SPELLCAST_SUCCEEDED", "party1", "Cast-4", 8516)
-        probe.scripts.OnEvent(probe, "UNIT_AURA", "player", { addedAuras = { { spellId = 8515, name = "Windfury Totem" } } })
+        probe.scripts.OnEvent(probe, "UNIT_AURA", "player", { addedAuras = { { auraInstanceID = 5, spellId = 8515, name = "Windfury Totem", duration = 0 } } })
+        probe.scripts.OnEvent(probe, "UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-5", 10610) -- the proc by ID
+        -- An aura add that cannot be read is timed against the next swing and hit.
+        now = 121.02
+        probe.scripts.OnEvent(probe, "UNIT_AURA", "player", { addedAuras = function() end, removedAuraInstanceIDs = { 5 } })
+        now = 121.05
+        probe.scripts.OnEvent(probe, "UNIT_COMBAT", "target", "WOUND", "", 100, 1)
+        now = 124.4
+        probe.scripts.OnEvent(probe, "PLAYER_SWING", 3.3, 0)
+        assert(wait == 300 and not probe.events.COMBAT_LOG_EVENT_UNFILTERED and probe.events.UNIT_ATTACK_POWER)
         timer()
         local log = table.concat(ScarletUI.db.global.wfProbe, "|")
-        assert(log:find("ENCHANT mainhand true id=563", 1, true) and log:find("SPELL 8512", 1, true) and log:find("+8515:Windfury Totem", 1, true))
+        assert(log:find("ENCHANT mainhand true id=563", 1, true) and log:find("SPELL 8512", 1, true) and log:find("addedAuras=n=1,5:8515:Windfury Totem:0", 1, true))
+        assert(log:find("addedAuras=ERR", 1, true) and log:find("removedAuraInstanceIDs=n=1,5 ", 1, true) and log:find("sinceSwing=0.020", 1, true))
+        assert(log:find("after secret add sinceSecretAdd=0.030", 1, true) and log:find("sinceSecretAdd=3.380", 1, true))
         assert(log:find("STOP", 1, true) and not probe.events.PLAYER_SWING)
-        assert(#printed == 5 and printed[2]:find("EARLY") and printed[3]:find("EXTRA_ATTACKS") and printed[4]:find("party1 Cast%-4 8516 Windfury Totem"))
+        assert(#printed == 6 and printed[2]:find("EARLY") and printed[3]:find("EXTRA_ATTACKS") and printed[4]:find("party1 Cast%-4 8516 Windfury Totem"))
+        assert(printed[5]:find("player Cast%-5 10610"))
         C_Timer, GetBuildInfo, UnitExists, GetCVar, ScarletUI.Print, GetWeaponEnchantInfo = unpack(savedProbe, 1, 6)
         ScarletUI.db.global.wfProbe = nil
         CreateFrame, GetTime, UnitGUID, UnitClass, C_Spell, IsPlayerSpell, PlaySoundFile, UIParent, ScarletUI.retail, wipe = unpack(saved, 1, 10)
