@@ -271,6 +271,20 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                             self:BagItemLevel()
                         end,
                     },
+                    itemSetOutline = {
+                        name = "Set Item Outline",
+                        desc = "Outline items that belong to an item set (tier and dungeon sets with a set bonus) in teal, inside the quality border. Shows in your bags and bank, the character and inspect windows, and the Characters viewer.",
+                        type = "toggle",
+                        width = 1,
+                        order = 3.5,
+                        get = function(_) return database.itemSetOutline end,
+                        set = function(_, val)
+                            database.itemSetOutline = val
+                            self:CharacterFrameItemLevel()
+                            self:InspectFrameItemLevel()
+                            self:BagItemLevel()
+                        end,
+                    },
                     colorHeader = {
                         name = "Text Color",
                         type = "header",

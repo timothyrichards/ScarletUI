@@ -45,7 +45,45 @@ local function UpdateTextElement(fontString, text, color)
     fontString:SetTextColor(color.r, color.g, color.b)
 end
 
+-- Item set pieces (tier and dungeon sets with a set bonus) get a teal ring just inside the
+-- quality border, drawn with the same WhiteIconFrame art so both stay visible. setID is
+-- GetItemInfo's 16th return. It is cached per item ID, and a button whose item has not loaded
+-- is redrawn on GET_ITEM_INFO_RECEIVED. Only textures are added; state stays in these locals.
+local weak = { __mode = "k" }
+local isSetItem, outlines, outlineItem, waiting = {}, setmetatable({}, weak), setmetatable({}, weak), {}
+
+local function IsSetItem(itemID)
+    if isSetItem[itemID] == nil then
+        local name, _, _, _, _, _, _, _, _, _, _, _, _, _, _, setID = GetItemInfo(itemID)
+        if not name then return nil end
+        isSetItem[itemID] = setID ~= nil and setID ~= 0
+    end
+    return isSetItem[itemID]
+end
+
+local function SetItemSetOutline(button, link)
+    if not button then return end
+    local itemID = ScarletUI.db.global.itemSetOutline and type(link) == "string" and tonumber(link:match("item:(%d+)"))
+    outlineItem[button] = itemID or nil
+    local isSet = itemID and IsSetItem(itemID)
+    if isSet == nil and itemID then
+        waiting[itemID] = waiting[itemID] or setmetatable({}, weak)
+        waiting[itemID][button] = true
+    end
+    local outline = outlines[button]
+    if isSet and not outline then
+        outline = button:CreateTexture(nil, "OVERLAY", nil, 1)
+        outline:SetTexture("Interface\\Common\\WhiteIconFrame")
+        outline:SetVertexColor(0, 0.8, 0.8)
+        outline:SetPoint("TOPLEFT", 2, -2)
+        outline:SetPoint("BOTTOMRIGHT", -2, 2)
+        outlines[button] = outline
+    end
+    if outline then outline:SetShown(isSet == true) end
+end
+
 local function ItemLevelText(itemLink, itemLocation, itemButton, hide)
+    SetItemSetOutline(itemButton, itemLink)
     if not hide and itemLink then
         local _, _, itemQuality, itemLevel, _, itemType = GetItemInfo(itemLink)
 
@@ -260,6 +298,7 @@ function ScarletUI:ClearBankItemLevels()
         if frame.itemLevel then
             frame.itemLevel:Hide()
         end
+        SetItemSetOutline(frame, nil)
         for _, child in ipairs({ frame:GetChildren() }) do
             clear(child, depth + 1)
         end
@@ -333,6 +372,13 @@ function ScarletUI:BagItemLevel()
 
     if self.retail then
         self:LoopBagButtons(_G["ContainerFrameCombinedBags"])
+        -- Separate bag frames, used when the combined backpack is off.
+        for frameIndex = 1, NUM_CONTAINER_FRAMES or 0 do
+            local frame = _G["ContainerFrame" .. frameIndex]
+            if frame and frame.EnumerateValidItems and frame:IsShown() then
+                self:LoopBagButtons(frame)
+            end
+        end
 
         self:UpdateBankItemLevels()
     else
@@ -424,6 +470,17 @@ function ScarletUI:SetupItemLevels()
 
         self:RegisterEventHandler("UNIT_INVENTORY_CHANGED", function()
             ScarletUI:CharacterFrameItemLevel()
+        end)
+
+        self:RegisterEventHandler("GET_ITEM_INFO_RECEIVED", function(_, itemID)
+            local buttons = waiting[itemID]
+            if not buttons then return end
+            waiting[itemID] = nil
+            for button in pairs(buttons) do
+                if outlineItem[button] == itemID then
+                    SetItemSetOutline(button, "item:" .. itemID)
+                end
+            end
         end)
 
         self:RegisterEventHandler("INSPECT_READY", function()
