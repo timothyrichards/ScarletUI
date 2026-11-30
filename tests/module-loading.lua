@@ -12,6 +12,13 @@ Enum = { EditModeLayoutType = { Account = 1 } }
 for _, name in ipairs({ "Database", "Helpers", "Options", "EditModeLayouts", "EditMode" }) do
     dofile("Modules/" .. name .. ".lua")
 end
+-- The Interface page's settings sit in a card per part of the screen.
+local function InterfaceOption(key)
+    for _, section in pairs(ScarletUI:Options().args.generalSettings.args.interface.args) do
+        assert(section.type == "group", "Interface setting outside a card")
+        if section.args[key] then return section.args[key] end
+    end
+end
 ScarletUI.db = {
     global = ScarletUI.defaults.global,
     char = ScarletUI.defaults.char,
@@ -88,7 +95,7 @@ for _, oldSettings in ipairs({ false, true }) do
     -- Retail never loads Bag.lua or Nameplates.lua, and Forever never loads Bag.lua, so these toggles do not exist.
     assert(bagPage.args.enabled == nil and bagPage.args.shareSorting.order < bagPage.args.sortSettings.order)
     assert(options.args.toggleMovers == nil and options.args.resetPositions == nil)
-    assert(options.args.generalSettings.args.interface.args.clampMovers == nil)
+    assert(InterfaceOption("clampMovers") == nil)
     assert(options.args.raidFramesModuleSettings == nil)
     assert(options.args.nameplatesModuleSettings == nil)
     -- Each feature is switched on its own page.
@@ -100,7 +107,7 @@ end
 local calls = {}
 local setupMethods = { "SetupDebugFrame", "SetupActionBarToggles", "SetupBagSort", "SetupBankCache", "SetupTracking", "SetupChat", "SetupCVars",
     "SetupItemLevels",
-    "SetupTidyIcons", "SetupSpellCostPercent", "SetupZoneLevels", "SetupFiveSecondRule", "SetupQuestXPBar", "SetupXPPerHour", "SetupFishing", "SetupXPFood", "SetupWeaponReminder", "SetupCampReminders","SetupSpecGearSets", "SetupStatDisplay", "SetupSealSlots", "SetupWindfury", "SetupCraftProfit", "SetupExpandCharacterInfo", "SetupTransmogTab", "SetupGameMenuButtons",
+    "SetupTidyIcons", "SetupSpellCostPercent", "SetupZoneLevels", "SetupFiveSecondRule", "SetupQuestXPBar", "SetupXPPerHour", "SetupFishing", "SetupXPFood", "SetupWeaponReminder", "SetupCampReminders","SetupSpecGearSets", "SetupStatDisplay", "SetupSealSlots", "SetupWindfury", "SetupCraftProfit", "SetupTransmogTab", "SetupGameMenuButtons",
     "SetupFrameTweaks", "SetupMinimapIcon" }
 for _, name in ipairs(setupMethods) do
     ScarletUI[name] = function() calls[name] = true end
@@ -356,6 +363,12 @@ C_Minimap.SetTracking = function(i, on)
     tracking[i].active = on
 end
 ScarletUI.db.global.trackingModule.alwaysOn[2383] = true
+-- The switch interval only matters, and only works, with both on.
+local switchOption = ScarletUI:Options().args.generalSettings.args.tracking.args.switchInterval
+assert(not switchOption.disabled())
+ScarletUI.db.global.trackingModule.alwaysOn[2580] = false
+assert(switchOption.disabled())
+ScarletUI.db.global.trackingModule.alwaysOn[2580] = true
 ScarletUI:SwitchTracking()
 assert(tracking[2].active and not tracking[1].active, "did not swap to herbs")
 ScarletUI:SwitchTracking()
@@ -533,7 +546,13 @@ ContainerFrameCombinedBags = { HookScript = function(_, script, handler) bagHook
 dofile("Modules/FrameTweaks.lua")
 ScarletUI:SetupFrameTweaks()
 assert(not MicroMenu.BackgroundArt.shown and not MicroMenu.BorderArt.shown and not GamepadBagBar.shown)
-assert(ScarletUI:Options().args.generalSettings.args.interface.args.hideMicroMenuArt == nil)
+assert(InterfaceOption("hideMicroMenuArt") == nil)
+-- Bigger Icons sits with the action bars; the Cataclysm-only character panel option is gone.
+assert(InterfaceOption("tidyIcons") == nil and InterfaceOption("expandCharacterInfo") == nil)
+assert(ScarletUI:Options().args.actionBarTogglesSettings.args.tidyIcons and ScarletUI.SetupExpandCharacterInfo == nil)
+-- The hunter swing timer toggles moved from the Edit Mode page to the Interface page.
+assert(InterfaceOption("autoShotClip") and InterfaceOption("hunterDeadZone"))
+assert(ScarletUI:Options().args.editModeSettings.args.autoShotClip == nil)
 local microOption = ScarletUI:Options().args.actionBarTogglesSettings.args.hideMicroMenuArt
 assert(not microOption.hidden())
 microOption.set(nil, false)
@@ -546,7 +565,7 @@ MicroMenu, GamepadBagBar, InputUtil, ContainerFrameCombinedBags = nil, nil, nil,
 assert(ScarletUI:Options().args.actionBarTogglesSettings.args.hideMicroMenuArt.hidden())
 
 -- Collapsing inactive tracked buffs: shown items take the slots at one end.
-local collapseOption = ScarletUI:Options().args.generalSettings.args.interface.args.collapseInactiveBuffs
+local collapseOption = InterfaceOption("collapseInactiveBuffs")
 assert(collapseOption.hidden() and ScarletUI.db.global.collapseInactiveBuffs == "OFF")
 local buffItems, buffViewer, layouts = {}, {}, 0
 for index, shown in ipairs({ false, true, false, true }) do
@@ -743,7 +762,7 @@ end
 -- The crate setting sits on the Auction Prices page with Craft Profit (Forever only).
 local auctionPage = ScarletUI:Options().args.auctionSettings
 local crateOption = auctionPage.args.crateFillCosts
-assert(ScarletUI:Options().args.generalSettings.args.interface.args.crateFillCosts == nil)
+assert(InterfaceOption("crateFillCosts") == nil)
 assert(not auctionPage.disabled() and crateOption.get() and not crateOption.desc():find("Requires"))
 assert(auctionPage.args.craftProfit.hidden() and auctionPage.args.craftProfit.get() and auctionPage.args.writInfo.get())
 Auctionator, C_Item = nil, nil
@@ -809,7 +828,7 @@ ScarletUI.db.global.zoneLevels = false
 assert(ZoneLabel("Elwynn Forest") == "Elwynn Forest")
 ScarletUI.db.global.zoneLevels = true
 assert(ScarletUI.zoneLevelsHooked)
-assert(not ScarletUI:Options().args.generalSettings.args.interface.args.zoneLevels.hidden())
+assert(not InterfaceOption("zoneLevels").hidden())
 -- Five second rule: a cast that costs mana starts a 5 second line across the mana bar.
 local sparkShown, sparkX = false, nil
 local manaBar = { GetWidth = function() return 100 end, CreateTexture = function() return {
@@ -852,7 +871,7 @@ ScarletUI.db.global.fiveSecondRule = true
 Cast(3) -- a free spell does not restart the timer
 now = 105; ruleScripts.OnUpdate()
 assert(not sparkShown and not ruleShown)
-assert(not ScarletUI:Options().args.generalSettings.args.interface.args.fiveSecondRule.hidden())
+assert(not InterfaceOption("fiveSecondRule").hidden())
 -- Quest XP bar: completed quests' XP is highlighted after the fill, up to the bar's end.
 do
     local shown, width
@@ -895,7 +914,7 @@ do
     scripts.OnEvent()
     assert(shown and width == 40)
     C_QuestLog = savedQuestLog
-    assert(not ScarletUI:Options().args.generalSettings.args.interface.args.questXPBar.hidden())
+    assert(not InterfaceOption("questXPBar").hidden())
 end
 -- XP per hour: session average from PLAYER_XP_UPDATE deltas, level-ups add back
 -- the previous level's max, hidden until XP is gained and at max level.
@@ -1007,7 +1026,7 @@ do
     assert(restedShown)
     level = 60; ScarletUI.UpdateXPPerHour()
     assert(shown == false and restedShown == false)
-    assert(not ScarletUI:Options().args.generalSettings.args.interface.args.xpPerHour.hidden())
+    assert(not InterfaceOption("xpPerHour").hidden())
     UnitXP, UnitXPMax, GetTime, UnitLevel, StatusTrackingBarManager = savedXP, savedMax, savedTime, savedLevel, savedTrack
     UIParent, UnitIsAFK = savedUIParent, savedAFK
 end
@@ -1136,7 +1155,10 @@ local fishingOptions = ScarletUI:Options().args.fishingSettings
 assert(not fishingOptions.hidden() and fishingOptions.args.enabled.order == 0)
 assert(ScarletUI:Options().args.generalSettings.args.fishing == nil)
 fishingOptions.args.enabled.set(nil, false); assert(fishBinding == nil and not fishBar.shown)
+-- The key and lures gray out with the mode off.
+assert(fishingOptions.args.key.disabled() and fishingOptions.args.autoLure.disabled())
 fishingOptions.args.enabled.set(nil, true); assert(fishBar.shown)
+assert(not fishingOptions.args.key.disabled() and not fishingOptions.args.autoLure.disabled())
 fishingOptions.args.key.set(nil, "F"); assert(fishBinding == "F>click:ScarletUIFishingButton")
 fishingOptions.args.key.set(nil, ""); assert(fishBinding == nil)
 fishingOptions.args.key.set(nil, "SPACE")
@@ -1465,7 +1487,7 @@ foodAura = nil; Food("UNIT_AURA")
 local remindersPage = ScarletUI:Options().args.remindersSettings
 local foodOption = remindersPage.args.xpFood
 assert(not remindersPage.hidden() and not foodOption.hidden() and remindersPage.args.weapon.hidden())
-assert(ScarletUI:Options().args.generalSettings.args.interface.args.xpFood == nil)
+assert(InterfaceOption("xpFood") == nil)
 foodOption.set(nil, false); assert(not foodIcon.shown)
 foodOption.set(nil, true); assert(foodIcon.shown)
 -- Dragging saves the bar's position, which a rerun of setup applies.
@@ -1799,8 +1821,11 @@ assert(statPanel.name == "ScarletUIStatDisplay" and not statPanel.shown and not 
 local statPage = ScarletUI:Options().args.statDisplaySettings
 local roles = statPage.args.roles.args
 assert(not statPage.hidden() and statPage.args.enabled.order == 0 and not statPage.args.enabled.get())
-assert(ScarletUI:Options().args.generalSettings.args.interface.args.statDisplay == nil)
+assert(InterfaceOption("statDisplay") == nil)
+-- Layout and roles gray out while the display is off.
+assert(statPage.args.layout.disabled() and statPage.args.orientation.disabled() and statPage.args.roles.disabled())
 statPage.args.enabled.set(nil, true)
+assert(not statPage.args.layout.disabled() and not statPage.args.roles.disabled())
 -- A warrior starts with melee only: buffs count toward attack power, hit adds rating and modifier.
 assert(statPanel.shown and melee.shown and not ranged.shown and not caster.shown)
 assert(roles.melee.get() and not roles.ranged.get() and not roles.caster.get())
@@ -1960,6 +1985,60 @@ rows = ScarletUI:CollectSettings({ args = {
 } }, "showall")
 assert(#rows == 2 and rows[1].card == "Overrides" and rows[2].cvar.input.type == "input")
 assert(#ScarletUI:CollectSettings(settingsGroup, "zzz") == 0)
+-- Inside a card, child groups and header options are sections; settings after
+-- a section get a plain rule. Empty sections and headers never show.
+rows = ScarletUI:CollectSettings({ args = {
+    colors = { type = "group", name = "Colors", order = 1, args = {
+        switch = { type = "toggle", name = "Switch", order = 0 },
+        dps = { type = "group", name = "As DPS", order = 1, args = { low = { type = "color", name = "Low" } } },
+        none = { type = "group", name = "None", order = 2, args = { gone = { type = "color", name = "Gone", hidden = true } } },
+        reset = { type = "execute", name = "Reset", order = 3 },
+        unused = { type = "header", name = "Unused", order = 4 },
+        later = { type = "header", name = "Later", order = 5 },
+        last = { type = "toggle", name = "Last", order = 6 },
+    } },
+} })
+local shape = {}
+for i, row in ipairs(rows) do
+    shape[i] = row.card and ("card:" .. row.card) or row.header and ("header:" .. row.header) or row.option.name
+end
+assert(table.concat(shape, ",") == "card:Colors,Switch,header:As DPS,Low,header:,Reset,header:Later,Last", table.concat(shape, ","))
+-- A search keeps a section only ahead of a match.
+rows = ScarletUI:CollectSettings({ args = { colors = { type = "group", name = "Colors", args = {
+    dps = { type = "group", name = "As DPS", order = 1, args = { low = { type = "color", name = "Low" } } },
+    tank = { type = "group", name = "As Tank", order = 2, args = { high = { type = "color", name = "High" } } },
+} } } }, "high")
+assert(#rows == 3 and rows[1].card == "Colors" and rows[2].header == "As Tank" and rows[3].option.name == "High")
+-- Pages with a master switch (NAV's `master`) save by key, so their keys must
+-- differ, on every client: hidden settings count too.
+do
+    local options = ScarletUI:Options()
+    local general = options.args.generalSettings.args
+    local function Keys(group, keys)
+        for key, option in pairs(group.args) do
+            if option.type == "group" then
+                Keys(option, keys)
+            elseif option.type == "toggle" or option.type == "select" then
+                assert(not keys[key], "two settings keyed " .. key)
+                keys[key] = true
+            end
+        end
+    end
+    for _, group in ipairs({ general.interface, general.itemLevel, general.tracking, options.args.bagModuleSettings,
+        options.args.actionBarTogglesSettings, options.args.remindersSettings, options.args.gimmicksSettings,
+        options.args.auctionSettings }) do
+        Keys(group, {})
+    end
+    -- Each Interface card flattens to a titled card of its own.
+    local rows = ScarletUI:CollectSettings(general.interface)
+    assert(rows[1].card == "Experience Bar", tostring(rows[1].card))
+    for _, row in ipairs(rows) do assert(row.card ~= "", "Interface setting outside a card") end
+end
+-- The master switch remembers settings by key; saves from before 1.13 carry the card title.
+pageState.alpha, pageState.beta = false, true
+ScarletUI.db.global.settingsMasters.testPage = { ["Old Card/alpha"] = true, beta = false }
+ScarletUI:SetSettingsPageEnabled(masterPage, true)
+assert(pageState.alpha == true and pageState.beta == false and ScarletUI:IsSettingsPageEnabled("testPage"))
 -- Gimmicks: the Seal Slots rules (from the standalone addon's tests) and the
 -- Windfury combat log rule.
 dofile("Modules/Gimmicks.lua")
@@ -2155,6 +2234,14 @@ do
     local page = ScarletUI:Options().args.gimmicksSettings
     assert(not page.args.sealSlots.get() and not page.args.windfury.get() and page.args.sound.get())    ScarletUI.sealSlotsSupported = nil
     assert(page.args.sealSlots.hidden() and not page.args.windfury.hidden)
+    -- The sounds gray out with no gimmick on; Seal Slots counts only where it is set up.
+    assert(page.args.sound.disabled())
+    ScarletUI.db.global.gimmicks.sealSlots.enabled = true
+    assert(page.args.sound.disabled())
+    ScarletUI.db.global.gimmicks.sealSlots.enabled = false
+    ScarletUI.db.global.gimmicks.windfury.enabled = true
+    assert(not page.args.sound.disabled())
+    ScarletUI.db.global.gimmicks.windfury.enabled = false
     -- With the standalone addon loaded the switch still shows: its saved spins
     -- are taken over (not its always-shown setting, which this one lacks),
     -- and turning the switch on turns that addon off.

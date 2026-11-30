@@ -66,6 +66,22 @@ function ScarletUI:OnInitialize()
         self.db.global.autoShotDeadzone = nil
     end
 
+    -- 1.13 moved Bigger Icons from the Interface settings page to Action Bars.
+    -- What the Interface page's switch turned off goes with it: to the Action
+    -- Bars page's list if that page is off too, else back on.
+    local masters = self.db.global.settingsMasters
+    local interfaceMaster = masters and masters["generalSettings.interface"]
+    for id, value in pairs(interfaceMaster or {}) do
+        if id:match("[^/]*$") == "tidyIcons" then
+            interfaceMaster[id] = nil
+            if masters.actionBarTogglesSettings then
+                masters.actionBarTogglesSettings.tidyIcons = value
+            else
+                self.db.global.tidyIconsEnabled = value
+            end
+        end
+    end
+
     -- Seed the default mouseover casting override on clients that support it.
     local CVarModule = self.db.global.CVarModule
     if CVarModule.enabled and CVarModule.overrides.enableMouseoverCast == nil
@@ -146,7 +162,6 @@ function ScarletUI:Setup()
     self:SetupSealSlots()
     self:SetupWindfury()
     self:SetupCraftProfit()
-    self:SetupExpandCharacterInfo()
     self:SetupTransmogTab()
     self:SetupGameMenuButtons()
     self:SetupFrameTweaks()

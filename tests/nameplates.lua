@@ -136,6 +136,23 @@ local classicColor = module.nonTankThreatColors.noThreat
 classicColors.nonTank.args.noThreat.set(nil, 0.1, 0.2, 0.3, 1)  -- No Forever repaint, so no GetNamePlates call.
 assert(module.nonTankThreatColors.noThreat[1] == 0.1)
 module.nonTankThreatColors.noThreat = classicColor
+-- Threat colors lead the groups, and settings that need a switch gray out while it is off.
+assert(page.args.threatColors.order < page.args.auras.order and page.args.threatColors.order < page.args.text.order)
+local saved = { module.threatColored, module.debuffTracker.track, module.healthBarText.show, module.specialUnitsColored }
+-- Helpers.lua's rule, which this test does not load: off with the module.
+ScarletUI.SettingDisabled = ScarletUI.SettingDisabled or function(_, on) return not on end
+module.enabled = true
+module.threatColored, module.debuffTracker.track, module.healthBarText.show, module.specialUnitsColored = false, false, false, false
+local debuffArgs, specialArgs = page.args.auras.args.debuffs.args, page.args.specialUnits.args
+assert(classicColors.nonTank.disabled() and classicColors.tank.disabled() and not classicColors.tankNames.disabled)
+assert(debuffArgs.iconSize.disabled() and debuffArgs.priorityDebuffs.disabled() and not debuffArgs.track.disabled)
+assert(page.args.text.args.healthBarText.args.fontSize.disabled() and specialArgs.specialUnitNames.disabled())
+module.threatColored, module.debuffTracker.track, module.healthBarText.show, module.specialUnitsColored = true, true, true, true
+assert(not classicColors.nonTank.disabled() and not debuffArgs.iconSize.disabled() and not specialArgs.specialUnitColor.disabled())
+module.enabled = false
+assert(classicColors.nonTank.disabled() and debuffArgs.iconSize.disabled())
+module.enabled = true
+module.threatColored, module.debuffTracker.track, module.healthBarText.show, module.specialUnitsColored = unpack(saved)
 
 -- Forever (lightweight mode) only adds the threat numbers, beside Blizzard's own colors.
 client, ScarletUI.lightWeightMode, ScarletUI.nameplateEventsRegistered, handlers = "FOREVER", true, nil, {}
@@ -280,6 +297,8 @@ page = ScarletUI:GetNameplatesModuleSettingsPage(ScarletUI.db.global, ScarletUI.
 assert(not page.hidden() and page.args.enabled and page.args.text.args.threatAmountText)
 assert(not page.args.auras and not page.args.specialUnits and not page.args.targetIndicator)
 assert(not page.args.classColored and not page.args.text.args.healthBarText and not page.args.text.args.castBarText)
+-- Its one text group is the card: no section title repeating it.
+assert(page.args.text.name == "Threat Numbers" and page.args.text.args.threatAmountText.name == "")
 
 -- Forever paints its own threat colors over Blizzard's, from the post-hook, in Blizzard's threat states.
 local ApplyColors = hooked.CompactUnitFrame_UpdateHealthColor

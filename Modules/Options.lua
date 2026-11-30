@@ -37,117 +37,151 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
         type = "group",
         order = order,
         args = {
+            -- Small additions to Blizzard's frames, a card per part of the screen.
+            -- Keys stay unique across the cards: the page's switch saves by key.
             interface = {
                 name = "Interface",
                 type = "group",
                 inline = true,
                 order = 1,
                 args = {
-                    tidyIcons = {
-                        name = "Bigger Icons",
-                        desc = "Enlarge action bar icons so they fill their slots.",
-                        type = "toggle",
-                        hidden = function() return self.lightWeightMode end,
-                        width = 1.5,
+                    experience = {
+                        name = "Experience Bar",
+                        type = "group",
+                        inline = true,
                         order = 0,
-                        get = function(_) return database.tidyIconsEnabled end,
-                        set = function(_, val)
-                            database.tidyIconsEnabled = val
-                            self:SetupTidyIcons()
-                        end,
+                        args = {
+                            xpPerHour = {
+                                name = "XP per Hour",
+                                desc = "Show your experience per hour and time to level above the experience bar. Hover it for session details; right-click it to reset the session. Also toggled by /sui xp.",
+                                type = "toggle",
+                                hidden = function() return not self.xpPerHourFrame end,
+                                width = 1.5,
+                                order = 0,
+                                get = function(_) return database.xpPerHour end,
+                                set = function(_, val)
+                                    database.xpPerHour = val
+                                    self.UpdateXPPerHour()
+                                end,
+                            },
+                            questXPBar = {
+                                name = "Quest XP Preview",
+                                desc = "Shade in gold the part of your experience bar that turning in your completed quests would fill.",
+                                type = "toggle",
+                                hidden = function() return not self.questXPBarFrame end,
+                                width = 1.5,
+                                order = 1,
+                                get = function(_) return database.questXPBar end,
+                                set = function(_, val)
+                                    database.questXPBar = val
+                                    self:UpdateQuestXPBar()
+                                end,
+                            },
+                        },
                     },
-                    fiveSecondRule = {
-                        name = "Five Second Rule",
-                        desc = "After you spend mana, a marker crosses your mana bar for the 5 seconds until spirit mana regeneration resumes.",
-                        type = "toggle",
-                        hidden = function() return not self.fiveSecondRuleFrame end,
-                        width = 1.5,
+                    mapAndTooltips = {
+                        name = "Map and Tooltips",
+                        type = "group",
+                        inline = true,
+                        order = 1,
+                        args = {
+                            zoneLevels = {
+                                name = "Zone Levels on World Map",
+                                desc = "Show a zone's level range, colored by difficulty, when you hover over it on the world map.",
+                                type = "toggle",
+                                hidden = function() return not self.zoneLevelsHooked end,
+                                width = 1.5,
+                                order = 0,
+                                get = function(_) return database.zoneLevels end,
+                                set = function(_, val) database.zoneLevels = val end,
+                            },
+                            spellCostPercent = {
+                                name = "Mana Cost in Tooltips",
+                                desc = "Show a spell's mana cost as a percent of your maximum mana, such as \"105 Mana (8%)\". Heals and shields also show healing or absorb per mana (English clients only).",
+                                type = "toggle",
+                                width = 1.5,
+                                order = 1,
+                                get = function(_) return database.spellCostPercent end,
+                                set = function(_, val) database.spellCostPercent = val end,
+                            },
+                        },
+                    },
+                    combat = {
+                        name = "Mana Bar and Swing Timer",
+                        type = "group",
+                        inline = true,
                         order = 2,
-                        get = function(_) return database.fiveSecondRule end,
-                        set = function(_, val) database.fiveSecondRule = val end,
+                        args = {
+                            fiveSecondRule = {
+                                name = "Five Second Rule",
+                                desc = "After you spend mana, a marker crosses your mana bar for the 5 seconds until spirit mana regeneration resumes.",
+                                type = "toggle",
+                                hidden = function() return not self.fiveSecondRuleFrame end,
+                                width = 1.5,
+                                order = 0,
+                                get = function(_) return database.fiveSecondRule end,
+                                set = function(_, val) database.fiveSecondRule = val end,
+                            },
+                            autoShotClip = {
+                                name = "Auto Shot Clipping Window",
+                                desc = "Shade the end of the ranged swing timer: Auto Shot's half-second windup, when moving cancels the shot. Shorter with ranged haste.",
+                                type = "toggle",
+                                hidden = function() return not self.autoShotClipBand end,
+                                width = 1.5,
+                                order = 1,
+                                get = function(_) return database.autoShotClip end,
+                                set = function(_, val)
+                                    database.autoShotClip = val
+                                    self.UpdateAutoShotClip()
+                                end,
+                            },
+                            hunterDeadZone = {
+                                name = "Hunter Dead Zone",
+                                desc = "Tint the ranged swing timer red and label it while your hostile target is too far for melee but inside Auto Shot's 8 yard minimum range.",
+                                type = "toggle",
+                                hidden = function() return not self.hunterDeadZoneOverlay end,
+                                width = 1.5,
+                                order = 2,
+                                get = function(_) return database.hunterDeadZone end,
+                                set = function(_, val)
+                                    database.hunterDeadZone = val
+                                    self.UpdateHunterDeadZone()
+                                end,
+                            },
+                        },
                     },
-                    spellCostPercent = {
-                        name = "Mana Cost in Tooltips",
-                        desc = "Show a spell's mana cost as a percent of your maximum mana, such as \"105 Mana (8%)\". Heals and shields also show healing or absorb per mana (English clients only).",
-                        type = "toggle",
-                        width = 1.5,
+                    frames = {
+                        name = "Buff and Loot Frames",
+                        type = "group",
+                        inline = true,
                         order = 3,
-                        get = function(_) return database.spellCostPercent end,
-                        set = function(_, val) database.spellCostPercent = val end,
-                    },
-                    zoneLevels = {
-                        name = "Zone Levels on World Map",
-                        desc = "Show a zone's level range, colored by difficulty, when you hover over it on the world map.",
-                        type = "toggle",
-                        hidden = function() return not self.zoneLevelsHooked end,
-                        width = 1.5,
-                        order = 4,
-                        get = function(_) return database.zoneLevels end,
-                        set = function(_, val) database.zoneLevels = val end,
-                    },
-                    collapseInactiveBuffs = {
-                        name = "Collapse Inactive Buffs",
-                        desc = "Close the gaps the Cooldown Manager leaves for inactive tracked buffs by sliding the active ones toward one end.\n\nOnly has an effect when Hide When Inactive is checked for Tracked Buffs in Edit Mode.",
-                        type = "select",
-                        hidden = function() return not self:IsBuffCollapseSupported() end,
-                        width = 1.5,
-                        order = 6,
-                        values = { OFF = "Off", START = "Left or Top", END = "Right or Bottom" },
-                        sorting = { "OFF", "START", "END" },
-                        get = function(_) return database.collapseInactiveBuffs end,
-                        set = function(_, val)
-                            database.collapseInactiveBuffs = val
-                            self:SetupBuffCollapse()
-                        end,
-                    },
-                    questXPBar = {
-                        name = "Quest XP on Experience Bar",
-                        desc = "Highlight the part of your experience bar that turning in every completed quest in your log would fill.",
-                        type = "toggle",
-                        hidden = function() return not self.questXPBarFrame end,
-                        width = 1.5,
-                        order = 8,
-                        get = function(_) return database.questXPBar end,
-                        set = function(_, val)
-                            database.questXPBar = val
-                            self:UpdateQuestXPBar()
-                        end,
-                    },
-                    xpPerHour = {
-                        name = "XP per Hour Readout",
-                        desc = "Show your experience per hour and time to level above the experience bar. Hover it for session details; right-click it to reset the session. Also toggled by /sui xp.",
-                        type = "toggle",
-                        hidden = function() return not self.xpPerHourFrame end,
-                        width = 1.5,
-                        order = 9,
-                        get = function(_) return database.xpPerHour end,
-                        set = function(_, val)
-                            database.xpPerHour = val
-                            self.UpdateXPPerHour()
-                        end,
-                    },
-                    expandCharacterInfo = {
-                        name = "Auto Expand Character Info",
-                        desc = "Open the character window with its side panel (stats, titles, and equipment manager) already expanded.",
-                        type = "toggle",
-                        hidden = function() return self.lightWeightMode or self:GetWoWVersion() ~= "CATA" end,
-                        width = 1.5,
-                        order = 5,
-                        get = function(_) return database.expandCharacterInfo end,
-                        set = function(_, val)
-                            database.expandCharacterInfo = val
-                            self:SetupExpandCharacterInfo()
-                        end,
-                    },
-                    moveLootRolls = {
-                        name = "Move Loot Roll Frames",
-                        desc = "Show a placeholder for the Need/Greed/Pass roll frames to drag where you want them, with a small window of X/Y sliders and Reset. Right-click the placeholder, close the window, or click again to lock. Also toggled by /sui loot.",
-                        type = "execute",
-                        hidden = function() return not GroupLootContainer end,
-                        width = 1.5,
-                        order = 10,
-                        arg = { button = "Move" },
-                        func = function() self:ToggleLootRollMover() end,
+                        args = {
+                            collapseInactiveBuffs = {
+                                name = "Collapse Inactive Buffs",
+                                desc = "Close the gaps the Cooldown Manager leaves for inactive tracked buffs by sliding the active ones toward one end.\n\nOnly has an effect when Hide When Inactive is checked for Tracked Buffs in Edit Mode.",
+                                type = "select",
+                                hidden = function() return not self:IsBuffCollapseSupported() end,
+                                width = 1.5,
+                                order = 0,
+                                values = { OFF = "Off", START = "Left or Top", END = "Right or Bottom" },
+                                sorting = { "OFF", "START", "END" },
+                                get = function(_) return database.collapseInactiveBuffs end,
+                                set = function(_, val)
+                                    database.collapseInactiveBuffs = val
+                                    self:SetupBuffCollapse()
+                                end,
+                            },
+                            moveLootRolls = {
+                                name = "Loot Roll Position",
+                                desc = "Unlock the Need/Greed/Pass roll frames to drag them where you want, with X/Y sliders and Reset in a small window. Right-click the placeholder, close the window, or click Move again to lock. Also toggled by /sui loot.",
+                                type = "execute",
+                                hidden = function() return not GroupLootContainer end,
+                                width = 1.5,
+                                order = 1,
+                                arg = { button = "Move" },
+                                func = function() self:ToggleLootRollMover() end,
+                            },
+                        },
                     },
                 }
             },
@@ -186,7 +220,7 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                         desc = "Show each item's enchant beside its slot in the character and inspect windows. Slots that could be enchanted but are not say No enchant in red; rings count only where this expansion lets everyone enchant them, or you are an enchanter.",
                         type = "toggle",
                         width = 1,
-                        order = 1.5,
+                        order = 3,
                         get = function(_) return database.enchantText end,
                         set = function(_, val)
                             database.enchantText = val
@@ -195,7 +229,7 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                         end,
                     },
                     itemLevelBag = {
-                        name = "Bags",
+                        name = "Bags and Bank",
                         desc = "Show item levels on equipment in your bags and bank.",
                         type = "toggle",
                         width = 1,
@@ -206,12 +240,17 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                             self:BagItemLevel()
                         end,
                     },
+                    colorHeader = {
+                        name = "Text Color",
+                        type = "header",
+                        order = 4,
+                    },
                     itemLevelColorOverride = {
-                        name = "Custom Color",
-                        desc = "Use one color for item level text instead of item quality colors.",
+                        name = "Single Color",
+                        desc = "Color every item level the same instead of by item quality.",
                         type = "toggle",
                         width = 1,
-                        order = 3,
+                        order = 5,
                         get = function(_) return database.itemLevelColorOverride end,
                         set = function(_, val)
                             database.itemLevelColorOverride = val
@@ -221,10 +260,10 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                     },
                     itemLevelColor = {
                         name = "Color",
-                        desc = "The color used when Custom Color is on.",
+                        desc = "The color item levels use while Single Color is on.",
                         type = "color",
                         width = 1,
-                        order = 4,
+                        order = 6,
                         disabled = function() return not database.itemLevelColorOverride end,
                         get = function(_)
                             local c = database.itemLevelColor
@@ -250,7 +289,7 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                         type = "toggle",
                         disabled = function() return self:InCombat() end,
                         width = 1,
-                        order = 0,
+                        order = 3,
                         get = function(_) return database.trackingModule.enabled end,
                         set = function(_, val)
                             database.trackingModule.enabled = val
@@ -262,7 +301,7 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                         desc = "Turn on Find Minerals at login and after you resurrect, on characters that know it.",
                         type = "toggle",
                         width = 1,
-                        order = 1,
+                        order = 0,
                         get = function(_) return database.trackingModule.alwaysOn[2580] end,
                         set = function(_, val)
                             database.trackingModule.alwaysOn[2580] = val
@@ -274,7 +313,7 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                         desc = "Turn on Find Herbs at login and after you resurrect, on characters that know it.",
                         type = "toggle",
                         width = 1,
-                        order = 2,
+                        order = 1,
                         get = function(_) return database.trackingModule.alwaysOn[2383] end,
                         set = function(_, val)
                             database.trackingModule.alwaysOn[2383] = val
@@ -283,13 +322,18 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                     },
                     switchInterval = {
                         name = "Switch Interval",
-                        desc = "Seconds between switching Find Minerals and Find Herbs when both are on, on clients that track only one at a time. Switching pauses in combat, in cities, inns, and instances, and while casting, looting, or hovering the minimap. Turn one of the two off to stop switching.",
+                        desc = "Seconds between switching Find Minerals and Find Herbs, on clients that track only one at a time. Switching pauses in combat, in cities, inns, and instances, and while casting, looting, or hovering the minimap. Turn one of the two off to stop switching.",
                         type = "range",
                         min = 2,
                         max = 20,
                         step = 1,
                         width = 1,
-                        order = 3,
+                        order = 2,
+                        -- Only both always-on switches together switch.
+                        disabled = function()
+                            local on = database.trackingModule.alwaysOn
+                            return not (on[2580] and on[2383])
+                        end,
                         get = function(_) return database.trackingModule.switchInterval end,
                         set = function(_, val) database.trackingModule.switchInterval = val end,
                     },
@@ -370,6 +414,7 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
 end
 
 function ScarletUI:GetFishingSettingsPage(database, order)
+    local function Off() return self:InCombat() or not database.fishingModule.enabled end
     return {
         name = "Fishing",
         desc = "One key to cast, hook the bobber, and apply lures while a fishing pole is equipped.",
@@ -396,6 +441,7 @@ function ScarletUI:GetFishingSettingsPage(database, order)
                 type = "keybinding",
                 width = 1,
                 order = 1,
+                disabled = Off,
                 get = function(_) return database.fishingModule.key end,
                 set = function(_, val)
                     database.fishingModule.key = val
@@ -408,6 +454,7 @@ function ScarletUI:GetFishingSettingsPage(database, order)
                 type = "toggle",
                 width = 1,
                 order = 2,
+                disabled = Off,
                 get = function(_) return database.fishingModule.autoLure end,
                 set = function(_, val)
                     database.fishingModule.autoLure = val
@@ -472,6 +519,7 @@ end
 
 -- The roles are switched per character (db.char), the rest for the account.
 function ScarletUI:GetStatDisplaySettingsPage(database, order)
+    local function Off() return not database.statDisplay.enabled end
     local function Role(key, name, stats, roleOrder)
         return {
             name = name,
@@ -507,10 +555,11 @@ function ScarletUI:GetStatDisplaySettingsPage(database, order)
             },
             layout = {
                 name = "Layout",
-                desc = "One Panel puts the stats you show side by side in a single panel. Separate Panels gives melee, ranged, and caster each their own panel to drag around.",
+                desc = "One Panel puts the stats you show together in a single panel. Separate Panels gives melee, ranged, and caster each their own panel to drag around.",
                 type = "select",
                 width = 1,
                 order = 1,
+                disabled = Off,
                 values = { COMBINED = "One Panel", SPLIT = "Separate Panels" },
                 sorting = { "COMBINED", "SPLIT" },
                 get = function(_) return database.statDisplay.layout end,
@@ -520,14 +569,14 @@ function ScarletUI:GetStatDisplaySettingsPage(database, order)
                 end,
             },
             orientation = {
-                name = "Stat Stacking",
-                desc = "How One Panel arranges the roles. Horizontal puts them side by side. Vertical puts them one above another.",
+                name = "One Panel Arrangement",
+                desc = "How One Panel arranges the roles: side by side, or stacked one above another. Separate Panels ignore it.",
                 type = "select",
                 width = 1,
                 order = 2,
-                values = { HORIZONTAL = "Horizontal", VERTICAL = "Vertical" },
+                values = { HORIZONTAL = "Side by Side", VERTICAL = "Stacked" },
                 sorting = { "HORIZONTAL", "VERTICAL" },
-                disabled = function() return database.statDisplay.layout == "SPLIT" end,
+                disabled = function() return Off() or database.statDisplay.layout == "SPLIT" end,
                 get = function(_) return database.statDisplay.orientation end,
                 set = function(_, val)
                     database.statDisplay.orientation = val
@@ -539,6 +588,7 @@ function ScarletUI:GetStatDisplaySettingsPage(database, order)
                 type = "group",
                 inline = true,
                 order = 3,
+                disabled = Off,
                 args = {
                     melee = Role("MELEE", "Melee", "attack power, crit chance, hit chance, and attack speed", 0),
                     ranged = Role("RANGED", "Ranged", "ranged attack power, crit chance, hit chance, and attack speed", 1),
@@ -596,6 +646,10 @@ function ScarletUI:GetGimmicksSettingsPage(database, order)
                 type = "toggle",
                 width = 1.5,
                 order = 3,
+                disabled = function()
+                    local gimmicks = database.gimmicks
+                    return not (gimmicks.windfury.enabled or self.sealSlotsSupported and gimmicks.sealSlots.enabled)
+                end,
                 get = function(_) return database.gimmicks.sound end,
                 set = function(_, val) database.gimmicks.sound = val end,
             },
@@ -681,10 +735,23 @@ function ScarletUI:GetActionBarTogglesSettingsPage(database, order)
 
     return {
         name = "Action Bars",
-        desc = "Share which action bars are shown across characters and tidy the micro menu.",
+        desc = "Action bar icons, the micro menu, and sharing which bars are shown across characters.",
         type = "group",
         order = order,
         args = {
+            tidyIcons = {
+                name = "Bigger Icons",
+                desc = "Zoom the icons on the action bars past their borders so they fill their slots.",
+                type = "toggle",
+                hidden = function() return self.lightWeightMode end,
+                width = 1.5,
+                order = 0, -- Era, TBC, and Mists; the micro menu art is Forever's
+                get = function(_) return database.tidyIconsEnabled end,
+                set = function(_, val)
+                    database.tidyIconsEnabled = val
+                    self:SetupTidyIcons()
+                end,
+            },
             hideMicroMenuArt = {
                 name = "Hide Micro Menu Background",
                 desc = "Hide the frame and background art behind the micro menu buttons.",
