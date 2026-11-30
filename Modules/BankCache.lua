@@ -148,6 +148,41 @@ function BankCache.BagContainers()
     return list
 end
 
+-- The bank bag slots the character has bought (Era, TBC, and Mists); nil on
+-- bank-tab clients, whose tabs are not equipped bags.
+function BankCache.BankBags()
+    if C_Bank and C_Bank.FetchPurchasedBankTabIDs and Enum and Enum.BankType then return end
+    local first = (NUM_BAG_SLOTS or 4) + 1
+    local owned = GetNumBankSlots and GetNumBankSlots() or NUM_BANKBAGSLOTS or 0
+    local list = {}
+    for bag = first, first + owned - 1 do list[#list + 1] = bag end
+    return list
+end
+
+-- The bags equipped in `containers`, in order: { link, icon, size } each; the
+-- backpack (bag 0) has no link, an empty slot neither link nor icon. Nil on a
+-- client without ContainerIDToInventoryID.
+local BACKPACK = "Interface\\Buttons\\Button-Backpack-Up"
+function BankCache.ReadEquipped(containers)
+    local ToInventory = C_Container and C_Container.ContainerIDToInventoryID or ContainerIDToInventoryID
+    if not (ToInventory and containers) then return end
+    local list = {}
+    for _, bag in ipairs(containers) do
+        local slot = { size = NumSlots(bag) }
+        if bag == 0 then
+            slot.icon = BACKPACK
+        else
+            local inventory = ToInventory(bag)
+            local link = inventory and GetInventoryItemLink("player", inventory)
+            if link and not IsSecret(link) then
+                slot.link, slot.icon = link, GetInventoryItemTexture("player", inventory)
+            end
+        end
+        list[#list + 1] = slot
+    end
+    return list
+end
+
 -- The logged-in character's summary; maxLevel means it cannot gain XP. A value the client keeps secret (Forever)
 -- or has not loaded (an empty zone name) keeps the `previous` saved one, and so
 -- does 0 gold over saved gold unless `moneyChanged` (PLAYER_MONEY this session):
@@ -366,6 +401,7 @@ function ScarletUI:SnapshotBank()
     snapshot.class = select(2, UnitClass("player"))
     snapshot.faction = UnitFactionGroup("player")
     snapshot.time = time()
+    snapshot.equipped = BankCache.ReadEquipped(BankCache.BankBags())
     self.db.global.bankCache = self.db.global.bankCache or {}
     self.db.global.bankCache[self.db.keys.char] = snapshot
     if viewer and viewer:IsShown() then viewer:Refresh() end
@@ -400,6 +436,7 @@ function ScarletUI:SnapshotCharacter(atLogout)
     local entry = BankCache.ReadCharacter(previous, moneyChanged)
     entry.realm, entry.time = self.db.keys.realm, time()
     entry.bags = BankCache.ReadContainers(BankCache.BagContainers()) or previous.bags
+    entry.equipped = BankCache.ReadEquipped(BankCache.BagContainers()) or previous.equipped
     global.characterCache[key] = entry
     if viewer and viewer:IsShown() then viewer:Refresh() end
 end
@@ -468,6 +505,8 @@ function ScarletUI:SetupBankCache()
     end
     if C_Bank and C_Bank.FetchPurchasedBankTabIDs then
         self:RegisterEventHandler("BANK_TABS_CHANGED", Update)
+    else
+        self:RegisterEventHandler("PLAYERBANKBAGSLOTS_CHANGED", Update) -- a bank bag swapped or bought
     end
     HookTooltips()
     local function Character(event)
@@ -641,6 +680,32 @@ local function BuildViewer()
         return button
     end
 
+    -- An equipped bag: its icon and slot count, the bag's tooltip, shift-click
+    -- to link it; the backpack names itself, an empty slot shows the slot art.
+    local bagButtons = {}
+    local function BagButton(i)
+        local button = bagButtons[i]
+        if button then return button end
+        button = ScarletUI:CreateIconButton(content, SIZE, "ScarletUIBankBag" .. i)
+        button.Count = button:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+        button.Count:SetPoint("BOTTOMRIGHT", -5, 2)
+        button:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            if self.link then
+                GameTooltip:SetHyperlink(self.link)
+            else
+                GameTooltip:AddLine(self.backpack and (BACKPACK_TOOLTIP or "Backpack") or "Empty bag slot")
+                if self.backpack then GameTooltip:AddLine(("%d slots"):format(self.size), 1, 1, 1) end
+            end
+            GameTooltip:Show()
+        end)
+        button:SetScript("OnClick", function(self)
+            if self.link and HandleModifiedItemClick then HandleModifiedItemClick(self.link) end
+        end)
+        bagButtons[i] = button
+        return button
+    end
+
     local headers = {}
     local function Header(i)
         headers[i] = headers[i] or content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -653,12 +718,13 @@ local function BuildViewer()
         if c.key == ScarletUI.db.keys.char then return "Online" end
         return "Last seen " .. BankCache.Age(c.info.time, now)
     end
-    -- "Rested 45% (+12% since logout, resting)"; nil at max level or unknown.
-    local function Rested(c, now)
+    -- "Rested 45% (+12% since logout, resting)", or only "Rested 45%" when
+    -- `short`; nil at max level or unknown.
+    local function Rested(c, now, short)
         local percent, gained = BankCache.Rested(c.info, now, c.key == ScarletUI.db.keys.char)
         if not percent then return end
         local text = ("Rested %d%%"):format(math.floor(percent + 0.5))
-        if gained >= 0.5 then
+        if gained >= 0.5 and not short then
             text = text .. (" (+%d%% since logout, %s)"):format(math.floor(gained + 0.5), c.info.resting and "resting" or "outside")
         end
         return text
@@ -669,12 +735,12 @@ local function BuildViewer()
         local bags, bank = c.info and c.info.bags, c.entry
         local bagItems, bankItems = bags and bags.items or {}, bank and bank.items or {}
         if notes or #bagItems > 0 then
-            groups[#groups + 1] = { header = "Bags", items = bagItems,
+            groups[#groups + 1] = { header = "Bags", items = bagItems, equipped = c.info and c.info.equipped,
                 note = not bags and "Bags not saved yet. Log in on this character." or #bagItems == 0 and "The bags were empty." or nil }
         end
         if notes or #bankItems > 0 then
             groups[#groups + 1] = { header = "Bank" .. (bank and bank.time and ("  " .. Grey("Updated " .. BankCache.Age(bank.time, now))) or ""),
-                items = bankItems,
+                items = bankItems, equipped = bank and bank.equipped,
                 note = not bank and "No bank saved yet. Open your bank to save it." or #bankItems == 0 and "This bank was empty." or nil }
         end
     end
@@ -742,7 +808,9 @@ local function BuildViewer()
             EachCharacter(function(c)
                 local text = Name(c)
                 if c.info then
-                    text = text .. "  " .. Grey("Level " .. tostring(c.info.level)) .. "  " .. BankCache.Money(c.info.money)
+                    local rested = Rested(c, now, true)
+                    text = text .. "  " .. Grey("Level " .. tostring(c.info.level)) .. (rested and ("  " .. Grey(rested)) or "")
+                        .. "  " .. BankCache.Money(c.info.money)
                         .. "  " .. Grey(Seen(c, now))
                 end
                 groups[#groups + 1] = { header = text, items = {}, rank = 2 }
@@ -782,13 +850,30 @@ local function BuildViewer()
             local header = Header(h)
             header:ClearAllPoints()
             header:SetPoint("TOPLEFT", 4, -y)
+            -- A line too long for the grid wraps instead of running past it.
+            header:SetWidth(COLUMNS * (SIZE + GAP) - 8)
+            header:SetJustifyH("LEFT")
             header:SetText(text)
             header:Show()
-            y = y + 20
+            y = y + math.max(20, header:GetStringHeight() + 8)
         end
+        local b = 0
         for _, group in ipairs(groups) do
             Line(group.header)
             if group.note then Line(Grey(group.note)) end
+            -- The equipped bags, a row above the items.
+            local equipped = group.equipped or {}
+            for k, bag in ipairs(equipped) do
+                b = b + 1
+                local button = BagButton(b)
+                button.link, button.size, button.backpack = bag.link or false, bag.size or 0, bag.icon ~= nil and not bag.link
+                button.texture:SetTexture(bag.icon or "Interface\\PaperDoll\\UI-PaperDoll-Slot-Bag")
+                button.Count:SetText(button.size > 0 and button.size or "")
+                button:ClearAllPoints()
+                button:SetPoint("TOPLEFT", ((k - 1) % COLUMNS) * (SIZE + GAP) + 4, -(y + math.floor((k - 1) / COLUMNS) * (SIZE + GAP)))
+                button:Show()
+            end
+            y = y + math.ceil(#equipped / COLUMNS) * (SIZE + GAP) + (#equipped > 0 and 6 or 0)
             for k, item in ipairs(group.items) do
                 n = n + 1
                 local button = Button(n)
@@ -806,6 +891,7 @@ local function BuildViewer()
             y = y + math.ceil(#group.items / COLUMNS) * (SIZE + GAP) + (#group.items > 0 and 6 or 0)
         end
         for i = n + 1, #buttons do buttons[i]:Hide() end
+        for i = b + 1, #bagButtons do bagButtons[i]:Hide() end
         for i = h + 1, #headers do headers[i]:Hide() end
         content:SetHeight(y + 4)
     end

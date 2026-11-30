@@ -186,7 +186,11 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   default, so the logout strip leaves it alone): `class`, `className`, `faction`, `level`,
   `money`, `zone` (`GetRealZoneText`), `xp`, `xpMax`, `rested` (`GetXPExhaustion() or 0`),
   `resting`, `maxLevel` (`ScarletUI.XPDisabled`, shared with `XPPerHour.lua`), `realm`, `time` (last seen), and
-  `bags` (`{ items, counts, size }`, as the bank). It is saved on `PLAYER_ENTERING_WORLD`,
+  `bags` (`{ items, counts, size }`, as the bank), and `equipped` (`BankCache.ReadEquipped` of
+  `BagContainers`: `{ link, icon, size }` per bag slot in order; the backpack has an icon and
+  no link, an empty slot neither). Bank snapshots save `equipped` too, from `BankCache.BankBags`
+  (the bought bank bag slots, `GetNumBankSlots`; nil on bank-tab clients, whose tabs are not
+  bags), and `PLAYERBANKBAGSLOTS_CHANGED` resaves the open bank there. It is saved on `PLAYER_ENTERING_WORLD`,
   `BAG_UPDATE` (bank open or not), `PLAYER_MONEY`, `PLAYER_XP_UPDATE`, `UPDATE_EXHAUSTION`,
   `PLAYER_UPDATE_RESTING`, `PLAYER_LEVEL_UP`, and `ZONE_CHANGED_NEW_AREA`, debounced 0.2s on
   its own timer, and at once on `PLAYER_LOGOUT` (no timer runs then). A secret value
@@ -209,13 +213,17 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   coloured), zone, and "Online" or "Last seen 3h ago", then its gold and rested XP
   ("Rested 45% (+12% since logout, resting)"). The grid shows a "Bags" group, then a "Bank"
   group headed with its age; each says so when nothing is saved. Characters saved before the
-  summary existed show their bank only. Its slots look like bag slots (`BankCache.Decorate`):
+  summary existed show their bank only. A group with saved
+  `equipped` bags shows them as a row of slots (icon, slot count, the bag's tooltip, shift-click
+  links it) between its header and its items; saves from before 1.13.4 show none. Grid lines
+  get the grid's width and wrap, advancing by their height, so a long name row never runs past. Its slots look like bag slots (`BankCache.Decorate`):
   item level per the bags' `itemLevelBag` setting (`ScarletUI.ItemLevelText`, from
   `ItemLevel.lua`), a quality border from Common up, and junk greyed with a coin. Item tooltips get "Bank: N" and
   "Bank (Name): N" lines from a `TooltipDataProcessor` post-call, or
   `OnTooltipSetItem` on older clients; those stay on this realm's banks. The dropdown starts
-  with "All characters": every character under a name header with level, gold, and last
-  seen, then its non-empty Bags and Bank groups. With several realms, each realm's characters
+  with "All characters": every character under a name header with level, rested XP (the
+  single view's projected percent without the "since logout" part; none at max level or
+  without a saved level size), gold, and last seen, then its non-empty Bags and Bank groups. With several realms, each realm's characters
   go under a realm header with its gold. In that mode the slot tooltip shows the viewer's own
   "Bags: Name xN" and "Bank: Name xN (age)" lines per character instead of the hook's, naming
   the realm for other realms. The search dims non-matches in every shown group. The choice is

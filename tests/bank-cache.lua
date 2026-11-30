@@ -213,6 +213,40 @@ assert(ScarletUI.db.global.bankCache["Scarlet - Realm"].counts[2589] == 150)
 ScarletUI.db.global.bankCacheModule.enabled = true
 Fire("BANKFRAME_CLOSED")
 
+-- Equipped bags: the backpack (no item), each bag's link, icon, and slots, and
+-- an empty slot as neither. Bank bags only where they are bags (Era, TBC,
+-- Mists), the bought ones only; bank tabs are not.
+assert(handlers.PLAYERBANKBAGSLOTS_CHANGED == nil) -- tab client: no bank bag slots
+local worn = { [20] = 14046, [21] = nil, [22] = 4500, [25] = 4245 } -- inventory slot -> bag item
+C_Container.ContainerIDToInventoryID = function(bag) return bag + 19 end
+GetInventoryItemLink = function(_, inv) return worn[inv] and Link(worn[inv]) end
+GetInventoryItemTexture = function(_, inv) return worn[inv] and 500 + worn[inv] end
+bags[0], bags[1], bags[3] = { 16, {} }, { 14, {} }, { 16, {} }
+assert(BankCache.BankBags() == nil and BankCache.ReadEquipped(nil) == nil)
+local worn5 = BankCache.ReadEquipped({ 0, 1, 2, 3 })
+assert(#worn5 == 4 and worn5[1].link == nil and worn5[1].icon:find("Backpack") and worn5[1].size == 16)
+assert(worn5[2].link == Link(14046) and worn5[2].icon == 14546 and worn5[2].size == 14)
+assert(worn5[3].link == nil and worn5[3].icon == nil and worn5[3].size == 0) -- empty slot
+assert(worn5[4].link == Link(4500) and worn5[4].size == 16)
+local tabBank, tabEnum = C_Bank, Enum
+C_Bank, Enum = nil, { BagIndex = { Bank = -1 } }
+GetNumBankSlots = function() return 2 end -- of 7 bought
+local bankBags = BankCache.BankBags()
+assert(#bankBags == 2 and bankBags[1] == 5 and bankBags[2] == 6)
+-- A bank snapshot there saves them with the bank.
+bags[-1], bags[5] = { 24, { [1] = { 2589, 1 } } }, nil
+Fire("BANKFRAME_OPENED")
+RunTimers()
+saved = ScarletUI.db.global.bankCache["Scarlet - Realm"]
+assert(#saved.equipped == 2 and saved.equipped[1].link == nil and saved.equipped[2].link == Link(4245) and saved.equipped[2].size == 98)
+Fire("BANKFRAME_CLOSED")
+C_Bank, Enum, GetNumBankSlots = tabBank, tabEnum, nil
+-- Without the inventory lookup nothing is read (and the saved bags stay).
+C_Container.ContainerIDToInventoryID = nil
+assert(BankCache.ReadEquipped({ 0 }) == nil)
+C_Container.ContainerIDToInventoryID = function(bag) return bag + 19 end
+bags[1], bags[3], bags[-1] = nil, nil, nil
+
 -- Carried bags: the backpack and bag slots. Era, TBC, and Mists put the first
 -- bank bag after them, so it is not read; Retail's reagent bag is, unless it
 -- is a bank tab. The keyring (-1) never is.
@@ -298,6 +332,7 @@ assert(me.time == 3000 and me.realm == "Realm" and me.level == 42 and me.money =
 assert(me.class == "PALADIN" and me.className == "Paladin" and me.faction == "Horde" and me.xpMax == 1000)
 assert(me.rested == 450 and me.resting == true and me.maxLevel == false)
 assert(me.bags.counts[2589] == 4 and #me.bags.items == 2 and me.bags.size == 16)
+assert(#me.equipped == 5 and me.equipped[1].size == 16 and me.equipped[2].link == Link(14046) and me.equipped[3].link == nil)
 for _, event in ipairs({ "PLAYER_MONEY", "PLAYER_XP_UPDATE", "UPDATE_EXHAUSTION", "PLAYER_UPDATE_RESTING", "PLAYER_LEVEL_UP", "ZONE_CHANGED_NEW_AREA" }) do
     assert(#handlers[event] == 1, event)
 end
@@ -498,7 +533,7 @@ C_Item, ITEM_QUALITY_COLORS = nil, nil
 -- Viewer placement: beside the open backpack; a drag holds until the backpack
 -- opens again. Frames are mocks; any other field is a stub that can be called
 -- or indexed (viewer.CloseButton:SetScript) and returns a new frame.
-local Frame, Stub, menu
+local Frame, Stub, menu, wrapAt
 local frames, texts = {}, {}
 Stub = setmetatable({}, { __call = function() return Frame() end, __index = function() return Stub end })
 function Frame()
@@ -517,7 +552,10 @@ function Frame()
     function f:ClearAllPoints() self.point, self.relative, self.args = nil, nil, nil end
     function f:SetText(text) self.text = text end
     function f:GetText() return self.text or "" end
+    -- One 12px line, two once past `wrapAt` characters (the width it was given).
+    function f:GetStringHeight() return (wrapAt and #(self.text or "") > wrapAt) and 24 or 12 end
     function f:SetAlpha(alpha) self.alpha = alpha end
+    function f:SetTexture(texture) self.texture = texture end
     function f:SetupMenu(fn) menu = fn end
     function f:CreateFontString() local fs = Frame(); texts[#texts + 1] = fs; return fs end
     return setmetatable(f, { __index = function() return Stub end })
@@ -626,7 +664,8 @@ local function Bags(...)
 end
 ScarletUI.db.global.bankCache = {
     ["Scarlet - Realm"] = { realm = "Realm", faction = "Horde", time = now - 10, counts = { [2589] = 5 }, items = { item(2589, 5) } },
-    ["Alt - Realm"] = { realm = "Realm", faction = "Alliance", time = 1000, counts = { [2589] = 12, [2592] = 1 }, items = { item(2592, 1), item(2589, 12) } },
+    ["Alt - Realm"] = { realm = "Realm", faction = "Alliance", time = 1000, counts = { [2589] = 12, [2592] = 1 }, items = { item(2592, 1), item(2589, 12) },
+        equipped = { { link = Link(4245), icon = 4745, size = 16 } } },
     ["Empty - Realm"] = { realm = "Realm", time = 1000, counts = {}, items = {} }, -- saved before the summary existed
     ["Far - Other"] = { realm = "Other", time = 1000, counts = { [2589] = 99 }, items = { item(2589, 99) } },
 }
@@ -634,7 +673,8 @@ ScarletUI.db.global.characterCache = {
     ["Scarlet - Realm"] = { realm = "Realm", class = "PALADIN", className = "Paladin", faction = "Horde", level = 42, money = 123456,
         zone = "Orgrimmar", xpMax = 1000, rested = 450, resting = true, time = now, bags = Bags(item(4306, 3)) },
     ["Alt - Realm"] = { realm = "Realm", class = "MAGE", className = "Mage", faction = "Alliance", level = 20, money = 5000,
-        zone = "Stormwind City", xpMax = 1000, rested = 100, resting = true, time = now - 8 * 3600, bags = Bags(item(2589, 2)) },
+        zone = "Stormwind City", xpMax = 1000, rested = 100, resting = true, time = now - 8 * 3600, bags = Bags(item(2589, 2)),
+        equipped = { { icon = "backpack", size = 16 }, { link = Link(14046), icon = 14546, size = 14 }, { size = 0 } } },
     ["Bags - Realm"] = { realm = "Realm", faction = "Horde", level = 60, money = 10000, maxLevel = true, time = 1000 }, -- no bags read yet
     ["Far - Other"] = { realm = "Other", faction = "Horde", level = 10, money = 1000000, xpMax = 500, time = 1000, bags = Bags() },
 }
@@ -669,18 +709,33 @@ assert(ScarletUI.db.global.bankCacheModule.viewerChoice == "Alt - Realm")
 assert(HasText("Level 20 Mage" .. DOT .. "Stormwind City" .. DOT .. "Last seen 8h ago")) -- no class colour known: plain
 assert(HasText("Gold " .. BankCache.Money(5000) .. DOT .. "Rested 15% (+5% since logout, resting)"))
 assert(named.ScarletUIBankSlot1.link == Link(2589) and named.ScarletUIBankSlot2.link == Link(2592) and named.ScarletUIBankSlot3.shown)
+-- Its equipped bags: a row under each header, above the items, with slot counts.
+local B = function(i) return named["ScarletUIBankBag" .. i] end
+assert(B(1).shown and B(1).texture.texture == "backpack" and B(1).Count.text == 16 and B(1).args[2] == -24)
+assert(B(2).link == Link(14046) and B(2).texture.texture == 14546 and B(2).Count.text == 14 and B(2).args[1] == 45)
+assert(B(3).link == false and B(3).texture.texture:find("UI%-PaperDoll%-Slot%-Bag") and B(3).Count.text == "")
+assert(named.ScarletUIBankSlot1.args[2] == -71) -- the items under the bag row
+assert(B(4).link == Link(4245) and B(4).args[2] == -(71 + 47 + 20) and named.ScarletUIBankSlot2.args[2] == -(71 + 47 + 20 + 47))
 ScarletUI.db.global.characterCache["Alt - Realm"].resting = false
 radios[3].pick()
 assert(HasText("Gold " .. BankCache.Money(5000) .. DOT .. "Rested 11% (+1% since logout, outside)"))
 -- In single mode the item tooltip is the hook's one total line.
 local tip = { lines = {} }
 function tip:SetOwner() self.lines = {} end
-function tip:SetHyperlink(link) postCalls[0](self, { id = idOf(link) }) end
+function tip:SetHyperlink(link) self.link = link; postCalls[0](self, { id = idOf(link) }) end
 function tip:AddLine(text) self.lines[#self.lines + 1] = text end
 function tip:Show() end
 GameTooltip = tip
 named.ScarletUIBankSlot2.scripts.OnEnter(named.ScarletUIBankSlot2)
 assert(#tip.lines == 1 and tip.lines[1] == "Bank: Alt x1 (3h ago)") -- breakdown, no hook Total
+-- Bag tooltips: the bag's item, the backpack with its slots, an empty slot.
+B(2).scripts.OnEnter(B(2))
+assert(tip.link == Link(14046))
+tip.link = nil
+B(1).scripts.OnEnter(B(1))
+assert(tip.link == nil and tip.lines[1] == "Backpack" and tip.lines[2] == "16 slots")
+B(3).scripts.OnEnter(B(3))
+assert(#tip.lines == 1 and tip.lines[1] == "Empty bag slot")
 -- Max level, no bags saved: no rested part, and a note under Bags; a bank
 -- never saved says how to save it.
 radios[4].pick()
@@ -688,6 +743,7 @@ assert(HasText("Gold " .. BankCache.Money(10000)) and HasText("Level 60 " .. DOT
 list = Headers()
 assert(#list == 4 and list[1] == "Bags" and list[2]:find("Bags not saved yet", 1, true) and list[3] == "Bank"
     and list[4]:find("No bank saved yet", 1, true) and not named.ScarletUIBankSlot1.shown)
+assert(not B(1).shown and not B(4).shown) -- no bags saved since the update: none shown
 -- A save from before the summary: no info lines, the bank still shows.
 radios[5].pick()
 list = Headers()
@@ -700,8 +756,12 @@ assert(ScarletUI.db.global.bankCacheModule.viewerChoice == "ALL" and Radios()[1]
 list = Headers()
 assert(#list == 12, #list)
 assert(list[1] == "Realm  " .. BankCache.Money(138456))
-assert(list[2] == H .. "Scarlet  |cff888888Level 42|r  " .. BankCache.Money(123456) .. "  |cff888888Online|r")
+assert(list[2] == H .. "Scarlet  |cff888888Level 42|r  |cff888888Rested 45%|r  " .. BankCache.Money(123456) .. "  |cff888888Online|r")
 assert(list[3] == "Bags" and list[4]:find("^Bank") and list[5]:find(A .. "Alt", 1, true) and list[5]:find("Last seen 8h ago", 1, true))
+-- Rested XP on each name row as the single view's percent, projected since
+-- logout; none at max level or without a level size.
+assert(list[5] == A .. "Alt  |cff888888Level 20|r  |cff888888Rested 11%|r  " .. BankCache.Money(5000) .. "  |cff888888Last seen 8h ago|r")
+assert(list[8]:find("Level 60", 1, true) and not list[8]:find("Rested", 1, true))
 assert(list[6] == "Bags" and list[7] == "Bank  |cff888888Updated 3h ago|r")
 assert(list[8]:find("Bags", 1, true) and list[8]:find("Level 60", 1, true) and list[9] == "Empty") -- nothing saved to show
 assert(list[10] == "Other  " .. BankCache.Money(1000000) and list[11]:find("Far", 1, true) and list[12] == "Bank  |cff888888Updated 3h ago|r")
@@ -710,6 +770,13 @@ local S = function(i) return named["ScarletUIBankSlot" .. i] end
 assert(S(1).link == Link(4306) and S(2).link == Link(2589) and S(3).link == Link(2589) and S(4).link == Link(2592))
 assert(S(5).link == Link(2589) and S(6).link == Link(2589) and S(6).shown and not S(7))
 assert(S(4).args[1] == 4 and S(5).args[1] == 45 and S(1).args[2] == -64 and S(2).args[2] == -131)
+assert(B(1).shown and B(4).shown and B(4).link == Link(4245)) -- Alt's bag and bank bag rows here too
+-- A line too long for the grid wraps, and what follows moves down to match.
+wrapAt = 100
+radios[1].pick()
+assert(S(1).args[2] == -(4 + 20 + 32 + 20)) -- realm 20, Scarlet's wrapped name row 32, Bags 20
+wrapAt = nil
+radios[1].pick()
 -- The search hides non-matches and packs the rest; empty sections and headings go.
 local search
 for _, f in ipairs(frames) do if f.hooks.OnTextChanged then search = f end end
@@ -820,4 +887,5 @@ ContainerFrameCombinedBags, CreateFrame, UISpecialFrames, SOUNDKIT, PlaySound, d
 UnitLevel, UnitXP, UnitXPMax, GetXPExhaustion, IsResting, GetMoney, GetRealZoneText = nil, nil, nil, nil, nil, nil, nil
 
 C_Bank, C_Container, TooltipDataProcessor, GameTooltip, ItemRefTooltip = nil, nil, nil, nil, nil
-print("PASS: cached bank snapshots on Classic, Retail, and Forever bank layouts, debounced updates, counts, tooltips, name search, bag-style slots, viewer placement beside the backpack, and the character viewer: bags, gold, rested XP, every realm")
+GetInventoryItemLink, GetInventoryItemTexture = nil, nil
+print("PASS: cached bank snapshots on Classic, Retail, and Forever bank layouts, debounced updates, counts, tooltips, name search, bag-style slots, viewer placement beside the backpack, and the character viewer: bags, equipped bags, gold, rested XP (in All characters too), every realm")
