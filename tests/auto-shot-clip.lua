@@ -27,6 +27,11 @@ local bar = {
 SwingTimerRangedFrame = { StatusBar = bar }
 Enum = { PlayerSwingType = { MainHand = 0, Ranged = 2 } }
 local ranged, haste = 2.0, 0
+-- The ranged slot's item: its weapon subclass (2 bow, 3 gun, 16 thrown, 18 crossbow, 19 wand).
+local BOW, THROWN, WAND = 2, 16, 19
+local equipped = BOW
+GetInventoryItemID = function(_, slot) assert(slot == 18); return equipped and 1000 + equipped end
+C_Item = { GetItemInfoInstant = function(id) return id, "Weapon", "", "", 0, 2, id - 1000 end }
 UnitClass = function() return "Hunter", "HUNTER" end
 UnitAttackSpeed = function() return 1.8, nil, ranged end
 GetRangedHaste = function() return haste, 0 end
@@ -54,11 +59,47 @@ ranged = nil -- ranged weapon unequipped
 scripts.OnEvent(nil, "UNIT_INVENTORY_CHANGED", "player")
 assert(not band.shown)
 
--- Only hunters get the band.
-ScarletUI.autoShotClipBand = nil
-UnitClass = function() return "Mage", "MAGE" end
-ScarletUI:SetupAutoShotClip()
-assert(ScarletUI.autoShotClipBand == nil)
+ranged = 2.0
+scripts.OnEvent(nil, "UNIT_INVENTORY_CHANGED", "player")
+assert(band.shown) -- the hunter's bow is back
+equipped = WAND -- a hunter's wand has the windup too
+scripts.OnEvent(nil, "UNIT_INVENTORY_CHANGED", "player")
+assert(band.shown)
+equipped = THROWN -- a hunter's thrown weapon is no Auto Shot
+scripts.OnEvent(nil, "UNIT_INVENTORY_CHANGED", "player")
+assert(not band.shown)
 
-SwingTimerRangedFrame, UnitAttackSpeed, GetRangedHaste = nil, nil, nil
-print("PASS: Auto Shot clipping window share of the ranged swing, band width, toggle, and hunters only")
+-- A wand user gets the band; it goes when the wand comes off.
+local function Setup(class, item)
+    ScarletUI.autoShotClipBand, band.shown, equipped, haste = nil, nil, item, 0
+    UnitClass = function() return class, class end
+    ScarletUI:SetupAutoShotClip()
+end
+for _, class in ipairs({ "MAGE", "PRIEST", "WARLOCK" }) do
+    Setup(class, WAND)
+    assert(ScarletUI.autoShotClipBand and band.shown and band.width == 100, class)
+end
+equipped = nil
+scripts.OnEvent(nil, "UNIT_INVENTORY_CHANGED", "player")
+assert(not band.shown)
+
+-- A rogue's or warrior's Throw and Shoot are single casts: no band, and no option for it.
+for _, class in ipairs({ "ROGUE", "WARRIOR" }) do
+    Setup(class, THROWN)
+    assert(ScarletUI.autoShotClipBand == nil and not band.shown, class)
+    Setup(class, BOW)
+    assert(ScarletUI.autoShotClipBand == nil and not band.shown, class)
+end
+-- Should one have the band anyway, a thrown weapon or bow off a hunter never shows it.
+UnitClass = function() return "Rogue", "ROGUE" end
+for _, item in ipairs({ THROWN, BOW }) do
+    equipped = item
+    assert(not ScarletUI.RangedHasWindup())
+end
+equipped = 7 -- not a weapon (classID 4 armor)
+C_Item.GetItemInfoInstant = function(id) return id, "Armor", "", "", 0, 4, 0 end
+UnitClass = function() return "Mage", "MAGE" end
+assert(not ScarletUI.RangedHasWindup())
+
+SwingTimerRangedFrame, UnitAttackSpeed, GetRangedHaste, GetInventoryItemID, C_Item = nil, nil, nil, nil, nil
+print("PASS: Auto Shot clipping window share of the ranged swing, band width, toggle; hunters' bows and anyone's wand, not Throw or a rogue's bow")
