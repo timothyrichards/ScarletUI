@@ -185,22 +185,29 @@ function ScarletUI:FindCheapestBagItems(count)
     return cheapest
 end
 
-local function SetGlow(button, show)
-    HookItemClick(button)
-    if show and not button.cheapestGlow then
-        button.cheapestGlow = button:CreateTexture(nil, "OVERLAY", nil, 2)
-        button.cheapestGlow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
-        button.cheapestGlow:SetBlendMode("ADD")
-        button.cheapestGlow:SetVertexColor(1, 0.2, 0.2)
-        button.cheapestGlow:SetPoint("CENTER")
+-- A soft glow around an item button: shows or hides `glow`, creating it on first show, and
+-- returns it for the caller to keep. Also the teal gear set glow (ItemLevel.lua).
+function ScarletUI.SetItemGlow(button, glow, show, r, g, b)
+    if show and not glow then
+        glow = button:CreateTexture(nil, "OVERLAY", nil, 2)
+        glow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+        glow:SetBlendMode("ADD")
+        glow:SetVertexColor(r, g, b)
+        glow:SetPoint("CENTER")
     end
-    if button.cheapestGlow then
+    if glow then
         if show then
             -- The border art fills the middle of its texture; custom bag slots can be resized.
-            button.cheapestGlow:SetSize(button:GetWidth() * 1.8, button:GetHeight() * 1.8)
+            glow:SetSize(button:GetWidth() * 1.8, button:GetHeight() * 1.8)
         end
-        button.cheapestGlow:SetShown(show)
+        glow:SetShown(show)
     end
+    return glow
+end
+
+local function SetGlow(button, show)
+    HookItemClick(button)
+    button.cheapestGlow = ScarletUI.SetItemGlow(button, button.cheapestGlow, show, 1, 0.2, 0.2)
 end
 
 -- Junk (poor quality) as ScarletUI's bags show it: a gray icon with a gold coin top left.
