@@ -343,7 +343,9 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   `ItemLevelText` also draws the set item outline (`db.global.itemSetOutline`, on by
   default, toggle in the Item Level group, independent of the item level toggles): a teal
   `WhiteIconFrame` texture inset 2 px inside the quality border on items with a
-  `GetItemInfo` `setID` (16th return), so every button it labels gets it: character and
+  `GetItemInfo` `setID` (16th return) or, since Forever leaves that nil on classic tier
+  pieces, a `C_TooltipInfo.GetItemByID` line matching `ITEM_SET_NAME` ("Name (2/8)");
+  `/sui setcheck` prints both for the hovered item. Every button it labels gets it: character and
   inspect slots, Blizzard bags (combined and separate frames) and bank (Forever's bank
   bags are `BankPanel` tabs, scanned as on Retail), `Bag.lua` frames, and the Characters
   viewer. Set membership is cached per item ID; uncached items wait for

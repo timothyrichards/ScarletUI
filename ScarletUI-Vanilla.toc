@@ -2,7 +2,7 @@
 ## Title: Scarlet UI
 ## Author: ScarletPaladin
 ## Notes: Misc UI features/modifications preferred by ScarletPaladin
-## Version: 1.13.7
+## Version: 1.13.8
 ## SavedVariables: ScarletUIDB
 ## LoadSavedVariablesFirst: 1
 ## X-Curse-Project-ID: 858380
