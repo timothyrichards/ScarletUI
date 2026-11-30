@@ -139,7 +139,7 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   all: CVars `FinishCVarSetup(false)`, Edit Mode `suppressPrompts = true` (account
   wide, like Keep Current), chat `chatModule.enabled = false`; later runs only
   apply ticked rows. Closing with X or Escape leaves it pending, so it returns
-  next login. Below, links to the Edit Mode Profile (else Interface), Nameplates,
+  next login. Below, links to the Nameplates,
   Bags, and Gimmicks groups by option path; a link whose page this client lacks is
   left out, and each button is labelled by `SettingsLinkName`. Apply and the first-run Skip
   are disabled in combat; nothing on it is secure. `db.global.loginMessageShown`

@@ -295,14 +295,13 @@ Start()
 assert(#printed == 0)
 print("PASS: existing installs see no welcome window and keep their popups")
 
--- 5. Rows and links follow this client: no Edit Mode row without Edit Mode, the
--- Moving things link falls back to the Interface page, no threat link
--- without nameplates. Each link opens its page by option path.
+-- 5. Rows and links follow this client: no Edit Mode row without Edit Mode, no
+-- threat link without nameplates. Each link opens its page by option path.
 ScarletUI.editMode, nameplates = false, false
 ScarletUI:ShowWelcome()
 assert(WelcomeShown())
 assert(not Choices()[2].row.shown)
-assert(Find("UIPanelButtonTemplate", "Interface") and not Find("UIPanelButtonTemplate", "Nameplates"))
+assert(not Find("UIPanelButtonTemplate", "Interface") and not Find("UIPanelButtonTemplate", "Nameplates"))
 assert(Find("UIPanelButtonTemplate", "Bags") and Find("UIPanelButtonTemplate", "Gimmicks"))
 ScarletUI.editMode, nameplates = true, true
 ScarletUI:ShowWelcome()
@@ -323,12 +322,8 @@ assert(ScarletUI:SettingsLinkName("gimmicks") == nil and ScarletUI:SettingsLinkN
 -- card on the General page, and its link opens that page.
 assert(ScarletUI:SettingsLinkName("editModeSettings") == "Edit Mode Profile")
 assert(ScarletUI:SettingsLinkName("generalSettings.shortcuts") == "Shortcuts")
-local moving = Find("UIPanelButtonTemplate", "Edit Mode Profile")
-assert(moving, "Moving things links to the Edit Mode Profile card")
-Click(moving)
-local general
-for _, f in ipairs(frames) do if f.text == "General" then general = f end end
-assert(general, "The General page is drawn")
+ScarletUI:ShowWelcome()
+assert(not Find("UIPanelButtonTemplate", "Edit Mode Profile"), "No Moving things link")
 assert(ScarletUI:OpenSettingsPage("missingSettings") == false)
 print("PASS: welcome rows and links follow the client; settings pages are found by option path")
 
