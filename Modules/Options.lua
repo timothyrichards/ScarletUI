@@ -154,8 +154,8 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                                 end,
                             },
                             autoShotClip = {
-                                name = "Auto Shot Clipping Window",
-                                desc = "Shade the end of the ranged swing timer: Auto Shot's half-second windup, when moving cancels the shot. Shorter with ranged haste.",
+                                name = "Auto Shot and Wand Clipping Window",
+                                desc = "Shade the end of the ranged swing timer: the half-second windup before an Auto Shot or wand shot, when moving cancels the shot. Shorter with ranged haste. Hunters with a bow, gun or crossbow and anyone with a wand.",
                                 type = "toggle",
                                 hidden = function() return not self.autoShotClipBand end,
                                 width = 1.5,

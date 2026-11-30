@@ -257,10 +257,15 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   its slot; a post-hook on each buff viewer's `Layout` records the slot anchors,
   then shown items are re-anchored into the slots at one end, again on every
   item `OnShow`/`OnHide`. Keep its state in locals, never on Blizzard's frames.
-  On Forever, for hunters, it shades the end of Blizzard's ranged swing timer
-  (`SwingTimerRangedFrame.StatusBar`, our own texture) with Auto Shot's 0.5s
-  windup, when moving cancels the shot (`db.global.autoShotClip`, on by
-  default, toggle in the Interface page's Mana Bar and Swing Timer card). Its width is
+  On Forever it shades the end of Blizzard's ranged swing timer
+  (`SwingTimerRangedFrame.StatusBar`, our own texture) with the 0.5s cast before
+  each Auto Shot or wand shot, when moving cancels the shot (`db.global.autoShotClip`, on by
+  default, toggle in the Interface page's Mana Bar and Swing Timer card). Blizzard
+  confirmed the wand's cast on Forever. It shows only with a wand, or a hunter's
+  bow, gun or crossbow (`ScarletUI.RangedHasWindup()`, from the ranged slot's weapon
+  subclass); the band exists only for hunters, mages, priests and warlocks. A
+  warrior's or rogue's Throw and Shoot are single casts on the cast bar, with no
+  windup after the swing, so they get none. Its width is
   `ScarletUI.AutoShotClip(swing, haste)` of the bar: the windup shortened by
   `GetRangedHaste` (assumed, unchecked in game) over the ranged swing from
   `PLAYER_SWING` or `UnitAttackSpeed`. Tested in `tests/auto-shot-clip.lua`. The saved
@@ -277,7 +282,16 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   combat (2023-12-11 hotfix); if Forever blocks it, the first `ADDON_ACTION_BLOCKED`
   naming it stops in-combat calls. A 0.1s `OnUpdate` runs only while the target is
   attackable (`PLAYER_TARGET_CHANGED`, `UNIT_FACTION`). Tested in
-  `tests/hunter-dead-zone.lua`.
+  `tests/hunter-dead-zone.lua`. Wands have no 8 yd minimum, so the tint stays hunters only.
+  The off-hand and ranged swing timers show only while their swing runs
+  (`db.global.swingOffHandOnlyWhileSwinging`, `swingRangedOnlyWhileSwinging`, on by
+  default, in the same card's Swing Timer section; the main hand is untouched). The frames
+  stay shown, so the bottom-managed layout never reflows and Blizzard's OnHide never
+  clears a swing: a post-hook on each one's `ApplyRangePresentation` (the only place
+  Blizzard sets those alphas; it runs on swing start and end, range changes, and Edit
+  Mode) sets `Background`, `Border` and `StatusBar` to alpha 0 while `swingDuration` is
+  nil and `isInEditMode` is not set. The frame's own alpha stays Edit Mode's Opacity.
+  Tested in `tests/swing-only-bars.lua`.
   It also moves the group loot roll frames (`db.global.lootRollPosition`, `{ "BOTTOM",
   "BOTTOM", x, y }` on `UIParent`, whole pixels, the mover's bottom center from the
   screen's; nil means the default x 0, y 825; a v1.8.0 spot with another anchor still loads and

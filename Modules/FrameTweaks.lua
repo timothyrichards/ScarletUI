@@ -124,9 +124,12 @@ function ScarletUI:SetupBagPortraitHooks()
     end
 end
 
--- Auto Shot clipping window (Forever, hunters): the last 0.5s of each ranged swing
--- is Auto Shot's windup, and moving then cancels the shot. Forever's Auto Shot
--- (spell 75) data matches Classic Era's, where that windup is server-side.
+-- Auto Shot clipping window (Forever): the last 0.5s of each ranged swing is a
+-- cast before the shot, and moving then cancels it. Forever's Auto Shot (spell 75)
+-- data matches Classic Era's, where that windup is server-side; Blizzard confirmed
+-- the same 0.5s cast before each wand shot (Shoot, 5019, also an auto-repeat).
+-- Warriors' and rogues' Throw and Shoot are single casts on the cast bar with no
+-- windup after the swing, so the band is for wands and a hunter's bow, gun or crossbow.
 -- A band over the end of Blizzard's ranged swing timer (our own texture on its
 -- StatusBar, which dims with it out of range) marks that window.
 local AUTO_SHOT_WINDUP = 0.5
@@ -140,9 +143,27 @@ function ScarletUI.AutoShotClip(swing, haste)
     return math.min(1, AUTO_SHOT_WINDUP / (1 + (haste or 0) / 100) / swing)
 end
 
+local WEAPON, BOW, GUN, CROSSBOW, WAND = 2, 2, 3, 18, 19 -- Enum.ItemClass, Enum.ItemWeaponSubclass
+local RANGED_SLOT = INVSLOT_RANGED or 18
+
+-- Whether the equipped ranged weapon's shots have the windup.
+function ScarletUI.RangedHasWindup()
+    local id = GetInventoryItemID("player", RANGED_SLOT)
+    if not id or IsSecret(id) then return false end
+    local info = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+    local classID, subclassID = select(6, info(id))
+    if classID ~= WEAPON then return false end
+    if subclassID == WAND then return true end
+    return (subclassID == BOW or subclassID == GUN or subclassID == CROSSBOW)
+        and select(2, UnitClass("player")) == "HUNTER"
+end
+
+-- The classes that can ever get it: hunters, and those who can equip a wand.
+local WINDUP_CLASSES = { HUNTER = true, MAGE = true, PRIEST = true, WARLOCK = true }
+
 function ScarletUI:SetupAutoShotClip()
     local bar = SwingTimerRangedFrame and SwingTimerRangedFrame.StatusBar
-    if self.autoShotClipBand or not bar or select(2, UnitClass("player")) ~= "HUNTER" then return end
+    if self.autoShotClipBand or not bar or not WINDUP_CLASSES[select(2, UnitClass("player"))] then return end
     local band = bar:CreateTexture(nil, "OVERLAY", nil, -1) -- under the pip and labels
     self.autoShotClipBand = band
     band:SetColorTexture(1, 0.1, 0.1, 0.35)
@@ -154,7 +175,7 @@ function ScarletUI:SetupAutoShotClip()
         if IsSecret(swing) or IsSecret(haste) or IsSecret(quiver) then return end
         local share = ScarletUI.AutoShotClip(swing, (haste or 0) + (quiver or 0))
         band:SetWidth(math.max(1, bar:GetWidth() * share))
-        band:SetShown(ScarletUI.db.global.autoShotClip and share > 0)
+        band:SetShown(ScarletUI.db.global.autoShotClip and share > 0 and ScarletUI.RangedHasWindup())
     end
     self.UpdateAutoShotClip = Update
     local frame = CreateFrame("Frame")
