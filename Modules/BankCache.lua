@@ -376,7 +376,9 @@ end
 
 -- A viewer slot dressed as a bag slot: the item level on gear (the bags'
 -- setting), a quality-coloured border from Common up, and junk greyed with a
--- coin. Returns true while the item's data has not loaded.
+-- coin, and the gear set outline from the set names saved with the item
+-- (`button.sets`), so another character's sets show too. Returns true while
+-- the item's data has not loaded.
 function BankCache.Decorate(button, link)
     local GetItemInfo = C_Item and C_Item.GetItemInfo or GetItemInfo
     local quality = select(3, GetItemInfo(link))
@@ -385,7 +387,7 @@ function BankCache.Decorate(button, link)
     button.IconBorder:SetShown(color and true or false)
     button.texture:SetDesaturated(quality == 0)
     button.junkCoin:SetShown(quality == 0)
-    ScarletUI.ItemLevelText(link, nil, button, not ScarletUI.db.global.itemLevelBag)
+    ScarletUI.ItemLevelText(link, nil, button, not ScarletUI.db.global.itemLevelBag, button.sets or false)
     return quality == nil
 end
 
@@ -516,6 +518,11 @@ function ScarletUI:SetupBankCache()
     for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "BAG_UPDATE", "PLAYER_MONEY", "PLAYER_XP_UPDATE", "UPDATE_EXHAUSTION",
         "PLAYER_UPDATE_RESTING", "PLAYER_LEVEL_UP", "ZONE_CHANGED_NEW_AREA" }) do
         self:RegisterEventHandler(event, Character)
+    end
+    -- Saved set names drive the viewer's set search and outline. Era and TBC
+    -- have no Equipment Manager, and unknown events error on register.
+    if C_EquipmentSet and C_EquipmentSet.GetEquipmentSetIDs then
+        self:RegisterEventHandler("EQUIPMENT_SETS_CHANGED", Character)
     end
     -- The logout time is what the rested projection counts from. AceDB strips
     -- default-only tables (such as bankCacheModule) on PLAYER_LOGOUT before our

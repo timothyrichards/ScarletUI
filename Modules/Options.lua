@@ -272,8 +272,8 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                         end,
                     },
                     itemSetOutline = {
-                        name = "Set Item Outline",
-                        desc = "Outline items that belong to an item set (tier and dungeon sets with a set bonus) in teal, inside the quality border. Shows in your bags and bank, the character and inspect windows, and the Characters viewer.",
+                        name = "Gear Set Outline",
+                        desc = "Outline items saved in one of your Equipment Manager gear sets in teal, inside the quality border. Shows in your bags and bank, the character window, and the Characters viewer.",
                         type = "toggle",
                         width = 1,
                         order = 3.5,
