@@ -126,7 +126,11 @@ function ScarletUI:OnEnable()
 
     self:Setup()
 
-    self:Print("Scarlet UI setup successful, use the command /sui to open the options panel.")
+    -- Once per account; /sui help and the welcome window say the rest.
+    if not self.db.global.loginMessageShown then
+        self.db.global.loginMessageShown = true
+        self:Print("/sui opens the settings, /sui welcome the welcome window, /sui help every command. This line shows only once.")
+    end
 end
 
 function ScarletUI:Setup()
@@ -166,6 +170,7 @@ function ScarletUI:Setup()
     self:SetupGameMenuButtons()
     self:SetupFrameTweaks()
     self:SetupMinimapIcon()
+    self:SetupWelcome()
 end
 
 function ScarletUI:MinimapClick(button)
@@ -250,9 +255,38 @@ function ScarletUI:SetupDebugFrame()
     self.debugContainer:Hide()
 end
 
+-- Every chat command, for /sui help. `shown` leaves out those this client
+-- lacks; tests/welcome.lua fails if a command has no line here.
+local COMMANDS = {
+    { "/sui", "Toggle the settings window." },
+    { "/sui welcome", "Show the welcome window: recommended settings, the Edit Mode layout, chat tabs, and where things are." },
+    { "/sui help", "List these commands." },
+    { "/sui bank, /sui chars", "Toggle the saved bags, bank, gold, and rested XP of each character." },
+    { "/sui xp", "Toggle the XP per hour readout above the experience bar." },
+    { "/sui move", "Open Blizzard Edit Mode.", function(self) return self.editMode end },
+    { "/sui loot", "Unlock the loot roll frames to drag them, with an X/Y window; again to lock.", function() return GroupLootContainer end },
+    { "/sui debug", "Toggle the debug frame." },
+    { "/sui threatdebug", "Print what the threat calls return for each nameplate.", function(self) return self.PrintThreatDebug end },
+    { "/sui wfprobe", "Log what the client shows around Windfury procs for 60 seconds, for tuning detection.", function(self) return self.WindfuryProbe end },
+    { "/windfury", "Unlock WINDFURY! to drag it, again to lock; /windfury test shows one.", function() return SLASH_SCARLETUIWINDFURY1 end },
+    { "/sealslots, /slots", "Seal Slots: test spins a made-up result, best shows your best spins, sound turns gimmick sounds on or off.", function() return SLASH_SCARLETUISEALSLOTS1 end },
+    { "/cp, /craftprofit", "Toggle the Craft Profit window.", function() return SLASH_SCARLETUICRAFTPROFIT1 end },
+}
+
+function ScarletUI:PrintHelp()
+    self:Print("Available commands:")
+    for _, command in ipairs(COMMANDS) do
+        if not command[3] or command[3](self) then
+            self:Print("- " .. command[1] .. ": " .. command[2])
+        end
+    end
+end
+
 function ScarletUI:SlashCommand(msg)
     if msg == "" then
         self:ToggleSettingsFrame()
+    elseif msg == "welcome" then
+        self:ShowWelcome()
     elseif msg == "bank" or msg == "chars" then
         self:ToggleBankViewer()
     elseif msg == "xp" then
@@ -268,16 +302,7 @@ function ScarletUI:SlashCommand(msg)
     elseif msg == "threatdebug" and self.PrintThreatDebug then
         self:PrintThreatDebug()
     elseif msg == "help" then
-        self:Print("Available commands:")
-        self:Print("- /sui: Toggle the settings window.")
-        self:Print("- /sui bank or /sui chars: Toggle the saved bags, bank, gold, and rested XP of each character.")
-        self:Print("- /sui xp: Toggle the XP per hour readout above the experience bar.")
-        self:Print("- /sui move: Open Blizzard Edit Mode.")
-        self:Print("- /sui loot: Unlock the loot roll frames to drag them, with an X/Y window; again to lock.")
-        self:Print("- /sui debug: Toggle the debug frame.")
-        self:Print("- /sui threatdebug: Print what the threat calls return for each nameplate.")
-        self:Print("- /sui help: Display this message.")
-        self:Print("- /cp: Toggle the Craft Profit window (Forever, with Auctionator).")
+        self:PrintHelp()
     else
         self:Print("Invalid chat command, use /sui help for a list of commands.")
     end

@@ -274,8 +274,18 @@ toggle(false)
 assert(values.damageMeterEnabled == "0")
 print("PASS: CVar snapshots, settings actions, real AceDB reloads, disable/re-enable, failures, combat, OmniCC, character backups, and reset")
 
--- Fresh installs stay disabled until consent; declining is remembered through AceDB reloads.
+-- Fresh installs stay disabled and are asked in the welcome window, not by
+-- this popup (tests/welcome.lua). Installs from before the welcome window that
+-- never answered the offer still get it.
+local function Offered() return { global = { CVarModule = { onboarding = "offer", enabled = false } } } end
 saved, values.damageMeterEnabled = {}, "6"
+login()
+ScarletUI:SetupCVars()
+flush()
+assert(shown == nil and ScarletUI.db.global.welcome == "pending")
+assert(not ScarletUI.db.global.CVarModule.enabled and values.damageMeterEnabled == "6")
+-- Declining is remembered through AceDB reloads.
+saved = Offered()
 login()
 ScarletUI:SetupCVars()
 assert(not ScarletUI.db.global.CVarModule.enabled and values.damageMeterEnabled == "6")
@@ -324,8 +334,8 @@ ScarletUI:SetupCVars()
 flush()
 assert(shown == nil)
 
--- Enabling and acknowledging on a fresh install persists and does not repeat.
-saved = {}
+-- Enabling and acknowledging from the offer persists and does not repeat.
+saved = Offered()
 login()
 ScarletUI:SetupCVars()
 flush()
@@ -339,7 +349,7 @@ flush()
 assert(shown == nil and ScarletUI.db.global.CVarModule.enabled and values.damageMeterEnabled == "1")
 
 -- Combat delays enabling, but an informational acknowledgement is always safe.
-saved, values.damageMeterEnabled, combat = {}, "6", true
+saved, values.damageMeterEnabled, combat = Offered(), "6", true
 login()
 ScarletUI:SetupCVars()
 flush()

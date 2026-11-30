@@ -108,7 +108,7 @@ local calls = {}
 local setupMethods = { "SetupDebugFrame", "SetupActionBarToggles", "SetupBagSort", "SetupBankCache", "SetupTracking", "SetupChat", "SetupCVars",
     "SetupItemLevels",
     "SetupTidyIcons", "SetupSpellCostPercent", "SetupZoneLevels", "SetupFiveSecondRule", "SetupQuestXPBar", "SetupXPPerHour", "SetupFishing", "SetupXPFood", "SetupWeaponReminder", "SetupCampReminders","SetupSpecGearSets", "SetupStatDisplay", "SetupSealSlots", "SetupWindfury", "SetupCraftProfit", "SetupTransmogTab", "SetupGameMenuButtons",
-    "SetupFrameTweaks", "SetupMinimapIcon" }
+    "SetupFrameTweaks", "SetupMinimapIcon", "SetupWelcome" }
 for _, name in ipairs(setupMethods) do
     ScarletUI[name] = function() calls[name] = true end
 end
@@ -2291,3 +2291,6 @@ dofile("tests/settings-slider.lua")
 
 -- Also replaces the ScarletUI global.
 dofile("tests/unit-menu.lua")
+
+-- Also replaces the ScarletUI global and frame mocks.
+dofile("tests/welcome.lua")

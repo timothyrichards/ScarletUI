@@ -12,10 +12,6 @@ function ScarletUI:InCombat()
 end
 
 function ScarletUI:ShowReloadDialog()
-    --if not self.db.global.installationComplete then
-    --    return
-    --end
-
     StaticPopup_Show('SCARLET_UI_RELOAD_DIALOG')
 end
 
