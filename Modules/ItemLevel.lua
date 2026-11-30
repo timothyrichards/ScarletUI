@@ -46,10 +46,11 @@ local function UpdateTextElement(fontString, text, color)
 end
 
 -- Items saved in an Equipment Manager set (the sets the bag search finds by name) get a teal
--- ring just inside the quality border, drawn with the same WhiteIconFrame art so both stay
--- visible. Membership comes from C_EquipmentSet.GetItemIDs, built once into an item ID ->
+-- glow (the cheapest-item glow's art, ScarletUI.SetItemGlow) in place of the quality border,
+-- which is faded to alpha 0 and back to 1 when the button stops glowing (reused, set deleted,
+-- option off). Membership comes from C_EquipmentSet.GetItemIDs, built once into an item ID ->
 -- set names map and dropped on EQUIPMENT_SETS_CHANGED. Era and TBC have no Equipment Manager.
--- ponytail: matches by item ID, so a spare copy of a set item is ringed too;
+-- ponytail: matches by item ID, so a spare copy of a set item glows too;
 -- C_EquipmentSet.GetItemLocations gives exact slots if that matters.
 -- Only textures are added; state stays in these locals.
 local outlines, gearSets = setmetatable({}, { __mode = "k" }), nil
@@ -91,16 +92,10 @@ local function SetItemSetOutline(button, link, sets)
     local itemID = ScarletUI.db.global.itemSetOutline and type(link) == "string" and tonumber(link:match("item:(%d+)"))
     if sets == nil and itemID then sets = GearSets(itemID) end
     local inSet = itemID and sets and #sets > 0 or false
-    local outline = outlines[button]
-    if inSet and not outline then
-        outline = button:CreateTexture(nil, "OVERLAY", nil, 1)
-        outline:SetTexture("Interface\\Common\\WhiteIconFrame")
-        outline:SetVertexColor(0, 0.8, 0.8)
-        outline:SetPoint("TOPLEFT", 2, -2)
-        outline:SetPoint("BOTTOMRIGHT", -2, 2)
-        outlines[button] = outline
-    end
-    if outline then outline:SetShown(inSet) end
+    if not (inSet or outlines[button]) then return end -- never glowed: leave its border alone
+    outlines[button] = ScarletUI.SetItemGlow(button, outlines[button], inSet, 0, 0.8, 0.8)
+    -- Alpha, not Hide: Blizzard re-shows IconBorder on every item update.
+    if button.IconBorder then button.IconBorder:SetAlpha(inSet and 0 or 1) end
 end
 
 local function ItemLevelText(itemLink, itemLocation, itemButton, hide, sets)

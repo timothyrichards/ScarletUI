@@ -272,8 +272,8 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                         end,
                     },
                     itemSetOutline = {
-                        name = "Gear Set Outline",
-                        desc = "Outline items saved in one of your Equipment Manager gear sets in teal, inside the quality border. Shows in your bags and bank, the character window, and the Characters viewer.",
+                        name = "Gear Set Glow",
+                        desc = "Items saved in one of your Equipment Manager gear sets glow teal instead of showing their quality border. Shows in your bags and bank, the character window, and the Characters viewer.",
                         type = "toggle",
                         width = 1,
                         order = 3.5,

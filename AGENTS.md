@@ -220,7 +220,7 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   get the grid's width and wrap, advancing by their height, so a long name row never runs past. Its slots look like bag slots (`BankCache.Decorate`):
   item level per the bags' `itemLevelBag` setting (`ScarletUI.ItemLevelText`, from
   `ItemLevel.lua`), a quality border from Common up, junk greyed with a coin, and the gear set
-  outline from the item's saved set names (`button.sets`), so other characters' sets show. Item tooltips get "Bank: N" and
+  glow from the item's saved set names (`button.sets`), so other characters' sets show. Item tooltips get "Bank: N" and
   "Bank (Name): N" lines from a `TooltipDataProcessor` post-call, or
   `OnTooltipSetItem` on older clients; those stay on this realm's banks. The dropdown starts
   with "All characters": every character under a name header with level, rested XP (the
@@ -342,20 +342,26 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   On Forever it also shows the average under the stats pane level text, since
   that client has none. Do not add rows to `PAPERDOLL_STATCATEGORIES`: it taints
   `CharacterFrame:OnShow`, which then fails on secret player health values.
-  `ItemLevelText` also draws the gear set outline (`db.global.itemSetOutline`, "Gear Set
-  Outline", on by default, toggle in the Item Level group, independent of the item level
-  toggles): a teal `WhiteIconFrame` texture inset 2 px inside the quality border on items
-  saved in any Equipment Manager set, the same sets the bag search finds by name. Not
+  `ItemLevelText` also draws the gear set glow (`db.global.itemSetOutline`, "Gear Set
+  Glow", on by default, toggle in the Item Level group, independent of the item level
+  toggles): a teal glow from `ScarletUI.SetItemGlow` (`CheapestItem.lua`, the red
+  cheapest-item glow's `UI-ActionButton-Border` art, ADD blend, 1.8x the button) on items
+  saved in any Equipment Manager set, in place of the quality border: `IconBorder` gets
+  alpha 0 (Blizzard re-shows it on every update, so not `Hide`) and alpha 1 again whenever
+  that button stops glowing (reused button, set deleted, empty slot, option off). Buttons
+  that never glowed keep their border untouched. The red glow never lands on a set item
+  (`FindCheapestBagItems` skips set items), so the gear set glow wins by construction. The
+  sets are the ones the bag search finds by name. Not
   tier/item sets. Membership is an item ID -> set names map built from
   `C_EquipmentSet.GetEquipmentSetIDs`/`GetEquipmentSetInfo`/`GetItemIDs` (Forever has them),
   dropped on `EQUIPMENT_SETS_CHANGED`, which redraws the character window and bags. It matches
-  by item ID, so a spare copy of a set item is ringed too. `ItemLevelText`'s 5th argument
+  by item ID, so a spare copy of a set item glows too. `ItemLevelText`'s 5th argument
   overrides the lookup: `false` for none (inspect slots: someone else's gear), a list of names
   for the Characters viewer (saved with the item). `/sui setcheck` prints the hovered item's
   gear sets. Buttons that get it: character slots, Blizzard bags (combined and separate
   frames) and bank (Forever's bank bags are `BankPanel` tabs, scanned as on Retail),
   `Bag.lua` frames, and the Characters viewer. Era and TBC have no Equipment Manager, so
-  nothing is ringed there. Button state lives in a weak local table, not on the buttons.
+  nothing glows there. Button state lives in a weak local table, not on the buttons.
   Tested in `tests/item-set-outline.lua`.
 - `Modules/EnchantText.lua`: enchant text beside the character and inspect window
   slots (`db.global.enchantText`, on by default, toggle in the Item Level group). It

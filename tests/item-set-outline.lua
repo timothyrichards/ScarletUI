@@ -1,6 +1,7 @@
 -- Run from the addon root: lua tests/item-set-outline.lua
--- Items saved in an Equipment Manager gear set get a teal outline (its own texture, never
--- touching the quality border) on every button ItemLevelText draws on. Membership comes from
+-- Items saved in an Equipment Manager gear set get a teal glow (the cheapest-item glow's art,
+-- ScarletUI.SetItemGlow) in place of the quality border, which is faded out and restored when
+-- the button stops glowing, on every button ItemLevelText draws on. Membership comes from
 -- C_EquipmentSet.GetItemIDs, cached until EQUIPMENT_SETS_CHANGED; the Characters viewer passes
 -- saved set names instead, and inspect passes false. The toggle and empty slots hide it.
 local function noop() end
@@ -24,7 +25,10 @@ local function texture()
         GetFont = function() return "Font", 12 end, SetText = noop,
         SetTexture = function(self, path) self.path = path end,
         SetVertexColor = function(self, r, g, b) self.color = { r, g, b } end,
-        SetPoint = function(self) self.points = (self.points or 0) + 1 end,
+        SetBlendMode = function(self, mode) self.blend = mode end,
+        SetSize = function(self, w, h) self.size = { w, h } end,
+        SetAlpha = function(self, a) self.alpha = a end,
+        SetPoint = noop,
         Show = function(self) self.shown = true end,
         Hide = function(self) self.shown = false end,
         SetShown = function(self, shown) self.shown = shown end,
@@ -33,19 +37,22 @@ local function texture()
 end
 local function button()
     local textures = {}
-    local b = { textures = textures }
+    local b = { textures = textures, IconBorder = texture() }
     function b:CreateTexture() local t = texture(); textures[#textures + 1] = t; return t end
     b.CreateFontString = b.CreateTexture
+    function b:GetWidth() return 37 end
+    b.GetHeight = b.GetWidth
     return b
 end
 local function outline(b)
     for _, t in ipairs(b.textures) do
-        if t.path == "Interface\\Common\\WhiteIconFrame" then return t end
+        if t.path == "Interface\\Buttons\\UI-ActionButton-Border" then return t end
     end
 end
 
 ScarletUI = { db = { global = { itemSetOutline = true } }, events = {} }
 ScarletUI.RegisterEventHandler = function(self, event, callback) self.events[event] = callback end
+dofile("Modules/CheapestItem.lua") -- ScarletUI.SetItemGlow
 dofile("Modules/ItemLevel.lua")
 -- Only the event registration is exercised; the rest of setup needs Blizzard frames.
 CharacterFrame = { HookScript = noop }
@@ -62,10 +69,12 @@ ScarletUI.ItemLevelText("|cffa335ee|Hitem:10::::::::60:::::|h[Helm]|h|r", nil, i
 ScarletUI.ItemLevelText("|Hitem:2::::|h[Plain]|h", nil, plain, true)
 ScarletUI.ItemLevelText("|Hitem:0::::|h[Empty]|h", nil, slotZero, true)
 local ring = outline(inSet)
-assert(ring and ring.shown, "Gear set item not outlined")
-assert(ring.color[1] == 0 and ring.color[2] == 0.8 and ring.color[3] == 0.8, "Outline not teal")
-assert(ring.points == 2, "Outline not inset inside the quality border")
-assert(not outline(plain), "Item in no gear set outlined")
+assert(ring and ring.shown, "Gear set item not glowing")
+assert(ring.color[1] == 0 and ring.color[2] == 0.8 and ring.color[3] == 0.8, "Glow not teal")
+assert(ring.blend == "ADD" and ring.size[1] == 37 * 1.8, "Glow does not look like the cheapest-item glow")
+assert(inSet.IconBorder.alpha == 0, "Quality border still shown under the glow")
+assert(not outline(plain), "Item in no gear set glowing")
+assert(plain.IconBorder.alpha == nil, "Quality border of an item never in a set touched")
 
 -- Built once: redrawing does not ask the client again until the sets change.
 local before = lookups
@@ -79,20 +88,28 @@ redrawn = 0
 ScarletUI.events.EQUIPMENT_SETS_CHANGED("EQUIPMENT_SETS_CHANGED")
 assert(redrawn == 2, "Set change did not redraw the character window and bags")
 ScarletUI.ItemLevelText("|Hitem:2::::|h[Plain]|h", nil, plain, true)
-assert(outline(plain) and outline(plain).shown, "Item in a newly saved set not outlined")
+assert(outline(plain) and outline(plain).shown, "Item in a newly saved set not glowing")
 sets[3] = nil
 ScarletUI.events.EQUIPMENT_SETS_CHANGED("EQUIPMENT_SETS_CHANGED")
 ScarletUI.ItemLevelText("|Hitem:2::::|h[Plain]|h", nil, plain, true)
-assert(not outline(plain).shown, "Item of a deleted set kept the outline")
+assert(not outline(plain).shown, "Item of a deleted set kept the glow")
+assert(plain.IconBorder.alpha == 1, "Quality border not back after the set was deleted")
 
--- Inspect (false) never outlines; the viewer's saved names do, and an empty list does not.
+-- A reused button (bag sort, swapped items) gets its quality border back.
+local reused = button()
+ScarletUI.ItemLevelText("|Hitem:11::::|h[Sword]|h", nil, reused, true)
+assert(outline(reused).shown and reused.IconBorder.alpha == 0)
+ScarletUI.ItemLevelText("|Hitem:2::::|h[Plain]|h", nil, reused, true)
+assert(not outline(reused).shown and reused.IconBorder.alpha == 1, "Reused button kept the glow")
+
+-- Inspect (false) never glows; the viewer's saved names do, and an empty list does not.
 local inspect, viewer = button(), button()
 ScarletUI.ItemLevelText("|Hitem:10::::|h[Helm]|h", nil, inspect, true, false)
-assert(not outline(inspect), "Inspected item outlined from our own gear sets")
+assert(not outline(inspect), "Inspected item glowing from our own gear sets")
 ScarletUI.ItemLevelText("|Hitem:2::::|h[Plain]|h", nil, viewer, true, { "Alt Tank" })
-assert(outline(viewer) and outline(viewer).shown, "Viewer item with saved set names not outlined")
+assert(outline(viewer) and outline(viewer).shown, "Viewer item with saved set names not glowing")
 ScarletUI.ItemLevelText("|Hitem:10::::|h[Helm]|h", nil, viewer, true, {})
-assert(not outline(viewer).shown, "Viewer item with no saved sets outlined")
+assert(not outline(viewer).shown and viewer.IconBorder.alpha == 1, "Viewer item with no saved sets glowing")
 
 -- /sui setcheck prints the hovered item's gear sets, each once, in set order.
 local printed
@@ -108,18 +125,25 @@ GameTooltip.GetItem = function() return "Plain", "|Hitem:2::::|h[Plain]|h" end
 ScarletUI:SetCheck()
 assert(printed:find("gear sets none", 1, true), printed)
 
--- Empty slots and the toggle hide it.
+-- Empty slots and the toggle hide it and bring the quality border back.
 ScarletUI.ItemLevelText(nil, nil, inSet, true)
-assert(not ring.shown, "Empty slot kept the outline")
+assert(not ring.shown and inSet.IconBorder.alpha == 1, "Empty slot kept the glow")
 ScarletUI.ItemLevelText("|Hitem:10::::|h[Helm]|h", nil, inSet, true)
-assert(ring.shown)
+assert(ring.shown and inSet.IconBorder.alpha == 0)
 ScarletUI.db.global.itemSetOutline = false
 ScarletUI.ItemLevelText("|Hitem:10::::|h[Helm]|h", nil, inSet, true)
-assert(not ring.shown, "Toggle did not hide the outline")
-assert(#inSet.textures == 1, "Outline texture recreated instead of reused")
+assert(not ring.shown, "Toggle did not hide the glow")
+assert(inSet.IconBorder.alpha == 1, "Toggle did not restore the quality border")
+assert(#inSet.textures == 1, "Glow texture recreated instead of reused")
 
--- Era and TBC: no Equipment Manager, no outline, no event.
+-- A button without a quality border texture still glows.
 ScarletUI.db.global.itemSetOutline = true
+local bare = button()
+bare.IconBorder = nil
+ScarletUI.ItemLevelText("|Hitem:10::::|h[Helm]|h", nil, bare, true)
+assert(outline(bare).shown, "Button without IconBorder not glowing")
+
+-- Era and TBC: no Equipment Manager, no glow, no event.
 C_EquipmentSet = nil
 dofile("Modules/ItemLevel.lua")
 ScarletUI.events, ScarletUI.itemLevelEventRegistered = {}, nil
@@ -128,6 +152,6 @@ ScarletUI:SetupItemLevels()
 assert(not ScarletUI.events.EQUIPMENT_SETS_CHANGED, "EQUIPMENT_SETS_CHANGED registered without an Equipment Manager")
 local era = button()
 ScarletUI.ItemLevelText("|Hitem:10::::|h[Helm]|h", nil, era, true)
-assert(not outline(era), "Outlined without an Equipment Manager")
+assert(not outline(era), "Glowing without an Equipment Manager")
 
-print("PASS: gear set outline, teal inside the quality border, cached sets, EQUIPMENT_SETS_CHANGED, viewer names, inspect, setcheck, toggle")
+print("PASS: gear set glow, teal in place of the quality border, restored on reuse/set delete/toggle, cached sets, EQUIPMENT_SETS_CHANGED, viewer names, inspect, setcheck")
