@@ -615,6 +615,7 @@ function Widgets.keybinding(parent)
         if not w.listening then ScarletUI:RefreshSettings() end
     end)
     button:SetScript("OnKeyDown", function(_, key)
+        if not w.listening then return Listen(false) end
         -- A modifier on its own waits for the key it modifies.
         if key == "UNKNOWN" or key:find("SHIFT") or key:find("CTRL") or key:find("ALT") or key:find("META") then return end
         Listen(false)
@@ -628,6 +629,9 @@ function Widgets.keybinding(parent)
         Set(w.option, key)
     end)
     button:SetScript("OnHide", function() Listen(false) end)
+    -- Setting OnKeyDown turns the keyboard on; until then every key pressed
+    -- while the row showed (D, O...) became the binding without a click.
+    Listen(false)
     Tooltip(button, w)
     function w:Apply(item)
         self:Base(item)
