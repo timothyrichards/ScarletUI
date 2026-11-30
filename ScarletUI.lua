@@ -267,7 +267,7 @@ local COMMANDS = {
     { "/sui loot", "Unlock the loot roll frames to drag them, with an X/Y window; again to lock.", function() return GroupLootContainer end },
     { "/sui debug", "Toggle the debug frame." },
     { "/sui threatdebug", "Print what the threat calls return for each nameplate.", function(self) return self.PrintThreatDebug end },
-    { "/sui wfprobe", "Log what the client shows around Windfury procs for 60 seconds, for tuning detection.", function(self) return self.WindfuryProbe end },
+    { "/sui wfprobe", "Log what the client shows around Windfury procs for 5 minutes, for tuning detection.", function(self) return self.WindfuryProbe end },
     { "/windfury", "Unlock WINDFURY! to drag it, again to lock; /windfury test shows one.", function() return SLASH_SCARLETUIWINDFURY1 end },
     { "/sealslots, /slots", "Seal Slots: test spins a made-up result, best shows your best spins, sound turns gimmick sounds on or off.", function() return SLASH_SCARLETUISEALSLOTS1 end },
     { "/cp, /craftprofit", "Toggle the Craft Profit window.", function() return SLASH_SCARLETUICRAFTPROFIT1 end },
