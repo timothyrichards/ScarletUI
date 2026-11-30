@@ -122,13 +122,44 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                                 get = function(_) return database.fiveSecondRule end,
                                 set = function(_, val) database.fiveSecondRule = val end,
                             },
+                            swingTimerHeader = {
+                                name = "Swing Timer",
+                                type = "header",
+                                order = 1,
+                            },
+                            swingOffHandOnlyWhileSwinging = {
+                                name = "Off Hand Only While Swinging",
+                                desc = "Show the off-hand swing timer only while an off-hand swing is running. It keeps its place, so the other bars don't move. Edit Mode still shows it.",
+                                type = "toggle",
+                                hidden = function() return not (self.UpdateSwingOnlyBars and SwingTimerOffHandFrame) end,
+                                width = 1.5,
+                                order = 2,
+                                get = function(_) return database.swingOffHandOnlyWhileSwinging end,
+                                set = function(_, val)
+                                    database.swingOffHandOnlyWhileSwinging = val
+                                    self.UpdateSwingOnlyBars()
+                                end,
+                            },
+                            swingRangedOnlyWhileSwinging = {
+                                name = "Ranged Only While Swinging",
+                                desc = "Show the ranged swing timer only while a ranged swing is running, such as after a throw. It keeps its place, so the other bars don't move. Edit Mode still shows it.",
+                                type = "toggle",
+                                hidden = function() return not (self.UpdateSwingOnlyBars and SwingTimerRangedFrame) end,
+                                width = 1.5,
+                                order = 3,
+                                get = function(_) return database.swingRangedOnlyWhileSwinging end,
+                                set = function(_, val)
+                                    database.swingRangedOnlyWhileSwinging = val
+                                    self.UpdateSwingOnlyBars()
+                                end,
+                            },
                             autoShotClip = {
                                 name = "Auto Shot Clipping Window",
                                 desc = "Shade the end of the ranged swing timer: Auto Shot's half-second windup, when moving cancels the shot. Shorter with ranged haste.",
                                 type = "toggle",
                                 hidden = function() return not self.autoShotClipBand end,
                                 width = 1.5,
-                                order = 1,
+                                order = 4,
                                 get = function(_) return database.autoShotClip end,
                                 set = function(_, val)
                                     database.autoShotClip = val
@@ -141,7 +172,7 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                                 type = "toggle",
                                 hidden = function() return not self.hunterDeadZoneOverlay end,
                                 width = 1.5,
-                                order = 2,
+                                order = 5,
                                 get = function(_) return database.hunterDeadZone end,
                                 set = function(_, val)
                                     database.hunterDeadZone = val

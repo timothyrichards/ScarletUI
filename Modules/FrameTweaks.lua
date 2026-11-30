@@ -257,6 +257,50 @@ function ScarletUI:SetupHunterDeadZone()
     Update()
 end
 
+-- Off-hand and ranged swing timers only while a swing runs (Forever). Between
+-- swings Blizzard keeps a bar shown, empty. Hiding the frame would let the
+-- bottom-managed layout move the bars around it, and its OnHide clears the swing,
+-- so its own regions go transparent instead. Blizzard sets their alpha only in
+-- ApplyRangePresentation, which runs when a swing starts or ends, on range
+-- changes, and entering or leaving Edit Mode, so a post-hook has the last word.
+-- The frame's own alpha stays Edit Mode's Opacity. In Edit Mode the bars show.
+local SWING_ONLY_BARS = {
+    SwingTimerOffHandFrame = "swingOffHandOnlyWhileSwinging",
+    SwingTimerRangedFrame = "swingRangedOnlyWhileSwinging",
+}
+
+-- Whether the bar is to be hidden: the option is on, and no swing or Edit Mode.
+function ScarletUI.SwingBarIdle(timer, key)
+    if not ScarletUI.db.global[key] or timer.isInEditMode then return false end
+    local swing = timer.swingDuration
+    return not IsSecret(swing) and swing == nil
+end
+
+local function FadeSwingBar(timer, key)
+    if not ScarletUI.SwingBarIdle(timer, key) then return end
+    timer.Background:SetAlpha(0)
+    timer.Border:SetAlpha(0)
+    timer.StatusBar:SetAlpha(0) -- the pip, labels and any band of ours with it
+end
+
+function ScarletUI:SetupSwingOnlyBars()
+    if self.UpdateSwingOnlyBars then return end
+    local timers = {}
+    for name, key in pairs(SWING_ONLY_BARS) do
+        local timer = _G[name]
+        if timer and timer.ApplyRangePresentation and timer.StatusBar then
+            timers[timer] = key
+            hooksecurefunc(timer, "ApplyRangePresentation", function() FadeSwingBar(timer, key) end)
+        end
+    end
+    if not next(timers) then return end
+    -- Blizzard's own pass restores the alphas, then the hook fades what is idle.
+    self.UpdateSwingOnlyBars = function()
+        for timer in pairs(timers) do timer:ApplyRangePresentation() end
+    end
+    self.UpdateSwingOnlyBars()
+end
+
 -- Loot roll frames. Every client's GroupLootContainer_Update stacks the rolls
 -- (GroupLootFrame1-4, bonus roll frames) upward from GroupLootContainer's bottom, one
 -- reservedSize per slot. A closed roll empties its slot (rollFrames[i] = nil) and the
@@ -555,4 +599,5 @@ function ScarletUI:SetupFrameTweaks()
     -- Last, so a failure in the newest tweak can't block the others.
     self:SetupAutoShotClip()
     self:SetupHunterDeadZone()
+    self:SetupSwingOnlyBars()
 end
