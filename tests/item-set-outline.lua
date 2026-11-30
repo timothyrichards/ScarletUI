@@ -1,16 +1,23 @@
 -- Run from the addon root: lua tests/item-set-outline.lua
 -- Set items get a teal outline (its own texture, never touching the quality border) on every
 -- button ItemLevelText draws on; setID is cached per item ID and uncached items retry on
--- GET_ITEM_INFO_RECEIVED. The toggle and empty slots hide it.
+-- GET_ITEM_INFO_RECEIVED. The toggle and empty slots hide it. Forever leaves setID nil on
+-- classic tier pieces, so the tooltip's ITEM_SET_NAME line ("Battlegear of Might (2/8)") counts too.
 local function noop() end
 local loaded = { [1] = true, [2] = true } -- item IDs whose data the client has
-local setIDs = { [1] = 701, [3] = 845 } -- 1 and 3 are set pieces, 2 is not
+local setIDs = { [3] = 845 } -- 1 and 3 are set pieces, 2 is not; 1 only says so in its tooltip
 local calls = 0
 C_Item = { GetItemInfo = function(item)
     local id = tonumber(item) or tonumber(tostring(item):match("item:(%d+)"))
     calls = calls + 1
     if not loaded[id] then return end
     return "Item", nil, 4, 60, nil, "Armor", nil, nil, nil, nil, 1, 4, 1, 1, 0, setIDs[id], false
+end }
+ITEM_SET_NAME = "%s (%d/%d)"
+C_TooltipInfo = { GetItemByID = function(id)
+    local lines = { { leftText = "Item" }, { leftText = "Durability 100 / 100" } }
+    if id == 1 then lines[3] = { leftText = "Battlegear of Might (2/8)" } end
+    return { lines = lines }
 end }
 C_Container = {}
 ItemLocation = {}
@@ -58,7 +65,7 @@ ScarletUI.ItemLevelText("|cffa335ee|Hitem:1::::::::60:::::|h[Set Piece]|h|r", ni
 ScarletUI.ItemLevelText("|Hitem:2::::|h[Plain]|h", nil, plain, true)
 ScarletUI.ItemLevelText("|Hitem:3::::|h[Loading]|h", nil, uncached, true)
 local ring = outline(set)
-assert(ring and ring.shown, "Set item not outlined (with item levels hidden)")
+assert(ring and ring.shown, "Set item without a setID not outlined from its tooltip set line")
 assert(ring.color[1] == 0 and ring.color[2] == 0.8 and ring.color[3] == 0.8, "Outline not teal")
 assert(ring.points == 2, "Outline not inset inside the quality border")
 assert(not outline(plain), "Non-set item outlined")

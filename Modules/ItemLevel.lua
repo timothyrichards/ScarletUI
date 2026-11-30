@@ -46,19 +46,44 @@ local function UpdateTextElement(fontString, text, color)
 end
 
 -- Item set pieces (tier and dungeon sets with a set bonus) get a teal ring just inside the
--- quality border, drawn with the same WhiteIconFrame art so both stay visible. setID is
--- GetItemInfo's 16th return. It is cached per item ID, and a button whose item has not loaded
--- is redrawn on GET_ITEM_INFO_RECEIVED. Only textures are added; state stays in these locals.
+-- quality border, drawn with the same WhiteIconFrame art so both stay visible. A set piece
+-- has GetItemInfo's 16th return (setID) or, where the client leaves that nil (Forever), a
+-- tooltip line in the ITEM_SET_NAME form ("Battlegear of Might (2/8)"). The answer is cached
+-- per item ID, and a button whose item has not loaded is redrawn on GET_ITEM_INFO_RECEIVED.
+-- Only textures are added; state stays in these locals.
 local weak = { __mode = "k" }
 local isSetItem, outlines, outlineItem, waiting = {}, setmetatable({}, weak), setmetatable({}, weak), {}
+-- Escape the literal parts, then turn %s / %d (or %1$s, escaped to %1%$s) into wildcards.
+local setLinePattern = ITEM_SET_NAME and "^" .. ITEM_SET_NAME:gsub("[%(%)%.%[%]%*%+%-%?%^%$]", "%%%0")
+    :gsub("%%%d?%%?%$?[sd]", ".+") .. "$"
+
+local function SetLine(itemID)
+    local data = setLinePattern and C_TooltipInfo and C_TooltipInfo.GetItemByID(itemID)
+    for _, line in ipairs(data and data.lines or {}) do
+        if type(line.leftText) == "string" and line.leftText:match(setLinePattern) then return line.leftText end
+    end
+end
 
 local function IsSetItem(itemID)
     if isSetItem[itemID] == nil then
         local name, _, _, _, _, _, _, _, _, _, _, _, _, _, _, setID = GetItemInfo(itemID)
         if not name then return nil end
-        isSetItem[itemID] = setID ~= nil and setID ~= 0
+        isSetItem[itemID] = (setID ~= nil and setID ~= 0) or SetLine(itemID) ~= nil
     end
     return isSetItem[itemID]
+end
+
+-- /sui setcheck: what set detection sees for the item under the mouse.
+function ScarletUI:SetCheck()
+    local _, link = GameTooltip:GetItem()
+    local itemID = link and tonumber(link:match("item:(%d+)"))
+    if not itemID then return self:Print("Hover an item, then type /sui setcheck.") end
+    local setID = select(16, GetItemInfo(itemID))
+    local focus = GetMouseFoci and GetMouseFoci()[1] or GetMouseFocus and GetMouseFocus()
+    local ring = focus and outlines[focus]
+    self:Print(("%s item %d: setID %s, set line %s, set piece %s, option %s, outline %s"):format(link, itemID,
+        tostring(setID), tostring(SetLine(itemID)), tostring(IsSetItem(itemID)),
+        tostring(self.db.global.itemSetOutline), ring and (ring:IsShown() and "shown" or "hidden") or "none"))
 end
 
 local function SetItemSetOutline(button, link)

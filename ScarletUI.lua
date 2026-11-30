@@ -266,6 +266,7 @@ local COMMANDS = {
     { "/sui move", "Open Blizzard Edit Mode.", function(self) return self.editMode end },
     { "/sui loot", "Unlock the loot roll frames to drag them, with an X/Y window; again to lock.", function() return GroupLootContainer end },
     { "/sui debug", "Toggle the debug frame." },
+    { "/sui setcheck", "Print what item set detection sees for the item under the mouse." },
     { "/sui threatdebug", "Print what the threat calls return for each nameplate.", function(self) return self.PrintThreatDebug end },
     { "/sui wfprobe", "Log what the client shows around Windfury procs for 5 minutes, for tuning detection.", function(self) return self.WindfuryProbe end },
     { "/windfury", "Unlock WINDFURY! to drag it, again to lock; /windfury test shows one.", function() return SLASH_SCARLETUIWINDFURY1 end },
@@ -301,6 +302,8 @@ function ScarletUI:SlashCommand(msg)
         self.WindfuryProbe()
     elseif msg == "threatdebug" and self.PrintThreatDebug then
         self:PrintThreatDebug()
+    elseif msg == "setcheck" then
+        self:SetCheck()
     elseif msg == "help" then
         self:PrintHelp()
     else
