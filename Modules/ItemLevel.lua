@@ -45,58 +45,54 @@ local function UpdateTextElement(fontString, text, color)
     fontString:SetTextColor(color.r, color.g, color.b)
 end
 
--- Item set pieces (tier and dungeon sets with a set bonus) get a teal ring just inside the
--- quality border, drawn with the same WhiteIconFrame art so both stay visible. A set piece
--- has GetItemInfo's 16th return (setID) or, where the client leaves that nil (Forever), a
--- tooltip line in the ITEM_SET_NAME form ("Battlegear of Might (2/8)"). The answer is cached
--- per item ID, and a button whose item has not loaded is redrawn on GET_ITEM_INFO_RECEIVED.
+-- Items saved in an Equipment Manager set (the sets the bag search finds by name) get a teal
+-- ring just inside the quality border, drawn with the same WhiteIconFrame art so both stay
+-- visible. Membership comes from C_EquipmentSet.GetItemIDs, built once into an item ID ->
+-- set names map and dropped on EQUIPMENT_SETS_CHANGED. Era and TBC have no Equipment Manager.
+-- ponytail: matches by item ID, so a spare copy of a set item is ringed too;
+-- C_EquipmentSet.GetItemLocations gives exact slots if that matters.
 -- Only textures are added; state stays in these locals.
-local weak = { __mode = "k" }
-local isSetItem, outlines, outlineItem, waiting = {}, setmetatable({}, weak), setmetatable({}, weak), {}
--- Escape the literal parts, then turn %s / %d (or %1$s, escaped to %1%$s) into wildcards.
-local setLinePattern = ITEM_SET_NAME and "^" .. ITEM_SET_NAME:gsub("[%(%)%.%[%]%*%+%-%?%^%$]", "%%%0")
-    :gsub("%%%d?%%?%$?[sd]", ".+") .. "$"
+local outlines, gearSets = setmetatable({}, { __mode = "k" }), nil
 
-local function SetLine(itemID)
-    local data = setLinePattern and C_TooltipInfo and C_TooltipInfo.GetItemByID(itemID)
-    for _, line in ipairs(data and data.lines or {}) do
-        if type(line.leftText) == "string" and line.leftText:match(setLinePattern) then return line.leftText end
+local function GearSets(itemID)
+    if not gearSets then
+        local ids = C_EquipmentSet and C_EquipmentSet.GetEquipmentSetIDs and C_EquipmentSet.GetEquipmentSetIDs() or {}
+        if #ids == 0 then return end -- not cached: sets may not have loaded yet this early in login
+        gearSets = {}
+        for _, setID in ipairs(ids) do
+            local name = C_EquipmentSet.GetEquipmentSetInfo(setID)
+            for _, id in pairs(name and C_EquipmentSet.GetItemIDs(setID) or {}) do
+                local names = gearSets[id] or {}
+                gearSets[id] = names
+                if names[#names] ~= name then names[#names + 1] = name end -- same item in two slots
+            end
+        end
     end
+    return gearSets[itemID]
 end
 
-local function IsSetItem(itemID)
-    if isSetItem[itemID] == nil then
-        local name, _, _, _, _, _, _, _, _, _, _, _, _, _, _, setID = GetItemInfo(itemID)
-        if not name then return nil end
-        isSetItem[itemID] = (setID ~= nil and setID ~= 0) or SetLine(itemID) ~= nil
-    end
-    return isSetItem[itemID]
-end
-
--- /sui setcheck: what set detection sees for the item under the mouse.
+-- /sui setcheck: the gear sets the item under the mouse is saved in.
 function ScarletUI:SetCheck()
     local _, link = GameTooltip:GetItem()
     local itemID = link and tonumber(link:match("item:(%d+)"))
     if not itemID then return self:Print("Hover an item, then type /sui setcheck.") end
-    local setID = select(16, GetItemInfo(itemID))
     local focus = GetMouseFoci and GetMouseFoci()[1] or GetMouseFocus and GetMouseFocus()
     local ring = focus and outlines[focus]
-    self:Print(("%s item %d: setID %s, set line %s, set piece %s, option %s, outline %s"):format(link, itemID,
-        tostring(setID), tostring(SetLine(itemID)), tostring(IsSetItem(itemID)),
-        tostring(self.db.global.itemSetOutline), ring and (ring:IsShown() and "shown" or "hidden") or "none"))
+    local names = GearSets(itemID)
+    self:Print(("%s item %d: gear sets %s, option %s, outline %s"):format(link, itemID,
+        names and table.concat(names, ", ") or "none", tostring(self.db.global.itemSetOutline),
+        ring and (ring:IsShown() and "shown" or "hidden") or "none"))
 end
 
-local function SetItemSetOutline(button, link)
+-- `sets`: nil looks the item up in this character's sets, false means none, a list is used as is
+-- (the Characters viewer passes the names saved with another character's item).
+local function SetItemSetOutline(button, link, sets)
     if not button then return end
     local itemID = ScarletUI.db.global.itemSetOutline and type(link) == "string" and tonumber(link:match("item:(%d+)"))
-    outlineItem[button] = itemID or nil
-    local isSet = itemID and IsSetItem(itemID)
-    if isSet == nil and itemID then
-        waiting[itemID] = waiting[itemID] or setmetatable({}, weak)
-        waiting[itemID][button] = true
-    end
+    if sets == nil and itemID then sets = GearSets(itemID) end
+    local inSet = itemID and sets and #sets > 0 or false
     local outline = outlines[button]
-    if isSet and not outline then
+    if inSet and not outline then
         outline = button:CreateTexture(nil, "OVERLAY", nil, 1)
         outline:SetTexture("Interface\\Common\\WhiteIconFrame")
         outline:SetVertexColor(0, 0.8, 0.8)
@@ -104,11 +100,11 @@ local function SetItemSetOutline(button, link)
         outline:SetPoint("BOTTOMRIGHT", -2, 2)
         outlines[button] = outline
     end
-    if outline then outline:SetShown(isSet == true) end
+    if outline then outline:SetShown(inSet) end
 end
 
-local function ItemLevelText(itemLink, itemLocation, itemButton, hide)
-    SetItemSetOutline(itemButton, itemLink)
+local function ItemLevelText(itemLink, itemLocation, itemButton, hide, sets)
+    SetItemSetOutline(itemButton, itemLink, sets)
     if not hide and itemLink then
         local _, _, itemQuality, itemLevel, _, itemType = GetItemInfo(itemLink)
 
@@ -283,7 +279,8 @@ function ScarletUI:InspectFrameItemLevel()
                 local itemLink = GetInventoryItemLink(unit, slotID)
                 local itemButton = _G["Inspect" .. slotName .. "Slot"]
 
-                ItemLevelText(itemLink, nil, itemButton, hide)
+                -- Someone else's gear: our gear sets say nothing about it.
+                ItemLevelText(itemLink, nil, itemButton, hide, false)
             end
         end
     end
@@ -497,17 +494,6 @@ function ScarletUI:SetupItemLevels()
             ScarletUI:CharacterFrameItemLevel()
         end)
 
-        self:RegisterEventHandler("GET_ITEM_INFO_RECEIVED", function(_, itemID)
-            local buttons = waiting[itemID]
-            if not buttons then return end
-            waiting[itemID] = nil
-            for button in pairs(buttons) do
-                if outlineItem[button] == itemID then
-                    SetItemSetOutline(button, "item:" .. itemID)
-                end
-            end
-        end)
-
         self:RegisterEventHandler("INSPECT_READY", function()
             if not ScarletUI.inspectOpened then
                 C_Timer.After(0.1, function() ScarletUI:InspectFrameItemLevel() end)
@@ -522,11 +508,14 @@ function ScarletUI:SetupItemLevels()
             end)
         end)
 
-        -- Saving or deleting a set changes which items the cheapest-item highlight skips.
+        -- Saving or deleting a set changes the gear set outlines and which items the
+        -- cheapest-item highlight skips (BagItemLevel updates that too).
         -- Era and TBC have no Equipment Manager, and unknown events error on register.
         if C_EquipmentSet and C_EquipmentSet.GetEquipmentSetIDs then
             self:RegisterEventHandler("EQUIPMENT_SETS_CHANGED", function()
-                ScarletUI:UpdateCheapestItem()
+                gearSets = nil
+                ScarletUI:CharacterFrameItemLevel()
+                ScarletUI:BagItemLevel()
             end)
         end
 
