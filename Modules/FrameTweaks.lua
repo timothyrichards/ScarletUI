@@ -301,12 +301,14 @@ end
 
 local ClampLootOffset
 
+-- The saved spot goes on exactly as saved. Clamping it here froze whatever the screen
+-- measured at that moment (a short UIParent at login, before a resize or UI scale
+-- change) while the sliders went on reading the saved value; SetClampedToScreen keeps
+-- it on a short screen and lets it go back once there's room.
 local function PlaceLootMover()
     local pos = ScarletUI.db.global.lootRollPosition or LOOT_DEFAULT
-    local x, y = pos[3], pos[4]
-    if pos[1] == "BOTTOM" and pos[2] == "BOTTOM" then x, y = ClampLootOffset(x, y) end -- Y 825 on a short screen
     lootMover:ClearAllPoints()
-    lootMover:SetPoint(pos[1], UIParent, pos[2], x, y)
+    lootMover:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
     AnchorLootRolls(lootMover)
 end
 
@@ -318,8 +320,7 @@ function ScarletUI:ToggleLootRollMover(on)
     if on == nil then on = not lootUnlocked end
     if on == lootUnlocked then return end
     lootUnlocked = on
-    lootMover:EnableMouse(on)
-    lootMover.box:SetShown(on)
+    lootMover.box:SetShown(on) -- the only part that takes the mouse
     -- The X/Y popup comes and goes with the placeholder; the placeholder's OnUpdate
     -- locks it when the popup is closed (its X button, Escape).
     -- The settings window steps aside while it's unlocked, and comes back after if it was open.
@@ -330,7 +331,6 @@ function ScarletUI:ToggleLootRollMover(on)
         PlaceLootMover()
         dialog:Open(LOOT_DIALOG)
     else
-        lootMover:EnableKeyboard(false)
         dialog:Close(LOOT_DIALOG)
         if settingsWasOpen and not InCombatLockdown() then self:ToggleSettingsFrame(true) end
         settingsWasOpen = false
@@ -446,6 +446,11 @@ end
 
 function ScarletUI:SetupLootRollMover()
     if lootMover or not GroupLootContainer or not GroupLootContainer_Update then return end
+    -- The mover is only an anchor: it never takes the mouse, so it can stay shown while
+    -- locked. Any mouse script on it would turn its mouse back on (SetScript with
+    -- OnEnter/OnLeave/OnMouseUp implies EnableMouse(true)), and it blocked clicks under
+    -- it, unseen, from every login. All the handlers live on the placeholder, which is
+    -- hidden while locked.
     local mover = CreateFrame("Frame", "ScarletUILootRollMover", UIParent)
     lootMover = mover
     mover:SetSize(GroupLootContainer:GetWidth() or 256, GroupLootContainer.reservedSize or 100)
@@ -453,32 +458,13 @@ function ScarletUI:SetupLootRollMover()
     mover:SetClampedToScreen(true)
     mover:SetMovable(true)
     mover:EnableMouse(false)
-    mover:RegisterForDrag("LeftButton")
-    mover:SetScript("OnDragStart", mover.StartMoving)
-    mover:SetScript("OnDragStop", function()
-        mover:StopMovingOrSizing()
-        ScarletUI:SetLootRollOffset(ScarletUI:GetLootRollOffset(true))
-    end)
-    mover:SetScript("OnMouseUp", function(_, button)
-        if button == "RightButton" then ScarletUI:ToggleLootRollMover(false) end
-    end)
-    -- Arrow keys nudge it, only while the cursor is over the unlocked placeholder and
-    -- never in combat (SetPropagateKeyboardInput is protected there); other keys pass on.
-    mover:SetScript("OnEnter", function()
-        if not InCombatLockdown() then mover:EnableKeyboard(true) end
-    end)
-    mover:SetScript("OnLeave", function() mover:EnableKeyboard(false) end)
-    mover:RegisterEvent("PLAYER_REGEN_DISABLED")
-    mover:SetScript("OnEvent", function() mover:EnableKeyboard(false) end)
-    local nudges = { LEFT = { -1, 0 }, RIGHT = { 1, 0 }, UP = { 0, 1 }, DOWN = { 0, -1 } }
-    mover:SetScript("OnKeyDown", function(_, key)
-        if InCombatLockdown() then mover:EnableKeyboard(false) return end
-        local nudge = nudges[key]
-        mover:SetPropagateKeyboardInput(not nudge)
-        if not nudge then return end
-        local step = IsShiftKeyDown() and 10 or 1
-        local x, y = ScarletUI:GetLootRollOffset()
-        ScarletUI:SetLootRollOffset(x + nudge[1] * step, y + nudge[2] * step)
+    -- Combat locks it. Loading screens and screen or UI scale changes put it back on the
+    -- saved spot, in case anything else moved it.
+    for _, event in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_ENTERING_WORLD", "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED" }) do
+        mover:RegisterEvent(event)
+    end
+    mover:SetScript("OnEvent", function(_, event)
+        if event == "PLAYER_REGEN_DISABLED" then ScarletUI:ToggleLootRollMover(false) else PlaceLootMover() end
     end)
 
     -- The placeholder: where the first roll goes while unlocked.
@@ -486,6 +472,48 @@ function ScarletUI:SetupLootRollMover()
     mover.box = box
     box:SetAllPoints()
     box:Hide()
+    box:EnableMouse(true)
+    box:RegisterForDrag("LeftButton")
+    local dragging = false
+    local function StopDrag()
+        if not dragging then return end
+        dragging = false
+        mover:StopMovingOrSizing()
+        ScarletUI:SetLootRollOffset(ScarletUI:GetLootRollOffset(true))
+    end
+    box:SetScript("OnDragStart", function()
+        dragging = true
+        mover:StartMoving()
+        -- StartMoving flags the named mover user-placed, and the client would restore
+        -- that corner-anchored spot from its layout cache over the saved one.
+        mover:SetUserPlaced(false)
+    end)
+    box:SetScript("OnDragStop", StopDrag)
+    box:SetScript("OnMouseUp", function(_, button)
+        if button == "RightButton" then ScarletUI:ToggleLootRollMover(false) end
+    end)
+    -- Locked mid-drag (right-click, combat, the popup closed): drop it where it is, so it
+    -- doesn't follow the cursor on its own, and let go of the keys.
+    box:SetScript("OnHide", function()
+        StopDrag()
+        box:EnableKeyboard(false)
+    end)
+    -- Arrow keys nudge it, only while the cursor is over the unlocked placeholder and
+    -- never in combat (SetPropagateKeyboardInput is protected there); other keys pass on.
+    box:SetScript("OnEnter", function()
+        if not InCombatLockdown() then box:EnableKeyboard(true) end
+    end)
+    box:SetScript("OnLeave", function() box:EnableKeyboard(false) end)
+    local nudges = { LEFT = { -1, 0 }, RIGHT = { 1, 0 }, UP = { 0, 1 }, DOWN = { 0, -1 } }
+    box:SetScript("OnKeyDown", function(_, key)
+        if InCombatLockdown() then box:EnableKeyboard(false) return end
+        local nudge = nudges[key]
+        box:SetPropagateKeyboardInput(not nudge)
+        if not nudge then return end
+        local step = IsShiftKeyDown() and 10 or 1
+        local x, y = ScarletUI:GetLootRollOffset()
+        ScarletUI:SetLootRollOffset(x + nudge[1] * step, y + nudge[2] * step)
+    end)
     local bg = box:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
     bg:SetColorTexture(0, 0, 0, 0.6)
