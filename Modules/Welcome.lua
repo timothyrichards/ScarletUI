@@ -78,17 +78,6 @@ local CHOICES = {
 -- the button opens the first one this client shows, labelled by SettingsLinkName.
 local LINKS = {
     {
-        name = "Moving things",
-        pages = { "editModeSettings", "generalSettings.interface" },
-        desc = function(self)
-            local parts = {}
-            if self.editMode then parts[#parts + 1] = "/sui move opens Edit Mode for Blizzard's frames." end
-            if GroupLootContainer then parts[#parts + 1] = "/sui loot moves the loot roll frames." end
-            parts[#parts + 1] = "Scarlet UI's own bars move by dragging their icon (Ctrl-click puts one back), and /windfury unlocks WINDFURY! to drag."
-            return table.concat(parts, " ")
-        end,
-    },
-    {
         name = "Threat colors",
         pages = { "nameplatesModuleSettings" },
         desc = "Enemy nameplates take a color for who holds aggro, and show your threat as a number.",
