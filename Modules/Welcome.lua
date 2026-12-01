@@ -93,10 +93,8 @@ local LINKS = {
     {
         name = "Gimmicks",
         pages = { "gimmicksSettings" },
-        desc = function(self)
-            return (self.sealSlotsSupported and "A slot machine for Unsealed Wrath" or "Just-for-fun extras")
-                .. ", off until you turn it on."
-        end,
+        -- The page shows only where Seal Slots is set up, so the link does too.
+        desc = "A slot machine for Unsealed Wrath, off until you turn it on.",
     },
 }
 

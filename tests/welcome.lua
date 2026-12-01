@@ -105,7 +105,7 @@ function Options()
         generalSettings = Group("General", { interface = Group("Interface"), shortcuts = Group("Shortcuts") }),
         editModeSettings = Group("Edit Mode Profile", nil, function() return not ScarletUI.editMode end),
         bagModuleSettings = Group("Bags"),
-        gimmicksSettings = Group("Gimmicks", { sealSlots = Group("Seal Slots") }),
+        gimmicksSettings = Group("Gimmicks", { sealSlots = Group("Seal Slots") }, function() return not ScarletUI.sealSlotsSupported end),
         CVarModuleSettings = Group("CVars"),
         nameplatesModuleSettings = nameplates and Group("Nameplates") or nil,
         -- A page NAV doesn't list is appended, and still found.
@@ -296,15 +296,19 @@ assert(#printed == 0)
 print("PASS: existing installs see no welcome window and keep their popups")
 
 -- 5. Rows and links follow this client: no Edit Mode row without Edit Mode, no
--- threat link without nameplates. Each link opens its page by option path.
+-- threat link without nameplates, no Gimmicks link without Seal Slots (Forever
+-- only). Each link opens its page by option path.
 ScarletUI.editMode, nameplates = false, false
 ScarletUI:ShowWelcome()
 assert(WelcomeShown())
 assert(not Choices()[2].row.shown)
 assert(not Find("UIPanelButtonTemplate", "Interface") and not Find("UIPanelButtonTemplate", "Nameplates"))
-assert(Find("UIPanelButtonTemplate", "Bags") and Find("UIPanelButtonTemplate", "Gimmicks"))
-ScarletUI.editMode, nameplates = true, true
+assert(Find("UIPanelButtonTemplate", "Bags") and not Find("UIPanelButtonTemplate", "Gimmicks"),
+    "No Gimmicks link without Seal Slots")
+assert(ScarletUI:SettingsLinkName("gimmicksSettings") == nil)
+ScarletUI.editMode, nameplates, ScarletUI.sealSlotsSupported = true, true, true
 ScarletUI:ShowWelcome()
+assert(Find("UIPanelButtonTemplate", "Gimmicks"), "The Gimmicks link shows where Seal Slots is set up")
 local link = Find("UIPanelButtonTemplate", "Nameplates")
 assert(link and Choices()[2].row.shown)
 Click(link)

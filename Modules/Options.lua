@@ -645,12 +645,14 @@ function ScarletUI:GetStatDisplaySettingsPage(database, order)
 end
 
 -- Each gimmick has its own switch, off by default; the page has none of its own.
+-- Seal Slots is the only one, so the page shows only where it is set up (Forever).
 function ScarletUI:GetGimmicksSettingsPage(database, order)
     return {
         name = "Gimmicks",
         desc = "Just for fun: shows for lucky procs.",
         type = "group",
         order = order,
+        hidden = function() return not self.sealSlotsSupported end,
         args = {
             sealSlots = {
                 name = "Seal Slots",
@@ -660,7 +662,6 @@ function ScarletUI:GetGimmicksSettingsPage(database, order)
                         .. "\n\n/sealslots test spins a made-up result."
                 end,
                 type = "toggle",
-                hidden = function() return not self.sealSlotsSupported end,
                 width = 1.5,
                 order = 0,
                 get = function(_) return database.gimmicks.sealSlots.enabled end,
@@ -675,7 +676,7 @@ function ScarletUI:GetGimmicksSettingsPage(database, order)
                 type = "toggle",
                 width = 1.5,
                 order = 3,
-                disabled = function() return not (self.sealSlotsSupported and database.gimmicks.sealSlots.enabled) end,
+                disabled = function() return not database.gimmicks.sealSlots.enabled end,
                 get = function(_) return database.gimmicks.sound end,
                 set = function(_, val) database.gimmicks.sound = val end,
             },
