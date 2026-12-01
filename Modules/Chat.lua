@@ -123,6 +123,8 @@ function ScarletUI:ChatTabExists(table, value)
     return false
 end
 
+local IsSecret = issecretvalue or function() return false end
+
 local SENDABLE = {
     SAY = true, YELL = true, PARTY = true, RAID = true, INSTANCE_CHAT = true, GUILD = true,
     OFFICER = true, WHISPER = true, BN_WHISPER = true, CHANNEL = true, EMOTE = true,
@@ -138,8 +140,13 @@ function ScarletUI:GuardChatEditBoxes()
         if box and not box.scarletChatGuard then
             box.scarletChatGuard = true
             local function fix()
-                if not SENDABLE[box:GetAttribute("chatType")] then
+                -- Forever can hand back secret attributes; indexing a table with one
+                -- throws. A secret type is unknown, so leave the box alone.
+                local chatType = box:GetAttribute("chatType")
+                if IsSecret(chatType) then return end
+                if not SENDABLE[chatType] then
                     local sticky = box:GetAttribute("stickyType")
+                    if IsSecret(sticky) then return end
                     if not SENDABLE[sticky] then
                         sticky = "SAY"
                         box:SetAttribute("stickyType", sticky)
