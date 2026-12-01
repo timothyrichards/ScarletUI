@@ -2092,16 +2092,17 @@ do
     assert(ns.Tier(3, { hit, crit, hit }) == "JACKPOT")
     assert(ns.Tier(3, { crit, crit, crit }) == "MEGA")
 
-    -- Seal Slots is off by default and only shows where it is set up.
+    -- Seal Slots is off by default, and the Gimmicks page only shows where
+    -- it is set up (Forever).
     local page = ScarletUI:Options().args.gimmicksSettings
     assert(not page.args.sealSlots.get() and page.args.sound.get())
     ScarletUI.sealSlotsSupported = nil
-    assert(page.args.sealSlots.hidden())
-    -- The sounds gray out unless Seal Slots is set up and on.
+    assert(page.hidden())
+    ScarletUI.sealSlotsSupported = true
+    assert(not page.hidden())
+    -- The sounds gray out unless Seal Slots is on.
     assert(page.args.sound.disabled())
     ScarletUI.db.global.gimmicks.sealSlots.enabled = true
-    assert(page.args.sound.disabled())
-    ScarletUI.sealSlotsSupported = true
     assert(not page.args.sound.disabled())
     ScarletUI.sealSlotsSupported, ScarletUI.db.global.gimmicks.sealSlots.enabled = nil, false
     -- With the standalone addon loaded the switch still shows, and turning it
@@ -2113,7 +2114,7 @@ do
     C_AddOns = { DisableAddOn = function(name, character) disabled = { name, character } end }
     ScarletUI:SetupSealSlots()
     local slots = ScarletUI.db.global.gimmicks.sealSlots
-    assert(not page.args.sealSlots.hidden() and not disabled)
+    assert(not page.hidden() and not disabled)
     page.args.sealSlots.set(nil, true)
     assert(slots.enabled and disabled[1] == "SealSlots" and disabled[2] == nil)
     slots.enabled = false
