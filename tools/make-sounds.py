@@ -120,23 +120,6 @@ def payout(seconds, strikes, runs):
     return out
 
 
-def gust():
-    """Windfury: a rush of wind rising in pitch, and the two strikes it carries."""
-    seconds = 0.9
-    out = silence(seconds)
-    t = np.arange(len(out)) / RATE
-    for i, (low, high) in enumerate([(200, 700), (500, 1500), (1200, 3500), (2500, 7000)]):
-        swell = np.exp(-(((t - 0.1 - i * 0.1) / 0.12) ** 2))
-        out += (1 - 0.15 * i) * noise(seconds, low, high, 1e9) * swell
-    for at in (0.3, 0.4):
-        t2 = np.arange(int(RATE * 0.15)) / RATE
-        thud = np.sin(2 * np.pi * 90 * t2) * np.exp(-t2 / 0.04)
-        add(out, thud + 0.5 * noise(0.15, 300, 3000, 0.02), at, 0.9)
-    fade = int(RATE * 0.2)
-    out[-fade:] *= np.linspace(1, 0, fade)
-    return out
-
-
 SOUNDS = {  # name: (samples, peak level); new ones go last, so the others keep their random draws
     "spin": (spin(), 0.3),
     "stop": (clunk(), 0.7),
@@ -144,7 +127,6 @@ SOUNDS = {  # name: (samples, peak level); new ones go last, so the others keep 
     "crit": (crit(), 0.7),
     "jackpot": (payout(2.6, 14, 1), 0.75),
     "mega": (payout(3.8, 17, 3), 0.8),
-    "windfury": (gust(), 0.7),
 }
 
 os.makedirs(OUT, exist_ok=True)

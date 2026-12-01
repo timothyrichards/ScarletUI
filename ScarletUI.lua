@@ -164,7 +164,6 @@ function ScarletUI:Setup()
     self:SetupSpecGearSets()
     self:SetupStatDisplay()
     self:SetupSealSlots()
-    self:SetupWindfury()
     self:SetupCraftProfit()
     self:SetupTransmogTab()
     self:SetupGameMenuButtons()
@@ -268,9 +267,7 @@ local COMMANDS = {
     { "/sui debug", "Toggle the debug frame." },
     { "/sui setcheck", "Print the gear sets the item under the mouse is saved in." },
     { "/sui threatdebug", "Print what the threat calls return for each nameplate.", function(self) return self.PrintThreatDebug end },
-    { "/sui wfprobe", "Log what the client shows around Windfury procs for 5 minutes, for tuning detection.", function(self) return self.WindfuryProbe end },
-    { "/windfury", "Unlock WINDFURY! to drag it, again to lock; /windfury test shows one.", function() return SLASH_SCARLETUIWINDFURY1 end },
-    { "/sealslots, /slots", "Seal Slots: test spins a made-up result, best shows your best spins, sound turns gimmick sounds on or off.", function() return SLASH_SCARLETUISEALSLOTS1 end },
+    { "/sealslots, /slots", "Seal Slots: test spins a made-up result, sound turns its sounds on or off.", function() return SLASH_SCARLETUISEALSLOTS1 end },
     { "/cp, /craftprofit", "Toggle the Craft Profit window.", function() return SLASH_SCARLETUICRAFTPROFIT1 end },
 }
 
@@ -298,8 +295,6 @@ function ScarletUI:SlashCommand(msg)
         self:ToggleLootRollMover()
     elseif msg == "debug" then
         self.debugContainer:SetShown(not self.debugContainer:IsShown())
-    elseif msg == "wfprobe" and self.WindfuryProbe then
-        self.WindfuryProbe()
     elseif msg == "threatdebug" and self.PrintThreatDebug then
         self:PrintThreatDebug()
     elseif msg == "setcheck" then

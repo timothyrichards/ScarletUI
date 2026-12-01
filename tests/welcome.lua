@@ -345,8 +345,8 @@ for _, path in ipairs(files) do
     end
 end
 assert(#commands >= 14, "Found " .. #commands .. " commands")
-ScarletUI.PrintThreatDebug, ScarletUI.WindfuryProbe, GroupLootContainer = noop, noop, {}
-SLASH_SCARLETUIWINDFURY1, SLASH_SCARLETUISEALSLOTS1, SLASH_SCARLETUICRAFTPROFIT1 = "/windfury", "/sealslots", "/craftprofit"
+ScarletUI.PrintThreatDebug, GroupLootContainer = noop, {}
+SLASH_SCARLETUISEALSLOTS1, SLASH_SCARLETUICRAFTPROFIT1 = "/sealslots", "/craftprofit"
 printed = {}
 ScarletUI:SlashCommand("help")
 local help = table.concat(printed, "\n")
@@ -359,5 +359,5 @@ printed = {}
 ScarletUI:SlashCommand("help")
 help = table.concat(printed, "\n")
 assert(not help:find("/sealslots") and not help:find("/sui threatdebug") and not help:find("/sui move"))
-assert(help:find("/sui welcome") and help:find("/windfury"))
+assert(help:find("/sui welcome") and help:find("/cp"))
 print("PASS: /sui help lists every command this client has")

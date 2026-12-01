@@ -3,8 +3,6 @@
 --   Seal Slots  Forever, Retribution Paladin with Unsealed Wrath: a slot
 --               machine for the seal stacks a twist spends. It was the
 --               standalone SealSlots addon.
---   Windfury    every client: "WINDFURY!" slams onto the screen when a
---               Windfury proc gives extra attacks, with what they hit for.
 -- Plain frames with no secure children, so they show and hide in combat.
 
 local Gimmicks = {}
@@ -195,28 +193,6 @@ function ns.Tier(stacks, procs)
     return crits == hits and "MEGA" or "JACKPOT"
 end
 
--- The board. The client hands addons hit amounts as secrets, which can be
--- neither compared nor saved, so spins are ranked by what can be counted:
--- most crits, then most hits, then newest. db.best keeps the BEST best
--- spins ({ crits =, hits =, ... }); db.tally counts every spin by tier.
-ns.BEST = 10
-function ns.Record(db, entry, tier)
-    db.tally = db.tally or {}
-    db.tally.spins = (db.tally.spins or 0) + 1
-    db.tally[tier] = (db.tally[tier] or 0) + 1
-    db.best = db.best or {}
-    if entry.hits == 0 then return end
-    local at = #db.best + 1
-    for i, other in ipairs(db.best) do
-        if entry.crits > other.crits or (entry.crits == other.crits and entry.hits >= other.hits) then
-            at = i
-            break
-        end
-    end
-    table.insert(db.best, at, entry)
-    db.best[ns.BEST + 1] = nil
-end
-
 -- The slot machine: three reels, one per Unsealed Wrath stack. Built the
 -- first time Seal Slots is turned on; BuildMachine defines:
 --   ns.Spin(seal, stacks)  starts the reels (seal = spell ID or name of the stored seal)
@@ -225,8 +201,6 @@ end
 --                          or { miss = "DODGE" } for an attack that was avoided
 --   ns.Miss()              calls the spin off: the swing was avoided, nothing was spent
 --   ns.Rest()              back to idle: hidden
---   ns.Off()               hidden, Seal Slots was turned off
---   ns.Board()             opens or closes the board of best spins
 local SIZE, GAP, PAD = 44, 8, 12
 local SPEED = 900                  -- reel speed, pixels a second
 local MIN_SPIN = 0.7               -- seconds the reels turn at least; they all stop together
@@ -332,83 +306,6 @@ local function BuildMachine()
     local pool = {}     -- symbols a spinning reel shows
     local spin          -- the spin in progress: { seal, stacks, landed, procs, hideAt }
 
-    -- The board: the best spins on record (ns.Record), opened by a right-click.
-    local board = CreateFrame("Frame", "ScarletUISealSlotsBoard", UIParent)
-    board:SetFrameStrata("DIALOG")
-    board:SetPoint("BOTTOM", frame, "TOP", 0, 10)
-    board:SetClampedToScreen(true)
-    board:Hide()
-    tinsert(UISpecialFrames, "ScarletUISealSlotsBoard") -- Escape closes it
-    local boardBg = board:CreateTexture(nil, "BACKGROUND")
-    boardBg:SetAllPoints()
-    boardBg:SetColorTexture(0, 0, 0, 0.85)
-    local boardTitle = board:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    boardTitle:SetPoint("TOP", 0, -PAD)
-    boardTitle:SetText("Best Spins")
-    local boardTally = board:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    boardTally:SetPoint("TOP", boardTitle, "BOTTOM", 0, -4)
-    local ROW, HEAD = 14, 40
-    local columns, boardWidth = {}, 2 * PAD
-    for i, width in ipairs({ 20, 100, 120, 85 }) do -- place, result, seal and stacks, when
-        local column = board:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        column:SetJustifyH("LEFT")
-        column:SetJustifyV("TOP")
-        column:SetWidth(width)
-        column:SetSpacing(ROW - 10)
-        if i == 1 then
-            column:SetPoint("TOPLEFT", PAD, -(PAD + HEAD))
-        else
-            column:SetPoint("TOPLEFT", columns[i - 1], "TOPRIGHT", 6, 0)
-        end
-        columns[i] = column
-        boardWidth = boardWidth + width + (i > 1 and 6 or 0)
-    end
-    -- Damage, one cell a row. The client hands addons hit amounts as secrets: they
-    -- can be formatted and shown, but not added, compared or saved. So a spin's
-    -- amounts are kept as the text to show, for this session only, crits in red.
-    local DAMAGE = 130
-    local damage = setmetatable({}, { __mode = "k" }) -- entry of best = its text
-    local cells = {}
-    for i = 1, ns.BEST do
-        local cell = board:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        cell:SetJustifyH("LEFT")
-        cell:SetWidth(DAMAGE)
-        cell:SetPoint("TOPLEFT", columns[#columns], "TOPRIGHT", 6, -(i - 1) * ROW)
-        cells[i] = cell
-    end
-    boardWidth = boardWidth + 6 + DAMAGE
-    local boardNote = board:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    boardNote:SetPoint("BOTTOM", 0, PAD)
-    boardNote:SetText("Damage is hidden from addons: shown until you reload, never ranked")
-
-    local function Board()
-        local best, tally = Slots().best or {}, Slots().tally or {}
-        boardTally:SetText(not tally.spins and "No spins yet"
-            or string.format("%d spins    %d holy jackpots    %d jackpots", tally.spins, tally.MEGA or 0, tally.JACKPOT or 0))
-        local text = { {}, {}, {}, {} }
-        for i, entry in ipairs(best) do
-            local plain, result = entry.hits - entry.crits, {}
-            if entry.crits > 0 then result[#result + 1] = entry.crits .. (entry.crits == 1 and " crit" or " crits") end
-            if plain > 0 then result[#result + 1] = plain .. (plain == 1 and " hit" or " hits") end
-            local color = entry.tier == "MEGA" and "|cffff4d1a" or entry.tier == "JACKPOT" and "|cffffd100" or "|cffffffff"
-            text[1][i] = i .. "."
-            text[2][i] = color .. table.concat(result, ", ") .. "|r"
-            text[3][i] = entry.seal .. " x" .. entry.stacks
-            text[4][i] = date("%b %d %H:%M", entry.time)
-        end
-        for i, column in ipairs(columns) do column:SetText(table.concat(text[i], "\n")) end
-        for i, cell in ipairs(cells) do
-            local shown = best[i] and damage[best[i]]
-            if not (shown and pcall(cell.SetText, cell, shown)) then cell:SetText(best[i] and "-" or "") end
-        end
-        board:SetSize(boardWidth, 2 * PAD + HEAD + #best * ROW + 18)
-    end
-
-    function ns.Board()
-        board:SetShown(not board:IsShown())
-        if board:IsShown() then Board() end
-    end
-
     local function Reset()
         Quiet()
         banner:SetText("")
@@ -448,11 +345,10 @@ local function BuildMachine()
     local function Finish()
         local tier = ns.Tier(spin.stacks, spin.procs)
         -- Forever hands addons hit amounts as secrets: they can be shown, not added.
-        local total, known, hits, crits = 0, true, 0, 0
+        local total, known, hits = 0, true, 0
         for _, proc in ipairs(spin.procs) do
             if not proc.miss then
                 hits = hits + 1
-                if proc.crit then crits = crits + 1 end
                 if proc.secret then known = false else total = total + proc.amount end
             end
         end
@@ -471,22 +367,6 @@ local function BuildMachine()
             bannerPulse:Play()
             jackpotShake:Play()
             Sound(tier == "MEGA" and "mega" or "jackpot")
-        end
-        if not spin.staged then
-            local seal = type(spin.seal) == "number" and C_Spell.GetSpellName(spin.seal) or spin.seal
-            local entry = { crits = crits, hits = hits, stacks = spin.stacks, tier = tier,
-                seal = tostring(seal):gsub("^Seal of ", ""), time = time() }
-            local formats, amounts = {}, {}
-            for _, proc in ipairs(spin.procs) do
-                if not proc.miss then
-                    formats[#formats + 1] = proc.crit and "|cffff4d1a%.0f|r" or "%.0f"
-                    amounts[#amounts + 1] = proc.amount
-                end
-            end
-            local ok, shown = pcall(string.format, table.concat(formats, "  "), unpack(amounts))
-            if ok then damage[entry] = shown end
-            ns.Record(Slots(), entry, tier)
-            if board:IsShown() then Board() end
         end
         spin.hideAt = GetTime() + HOLD
     end
@@ -583,10 +463,9 @@ local function BuildMachine()
 
     -- dead: the target died, so reels with nothing to show land on a skull and
     -- say "Dead" instead of "Dud".
-    -- staged: a /sealslots test spin, which is not recorded.
-    function ns.Resolve(procs, dead, staged)
+    function ns.Resolve(procs, dead)
         if not spin then return end
-        spin.procs, spin.dead, spin.staged = procs, dead, staged
+        spin.procs, spin.dead = procs, dead
         for i = 1, spin.stacks do
             local proc = procs[i]
             reels[i].proc = proc
@@ -594,34 +473,6 @@ local function BuildMachine()
                 or { icon = Icon(spin.seal), dud = proc == nil or proc.miss ~= nil }
         end
     end
-
-    -- Out of combat the box takes right-clicks, for the board, and lets left-clicks
-    -- through to the world behind it; in combat every click goes through. Should
-    -- the client lack SetPassThroughButtons it takes none: /sealslots best opens the board.
-    local passing = false
-    local function Mouse(_, event)
-        local fighting = event == "PLAYER_REGEN_DISABLED" or InCombatLockdown()
-        if fighting then board:Hide() end
-        -- Which buttons pass through cannot be changed in combat, so it is set once.
-        if not passing and not fighting and frame.SetPassThroughButtons then
-            frame:SetPassThroughButtons("LeftButton")
-            passing = true
-        end
-        frame:EnableMouse(passing and not fighting)
-    end
-    frame:SetScript("OnMouseUp", function(_, button)
-        if button == "RightButton" then ns.Board() end
-    end)
-
-    function ns.Off()
-        board:Hide()
-        ns.Rest()
-    end
-
-    frame:RegisterEvent("PLAYER_REGEN_DISABLED")
-    frame:RegisterEvent("PLAYER_REGEN_ENABLED")
-    frame:RegisterEvent("PLAYER_ENTERING_WORLD")
-    frame:SetScript("OnEvent", Mouse)
 end
 
 -- Detection: following the stacks and catching the twist.
@@ -957,7 +808,7 @@ local function SealSlotsCommand(msg)
     msg = msg:lower():match("%S+")
     if msg == "sound" then
         Settings().sound = not Settings().sound
-        Print("gimmick sounds", Settings().sound and "on" or "off")
+        Print("sounds", Settings().sound and "on" or "off")
         LibStub("AceConfigRegistry-3.0"):NotifyChange("ScarletUI")
     elseif msg == "test" then
         local procs = {}
@@ -968,13 +819,10 @@ local function SealSlotsCommand(msg)
             end
         end
         ns.Spin(20375, 3)
-        ns.Resolve(procs, nil, true)
-    elseif msg == "best" then
-        ns.Board()
+        ns.Resolve(procs)
     else
-        Print("Right-click it out of combat, or /sealslots best, for your best spins")
         Print("/sealslots test - spin a made-up result")
-        Print("/sealslots sound - gimmick sounds on or off")
+        Print("/sealslots sound - sounds on or off")
     end
 end
 
@@ -986,16 +834,9 @@ function ScarletUI:SetupSealSlots()
     -- Unsealed Wrath is a Forever talent.
     if self:GetWoWVersion() ~= "FOREVER" then return end
     self.sealSlotsSupported = true
-    -- While the standalone addon is loaded the machine is left to it; its
-    -- best spins are taken over once.
+    -- While the standalone addon is loaded the machine is left to it.
     self.sealSlotsStandalone = self:IsAddOnLoaded("SealSlots")
-    if self.sealSlotsStandalone then
-        local slots, old = Slots(), SealSlotsDB
-        if type(old) == "table" and not slots.imported then
-            slots.best, slots.tally, slots.imported = old.best, old.tally, true
-        end
-        return
-    end
+    if self.sealSlotsStandalone then return end
     events = CreateFrame("Frame")
     events:SetScript("OnEvent", OnEvent)
     SLASH_SCARLETUISEALSLOTS1, SLASH_SCARLETUISEALSLOTS2 = "/sealslots", "/slots"
@@ -1028,540 +869,6 @@ function ScarletUI:UpdateSealSlots(turnedOn)
     else
         events:UnregisterAllEvents()
         swing, rolling, wasActive = nil, nil, nil
-        if ns.Off then ns.Off() end
+        if ns.Rest then ns.Rest() end
     end
 end
-
----------------------------------------------------------------------------
--- Windfury: "WINDFURY!" and the Windfury icon slam onto the screen when a
--- proc gives extra attacks, with what they hit for below. Another proc while
--- it is up counts on ("WINDFURY! x2").
---
--- Era, TBC, and Mists read the combat log. Forever and Retail close it to
--- addons (registering for it is a forbidden action there) and no damage is
--- shown; there a proc is either cue (see WindfuryCue).
--- ponytail: neither cue is confirmed on Forever yet; /sui wfprobe logs what
--- the client sends so a fight log can settle it. A fight with a proc in it
--- showed neither, and no early PLAYER_SWING. The secret player auras added
--- right after swings in that fight were Unsealed Wrath's Echo buffs (each
--- came with the first swing after a seal change), so they are no cue.
----------------------------------------------------------------------------
-
--- The combat log rule. No WoW API here, so the tests can run it.
--- A proc is SPELL_EXTRA_ATTACKS from a Windfury spell followed by that many
--- main-hand swings (the totem; the weapon in Era), or the weapon's own
--- Windfury Attack hits (TBC, Mists). Takes one of the player's events as
--- CombatLogGetCurrentEventInfo returns it; `wf` carries the swings still owed
--- between calls. Returns the hit to show if this event is one
--- ({ amount =, crit = } or { miss = "DODGE" }), and whether it starts a proc.
-local SAME_PROC = 0.3 -- seconds within which Windfury events are one proc
--- ponytail: an owed swing is the first main-hand swing within this many
--- seconds; a weapon fast enough to swing again sooner would be taken for it.
-local SWING_WAIT = 1
-function Gimmicks.WindfuryEvent(wf, now, ...)
-    local subevent = select(2, ...)
-    if subevent == "SWING_DAMAGE" or subevent == "SWING_MISSED" then
-        local damage = subevent == "SWING_DAMAGE"
-        local offHand = select(damage and 21 or 13, ...)
-        if (wf.owed or 0) < 1 or now - wf.last > SWING_WAIT or offHand then return end
-        wf.owed = wf.owed - 1
-        if damage then return { amount = select(12, ...), crit = select(18, ...) } end
-        return { miss = select(12, ...) }
-    end
-    local spell, hit = select(13, ...), nil
-    if type(spell) ~= "string" or not spell:find("Windfury") then return end
-    if subevent == "SPELL_DAMAGE" then
-        hit = { amount = select(15, ...), crit = select(21, ...) }
-    elseif subevent == "SPELL_MISSED" then
-        hit = { miss = select(15, ...) }
-    elseif subevent ~= "SPELL_EXTRA_ATTACKS" then
-        return
-    end
-    local fresh = not wf.last or now - wf.last > SAME_PROC
-    if fresh then wf.owed = 0 end
-    wf.last = now
-    -- A Windfury hit is one of the extra attacks, if any are owed.
-    wf.owed = hit and math.max(0, wf.owed - 1) or wf.owed + (select(15, ...) or 1)
-    return hit, fresh
-end
-
--- The totem's proc spells (ranks 1 to 3) on Forever, the extra attack its
--- aura (10612 at rank 3) triggers. Their names are "Windfury Totem".
-local WF_PROCS = { [8516] = true, [10608] = true, [10610] = true }
-
--- The Forever and Retail rule, also API-free. A cue is one of:
---   UNIT_SPELLCAST_SUCCEEDED  the player's cast of a Windfury spell they do
---                             not know (the proc, not the totem or the imbue),
---                             or of a WF_PROCS spell; `value` is its name,
---                             `known` IsPlayerSpell, `spellID` its ID.
---   COMBAT_TEXT_UPDATE        "EXTRA_ATTACKS" (its type is never secret, the
---                             spell is), while a shaman is in the party.
--- Cues within SAME_PROC are one proc. Returns whether this one starts a proc.
--- ponytail: extra attacks from Hand of Justice with a shaman around show too;
--- the combat text's spell name is secret, so they cannot be told apart.
-function Gimmicks.WindfuryCue(wf, now, event, value, known, shamanNear, spellID)
-    local cue
-    if event == "COMBAT_TEXT_UPDATE" then
-        cue = value == "EXTRA_ATTACKS" and shamanNear
-    else
-        cue = WF_PROCS[spellID] or type(value) == "string" and value:find("Windfury") and not known
-    end
-    if not cue then return false end
-    local fresh = not wf.last or now - wf.last > SAME_PROC
-    wf.last = now
-    return fresh
-end
-
--- The player is a shaman or one is in their party (their raid group too).
--- A class hidden as a secret counts as a shaman.
-local function ShamanNear()
-    for _, unit in ipairs({ "player", "party1", "party2", "party3", "party4" }) do
-        local class = select(2, UnitClass(unit))
-        if IsSecret(class) or class == "SHAMAN" then return true end
-    end
-    return false
-end
-
-local WF_HOLD, WF_FADE, WF_HITS = 2, 0.5, 6 -- seconds up, seconds fading, hits listed
-local SKY = { 0.45, 0.8, 1 }
-local wfFrame, wfHolder, wfTitle, wfHits, wfBurst, wfShake, wfBg, wfEvents
-local wfShownAt, wfCount, wfUnlocked = nil, 0, false
-local wfList, wfState, player = {}, {}, nil
-
-local function WindfuryRedraw()
-    wfTitle:SetText(wfCount > 1 and ("WINDFURY! x" .. wfCount) or "WINDFURY!")
-    local parts = {}
-    for _, hit in ipairs(wfList) do
-        if hit.miss then
-            parts[#parts + 1] = "|cff999999" .. hit.miss:sub(1, 1) .. hit.miss:sub(2):lower() .. "|r"
-        else
-            parts[#parts + 1] = (hit.crit and "|cffff4d1a" or "|cffffd100") .. tostring(hit.amount) .. (hit.crit and "!" or "") .. "|r"
-        end
-    end
-    wfHits:SetText(table.concat(parts, "   "))
-end
-
-local function WindfuryProc()
-    local now = GetTime()
-    if wfShownAt and now - wfShownAt < WF_HOLD + WF_FADE then
-        wfCount = wfCount + 1
-    else
-        wfCount = 1
-        wipe(wfList)
-    end
-    wfShownAt = now
-    wfFrame:SetAlpha(1)
-    wfFrame:Show()
-    Slam(wfHolder)
-    wfBurst:Stop()
-    wfBurst:Play()
-    Sound("windfury")
-    WindfuryRedraw()
-end
-
-local function WindfuryHit(hit)
-    if not wfShownAt then return end
-    wfList[#wfList + 1] = hit
-    if #wfList > WF_HITS then table.remove(wfList, 1) end
-    if hit.crit then wfShake:Play() end
-    wfShownAt = GetTime()
-    WindfuryRedraw()
-end
-
-local function WindfuryPlace()
-    local pos = Settings().windfury.pos
-    wfFrame:ClearAllPoints()
-    wfFrame:SetPoint(pos and pos[1] or "CENTER", UIParent, pos and pos[1] or "CENTER", pos and pos[2] or 0, pos and pos[3] or 160)
-end
-
--- Unlocked (/windfury), it stays up on a dark box to be dragged.
-local function WindfuryUnlock(on)
-    wfUnlocked = on
-    wfFrame:EnableMouse(on)
-    wfBg:SetShown(on)
-    if on then
-        wfCount, wfShownAt = 1, nil
-        wipe(wfList)
-        WindfuryRedraw()
-        wfHits:SetText("Drag to move; /windfury again to lock")
-        wfFrame:SetAlpha(1)
-        wfFrame:Show()
-    else
-        wfShownAt = nil
-        wfFrame:Hide()
-    end
-end
-
-local function BuildWindfury()
-    local frame = CreateFrame("Frame", "ScarletUIWindfury", UIParent)
-    wfFrame = frame
-    frame:SetSize(300, 80)
-    frame:SetFrameStrata("MEDIUM")
-    frame:SetClampedToScreen(true)
-    frame:SetMovable(true)
-    frame:EnableMouse(false)
-    frame:RegisterForDrag("LeftButton")
-    frame:SetScript("OnDragStart", frame.StartMoving)
-    frame:SetScript("OnDragStop", function()
-        frame:StopMovingOrSizing()
-        local point, _, _, x, y = frame:GetPoint()
-        Settings().windfury.pos = { point, x, y }
-    end)
-    frame:Hide()
-
-    wfBg = frame:CreateTexture(nil, "BACKGROUND")
-    wfBg:SetAllPoints()
-    wfBg:SetColorTexture(0, 0, 0, 0.5)
-    wfBg:Hide()
-
-    -- The icon and "WINDFURY!" slam in together around the spot's centre.
-    local spot = CreateFrame("Frame", nil, frame)
-    spot:SetSize(1, 1)
-    spot:SetPoint("CENTER", 0, 12)
-    wfHolder = CreateFrame("Frame", nil, frame)
-    wfHolder:SetSize(1, 1)
-    wfHolder:SetPoint("CENTER", spot)
-    wfTitle = wfHolder:CreateFontString(nil, "OVERLAY")
-    wfTitle:SetFont(STANDARD_TEXT_FONT, 26, "THICKOUTLINE")
-    wfTitle:SetTextColor(unpack(SKY))
-    wfTitle:SetPoint("CENTER", 22, 0)
-    local icon = wfHolder:CreateTexture(nil, "ARTWORK")
-    icon:SetSize(36, 36)
-    icon:SetTexture("Interface\\Icons\\Spell_Nature_Windfury")
-    icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-    icon:SetPoint("RIGHT", wfTitle, "LEFT", -8, 0)
-    local fx = CreateFrame("Frame", nil, wfHolder)
-    fx:SetAllPoints(icon)
-    wfBurst = Burst(fx, 90, SKY[1], SKY[2], SKY[3])
-
-    wfHits = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
-    wfHits:SetPoint("TOP", spot, "CENTER", 0, -24)
-    wfShake = Shake(frame, 4, 6)
-
-    frame:SetScript("OnUpdate", function()
-        local now = GetTime()
-        Slammed(wfHolder, now)
-        if wfUnlocked or not wfShownAt then return end
-        local fade = (now - wfShownAt - WF_HOLD) / WF_FADE
-        if fade >= 1 then
-            wfShownAt = nil
-            frame:Hide()
-        elseif fade > 0 then
-            frame:SetAlpha(1 - fade)
-        end
-    end)
-
-    wfEvents = CreateFrame("Frame")
-    wfEvents:SetScript("OnEvent", function(_, event, arg1, _, spellID)
-        if event == "COMBAT_LOG_EVENT_UNFILTERED" then
-            if select(4, CombatLogGetCurrentEventInfo()) ~= player then return end
-            local hit, fresh = Gimmicks.WindfuryEvent(wfState, GetTime(), CombatLogGetCurrentEventInfo())
-            if fresh then WindfuryProc() end
-            if hit then WindfuryHit(hit) end
-        elseif event == "COMBAT_TEXT_UPDATE" then -- Forever and Retail
-            if IsSecret(arg1) or arg1 ~= "EXTRA_ATTACKS" then return end
-            if Gimmicks.WindfuryCue(wfState, GetTime(), event, arg1, nil, ShamanNear()) then WindfuryProc() end
-        elseif not IsSecret(spellID) then -- UNIT_SPELLCAST_SUCCEEDED, Forever and Retail
-            -- The player's own casts are never secret unless the spell always is
-            -- (the Windfury spells are only contextually secret).
-            local name = C_Spell.GetSpellName(spellID)
-            if Gimmicks.WindfuryCue(wfState, GetTime(), event, name, IsPlayerSpell(spellID), nil, spellID) then WindfuryProc() end
-        end
-    end)
-end
-
-local function WindfuryCommand(msg)
-    if not Settings().windfury.enabled then
-        ScarletUI:Print("Windfury is off. Turn it on in /sui > Gimmicks.")
-        return
-    end
-    msg = msg:lower():match("%S+")
-    if msg == "test" then
-        WindfuryProc()
-        for _ = 1, math.random(1, 2) do
-            local crit = math.random() < 0.3
-            WindfuryHit({ amount = math.random(300, 600) * (crit and 2 or 1), crit = crit })
-        end
-    elseif msg then
-        ScarletUI:Print("/windfury - unlock it to drag, again to lock it")
-        ScarletUI:Print("/windfury test - show a made-up proc")
-    else
-        WindfuryUnlock(not wfUnlocked)
-    end
-end
-
-function ScarletUI:SetupWindfury()
-    if not self.windfurySupported then
-        self.windfurySupported = true
-        SLASH_SCARLETUIWINDFURY1 = "/windfury"
-        SlashCmdList.SCARLETUIWINDFURY = WindfuryCommand
-    end
-    self:UpdateWindfury()
-end
-
-function ScarletUI:UpdateWindfury()
-    if not Settings().windfury.enabled then
-        if wfEvents then
-            wfEvents:UnregisterAllEvents()
-            WindfuryUnlock(false)
-        end
-        return
-    end
-    if not wfFrame then BuildWindfury() end
-    player = UnitGUID("player")
-    WindfuryPlace()
-    if self.retail then
-        wfEvents:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
-        wfEvents:RegisterEvent("COMBAT_TEXT_UPDATE")
-    else
-        wfEvents:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
-    end
-end
-
----------------------------------------------------------------------------
--- ponytail: temporary Windfury probe (/sui wfprobe). For WFP_TIME seconds, or
--- until /sui wfprobe again, it records the events that could mark a proc into
--- ScarletUIDB (global.wfProbe, the last WFP_LINES lines) and prints the
--- likely ones to chat. Remove once Forever's Windfury signal is confirmed.
--- It never registers the combat log: on Forever and Retail that is a
--- forbidden action even under pcall.
----------------------------------------------------------------------------
-local WFP_LINES, WFP_TIME = 4000, 300
--- Windfury spell IDs from Era, TBC, and Forever (8512, the totem; 10612, its
--- aura on Forever), to ask whether their casts and auras are secret.
-local WFP_SPELLS = { 8512, 8515, 8516, 10608, 10610, 10612, 10613, 10614, 25504, 25584, 33757 }
-local WFP_AP_LOW, WFP_AP_HIGH = 200, 300 -- an attack power jump this size may be the proc's +246
-local wfpFrame, wfpSwing, wfpEnchant, wfpPower, wfpAdd
-
-local function WfpText(value)
-    if IsSecret(value) then return "SECRET" end
-    return tostring(value)
-end
-
-local function WfpLog(...)
-    local log = ScarletUI.db.global.wfProbe
-    local parts = { string.format("%.3f", GetTime()) }
-    for i = 1, select("#", ...) do parts[#parts + 1] = WfpText((select(i, ...))) end
-    if #log >= WFP_LINES then table.remove(log, 1) end
-    log[#log + 1] = table.concat(parts, " ")
-    return log[#log]
-end
-
--- Log and print: the lines worth seeing as they happen.
-local function WfpShow(...)
-    ScarletUI:Print("wfprobe " .. WfpLog(...))
-end
-
-local function WfpSpellName(spellID)
-    if IsSecret(spellID) then return "SECRET" end
-    local ok, name = pcall(C_Spell.GetSpellName, spellID)
-    if not ok then return "ERR" end
-    local okKnown, known = pcall(IsPlayerSpell, spellID)
-    return WfpText(name) .. " known=" .. (okKnown and WfpText(known) or "ERR")
-end
-
-local function WfpSecrecy(spellID)
-    if not C_Secrets then return "noC_Secrets" end
-    local okCast, cast = pcall(C_Secrets.GetSpellCastSecrecy, spellID)
-    local okAura, aura = pcall(C_Secrets.GetSpellAuraSecrecy, spellID)
-    local okNow, now = pcall(C_Secrets.ShouldUnitSpellCastBeSecret, "player", spellID)
-    return "castSecrecy=" .. (okCast and WfpText(cast) or "ERR") .. " auraSecrecy=" .. (okAura and WfpText(aura) or "ERR")
-        .. " playerCastSecretNow=" .. (okNow and WfpText(now) or "ERR")
-end
-
--- The main hand's temporary enchant (Windfury Totem's in Era), when it changes.
-local function WfpEnchant()
-    local ok, has, ms, charges, id = pcall(GetWeaponEnchantInfo)
-    local text = ok and (WfpText(has) .. " id=" .. WfpText(id) .. " charges=" .. WfpText(charges)) or "ERR"
-    if text == wfpEnchant then return end
-    wfpEnchant = text
-    WfpLog("ENCHANT mainhand", text, "ms=" .. (ok and WfpText(ms) or "ERR"))
-end
-
--- "WF" while Windfury Totem's aura is on the player, "WF?" when the auras
--- read secret, "" when it is not there.
-local function WfpTotem()
-    local ok, tag = pcall(function()
-        local okID, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, 10612)
-        if okID and not IsSecret(aura) and aura then return "WF" end
-        for i = 1, 40 do
-            local okBuff, buff = pcall(C_UnitAuras.GetBuffDataByIndex, "player", i)
-            if not okBuff or IsSecret(buff) then return "WF?" end
-            if not buff then return "" end
-            if IsSecret(buff.name) then return "WF?" end
-            if buff.name and buff.name:find("Windfury") then return "WF" end
-        end
-        return ""
-    end)
-    return ok and tag or "WF=ERR"
-end
-
--- The player's attack power, and how much it moved since the last reading.
-local function WfpPower()
-    local ok, base, plus, minus = pcall(UnitAttackPower, "player")
-    if not ok then return "ap=ERR", nil end
-    if IsSecret(base) or IsSecret(plus) or IsSecret(minus) then return "ap=SECRET", nil end
-    local ap = (base or 0) + (plus or 0) + (minus or 0)
-    local delta = wfpPower and ap - wfpPower
-    wfpPower = ap
-    return "ap=" .. ap .. (delta and delta ~= 0 and string.format("(%+d)", delta) or ""), delta
-end
-
-local function WfpSince(t, what)
-    return t and string.format("%s=%.3f", what, GetTime() - t) or ""
-end
-
--- One aura as "instanceID:spellID:name:duration", each part SECRET if secret.
-local function WfpAura(aura)
-    if IsSecret(aura) then return "SECRET" end
-    if not aura then return "gone" end
-    return WfpText(aura.auraInstanceID) .. ":" .. WfpText(aura.spellId) .. ":" .. WfpText(aura.name) .. ":" .. WfpText(aura.duration)
-end
-
-local function WfpAuraByID(id)
-    if IsSecret(id) then return "SECRET" end
-    local ok, aura = pcall(C_UnitAuras.GetAuraDataByAuraInstanceID, "player", id)
-    return ok and WfpAura(aura) or (WfpText(id) .. ":ERR")
-end
-
--- One list of a UNIT_AURA updateInfo, every item readable or marked SECRET or ERR.
-local function WfpList(info, key, read)
-    local ok, text = pcall(function()
-        local list = info[key]
-        if IsSecret(list) then return "SECRET" end
-        if list == nil then return "nil" end
-        local parts = { "n=" .. #list }
-        for _, item in ipairs(list) do parts[#parts + 1] = read(item) end
-        return table.concat(parts, ",")
-    end)
-    return key .. "=" .. (ok and text or ("ERR " .. tostring(text)))
-end
-
--- After combat: the player's damage by spell in the damage meter's current
--- session (secret in combat), to see whether Windfury shows as its own spell.
-local function WfpMeter()
-    local ok, err = pcall(function()
-        local source = C_DamageMeter.GetCombatSessionSourceFromType(1, 0, UnitGUID("player")) -- Current, DamageDone
-        if IsSecret(source) or not source then return WfpLog("METER", WfpText(source)) end
-        local parts = {}
-        for _, spell in ipairs(source.combatSpells) do
-            parts[#parts + 1] = WfpText(spell.spellID) .. ":" .. WfpSpellName(spell.spellID) .. "=" .. WfpText(spell.totalAmount)
-        end
-        WfpShow("METER total=" .. WfpText(source.totalAmount), unpack(parts))
-    end)
-    if not ok then WfpLog("METER ERR", err) end
-end
-
-local function WfpEvent(_, event, ...)
-    WfpEnchant()
-    if event == "UNIT_SPELLCAST_SUCCEEDED" or event == "UNIT_SPELLCAST_START" then
-        local unit, castGUID, spellID = ...
-        local name = WfpSpellName(spellID)
-        if name:find("Windfury") or (not IsSecret(spellID) and WF_PROCS[spellID]) then
-            WfpShow(event, unit, castGUID, spellID, name, WfpSecrecy(spellID), WfpTotem())
-        elseif IsSecret(unit) or unit == "player" then -- other units only when it is a Windfury spell
-            local log = WfpLog
-            if name == "SECRET" then log = WfpShow end
-            log(event, unit, castGUID, spellID, name, WfpTotem(), WfpSince(wfpSwing, "sinceSwing"))
-        end
-    elseif event == "COMBAT_TEXT_UPDATE" then
-        local kind = ...
-        local ok, data, arg3, arg4 = pcall(function() return C_CombatText.GetCurrentEventInfo() end)
-        local log = WfpLog
-        if not IsSecret(kind) and kind == "EXTRA_ATTACKS" then log = WfpShow end
-        log(event, kind, ok, data, arg3, arg4)
-    elseif event == "PLAYER_SWING" then
-        -- A main-hand swing well before the weapon is due is an extra attack.
-        local duration, kind = ...
-        local now, gap = GetTime(), nil
-        local text = WfpTotem() .. " " .. WfpPower()
-        if not IsSecret(kind) and kind == 0 then
-            gap = wfpSwing and now - wfpSwing
-            wfpSwing = now
-        end
-        if gap then text = text .. string.format(" gap=%.3f", gap) end
-        if wfpAdd and wfpAdd.swing then
-            text, wfpAdd.swing = text .. " " .. WfpSince(wfpAdd.t, "sinceSecretAdd"), nil
-        end
-        local log = WfpLog
-        if gap and not IsSecret(duration) and gap < duration * 0.6 then log, text = WfpShow, text .. " EARLY" end
-        log(event, duration, kind, text)
-    elseif event == "UNIT_AURA" then
-        -- In combat the whole updateInfo is secret: each part is logged on its own.
-        local unit, info = ...
-        info = info or {}
-        local added = WfpList(info, "addedAuras", WfpAura)
-        local okFull, full = pcall(function() return info.isFullUpdate end)
-        local line = { event, unit, "full=" .. (okFull and WfpText(full) or "ERR"), added,
-            WfpList(info, "updatedAuraInstanceIDs", WfpAuraByID),
-            WfpList(info, "removedAuraInstanceIDs", WfpText), WfpTotem(), (WfpPower()) }
-        -- An add that cannot be read: time it against the next swing and hit.
-        if added:find("SECRET") or added:find("ERR") then
-            line[#line + 1] = WfpSince(wfpSwing, "sinceSwing")
-            wfpAdd = { t = GetTime(), swing = true, combat = true }
-        end
-        WfpLog(unpack(line))
-    elseif event == "UNIT_ATTACK_POWER" then
-        local text, delta = WfpPower()
-        local log = WfpLog
-        if delta and math.abs(delta) >= WFP_AP_LOW and math.abs(delta) <= WFP_AP_HIGH then log = WfpShow end
-        log(event, text, WfpTotem(), WfpSince(wfpSwing, "sinceSwing"))
-    elseif event == "UNIT_COMBAT" then
-        WfpLog(event, ...)
-        if wfpAdd and wfpAdd.combat then
-            WfpLog("UNIT_COMBAT after secret add", WfpSince(wfpAdd.t, "sinceSecretAdd"))
-            wfpAdd.combat = nil
-        end
-    elseif event == "PLAYER_REGEN_ENABLED" then
-        WfpLog(event, WfpTotem())
-        WfpMeter()
-    else -- UNIT_INVENTORY_CHANGED, PLAYER_REGEN_DISABLED, DAMAGE_METER_CURRENT_SESSION_UPDATED
-        WfpLog(event, WfpTotem(), WfpSince(wfpSwing, "sinceSwing"))
-    end
-end
-
-local function WfpStop()
-    wfpFrame:UnregisterAllEvents()
-    wfpFrame.on = false
-    WfpLog("STOP")
-    ScarletUI:Print("Windfury probe off, " .. #ScarletUI.db.global.wfProbe .. " lines. /reload to save them.")
-end
-
-local function WindfuryProbe()
-    if wfpFrame and wfpFrame.on then return WfpStop() end
-    wfpFrame = wfpFrame or CreateFrame("Frame")
-    wfpFrame:SetScript("OnEvent", WfpEvent)
-    ScarletUI.db.global.wfProbe = {}
-    wfpSwing, wfpEnchant, wfpPower, wfpAdd = nil, nil, nil, nil
-    WfpLog("START", ScarletUI:GetWoWVersion(), (select(4, GetBuildInfo())), ScarletUI.retail)
-    WfpLog("FCT", "enableFloatingCombatText=" .. WfpText((C_CVar and C_CVar.GetCVar or GetCVar)("enableFloatingCombatText")),
-        "activeUnit=" .. WfpText(C_CombatText and C_CombatText.GetActiveUnit and C_CombatText.GetActiveUnit()))
-    for _, unit in ipairs({ "player", "party1", "party2", "party3", "party4" }) do
-        if UnitExists(unit) then WfpLog("UNIT", unit, select(2, UnitClass(unit))) end
-    end
-    for _, spellID in ipairs(WFP_SPELLS) do WfpLog("SPELL", spellID, WfpSpellName(spellID), WfpSecrecy(spellID)) end
-    WfpLog("NOW", WfpTotem(), (WfpPower()))
-    local function Try(register, ...)
-        local ok, err = pcall(register, wfpFrame, ...)
-        WfpLog("register", ..., ok, err)
-    end
-    Try(wfpFrame.RegisterEvent, "UNIT_SPELLCAST_SUCCEEDED")
-    Try(wfpFrame.RegisterUnitEvent, "UNIT_SPELLCAST_START", "player")
-    Try(wfpFrame.RegisterEvent, "PLAYER_SWING")
-    Try(wfpFrame.RegisterEvent, "COMBAT_TEXT_UPDATE")
-    Try(wfpFrame.RegisterUnitEvent, "UNIT_AURA", "player")
-    Try(wfpFrame.RegisterUnitEvent, "UNIT_ATTACK_POWER", "player")
-    Try(wfpFrame.RegisterUnitEvent, "UNIT_INVENTORY_CHANGED", "player")
-    Try(wfpFrame.RegisterUnitEvent, "UNIT_COMBAT", "target")
-    Try(wfpFrame.RegisterEvent, "PLAYER_REGEN_DISABLED")
-    Try(wfpFrame.RegisterEvent, "PLAYER_REGEN_ENABLED")
-    Try(wfpFrame.RegisterEvent, "DAMAGE_METER_CURRENT_SESSION_UPDATED")
-    wfpFrame.on = true
-    local run = {}
-    wfpFrame.run = run
-    C_Timer.After(WFP_TIME, function()
-        if wfpFrame.on and wfpFrame.run == run then WfpStop() end
-    end)
-    ScarletUI:Print("Windfury probe on for " .. WFP_TIME .. " seconds: fight beside a Windfury Totem, then /reload.")
-end
-ScarletUI.WindfuryProbe = WindfuryProbe

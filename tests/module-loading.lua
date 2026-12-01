@@ -107,7 +107,7 @@ end
 local calls = {}
 local setupMethods = { "SetupDebugFrame", "SetupActionBarToggles", "SetupBagSort", "SetupBankCache", "SetupTracking", "SetupChat", "SetupCVars",
     "SetupItemLevels",
-    "SetupTidyIcons", "SetupSpellCostPercent", "SetupZoneLevels", "SetupFiveSecondRule", "SetupQuestXPBar", "SetupXPPerHour", "SetupFishing", "SetupXPFood", "SetupWeaponReminder", "SetupCampReminders","SetupSpecGearSets", "SetupStatDisplay", "SetupSealSlots", "SetupWindfury", "SetupCraftProfit", "SetupTransmogTab", "SetupGameMenuButtons",
+    "SetupTidyIcons", "SetupSpellCostPercent", "SetupZoneLevels", "SetupFiveSecondRule", "SetupQuestXPBar", "SetupXPPerHour", "SetupFishing", "SetupXPFood", "SetupWeaponReminder", "SetupCampReminders","SetupSpecGearSets", "SetupStatDisplay", "SetupSealSlots", "SetupCraftProfit", "SetupTransmogTab", "SetupGameMenuButtons",
     "SetupFrameTweaks", "SetupMinimapIcon", "SetupWelcome" }
 for _, name in ipairs(setupMethods) do
     ScarletUI[name] = function() calls[name] = true end
@@ -2039,8 +2039,7 @@ pageState.alpha, pageState.beta = false, true
 ScarletUI.db.global.settingsMasters.testPage = { ["Old Card/alpha"] = true, beta = false }
 ScarletUI:SetSettingsPageEnabled(masterPage, true)
 assert(pageState.alpha == true and pageState.beta == false and ScarletUI:IsSettingsPageEnabled("testPage"))
--- Gimmicks: the Seal Slots rules (from the standalone addon's tests) and the
--- Windfury combat log rule.
+-- Gimmicks: the Seal Slots rules (from the standalone addon's tests).
 dofile("Modules/Gimmicks.lua")
 do
     local ns = ScarletUI.Gimmicks.SealSlots
@@ -2093,189 +2092,32 @@ do
     assert(ns.Tier(3, { hit, crit, hit }) == "JACKPOT")
     assert(ns.Tier(3, { crit, crit, crit }) == "MEGA")
 
-    -- Record: most crits, then most hits, then newest; busts are only counted.
-    local db = {}
-    ns.Record(db, { crits = 0, hits = 2, id = "a" }, "WIN")
-    ns.Record(db, { crits = 1, hits = 1, id = "b" }, "WIN")
-    ns.Record(db, { crits = 0, hits = 0, id = "bust" }, "BUST")
-    ns.Record(db, { crits = 0, hits = 3, id = "c" }, "JACKPOT")
-    ns.Record(db, { crits = 1, hits = 1, id = "d" }, "WIN")
-    local order = {}
-    for i, entry in ipairs(db.best) do order[i] = entry.id end
-    assert(table.concat(order) == "dbca", table.concat(order))
-    assert(db.tally.spins == 5 and db.tally.WIN == 3 and db.tally.BUST == 1 and db.tally.JACKPOT == 1)
-    for _ = 1, 20 do ns.Record(db, { crits = 3, hits = 3 }, "MEGA") end
-    assert(#db.best == ns.BEST and db.best[ns.BEST].crits == 3)
-
-    -- Windfury. Log() builds an event as CombatLogGetCurrentEventInfo returns it.
-    local WF = ScarletUI.Gimmicks.WindfuryEvent
-    local function Log(subevent, ...) return 0, subevent, false, "Player-1", "Me", 0, 0, "Creature-1", "Boar", 0, 0, ... end
-    local wf, hit, fresh = {}
-    -- The totem: extra attacks, then that many main-hand swings.
-    hit, fresh = WF(wf, 10, Log("SPELL_EXTRA_ATTACKS", 8516, "Windfury Attack", 1, 1))
-    assert(hit == nil and fresh)
-    assert(WF(wf, 10, Log("SWING_DAMAGE", 250, 0, 1, nil, nil, nil, true, nil, nil, true)) == nil) -- off hand
-    hit, fresh = WF(wf, 10, Log("SWING_DAMAGE", 250, 0, 1, nil, nil, nil, true, nil, nil, nil))
-    assert(hit.amount == 250 and hit.crit and not fresh)
-    assert(WF(wf, 10.2, Log("SWING_DAMAGE", 100, 0, 1)) == nil) -- an ordinary swing
-    WF(wf, 20, Log("SPELL_EXTRA_ATTACKS", 8516, "Windfury Attack", 1, 1))
-    assert(WF(wf, 21.5, Log("SWING_MISSED", "DODGE")) == nil) -- too late to be the extra one
-    WF(wf, 30, Log("SPELL_EXTRA_ATTACKS", 8516, "Windfury Attack", 1, 1))
-    assert(WF(wf, 30.4, Log("SWING_MISSED", "PARRY", nil)).miss == "PARRY")
-    -- The weapon in TBC and Mists: its own Windfury Attack hits, one proc.
-    hit, fresh = WF(wf, 40, Log("SPELL_DAMAGE", 25504, "Windfury Attack", 1, 400, 0, 1, nil, nil, nil, nil))
-    assert(hit.amount == 400 and not hit.crit and fresh)
-    hit, fresh = WF(wf, 40, Log("SPELL_MISSED", 25504, "Windfury Attack", 1, "DODGE"))
-    assert(hit.miss == "DODGE" and not fresh)
-    assert(WF(wf, 40.1, Log("SWING_DAMAGE", 100, 0, 1)) == nil) -- no swings owed
-    -- Extra attacks paid in Windfury Attack hits leave no swing owed.
-    WF(wf, 50, Log("SPELL_EXTRA_ATTACKS", 8516, "Windfury Attack", 1, 2))
-    assert(WF(wf, 50, Log("SPELL_DAMAGE", 25504, "Windfury Attack", 1, 800, 0, 1, nil, nil, nil, true)).crit)
-    assert(WF(wf, 50, Log("SPELL_DAMAGE", 25504, "Windfury Attack", 1, 400, 0, 1)).amount == 400)
-    assert(WF(wf, 50.2, Log("SWING_DAMAGE", 100, 0, 1)) == nil)
-    -- Windfury's buffs and other spells are not procs.
-    assert(WF(wf, 60, Log("SPELL_AURA_APPLIED", 8515, "Windfury Totem", 8, "BUFF")) == nil)
-    assert(WF(wf, 60, Log("SPELL_DAMAGE", 1752, "Sinister Strike", 1, 90)) == nil)
-
-    -- Forever and Retail: casts and combat text, one proc per moment.
-    local Cue, SPELL, TEXT = ScarletUI.Gimmicks.WindfuryCue, "UNIT_SPELLCAST_SUCCEEDED", "COMBAT_TEXT_UPDATE"
-    wf = {}
-    assert(Cue(wf, 10, SPELL, "Windfury Totem", false)) -- the proc, a spell the player lacks
-    assert(not Cue(wf, 10.1, TEXT, "EXTRA_ATTACKS", nil, true)) -- the same proc's combat text
-    assert(Cue(wf, 20, TEXT, "EXTRA_ATTACKS", nil, true)) -- combat text alone
-    assert(not Cue(wf, 30, TEXT, "EXTRA_ATTACKS", nil, false)) -- no shaman: Hand of Justice
-    assert(not Cue(wf, 40, TEXT, "DAMAGE", nil, true))
-    assert(not Cue(wf, 50, SPELL, "Windfury Weapon", true)) -- the shaman's own imbue
-    assert(not Cue(wf, 60, SPELL, "Seal of Command", false) and not Cue(wf, 70, SPELL, nil, false))
-    assert(Cue(wf, 70, SPELL, "Windfury Attack", false) and wf.last == 70)
-    -- Forever's totem proc by its ID, whatever it is called.
-    assert(Cue(wf, 80, SPELL, nil, false, nil, 10610) and Cue(wf, 90, SPELL, "Windfury Totem", true, nil, 8516))
-    assert(not Cue(wf, 100, SPELL, "Seal of Command", false, nil, 20424))
-
-    -- The Forever and Retail wiring: both events reach the splash.
-    do
-        local saved = { CreateFrame, GetTime, UnitGUID, UnitClass, C_Spell, IsPlayerSpell, PlaySoundFile, UIParent, ScarletUI.retail, wipe }
-        wipe = function(t) for k in pairs(t) do t[k] = nil end end
-        local widgets, now = {}, 100
-        local function Widget(name)
-            local w = { name = name, scripts = {}, events = {}, shown = 0 }
-            w.SetScript = function(self, script, fn) self.scripts[script] = fn end
-            w.RegisterEvent = function(self, event) self.events[event] = true end
-            w.RegisterUnitEvent = w.RegisterEvent
-            w.UnregisterAllEvents = function(self) self.events = {} end
-            w.Show = function(self) self.shown = (rawget(self, "shown") or 0) + 1 end
-            for _, make in ipairs({ "CreateTexture", "CreateFontString", "CreateAnimationGroup", "CreateAnimation" }) do
-                w[make] = function() return Widget() end
-            end
-            widgets[#widgets + 1] = w
-            return setmetatable(w, { __index = function() return noop end })
-        end
-        CreateFrame = function(_, name) return Widget(name) end
-        GetTime = function() return now end
-        UnitGUID, PlaySoundFile, UIParent = function() return "Player-1" end, noop, Widget()
-        local party1 = "PALADIN"
-        UnitClass = function(unit) if unit == "party1" then return "Shaman", party1 end return "Paladin", "PALADIN" end
-        C_Spell = { GetSpellName = function(id) return ({ [8516] = "Windfury Totem", [20424] = "Seal of Command" })[id] end }
-        IsPlayerSpell = function() return false end
-        ScarletUI.retail = true
-        ScarletUI.db.global.gimmicks.windfury.enabled = true
-        ScarletUI:UpdateWindfury()
-        local splash, events
-        for _, w in ipairs(widgets) do
-            if w.name == "ScarletUIWindfury" then splash = w end
-            if w.events.COMBAT_TEXT_UPDATE and w.events.UNIT_SPELLCAST_SUCCEEDED then events = w end
-        end
-        assert(splash and events and not events.events.COMBAT_LOG_EVENT_UNFILTERED)
-        local OnEvent = events.scripts.OnEvent
-        OnEvent(events, "COMBAT_TEXT_UPDATE", "EXTRA_ATTACKS") -- no shaman in the party
-        assert(splash.shown == 0)
-        party1, now = "SHAMAN", 110
-        OnEvent(events, "COMBAT_TEXT_UPDATE", "DAMAGE")
-        assert(splash.shown == 0)
-        OnEvent(events, "COMBAT_TEXT_UPDATE", "EXTRA_ATTACKS")
-        assert(splash.shown == 1)
-        OnEvent(events, "UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", 8516) -- the same proc
-        assert(splash.shown == 1)
-        now = 120
-        OnEvent(events, "UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-2", 20424)
-        assert(splash.shown == 1)
-        OnEvent(events, "UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-3", 8516)
-        assert(splash.shown == 2)
-        now = 130
-        OnEvent(events, "UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-5", 10610) -- by ID, no name
-        assert(splash.shown == 3)
-        ScarletUI.db.global.gimmicks.windfury.enabled = false
-        ScarletUI:UpdateWindfury()
-        assert(next(events.events) == nil)
-
-        -- The probe: logs what it hears, prints the likely proc cues, stops itself.
-        local savedProbe = { C_Timer, GetBuildInfo, UnitExists, GetCVar, ScarletUI.Print, GetWeaponEnchantInfo }
-        local timer, wait, printed = nil, nil, {}
-        C_Timer = { After = function(seconds, fn) wait, timer = seconds, fn end }
-        GetBuildInfo = function() return "1.60.1", "71139", "", 16001 end
-        UnitExists = function(unit) return unit == "player" or unit == "party1" end
-        GetCVar = function() return "0" end
-        GetWeaponEnchantInfo = function() return true, 9000, 0, 563 end
-        ScarletUI.Print = function(_, text) printed[#printed + 1] = text end
-        ScarletUI.WindfuryProbe()
-        local probe = widgets[#widgets]
-        assert(probe.events.COMBAT_TEXT_UPDATE and probe.events.PLAYER_SWING and probe.events.UNIT_SPELLCAST_SUCCEEDED)
-        probe.scripts.OnEvent(probe, "PLAYER_SWING", 3.3, 0)
-        now = 121
-        probe.scripts.OnEvent(probe, "PLAYER_SWING", 3.3, 0) -- an extra attack
-        probe.scripts.OnEvent(probe, "COMBAT_TEXT_UPDATE", "EXTRA_ATTACKS")
-        probe.scripts.OnEvent(probe, "UNIT_SPELLCAST_SUCCEEDED", "party1", "Cast-4", 8516)
-        probe.scripts.OnEvent(probe, "UNIT_AURA", "player", { addedAuras = { { auraInstanceID = 5, spellId = 8515, name = "Windfury Totem", duration = 0 } } })
-        probe.scripts.OnEvent(probe, "UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-5", 10610) -- the proc by ID
-        -- An aura add that cannot be read is timed against the next swing and hit.
-        now = 121.02
-        probe.scripts.OnEvent(probe, "UNIT_AURA", "player", { addedAuras = function() end, removedAuraInstanceIDs = { 5 } })
-        now = 121.05
-        probe.scripts.OnEvent(probe, "UNIT_COMBAT", "target", "WOUND", "", 100, 1)
-        now = 124.4
-        probe.scripts.OnEvent(probe, "PLAYER_SWING", 3.3, 0)
-        assert(wait == 300 and not probe.events.COMBAT_LOG_EVENT_UNFILTERED and probe.events.UNIT_ATTACK_POWER)
-        timer()
-        local log = table.concat(ScarletUI.db.global.wfProbe, "|")
-        assert(log:find("ENCHANT mainhand true id=563", 1, true) and log:find("SPELL 8512", 1, true) and log:find("addedAuras=n=1,5:8515:Windfury Totem:0", 1, true))
-        assert(log:find("addedAuras=ERR", 1, true) and log:find("removedAuraInstanceIDs=n=1,5 ", 1, true) and log:find("sinceSwing=0.020", 1, true))
-        assert(log:find("after secret add sinceSecretAdd=0.030", 1, true) and log:find("sinceSecretAdd=3.380", 1, true))
-        assert(log:find("STOP", 1, true) and not probe.events.PLAYER_SWING)
-        assert(#printed == 6 and printed[2]:find("EARLY") and printed[3]:find("EXTRA_ATTACKS") and printed[4]:find("party1 Cast%-4 8516 Windfury Totem"))
-        assert(printed[5]:find("player Cast%-5 10610"))
-        C_Timer, GetBuildInfo, UnitExists, GetCVar, ScarletUI.Print, GetWeaponEnchantInfo = unpack(savedProbe, 1, 6)
-        ScarletUI.db.global.wfProbe = nil
-        CreateFrame, GetTime, UnitGUID, UnitClass, C_Spell, IsPlayerSpell, PlaySoundFile, UIParent, ScarletUI.retail, wipe = unpack(saved, 1, 10)
-    end
-
-    -- Both gimmicks are off by default; Seal Slots only shows where it is set up.
+    -- Seal Slots is off by default and only shows where it is set up.
     local page = ScarletUI:Options().args.gimmicksSettings
-    assert(not page.args.sealSlots.get() and not page.args.windfury.get() and page.args.sound.get())    ScarletUI.sealSlotsSupported = nil
-    assert(page.args.sealSlots.hidden() and not page.args.windfury.hidden)
-    -- The sounds gray out with no gimmick on; Seal Slots counts only where it is set up.
+    assert(not page.args.sealSlots.get() and page.args.sound.get())
+    ScarletUI.sealSlotsSupported = nil
+    assert(page.args.sealSlots.hidden())
+    -- The sounds gray out unless Seal Slots is set up and on.
     assert(page.args.sound.disabled())
     ScarletUI.db.global.gimmicks.sealSlots.enabled = true
     assert(page.args.sound.disabled())
-    ScarletUI.db.global.gimmicks.sealSlots.enabled = false
-    ScarletUI.db.global.gimmicks.windfury.enabled = true
+    ScarletUI.sealSlotsSupported = true
     assert(not page.args.sound.disabled())
-    ScarletUI.db.global.gimmicks.windfury.enabled = false
-    -- With the standalone addon loaded the switch still shows: its saved spins
-    -- are taken over (not its always-shown setting, which this one lacks),
-    -- and turning the switch on turns that addon off.
+    ScarletUI.sealSlotsSupported, ScarletUI.db.global.gimmicks.sealSlots.enabled = nil, false
+    -- With the standalone addon loaded the switch still shows, and turning it
+    -- on turns that addon off.
     local oldVersion, oldLoaded, oldAddOns = ScarletUI.GetWoWVersion, ScarletUI.IsAddOnLoaded, C_AddOns
     ScarletUI.GetWoWVersion = function() return "FOREVER" end
     ScarletUI.IsAddOnLoaded = function(_, name) return name == "SealSlots" end
     local disabled
     C_AddOns = { DisableAddOn = function(name, character) disabled = { name, character } end }
-    SealSlotsDB = { best = { { crits = 1, hits = 1 } }, show = true }
     ScarletUI:SetupSealSlots()
     local slots = ScarletUI.db.global.gimmicks.sealSlots
-    assert(not page.args.sealSlots.hidden() and slots.best == SealSlotsDB.best and slots.show == nil and not disabled)
+    assert(not page.args.sealSlots.hidden() and not disabled)
     page.args.sealSlots.set(nil, true)
     assert(slots.enabled and disabled[1] == "SealSlots" and disabled[2] == nil)
-    slots.enabled, slots.best, slots.imported = false, nil, nil
-    ScarletUI.sealSlotsSupported, ScarletUI.sealSlotsStandalone, SealSlotsDB = nil, nil, nil
+    slots.enabled = false
+    ScarletUI.sealSlotsSupported, ScarletUI.sealSlotsStandalone = nil, nil
     ScarletUI.GetWoWVersion, ScarletUI.IsAddOnLoaded, C_AddOns = oldVersion, oldLoaded, oldAddOns
 end
 
