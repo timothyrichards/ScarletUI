@@ -656,8 +656,8 @@ function ScarletUI:GetGimmicksSettingsPage(database, order)
                 name = "Seal Slots",
                 desc = function()
                     return "A slot machine for Unsealed Wrath: when a seal twist spends your stored seals, three reels spin and each lands on what its stack did. For a Retribution Paladin with the talent."
-                        .. (self.sealSlotsStandalone and "\n\nThe separate SealSlots addon is running. Turning this on turns that addon off; /reload to switch, keeping your best spins." or "")
-                        .. "\n\nRight-click the machine out of combat for your best spins. /sealslots test spins a made-up result."
+                        .. (self.sealSlotsStandalone and "\n\nThe separate SealSlots addon is running. Turning this on turns that addon off; /reload to switch." or "")
+                        .. "\n\n/sealslots test spins a made-up result."
                 end,
                 type = "toggle",
                 hidden = function() return not self.sealSlotsSupported end,
@@ -669,32 +669,13 @@ function ScarletUI:GetGimmicksSettingsPage(database, order)
                     self:UpdateSealSlots(val)
                 end,
             },
-            windfury = {
-                name = "Windfury!",
-                desc = function()
-                    return "Slam WINDFURY! onto the screen when a Windfury proc gives you extra attacks"
-                        .. (self.retail and ". This client hides the combat log, so the damage is not shown." or ", with what they hit for.")
-                        .. "\n\n/windfury unlocks it to drag; /windfury test shows one."
-                end,
-                type = "toggle",
-                width = 1.5,
-                order = 2,
-                get = function(_) return database.gimmicks.windfury.enabled end,
-                set = function(_, val)
-                    database.gimmicks.windfury.enabled = val
-                    self:UpdateWindfury()
-                end,
-            },
             sound = {
-                name = "Gimmick Sounds",
-                desc = "Play sound effects with the gimmicks: the reels turning and paying out, and the gust of a Windfury.",
+                name = "Seal Slots Sounds",
+                desc = "Play Seal Slots' sound effects: the reels turning and paying out.",
                 type = "toggle",
                 width = 1.5,
                 order = 3,
-                disabled = function()
-                    local gimmicks = database.gimmicks
-                    return not (gimmicks.windfury.enabled or self.sealSlotsSupported and gimmicks.sealSlots.enabled)
-                end,
+                disabled = function() return not (self.sealSlotsSupported and database.gimmicks.sealSlots.enabled) end,
                 get = function(_) return database.gimmicks.sound end,
                 set = function(_, val) database.gimmicks.sound = val end,
             },

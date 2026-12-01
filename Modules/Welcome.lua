@@ -94,8 +94,8 @@ local LINKS = {
         name = "Gimmicks",
         pages = { "gimmicksSettings" },
         desc = function(self)
-            return "Just-for-fun shows, like " .. (self.sealSlotsSupported and "a slot machine for Unsealed Wrath, or " or "")
-                .. "WINDFURY! slamming onto the screen on a proc. Each is off until you turn it on."
+            return (self.sealSlotsSupported and "A slot machine for Unsealed Wrath" or "Just-for-fun extras")
+                .. ", off until you turn it on."
         end,
     },
 }

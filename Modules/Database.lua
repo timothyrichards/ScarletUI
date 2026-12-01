@@ -95,9 +95,6 @@ ScarletUI.defaults = {
             sealSlots = {
                 enabled = false,
             },
-            windfury = {
-                enabled = false,
-            },
         },
         chatModule = {
             enabled = true,

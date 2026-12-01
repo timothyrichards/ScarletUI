@@ -610,7 +610,7 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
     only: a three-reel slot machine for the Unsealed Wrath stacks a seal twist
     spends, shown only while it spins, at a fixed spot below the screen's
     centre. It was the standalone SealSlots addon; while that addon is loaded
-    this one stays out and copies its best spins once, and its
+    this one stays out, and its
     switch still shows: turning it on disables that addon for every character
     from the next reload. Forever
     closes the combat log and hides the Echo buffs in combat, so the stacks are
@@ -619,13 +619,6 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
     count. The rules (`ScarletUI.Gimmicks.SealSlots`) call no WoW API so the
     tests run them. While on it logs what the client shows to `sealSlots.log`
     (last 3000 lines) for tuning detection.
-  - Windfury (`windfury`, `ScarletUIWindfury`, `/windfury`), every client:
-    "WINDFURY!" slams in with the extra attacks' damage, counting on for chained
-    procs. Era, TBC, and Mists read the combat log
-    (`ScarletUI.Gimmicks.WindfuryEvent`: `SPELL_EXTRA_ATTACKS` from a Windfury
-    spell and the main-hand swings it owes, or Windfury Attack hits). Forever
-    and Retail take a `UNIT_SPELLCAST_SUCCEEDED` of a Windfury spell the player
-    does not know, unverified, and show no damage.
 - `Modules/Bag.lua`, `Modules/Nameplates.lua`: custom bag/bank frames and
   nameplate threat colors, auras, and text. Retail never loads either. Bag.lua is
   in the Vanilla, TBC, and Mists manifests only; Nameplates.lua is also in the
