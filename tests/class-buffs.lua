@@ -120,9 +120,9 @@ dofile("Modules/Options.lua")
 ScarletUI:SetupClassBuffs()
 local intellect, armor = widgets.ScarletUIClassBuffArcaneIntellect, widgets.ScarletUIClassBuffMageArmor
 assert(#ScarletUI.classBuffFrames == 2 and intellect and armor)
-assert(intellect.template == "SecureActionButtonTemplate" and intellect.attributes.type == "spell")
--- Ctrl-click resets the bar without casting: a macro with no text.
-assert(intellect.attributes["ctrl-type1"] == "macro" and intellect.attributes["ctrl-macrotext1"] == nil)
+-- Right-click casts, like the other reminders; left-click casts nothing.
+assert(intellect.template == "SecureActionButtonTemplate" and intellect.attributes.type2 == "spell")
+assert(intellect.attributes.type == nil and intellect.attributes.type1 == nil and intellect.attributes["ctrl-type1"] == nil)
 assert(intellect.events.GROUP_ROSTER_UPDATE and intellect.events.UNIT_AURA and armor.unitEvents.UNIT_AURA == "player")
 
 -- Solo and unbuffed: the highest known rank, cast on the player.
@@ -142,7 +142,7 @@ intellect.scripts.OnEvent(intellect, "GROUP_ROSTER_UPDATE")
 assert(not intellect.shown) -- throttled
 Wait(0.5)
 assert(intellect.shown and intellect.attributes.unit == "party1" and intellect.count.text == "")
-assert(intellect.hint == "Click to cast Arcane Intellect on a group member.") -- secret name
+assert(intellect.hint == "Right-click to cast Arcane Intellect on a group member.") -- secret name
 -- party2 is rechecked until in range; then two lack it.
 assert(Pending() == 1)
 C_Spell.IsSpellInRange = function() return true end
@@ -214,7 +214,7 @@ dead = false
 local page = ScarletUI:GetRemindersSettingsPage(ScarletUI.db.global, 1)
 local option = page.args.classBuff_mageArmor
 assert(not page.hidden() and option.name == "Frost, Ice, Mage or Molten Armor" and not option.hidden())
-assert(page.args.classBuff_arcaneIntellect.desc:find("party or raid member"))
+assert(page.args.classBuff_arcaneIntellect.desc:find("party or raid member") and page.args.classBuff_arcaneIntellect.desc:find("Right%-click the icon"))
 option.set(nil, false)
 assert(not armor.shown and not option.get() and ScarletUI.db.global.classBuffReminders.mageArmor.enabled == false)
 option.set(nil, true)

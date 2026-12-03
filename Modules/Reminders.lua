@@ -363,8 +363,8 @@ end
 -- returning the usable items, the one to show, the macro that uses it, and
 -- optionally a hint for it, and `Pick(settings, itemID)` for a click in the
 -- list. A `spell` spec casts a spell instead: its `Find` returns nothing, the
--- spell ID, the unit to cast it on, a hint, and a number for the corner; any
--- click casts it and there is no list. A `spells` spec is item-like, but its
+-- spell ID, the unit to cast it on, a hint, and a number for the corner;
+-- right-click casts it and there is no list. A `spells` spec is item-like, but its
 -- list and shown entries are spell IDs.
 -- Optional: `page` ("camp" for the camp page, "buffs" otherwise), `events`, `unitEvents`,
 -- `OnEvent(event, ...)` returning true when no update should follow, and
@@ -412,13 +412,8 @@ local function CreateReminder(spec)
     icon.items = {}
     icon:RegisterForClicks("AnyUp")
     icon:SetAttribute("useOnKeyDown", false)
-    if spec.spell then
-        icon:SetAttribute("type", "spell")
-        -- Ctrl-click only resets the bar: a macro with no text does nothing.
-        icon:SetAttribute("ctrl-type1", "macro")
-    else
-        icon:SetAttribute("type2", "macro")
-    end
+    -- Right-click only; `spell` and `unit` apply to every button.
+    icon:SetAttribute("type2", spec.spell and "spell" or "macro")
     local combat = InCombatLockdown()
     local label = icon:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     label:SetPoint("TOP", icon, "BOTTOM", 0, -4)
@@ -740,7 +735,7 @@ end
 -- `db.global.classBuffReminders`), the `name` its switch shows, the `label`
 -- under its icon, a `scope`, and `chains` of spell IDs, lowest rank first; the
 -- highest rank the player knows is cast. The buff on any chain counts.
--- A group buff's chains are its single and group versions. A click casts the
+-- A group buff's chains are its single and group versions. Right-click casts the
 -- single version, which needs no reagent, or the group version where that is
 -- all the client has (Mists, Retail). A self buff's chains are alternatives
 -- worn one at a time, best first: the one last seen on the player is cast,
@@ -923,7 +918,7 @@ local function CreateClassBuff(buff, names)
                 if not spellID then return end
                 lowPower = NoPower(spellID)
                 if lowPower then return end
-                return nil, spellID, "player", "Click to cast " .. SpellName(spellID) .. "."
+                return nil, spellID, "player", "Right-click to cast " .. SpellName(spellID) .. "."
             end
             local spellID = Spell()
             if not spellID then return end
@@ -946,7 +941,7 @@ local function CreateClassBuff(buff, names)
             if not target then return end
             local who = UnitName(target)
             who = target == "player" and "yourself" or not IsSecret(who) and who or "a group member"
-            return nil, spellID, target, "Click to cast " .. SpellName(spellID) .. " on " .. who .. ".",
+            return nil, spellID, target, "Right-click to cast " .. SpellName(spellID) .. " on " .. who .. ".",
                 missing > 1 and missing or nil
         end,
         events = group and { "SPELLS_CHANGED", "UNIT_AURA", "GROUP_ROSTER_UPDATE" } or { "SPELLS_CHANGED" },

@@ -593,7 +593,7 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
         local who = buff.scope == "group" and "you or a party or raid member in range lacks it" or "you lack it"
         local what = buff.imbue
             and "Show an icon while your main hand, or your off hand when it holds a weapon, has no temporary enchant and you have the mana to cast an imbue. Right-click the icon to cast it; left-click it to choose Rockbiter, Flametongue, Frostbrand or Windfury for that hand, saved for this character. Without a choice it casts the one you cast last."
-            or "Show an icon while " .. who .. " and you have the mana or rage to cast it. Click the icon to cast it"
+            or "Show an icon while " .. who .. " and you have the mana or rage to cast it. Right-click the icon to cast it"
                 .. (buff.scope == "group" and " on them; its number is how many lack it" or "") .. "."
         page.args["classBuff_" .. buff.key] = {
             name = buff.name,
