@@ -1,0 +1,209 @@
+-- Run from the addon root: lua tests/consumable-macros.lua
+-- SUI Food, Water, Health and Mana macros point at the best item in the bags.
+local printed = {}
+ScarletUI = { db = { global = { consumableMacros = true } } }
+function ScarletUI:Print(text) printed[#printed + 1] = text end
+
+-- Items: { name, subclass, required level, use text, conjured }. Class 0 (Consumable).
+local ITEMS = {
+    [8079] = { "Conjured Crystal Water", 5, 55, "Use: Restores 4200 mana over 30 sec.", true },
+    [18300] = { "Hyjal Nectar", 5, 55, "Use: Restores 4200 mana over 30 sec." },
+    [8766] = { "Morning Glory Dew", 5, 45, "Use: Restores 2934 mana over 27 sec." },
+    [1645] = { "Moonberry Juice", 5, 35, "Use: Restores 1992 mana over 27 sec." },
+    [8932] = { "Alterac Swiss", 5, 45, "Use: Restores 2148 health over 27 sec. Must remain seated while eating." },
+    [8950] = { "Homemade Cherry Pie", 5, 45, "Use: Restores 2148 health over 27 sec. Must remain seated while eating." },
+    [4599] = { "Cured Ham Steak", 5, 35, "Use: Restores 1392 health over 27 sec. Must remain seated while eating." },
+    [13546] = { "Bloodbelly Fish", 5, 25, "Use: Restores 1392 health over 27 sec. Must remain seated while eating." },
+    [12218] = { "Monster Omelet", 5, 35, "Use: Restores 1392 health over 27 sec. If you spend at least 10 seconds eating you will become well fed and gain 12 Stamina and Spirit for 15 min." },
+    [250066] = { "Forever Buff Food", 5, 45, "Use: Restores 2148 health over 30 sec." },
+    [13446] = { "Major Healing Potion", 1, 45, "Use: Restores 1050 to 1750 health." },
+    [3928] = { "Superior Healing Potion", 1, 35, "Use: Restores 700 to 900 health." },
+    [9421] = { "Major Healthstone", 0, 48, "Use: Instantly restores 1200 health.", true },
+    [13444] = { "Major Mana Potion", 1, 49, "Use: Restores 1350 to 2250 mana." },
+    [8008] = { "Mana Ruby", 0, 48, "Use: Restores 1000 to 1200 mana.", true },
+    [3825] = { "Elixir of Fortitude", 2, 25, "Use: Increases the player's maximum health by 120 for 1 hour." },
+    [14530] = { "Heavy Runecloth Bandage", 7, 0, "Use: Heals 2000 damage over 8 sec." },
+    [6948] = { "Hearthstone", 0, 0, nil },
+}
+local loading = {} -- item IDs whose data hasn't arrived
+C_Item = {
+    GetItemInfoInstant = function(id) return id, nil, nil, nil, nil, ITEMS[id] and 0 or 15, ITEMS[id] and ITEMS[id][2] or 0 end,
+    GetItemInfo = function(id)
+        if loading[id] or not ITEMS[id] then return nil end
+        return ITEMS[id][1], nil, nil, nil, ITEMS[id][3]
+    end,
+    GetItemSpell = function(id) if ITEMS[id] and ITEMS[id][4] then return "Spell", id end end,
+}
+C_TooltipInfo = { GetItemByID = function(id)
+    local item = ITEMS[id]
+    local lines = { { leftText = item[1] } }
+    if item[5] then lines[#lines + 1] = { leftText = "Conjured Item" } end
+    lines[#lines + 1] = { leftText = "Requires Level " .. item[3] }
+    if item[4] then lines[#lines + 1] = { leftText = item[4] } end
+    return { lines = lines }
+end }
+C_Spell = { GetSpellName = function(id) return id == 19705 and "Well Fed" or nil end }
+ITEM_SPELL_TRIGGER_ONUSE, ITEM_CONJURED, HEALTH, MANA = "Use:", "Conjured Item", "Health", "Mana"
+-- Reminders.lua's hand-kept Forever buff foods, whose text never says Well Fed.
+ScarletUI.BuffFoodLevel = function(id) return id == 250066 and 45 or nil end
+
+local bags = {} -- { [bag] = { { itemID, stackCount }, ... } }
+NUM_BAG_SLOTS = 4
+C_Container = {
+    GetContainerNumSlots = function(bag) return bags[bag] and #bags[bag] or 0 end,
+    GetContainerItemInfo = function(bag, slot)
+        local s = bags[bag] and bags[bag][slot]
+        return s and s[1] and { itemID = s[1], stackCount = s[2] } or nil
+    end,
+}
+local level, combat = 50, false
+UnitLevel = function() return level end
+InCombatLockdown = function() return combat end
+
+-- Character macros.
+local macros, writes, slotsFree = {}, 0, true
+GetMacroIndexByName = function(name)
+    for i, m in ipairs(macros) do if m.name == name then return i end end
+    return 0
+end
+GetMacroBody = function(i) return macros[i].body end
+EditMacro = function(i, name, icon, body)
+    assert(not combat, "EditMacro in combat")
+    writes = writes + 1
+    macros[i] = { name = name, body = body }
+end
+GetNumMacros = function() return 0, #macros end
+CreateMacro = function(name, icon, body, perCharacter)
+    assert(not combat, "CreateMacro in combat")
+    assert(perCharacter and icon)
+    if not slotsFree then error("CreateMacro(): Too many macros") end
+    writes = writes + 1
+    macros[#macros + 1] = { name = name, body = body }
+    return #macros
+end
+local function Body(name) return macros[GetMacroIndexByName(name)].body end
+
+local timers = {}
+C_Timer = { After = function(_, f) timers[#timers + 1] = f end }
+local function RunTimers()
+    local due = timers
+    timers = {}
+    for _, f in ipairs(due) do f() end
+end
+local frame
+CreateFrame = function()
+    frame = { events = {} }
+    function frame:RegisterEvent(e) self.events[e] = true end
+    function frame:SetScript(_, f) self.OnEvent = f end
+    return frame
+end
+local function Fire(event, ...)
+    assert(frame.events[event], event .. " not registered")
+    frame.OnEvent(frame, event, ...)
+end
+
+dofile("Modules/ConsumableMacros.lua")
+local M = ScarletUI.ConsumableMacros
+
+-- The restore is the last number before the word: ranges give their top.
+assert(M.Amount("Use: Restores 2148 health over 30 sec.", "Health") == 2148)
+assert(M.Amount("Use: Restores 2148 health over 30 sec.", "Mana") == nil)
+assert(M.Amount("Use: Restores 1050 to 1750 health.", "health") == 1750)
+assert(M.Amount("Use: Restores 150,000 health and 87,500 mana over 20 sec.", "health") == 150000)
+assert(M.Amount("Use: Restores 150,000 health and 87,500 mana over 20 sec.", "mana") == 87500)
+assert(M.Amount("Use: Restores 1440 to 1760 mana and health.", "health") == 1760)
+
+ScarletUI:SetupConsumableMacros()
+ScarletUI:SetupConsumableMacros() -- a second setup builds nothing more
+bags[0] = {
+    { 8766, 20 }, { 1645, 5 }, { 8079, 20 }, { 18300, 10 }, -- drinks
+    { 8932, 20 }, { 13546, 3 }, { 4599, 20 }, { 12218, 5 }, { 250066, 5 }, -- food
+    { 13446, 5 }, { 3928, 5 }, { 9421, 1 }, { 13444, 5 }, { 8008, 1 }, -- combat
+    { 3825, 1 }, { 14530, 20 }, { 6948, 1 }, {}, -- never used
+}
+
+-- Nothing is written until macros have loaded after the first world entry.
+Fire("BAG_UPDATE_DELAYED")
+assert(#macros == 0)
+Fire("PLAYER_ENTERING_WORLD")
+assert(#macros == 0)
+RunTimers()
+assert(#macros == 4 and writes == 4)
+
+-- Level 50: the level 55 drinks wait, so Morning Glory Dew beats Moonberry Juice.
+assert(Body("SUI Water") == "#showtooltip\n/use item:8766", Body("SUI Water"))
+-- Most health first. Buff food (by its text or the Forever list) is never eaten.
+assert(Body("SUI Food") == "#showtooltip\n/use item:8932", Body("SUI Food"))
+-- In combat the conjured healthstone and mana gem come first.
+assert(Body("SUI Health") == "#showtooltip\n/use [combat] item:9421; item:8932", Body("SUI Health"))
+assert(Body("SUI Mana") == "#showtooltip\n/use [combat] item:8008; item:8766", Body("SUI Mana"))
+
+-- Unchanged bags write nothing.
+Fire("BAG_UPDATE_DELAYED")
+assert(writes == 4)
+
+-- Conjured first: at 55 Conjured Crystal Water beats Hyjal Nectar's same 4200.
+-- PLAYER_LEVEL_UP brings the new level before UnitLevel has it.
+Fire("PLAYER_LEVEL_UP", 55)
+assert(Body("SUI Water") == "#showtooltip\n/use item:8079" and writes == 6) -- Water and Mana
+
+-- Changes in combat wait for it to end.
+combat = true
+bags[0][5] = {} -- Alterac Swiss eaten up
+bags[0][12] = {} -- healthstone used
+Fire("BAG_UPDATE_DELAYED")
+assert(writes == 6)
+combat = false
+Fire("PLAYER_REGEN_ENABLED")
+-- Level 25 Bloodbelly Fish ties level 35 Cured Ham Steak's 1392; the higher level wins.
+assert(Body("SUI Food") == "#showtooltip\n/use item:4599", Body("SUI Food"))
+assert(Body("SUI Health") == "#showtooltip\n/use [combat] item:13446; item:4599")
+-- Leaving combat with nothing pending writes nothing.
+local before = writes
+Fire("PLAYER_REGEN_ENABLED")
+assert(writes == before)
+
+-- Only combat items, or only food, leave the other half of the macro empty.
+bags[0] = { { 13446, 1 }, { 1645, 1 } }
+Fire("BAG_UPDATE_DELAYED")
+assert(Body("SUI Health") == "#showtooltip\n/use [combat] item:13446")
+assert(Body("SUI Mana") == "#showtooltip\n/use [nocombat] item:1645")
+assert(Body("SUI Food") == '#showtooltip\n/run print("Scarlet UI: no food in your bags.")')
+
+-- An item still loading is looked at again shortly.
+bags[0] = { { 8950, 1 } }
+loading[8950] = true
+Fire("BAG_UPDATE_DELAYED")
+assert(Body("SUI Food"):find("no food") and #timers == 1)
+Fire("BAG_UPDATE_DELAYED") -- no second timer while one waits
+assert(#timers == 1)
+loading[8950] = nil
+RunTimers()
+assert(Body("SUI Food") == "#showtooltip\n/use item:8950" and #timers == 0)
+
+-- A deleted macro comes back; with no free slot a chat line says so once, no error.
+table.remove(macros, GetMacroIndexByName("SUI Water"))
+slotsFree = false
+Fire("BAG_UPDATE_DELAYED")
+Fire("BAG_UPDATE_DELAYED")
+assert(#printed == 1 and printed[1]:find("No free character macro slot for SUI Water", 1, true), printed[1])
+assert(GetMacroIndexByName("SUI Water") == 0)
+slotsFree = true
+Fire("BAG_UPDATE_DELAYED")
+assert(Body("SUI Water"):find("no drink"))
+
+-- Off: macros are left as they are.
+ScarletUI.db.global.consumableMacros = false
+bags[0] = {}
+before = writes
+Fire("BAG_UPDATE_DELAYED")
+assert(writes == before and Body("SUI Food") == "#showtooltip\n/use item:8950")
+
+-- The setting defaults off.
+LibStub = function() return {} end
+dofile("Modules/Database.lua")
+assert(ScarletUI.defaults.global.consumableMacros == false)
+
+C_Item, C_TooltipInfo, C_Spell, C_Container, C_Timer, LibStub = nil, nil, nil, nil, nil, nil
+GetMacroIndexByName, GetMacroBody, EditMacro, GetNumMacros, CreateMacro, CreateFrame = nil, nil, nil, nil, nil, nil
+print("PASS: consumable macros pick conjured then the best restore the level allows, skip buff food, wait out combat, never rewrite unchanged text, and report a full macro list")

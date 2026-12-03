@@ -527,7 +527,7 @@ end
 function ScarletUI:GetRemindersSettingsPage(database, order)
     return {
         name = "Reminders",
-        desc = "Icons that show while a buff is missing and your bags hold the item for it.",
+        desc = "Icons that show while a buff is missing and your bags hold the item for it, and macros that use your best food, drink, and potions.",
         type = "group",
         hidden = function() return not (self.xpFoodFrame or self.weaponReminderFrame or self.campReminderFrames) end,
         order = order,
@@ -569,6 +569,18 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
                 set = function(_, val)
                     database.campReminderModule.enabled = val
                     self:UpdateCampReminders()
+                end,
+            },
+            consumableMacros = {
+                name = "Consumable Macros",
+                desc = "Keep four character macros, SUI Food, SUI Water, SUI Health and SUI Mana, pointed at the best item in your bags: conjured first, then the one that restores the most that your level allows. Health and Mana use a healthstone, potion or mana gem in combat and food or drink out of it. Food that makes you Well Fed is left out. Updated when your bags change, after combat; turning this off leaves the macros as they are.",
+                type = "toggle",
+                width = 1.5,
+                order = 3,
+                get = function(_) return database.consumableMacros end,
+                set = function(_, val)
+                    database.consumableMacros = val
+                    self:UpdateConsumableMacros()
                 end,
             },
         },
