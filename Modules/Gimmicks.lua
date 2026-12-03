@@ -13,6 +13,7 @@ local IsSecret = issecretvalue or function() return false end
 -- files after a full restart.
 local SOUNDS = "Interface\\AddOns\\ScarletUI\\Sounds\\"
 local GOLD, CRIT, GRAY = { 1, 0.82, 0 }, { 1, 0.3, 0.1 }, { 0.6, 0.6, 0.6 }
+local MANA = { 0.35, 0.6, 1 }
 
 local function Settings() return ScarletUI.db.global.gimmicks end
 local function Slots() return Settings().sealSlots end
@@ -107,6 +108,8 @@ end
 --   UNIT_COMBAT on the target every hit and miss, with no source or spell.
 --                             A seal's procs come with the swing; the swing's
 --                             own hit or miss shows 0.5 to 1.5 seconds later.
+--   UNIT_COMBAT on the player ENERGIZE: mana gained, as Seal of Wisdom's
+--                             procs restore it. A Wisdom spin shows those.
 -- So the stacks are counted from seal casts and swings. With a twist waiting,
 -- the reels start a second before the next swing is due (PLAYER_SWING gives
 -- the swing time) and all stop together on what came with that swing: its
@@ -152,23 +155,28 @@ end
 --   { miss = "DODGE" }              an attack that was avoided
 --   { cast = true }                 a cast of the player's whose own hit or miss
 --                                   comes next, so that one is not a stack's
+--   { amount =, secret =, mana = true }  mana the player gained
 -- plainHit: the seal now up (Righteousness) adds a holy hit of its own to the swing.
+-- mana: the stacks were Seal of Wisdom, which restores mana and does no damage:
+-- they are the mana gains alone. Other seals ignore mana gains.
 -- ponytail: the client names no spell on a hit, so which hit is whose is a
 -- guess from order; a stray holy tick in the window can fill a reel.
-function ns.Procs(events, stacks, plainHit)
+function ns.Procs(events, stacks, plainHit, mana)
     local list, claims = {}, 0
     for _, event in ipairs(events) do
-        if event.cast then
+        if event.mana then
+            if mana then list[#list + 1] = event end
+        elseif event.cast then
             claims = claims + 1
         elseif claims > 0 then
             claims = claims - 1
-        else
+        elseif not mana then
             list[#list + 1] = event
         end
     end
     if plainHit then
         for i, event in ipairs(list) do
-            if not event.miss and not event.crit then
+            if not event.miss and not event.crit and not event.mana then
                 table.remove(list, i)
                 break
             end
@@ -197,7 +205,8 @@ end
 -- first time Seal Slots is turned on; BuildMachine defines:
 --   ns.Spin(seal, stacks)  starts the reels (seal = spell ID or name of the stored seal)
 --   ns.Resolve(procs)      says where they stop: procs[i] = { amount =, crit =,
---                          secret = true when the amount is a secret value }
+--                          secret = true when the amount is a secret value,
+--                          mana = true when the amount is mana gained }
 --                          or { miss = "DODGE" } for an attack that was avoided
 --   ns.Miss()              calls the spin off: the swing was avoided, nothing was spent
 --   ns.Rest()              back to idle: hidden
@@ -352,6 +361,7 @@ local function BuildMachine()
                 if proc.secret then known = false else total = total + proc.amount end
             end
         end
+        local mana = spin.procs[1] and spin.procs[1].mana
         local text = known and tostring(total) or (hits .. " / " .. spin.stacks)
         local color = GOLD
         if tier == "BUST" then
@@ -360,6 +370,9 @@ local function BuildMachine()
             text = "JACKPOT!  " .. (known and total or "")
         elseif tier == "MEGA" then
             text, color = "HOLY JACKPOT!  " .. (known and total or ""), CRIT
+        end
+        if mana and tier ~= "BUST" then
+            text, color = text .. " mana", tier == "WIN" and MANA or color
         end
         banner:SetText(text)
         banner:SetTextColor(unpack(color))
@@ -386,7 +399,7 @@ local function BuildMachine()
             local avoided = proc and proc.miss:sub(1, 1) .. proc.miss:sub(2):lower()
             reel.amount:SetText(avoided or (spin.dead and "Dead" or "Dud"))
         else
-            local color = proc.crit and CRIT or GOLD
+            local color = proc.crit and CRIT or proc.mana and MANA or GOLD
             reel.border:SetVertexColor(unpack(color))
             reel.border:SetAlpha(1)
             reel.borderPop:Play()
@@ -488,6 +501,7 @@ local SOC_PROC = 20424 -- Seal of Command's proc: named like the seal, but not a
 local CLAIMS = { Judgement = true, ["Holy Strike"] = true }
 local AVOIDED = { MISS = true, DODGE = true, PARRY = true }
 local RIGHTEOUSNESS = "Seal of Righteousness" -- adds a holy hit of its own to every swing
+local WISDOM = "Seal of Wisdom" -- its stacks restore mana instead of hitting
 local WHITE_WAIT = 1.8 -- seconds to wait for a swing's own hit or miss before calling it a hit
 -- A swing's own hit or miss shows when its animation connects: 0.39s after
 -- PLAYER_SWING at the soonest in the logged fights. With others on the target,
@@ -616,9 +630,9 @@ local function Settle(landed)
         ns.Miss()
         return
     end
-    local procs = ns.Procs(With(this), this.stacks, this.seal == RIGHTEOUSNESS)
+    local procs = ns.Procs(With(this), this.stacks, this.seal == RIGHTEOUSNESS, this.spent == WISDOM)
     local reels = {}
-    for i, proc in ipairs(procs) do reels[i] = proc.miss or (proc.crit and "crit" or "hit") end
+    for i, proc in ipairs(procs) do reels[i] = proc.miss or (proc.mana and "mana" or proc.crit and "crit" or "hit") end
     -- A target the swing killed takes no more procs: those stacks did not fail a roll.
     local ok, dead = pcall(function() return not UnitExists("target") or UnitIsDead("target") end)
     dead = ok and not IsSecret(dead) and dead
@@ -671,7 +685,7 @@ local function OnSwing(duration, swingType)
     if not spent then
         if early then ns.Rest() end
     else
-        this.stacks = stacks
+        this.spent, this.stacks = spent, stacks
         Log("SPIN", spent, stacks)
         -- Without reels already turning for it (the first swing of a fight), they start here.
         if not (early and early.seal == spent and early.stacks == stacks) then ns.Spin(spent, stacks) end
@@ -699,11 +713,15 @@ local function OnCast(spellID)
     end
 end
 
-local function OnHit(action, indicator, amount, school)
-    Log("hit", action, indicator, amount, school)
+local function OnHit(unit, action, indicator, amount, school)
+    Log(unit == "player" and "self" or "hit", action, indicator, amount, school)
     -- The amount is a secret on Forever; the rest is readable.
     if IsSecret(action) or IsSecret(indicator) or IsSecret(school) then return end
-    if school == HOLY then
+    if unit == "player" then
+        -- ponytail: any mana gain in a swing's window fills a Wisdom reel, a
+        -- potion or another player's Judgement of Wisdom too; the client names no spell.
+        if action == "ENERGIZE" then Note({ amount = amount, secret = IsSecret(amount), mana = true }) end
+    elseif school == HOLY then
         if action == "WOUND" then
             Note({ amount = amount, secret = IsSecret(amount), crit = indicator == "CRITICAL" })
         end
@@ -785,7 +803,11 @@ local function OnEvent(_, event, unit, ...)
         local _, spellID = ...
         OnCast(spellID)
     elseif event == "UNIT_COMBAT" then
-        OnHit(...)
+        OnHit(unit, ...)
+    elseif event == "UNIT_POWER_FREQUENT" then
+        -- ponytail: a probe, it only logs, in case ENERGIZE does not show
+        -- Wisdom's mana; remove once a log shows which does.
+        if ... == "MANA" then Log("mana", UnitPower("player", 0)) end
     elseif event == "UNIT_AURA" then
         Resync()
         AuraProbe(...)
@@ -861,7 +883,8 @@ function ScarletUI:UpdateSealSlots(turnedOn)
         slots.log = slots.log or {}
         for _, event in ipairs(EVENTS) do pcall(events.RegisterEvent, events, event) end
         events:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
-        events:RegisterUnitEvent("UNIT_COMBAT", "target")
+        events:RegisterUnitEvent("UNIT_COMBAT", "target", "player")
+        events:RegisterUnitEvent("UNIT_POWER_FREQUENT", "player")
         events:RegisterUnitEvent("UNIT_AURA", "player")
         Gate()
         Resync()
