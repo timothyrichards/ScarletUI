@@ -1,5 +1,5 @@
--- Consumable macros: Scarlet UI keeps four character macros pointed at the
--- best item in the bags, so one button eats or drinks the right thing.
+-- Consumable macros: Scarlet UI keeps four general macros pointed at the best
+-- item in the bags, so one button eats or drinks the right thing.
 --
 --   SUI Food    the best food
 --   SUI Water   the best drink
@@ -213,22 +213,38 @@ local warned = {}
 local function Full(name)
     if warned[name] then return end
     warned[name] = true
-    ScarletUI:Print(("No free character macro slot for %s. Delete a character macro, or turn off Consumable Macros in /sui (Reminders page)."):format(name))
+    ScarletUI:Print(("No free general macro slot for %s. Delete a general macro, or turn off Consumable Macros in /sui (Reminders page)."):format(name))
 end
 
-local function Write(name, body)
-    local index = GetMacroIndexByName(name)
-    if index and index > 0 then
-        if GetMacroBody(index) ~= body then EditMacro(index, name, ICON, body) end
-        return
+-- The first macro named `name` among indices first..last, or nil.
+local function Find(name, first, last)
+    for i = first, last do
+        if GetMacroInfo(i) == name then return i end
     end
-    -- MAX_CHARACTER_MACROS comes with the load-on-demand macro window, so it
-    -- may be missing; then the client's own answer to CreateMacro decides.
-    local _, perCharacter = GetNumMacros()
-    if MAX_CHARACTER_MACROS and perCharacter >= MAX_CHARACTER_MACROS then return Full(name) end
-    local ok, created = pcall(CreateMacro, name, ICON, body, true)
-    if not ok or not created or created == 0 then return Full(name) end
-    warned[name] = nil
+end
+
+-- The macros are general (account-wide); whichever character is logged in
+-- rewrites them from its own bags.
+local function Write(name, body)
+    local general, perCharacter = GetNumMacros()
+    local index = Find(name, 1, general)
+    if index then
+        if GetMacroBody(index) ~= body then EditMacro(index, name, ICON, body) end
+    else
+        -- MAX_ACCOUNT_MACROS comes with the load-on-demand macro window, so it
+        -- may be missing; then the client's own answer to CreateMacro decides.
+        if MAX_ACCOUNT_MACROS and general >= MAX_ACCOUNT_MACROS then return Full(name) end
+        local ok, created = pcall(CreateMacro, name, ICON, body, nil)
+        if not ok or not created or created == 0 then return Full(name) end
+        warned[name] = nil
+    end
+    -- v1.15.0 made character macros of these. With the general one in place,
+    -- delete the old copies; character macros sit after the general slots
+    -- (120 on every client), and going down keeps the indices valid.
+    local first = (MAX_ACCOUNT_MACROS or 120) + 1
+    for i = first + perCharacter - 1, first, -1 do
+        if GetMacroInfo(i) == name then DeleteMacro(i) end
+    end
 end
 
 local pending, ready, retries, retrying = false, false, 0, false
