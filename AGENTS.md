@@ -567,6 +567,30 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
     `active` in `Update` and `LayOutBar` shows the ones on the current page.
     The item IDs come from fan sites and cover the kits, each profession's
     skill 20 item, the Alchemy Laboratory, and the Tanning Rack only.
+  - Class buffs (`db.global.classBuffReminders[key].enabled`, AceDB `"*"`
+    default on; `SetupClassBuffs`, `ScarletUIClassBuff<Key>`), every client.
+    A `spell = true` spec: `CreateReminder` sets `type` = `spell` (any click
+    casts, `ctrl-type1` = an empty macro so Ctrl-click only resets the bar),
+    and `Find` returns the spell ID, the unit, a hint, and the corner number.
+    `CLASS_BUFFS` holds, per class token, each buff's spell ID chains (lowest
+    rank first; the highest known via `IsPlayerSpell` is cast) and a scope.
+    Self buffs (mage and warlock armors, Inner Fire, shaman shields, Battle
+    Shout, Trueshot Aura) show while no chain's buff is on the player; chains
+    are alternatives and the one last seen worn is cast. Group buffs (Arcane
+    Intellect, Fortitude, Divine Spirit, Mark of the Wild) show while the
+    player or a connected, living party or raid member in spell range lacks
+    both versions, and cast the single version (the group one where that is all
+    the client has) on the first such member; the corner counts them. Auras are
+    looked up by name (`GetAuraDataBySpellName`, `HELPFUL`); secret or failed
+    lookups count as buffed. Neither shows while `C_Spell.IsSpellUsable` (or
+    `IsUsableSpell`) says the player lacks the power (Classic Battle Shout's
+    rage drains out of combat); then the player's `UNIT_POWER_UPDATE` updates
+    it, and is ignored otherwise. `UNIT_AURA` (party and raid tokens only),
+    `GROUP_ROSTER_UPDATE`, and `SPELLS_CHANGED` update once per 0.5 s; while a
+    member is out of range it rechecks every 5 s. Icons exist for buffs whose
+    spells this client names; each switch (`classBuff_<key>` on the Reminders
+    page) shows once the player knows a rank. Paladin blessings, weapon imbues,
+    and poisons are left out. The IDs are hand-kept from memory.
 - `Modules/ConsumableMacros.lua`: Buffet-style macros (`db.global.consumableMacros`, off by
   default, Consumable Macros toggle on the Reminders page), every client. Four general (account-wide)
   macros, `SUI Food`, `SUI Water`, `SUI Health` and `SUI Mana`, created if missing

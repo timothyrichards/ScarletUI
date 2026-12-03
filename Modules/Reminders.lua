@@ -20,6 +20,10 @@
 -- Camp items, Forever only: a second page of the bar, one icon per profession
 -- for the campfire kits and camp items in the bags. A switch at the front of
 -- the bar flips between the pages.
+--
+-- Class buffs, every client: the player's own class buffs, cast from the icon
+-- (a spell, not an item) while the buff is missing on the player, or for group
+-- buffs on a party or raid member in range.
 local WELL_FED = {
     1248406, 1248420, 1248421, 1248422, 1248688, 1249519, 1249520,
     1249521, 1249523, 1249907, 1249926, 1249927, 1294007, 1319310,
@@ -334,7 +338,10 @@ end
 -- `Settings()` returning its saved table (enabled), `Find(settings)`
 -- returning the usable items, the one to show, the macro that uses it, and
 -- optionally a hint for it, and `Pick(settings, itemID)` for a click in the
--- list. Optional: `page` ("camp" for the camp page, "buffs" otherwise), `events`, `unitEvents`,
+-- list. A `spell` spec casts a spell instead: its `Find` returns nothing, the
+-- spell ID, the unit to cast it on, a hint, and a number for the corner; any
+-- click casts it and there is no list.
+-- Optional: `page` ("camp" for the camp page, "buffs" otherwise), `events`, `unitEvents`,
 -- `OnEvent(event, ...)` returning true when no update should follow, and
 -- `OnHide(combat)`, combat true when it hides for combat.
 -- The icon gets `Place()`, `Update()`, and `items`, the list as last drawn.
@@ -347,7 +354,11 @@ local function CreateReminder(spec)
         button.count:SetPoint("BOTTOMRIGHT", -2, 2)
         button:SetScript("OnEnter", function()
             GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
-            GameTooltip:SetHyperlink("item:" .. button.itemID)
+            if button.spellID then
+                GameTooltip:SetSpellByID(button.spellID)
+            else
+                GameTooltip:SetHyperlink("item:" .. button.itemID)
+            end
             GameTooltip:AddLine(button.hint, 0, 1, 0, true)
             if note then GameTooltip:AddLine(note, 0.6, 0.6, 0.6, true) end
             GameTooltip:Show()
@@ -369,7 +380,13 @@ local function CreateReminder(spec)
     icon.items = {}
     icon:RegisterForClicks("AnyUp")
     icon:SetAttribute("useOnKeyDown", false)
-    icon:SetAttribute("type2", "macro")
+    if spec.spell then
+        icon:SetAttribute("type", "spell")
+        -- Ctrl-click only resets the bar: a macro with no text does nothing.
+        icon:SetAttribute("ctrl-type1", "macro")
+    else
+        icon:SetAttribute("type2", "macro")
+    end
     local combat = InCombatLockdown()
     local label = icon:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     label:SetPoint("TOP", icon, "BOTTOM", 0, -4)
@@ -398,6 +415,7 @@ local function CreateReminder(spec)
     icon:SetScript("PostClick", function(_, button)
         if button ~= "LeftButton" then return end
         if IsControlKeyDown() then return ResetBar() end
+        if spec.spell then return end
         away = 0
         list:SetShown(not list:IsShown())
     end)
@@ -406,10 +424,10 @@ local function CreateReminder(spec)
         -- Hidden on entering combat; nothing on a secure button may change until it ends.
         if combat or InCombatLockdown() then return end
         local settings = spec.Settings()
-        local items, shown, macro, hint
+        local items, shown, macro, hint, count
         -- The dead and ghosts cannot use items.
         if settings.enabled and not UnitIsDeadOrGhost("player") then
-            items, shown, macro, hint = spec.Find(settings)
+            items, shown, macro, hint, count = spec.Find(settings)
         end
         icon.items = items or {}
         -- Whether it has something to show; LayOutBar shows it on its page.
@@ -420,8 +438,17 @@ local function CreateReminder(spec)
             if spec.OnHide then spec.OnHide() end
             return
         end
-        ShowItem(icon, shown)
         icon.hint = hint or spec.hint
+        if spec.spell then
+            -- `macro` is the unit here.
+            icon.spellID = shown
+            icon.texture:SetTexture(SpellTexture(shown))
+            icon.count:SetText(count or "")
+            icon:SetAttribute("spell", shown)
+            icon:SetAttribute("unit", macro)
+            return
+        end
+        ShowItem(icon, shown)
         icon:SetAttribute("macrotext2", macro)
         for index, itemID in ipairs(icon.items) do
             local button = listButtons[index]
@@ -687,4 +714,260 @@ function ScarletUI:SetupCampReminders()
         for _, icon in ipairs(icons) do icon.Update() end
     end
     self:UpdateCampReminders()
+end
+
+-- Class buffs by class token. Each has a `key` (its switch, in
+-- `db.global.classBuffReminders`), the `name` its switch shows, the `label`
+-- under its icon, a `scope`, and `chains` of spell IDs, lowest rank first; the
+-- highest rank the player knows is cast. The buff on any chain counts.
+-- A group buff's chains are its single and group versions. A click casts the
+-- single version, which needs no reagent, or the group version where that is
+-- all the client has (Mists, Retail). A self buff's chains are alternatives
+-- worn one at a time, best first: the one last seen on the player is cast,
+-- otherwise the first the player knows. A client without a spell never
+-- reports it known, so one list serves every client.
+-- ponytail: hand-kept from memory of the Classic, TBC, Mists, and Retail spell
+-- IDs, not checked against a database. Paladin blessings (left to PallyPower),
+-- weapon imbues and poisons (the weapon reminder) are left out.
+local CLASS_BUFFS = {
+    MAGE = {
+        { key = "arcaneIntellect", name = "Arcane Intellect", label = "Intellect", scope = "group", chains = {
+            { 1459, 1460, 1461, 10156, 10157, 27126 }, -- Arcane Intellect (Brilliance on Mists)
+            { 23028, 27127, 61316 },                   -- Arcane Brilliance, Dalaran Brilliance
+        } },
+        { key = "mageArmor", name = "Frost, Ice, Mage or Molten Armor", label = "Armor", scope = "self", chains = {
+            { 30482 },                           -- Molten Armor
+            { 6117, 22782, 22783, 27125 },       -- Mage Armor
+            { 7302, 7320, 10219, 10220, 27124 }, -- Ice Armor (Frost Armor on Mists)
+            { 168, 7300, 7301 },                 -- Frost Armor
+        } },
+    },
+    PRIEST = {
+        { key = "fortitude", name = "Power Word: Fortitude", label = "Fortitude", scope = "group", chains = {
+            { 1243, 1244, 1245, 2791, 10937, 10938, 25389 }, -- Power Word: Fortitude
+            { 21562, 21564, 25392 },                         -- Prayer of Fortitude (Fortitude on Mists, Retail)
+        } },
+        { key = "divineSpirit", name = "Divine Spirit", label = "Spirit", scope = "group", chains = {
+            { 14752, 14818, 14819, 27841, 25312 }, -- Divine Spirit
+            { 27681, 32999 },                      -- Prayer of Spirit
+        } },
+        { key = "innerFire", name = "Inner Fire", label = "Inner Fire", scope = "self", chains = {
+            { 588, 7128, 602, 1006, 10951, 10952, 25431 }, -- Inner Fire
+            { 73413 },                                     -- Inner Will
+        } },
+    },
+    DRUID = {
+        { key = "markOfTheWild", name = "Mark of the Wild", label = "Wild", scope = "group", chains = {
+            { 1126, 5232, 6756, 5234, 8907, 9884, 9885, 26990 }, -- Mark of the Wild
+            { 21849, 21850, 26991 },                             -- Gift of the Wild
+        } },
+    },
+    SHAMAN = {
+        { key = "shamanShield", name = "Lightning or Water Shield", label = "Shield", scope = "self", chains = {
+            { 324, 325, 905, 945, 8134, 10431, 10432, 25469, 25472, 192106 }, -- Lightning Shield
+            { 24398, 33736, 52127 },                                          -- Water Shield
+        } },
+    },
+    WARLOCK = {
+        { key = "demonArmor", name = "Demon Skin, Demon Armor or Fel Armor", label = "Armor", scope = "self", chains = {
+            { 28176, 28189 },                          -- Fel Armor
+            { 706, 1086, 11733, 11734, 11735, 27260 }, -- Demon Armor
+            { 687, 696 },                              -- Demon Skin
+        } },
+    },
+    WARRIOR = {
+        { key = "battleShout", name = "Battle Shout", label = "Shout", scope = "self", chains = {
+            { 6673, 5242, 6192, 11549, 11550, 11551, 25289, 2048 }, -- Battle Shout
+        } },
+    },
+    HUNTER = {
+        { key = "trueshotAura", name = "Trueshot Aura", label = "Trueshot", scope = "self", chains = {
+            { 19506, 20905, 20906, 27066 }, -- Trueshot Aura
+        } },
+    },
+}
+local SCAN_DELAY = 0.5   -- seconds aura and roster events wait, so a burst updates once
+local RANGE_RECHECK = 5  -- seconds between looks while a member is out of range
+
+-- A plain true or false; secret counts as false.
+local function Is(value) return not IsSecret(value) and value and true or false end
+
+local function Known(spellID)
+    local check = IsPlayerSpell or C_SpellBook and C_SpellBook.IsSpellKnown or IsSpellKnown
+    local ok, known = pcall(check, spellID)
+    return ok and Is(known)
+end
+
+local function HighestKnown(chain)
+    for index = #chain, 1, -1 do
+        if Known(chain[index]) then return chain[index] end
+    end
+end
+
+-- Range has no event; nil, secret, and unknown count as out of range.
+local function InRange(spellID, unit)
+    if unit == "player" then return true end
+    local inRange
+    if C_Spell and C_Spell.IsSpellInRange then
+        inRange = C_Spell.IsSpellInRange(spellID, unit)
+    elseif IsSpellInRange then
+        inRange = IsSpellInRange(SpellName(spellID), unit)
+    end
+    return not IsSecret(inRange) and (inRange == true or inRange == 1)
+end
+
+-- Whether the player lacks the mana or rage to cast it now. Classic's Battle
+-- Shout needs rage, which drains away out of combat, where the icon shows.
+-- Unreadable counts as lacking, so the reminder stays quiet.
+local function NoPower(spellID)
+    local check = C_Spell and C_Spell.IsSpellUsable or IsUsableSpell
+    if not check then return false end
+    local _, noPower = check(spellID)
+    return IsSecret(noPower) or noPower and true or false
+end
+
+-- The player first, then the rest of the party or raid.
+local function GroupUnits()
+    local units = { "player" }
+    if IsInRaid() then
+        for index = 1, GetNumGroupMembers() do
+            local unit = "raid" .. index
+            if not Is(UnitIsUnit(unit, "player")) then units[#units + 1] = unit end
+        end
+    elseif IsInGroup() then
+        for index = 1, GetNumSubgroupMembers() do units[#units + 1] = "party" .. index end
+    end
+    return units
+end
+
+local function CreateClassBuff(buff, names)
+    local group = buff.scope == "group"
+    -- The self buff chain last seen on the player, and whether the last look
+    -- found it missing but the player short of power (then power changes count).
+    local worn, lowPower
+    local icon, timer, due
+
+    -- Whether `unit` has the buff of any chain, and which; every rank shares
+    -- its name. A secret or unreadable answer counts as buffed.
+    local function Buffed(unit)
+        for index in ipairs(buff.chains) do
+            if names[index] then
+                local ok, aura = pcall(C_UnitAuras.GetAuraDataBySpellName, unit, names[index], "HELPFUL")
+                if not ok or IsSecret(aura) then return true end
+                if aura ~= nil then return true, index end
+            end
+        end
+        return false
+    end
+
+    -- The spell a click casts: the remembered chain, else the first known.
+    local function Spell()
+        local spellID = worn and HighestKnown(buff.chains[worn])
+        for _, chain in ipairs(buff.chains) do
+            spellID = spellID or HighestKnown(chain)
+        end
+        return spellID
+    end
+
+    -- One update after `delay`, or sooner if one is already due sooner.
+    local function UpdateIn(delay)
+        local at = GetTime() + delay
+        if timer and due <= at then return end
+        if timer then timer:Cancel() end
+        timer, due = C_Timer.NewTimer(delay, function()
+            timer = nil
+            icon.Update()
+        end), at
+    end
+
+    icon = CreateReminder({
+        name = "ScarletUIClassBuff" .. buff.key:gsub("^%l", string.upper),
+        label = buff.label,
+        spell = true,
+        Settings = function() return ScarletUI.db.global.classBuffReminders[buff.key] end,
+        Find = function()
+            lowPower = false
+            if not group then
+                local buffed, chain = Buffed("player")
+                worn = chain or worn
+                local spellID = not buffed and Spell()
+                if not spellID then return end
+                lowPower = NoPower(spellID)
+                if lowPower then return end
+                return nil, spellID, "player", "Click to cast " .. SpellName(spellID) .. "."
+            end
+            local spellID = Spell()
+            if not spellID then return end
+            -- Not worth a look at the group until it can be cast.
+            lowPower = NoPower(spellID)
+            if lowPower then return end
+            local target, missing, away = nil, 0, false
+            for _, unit in ipairs(GroupUnits()) do
+                if Is(UnitIsConnected(unit)) and not Is(UnitIsDeadOrGhost(unit)) then
+                    if not InRange(spellID, unit) then
+                        away = true
+                    elseif not Buffed(unit) then
+                        missing = missing + 1
+                        target = target or unit
+                    end
+                end
+            end
+            -- Someone may walk into range without an event saying so.
+            if away then UpdateIn(RANGE_RECHECK) end
+            if not target then return end
+            local who = UnitName(target)
+            who = target == "player" and "yourself" or not IsSecret(who) and who or "a group member"
+            return nil, spellID, target, "Click to cast " .. SpellName(spellID) .. " on " .. who .. ".",
+                missing > 1 and missing or nil
+        end,
+        events = group and { "SPELLS_CHANGED", "UNIT_AURA", "GROUP_ROSTER_UPDATE" } or { "SPELLS_CHANGED" },
+        unitEvents = group and { "UNIT_POWER_UPDATE" } or { "UNIT_AURA", "UNIT_POWER_UPDATE" },
+        OnEvent = function(event, unit)
+            -- Power changes all the time; they only matter while short of it.
+            if event == "UNIT_POWER_UPDATE" and not lowPower then return true end
+            -- Group members only, not the same unit again as target or nameplate.
+            if event == "UNIT_AURA" and group and not (unit == "player" or type(unit) == "string"
+                and (unit:find("^party%d") or unit:find("^raid%d"))) then
+                return true
+            end
+            UpdateIn(SCAN_DELAY)
+            return true
+        end,
+    })
+    icon.buff = buff
+    -- Whether the player knows a rank: its switch shows only then.
+    function icon.Known() return Spell() ~= nil end
+    return icon
+end
+
+-- One icon per class buff of the player's class that this client has.
+function ScarletUI:SetupClassBuffs()
+    if self.classBuffFrames then
+        -- Setup reruns after a settings reset.
+        self:UpdateClassBuffs()
+        return
+    end
+    local buffs = CLASS_BUFFS[select(2, UnitClass("player"))]
+    if not (buffs and C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName) then return end
+
+    local icons = {}
+    for _, buff in ipairs(buffs) do
+        -- The name each chain's buff goes by here, from its first spell this client has.
+        local names, any = {}, false
+        for index, chain in ipairs(buff.chains) do
+            for _, spellID in ipairs(chain) do
+                names[index] = names[index] or SpellName(spellID)
+            end
+            any = any or names[index] ~= nil
+        end
+        if any then icons[#icons + 1] = CreateClassBuff(buff, names) end
+    end
+    if #icons == 0 then return end
+    self.classBuffFrames = icons
+
+    function self:UpdateClassBuffs()
+        for _, icon in ipairs(icons) do icon.Update() end
+    end
+    icons[1].Place()
+    self:UpdateClassBuffs()
 end

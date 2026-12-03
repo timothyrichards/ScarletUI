@@ -525,11 +525,13 @@ end
 
 -- Each reminder is its own icon; the page has no switch of its own.
 function ScarletUI:GetRemindersSettingsPage(database, order)
-    return {
+    local page = {
         name = "Reminders",
         desc = "Icons that show while a buff is missing and your bags hold the item for it, and macros that use your best food, drink, and potions.",
         type = "group",
-        hidden = function() return not (self.xpFoodFrame or self.weaponReminderFrame or self.campReminderFrames) end,
+        hidden = function()
+            return not (self.xpFoodFrame or self.weaponReminderFrame or self.campReminderFrames or self.classBuffFrames)
+        end,
         order = order,
         args = {
             xpFood = {
@@ -585,6 +587,27 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
             },
         },
     }
+    -- A switch per class buff of the player's class, shown once a rank is known.
+    for index, icon in ipairs(self.classBuffFrames or {}) do
+        local buff = icon.buff
+        local who = buff.scope == "group" and "you or a party or raid member in range lacks it" or "you lack it"
+        page.args["classBuff_" .. buff.key] = {
+            name = buff.name,
+            desc = "Show an icon while " .. who .. " and you have the mana or rage to cast it. Click the icon to cast it"
+                .. (buff.scope == "group" and " on them; its number is how many lack it" or "")
+                .. ". Hidden in combat; drag any reminder icon to move them all, Ctrl-click one to reset their position.",
+            type = "toggle",
+            hidden = function() return not icon.Known() end,
+            width = 1.5,
+            order = 2 + index / 10,
+            get = function(_) return database.classBuffReminders[buff.key].enabled end,
+            set = function(_, val)
+                database.classBuffReminders[buff.key].enabled = val
+                icon.Update()
+            end,
+        }
+    end
+    return page
 end
 
 -- The roles are switched per character (db.char), the rest for the account.
