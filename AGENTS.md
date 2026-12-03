@@ -569,8 +569,8 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
     skill 20 item, the Alchemy Laboratory, and the Tanning Rack only.
   - Class buffs (`db.global.classBuffReminders[key].enabled`, AceDB `"*"`
     default on; `SetupClassBuffs`, `ScarletUIClassBuff<Key>`), every client.
-    A `spell = true` spec: `CreateReminder` sets `type` = `spell` (any click
-    casts, `ctrl-type1` = an empty macro so Ctrl-click only resets the bar),
+    A `spell = true` spec: `CreateReminder` sets `type2` = `spell` (right-click
+    casts, like the item reminders; left-click only Ctrl-resets the bar),
     and `Find` returns the spell ID, the unit, a hint, and the corner number.
     `CLASS_BUFFS` holds, per class token, each buff's spell ID chains (lowest
     rank first; the highest known via `IsPlayerSpell` is cast) and a scope.
