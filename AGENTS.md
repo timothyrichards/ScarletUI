@@ -637,7 +637,8 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
     from the next reload. Forever
     closes the combat log and hides the Echo buffs in combat, so the stacks are
     counted from seal casts and `PLAYER_SWING`, the reels land on the target's
-    `UNIT_COMBAT` holy hits and misses, and out of combat the buffs resync the
+    `UNIT_COMBAT` holy hits and misses (a Seal of Wisdom twist lands on the
+    player's `UNIT_COMBAT` `ENERGIZE` mana gains, shown in blue), and out of combat the buffs resync the
     count. The rules (`ScarletUI.Gimmicks.SealSlots`) call no WoW API so the
     tests run them. While on it logs what the client shows to `sealSlots.log`
     (last 3000 lines) for tuning detection.
