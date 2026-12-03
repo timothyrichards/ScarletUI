@@ -131,6 +131,9 @@ ScarletUI.defaults = {
     },
     char = {
         cvarOriginalValues = {},
+        -- Shaman weapon imbues: the one picked per hand (by inventory slot) and
+        -- the `last` cast, each by its place in the imbue list in Reminders.lua.
+        weaponImbues = {},
         -- Recipes scanned from each profession window, keyed by profession name.
         craftProfit = {
             professions = {},
@@ -205,6 +208,9 @@ ScarletUI.originalUIDefaults = {
     },
     char = {
         cvarOriginalValues = {},
+        -- Shaman weapon imbues: the one picked per hand (by inventory slot) and
+        -- the `last` cast, each by its place in the imbue list in Reminders.lua.
+        weaponImbues = {},
         craftProfit = {
             professions = {},
         },

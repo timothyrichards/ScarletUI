@@ -111,6 +111,8 @@ function ScarletUI:CreateIconButton(parent, _, name, template)
     button.texture = Widget("Texture")
     return button
 end
+-- Read once, on load. 1001 and 1002 are weapons (class 2), 1003 a shield (class 4).
+GetItemInfoInstant = function(id) return id, nil, nil, nil, nil, id == 1003 and 4 or 2, 0 end
 dofile("Modules/Reminders.lua")
 LibStub = function() return {} end
 dofile("Modules/Options.lua")
@@ -249,4 +251,92 @@ assert(shout.shown and shout.attributes.spell == 5242)
 shout.scripts.OnEvent(shout, "UNIT_POWER_UPDATE", "player")
 assert(Pending() == 0)
 
-print("PASS: class buff reminders cast the highest known rank on the player or a group member in range, count either version, treat secret auras as buffed, throttle events, remember the armor worn, hide in combat and death and without the power to cast, and have a switch each")
+-- Shaman weapon imbues: shown while a weapon hand has no temporary enchant;
+-- right-click casts the imbue, left-click picks one per hand (per character),
+-- defaulting to the one cast last.
+ScarletUI.classBuffFrames = nil
+ScarletUI.db.char = { weaponImbues = {} }
+local buttons = {}
+local createButton = ScarletUI.CreateIconButton
+function ScarletUI:CreateIconButton(...)
+    local button = createButton(self, ...)
+    buttons[#buttons + 1] = button
+    return button
+end
+NAMES[8017], NAMES[8024], NAMES[8027], NAMES[8232] =
+    "Rockbiter Weapon", "Flametongue Weapon", "Flametongue Weapon", "Windfury Weapon"
+class, known[8017], known[8024], known[8027], known[8232] = "SHAMAN", true, true, true, true
+local mainEnchant, offEnchant, offHand = false, false, 1002
+GetWeaponEnchantInfo = function()
+    return mainEnchant, mainEnchant and 60000 or nil, nil, nil, offEnchant, offEnchant and 120000 or nil, nil, nil
+end
+GetInventoryItemID = function(_, slot) return slot == 16 and 1001 or slot == 17 and offHand or nil end
+ScarletUI:SetupClassBuffs()
+local imbue = widgets.ScarletUIClassBuffWeaponImbue
+assert(#ScarletUI.classBuffFrames == 1 and imbue and ScarletUI.classBuffFrames[1].buff.key == "weaponImbue")
+assert(imbue.attributes.type2 == "macro" and imbue.attributes.type == nil)
+-- Bare hands: the first known imbue, at its highest rank, for the main hand.
+assert(imbue.shown and imbue.spellID == 8017 and imbue.texture.icon == "spell8017")
+assert(imbue.attributes.macrotext2 == "/cast Rockbiter Weapon" and imbue.hint:find("main hand"))
+assert(#imbue.items == 3 and imbue.items[2] == 8027 and imbue.items[3] == 8232)
+-- Casting one makes it the default; other casts change nothing.
+imbue.scripts.OnEvent(imbue, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 8232)
+imbue.scripts.OnEvent(imbue, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", SECRET)
+imbue.scripts.OnEvent(imbue, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 324)
+assert(ScarletUI.db.char.weaponImbues.last == 4)
+imbue.scripts.OnEvent(imbue, "UNIT_INVENTORY_CHANGED", "player")
+assert(imbue.spellID == 8232 and imbue.attributes.macrotext2 == "/cast Windfury Weapon")
+-- The main hand imbued: the off hand is next; an update is due when the imbue runs out.
+mainEnchant = true
+imbue.scripts.OnEvent(imbue, "UNIT_INVENTORY_CHANGED", "player")
+assert(imbue.shown and imbue.hint:find("off hand") and imbue.spellID == 8232 and Pending() == 1)
+-- Picking Flametongue in the list holds for the off hand only.
+local flametongue
+for _, button in ipairs(buttons) do
+    if button.parent ~= UIParent and button.itemID == 8027 and button.shown then flametongue = button end
+end
+assert(flametongue and flametongue.spellID == 8027 and flametongue.texture.icon == "spell8027")
+flametongue.scripts.OnClick()
+assert(ScarletUI.db.char.weaponImbues[17] == 2 and ScarletUI.db.char.weaponImbues[16] == nil)
+assert(imbue.spellID == 8027 and imbue.attributes.macrotext2 == "/cast Flametongue Weapon")
+mainEnchant = false
+ScarletUI:UpdateClassBuffs()
+assert(imbue.spellID == 8232 and imbue.hint:find("main hand"))
+-- Clicking the pick again goes back to the last cast.
+mainEnchant = true
+ScarletUI:UpdateClassBuffs()
+flametongue.scripts.OnClick()
+assert(ScarletUI.db.char.weaponImbues[17] == nil and imbue.spellID == 8232)
+-- Both hands imbued, or a shield in the off hand: nothing to show.
+offEnchant = true
+ScarletUI:UpdateClassBuffs()
+assert(not imbue.shown)
+offEnchant, offHand = false, 1003
+ScarletUI:UpdateClassBuffs()
+assert(not imbue.shown)
+-- Unreadable enchants count as imbued; so does lacking the mana, until it returns.
+mainEnchant, offHand = false, nil
+GetWeaponEnchantInfo = function() return SECRET end
+ScarletUI:UpdateClassBuffs()
+assert(not imbue.shown)
+GetWeaponEnchantInfo = function() return false end
+short[8232] = true
+ScarletUI:UpdateClassBuffs()
+assert(not imbue.shown)
+short[8232] = nil
+imbue.scripts.OnEvent(imbue, "UNIT_POWER_UPDATE", "player")
+assert(imbue.shown and imbue.spellID == 8232)
+-- Hidden in combat.
+imbue.scripts.OnEvent(imbue, "PLAYER_REGEN_DISABLED")
+assert(not imbue.shown)
+imbue.scripts.OnEvent(imbue, "PLAYER_REGEN_ENABLED")
+assert(imbue.shown)
+-- Its switch shows once an imbue is known, and says how to pick.
+local imbueOption = ScarletUI:GetRemindersSettingsPage(ScarletUI.db.global, 1).args.classBuff_weaponImbue
+assert(imbueOption and not imbueOption.hidden() and imbueOption.desc:find("left%-click it to choose"))
+known[8017], known[8024], known[8027], known[8232] = nil, nil, nil, nil
+assert(imbueOption.hidden())
+ScarletUI:UpdateClassBuffs()
+assert(not imbue.shown)
+
+print("PASS: class buff reminders cast the highest known rank on the player or a group member in range, count either version, treat secret auras as buffed, throttle events, remember the armor worn, hide in combat and death and without the power to cast, and have a switch each; Shaman imbues are picked per hand and default to the last cast")

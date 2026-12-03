@@ -204,6 +204,30 @@ local function HasEatingAura()
     return false
 end
 
+-- Whether each of HANDS has a temporary enchant, and the milliseconds until
+-- the first runs out (nothing is known to fire when one does). Nil when
+-- unreadable, which counts as enchanted, so reminders stay quiet.
+local function WeaponEnchants()
+    local info = { GetWeaponEnchantInfo() }
+    if IsSecret(info[1]) or IsSecret(info[5]) then return end
+    -- Main hand first; an off hand's fields follow the main hand's four.
+    local enchanted, soonest = {}, nil
+    for index in ipairs(HANDS) do
+        local has, left = info[index * 4 - 3], info[index * 4 - 2]
+        if has and left and (not soonest or left < soonest) then soonest = left end
+        enchanted[index] = has
+    end
+    return enchanted, soonest
+end
+
+-- The weapon in `slot` and its subclass: not a shield, held item, or fishing pole.
+local function Weapon(slot)
+    local itemID = GetInventoryItemID("player", slot)
+    if not itemID then return end
+    local _, _, _, _, _, classID, subclass = GetItemInfoInstant(itemID)
+    if classID == 2 and subclass ~= FISHING_POLE then return itemID, subclass end
+end
+
 -- The bag items `Rank` gives a number for, highest first, and the one to show:
 -- the picked item while the bags hold it, otherwise the first.
 local function FindItems(Rank, picked)
@@ -340,7 +364,8 @@ end
 -- optionally a hint for it, and `Pick(settings, itemID)` for a click in the
 -- list. A `spell` spec casts a spell instead: its `Find` returns nothing, the
 -- spell ID, the unit to cast it on, a hint, and a number for the corner; any
--- click casts it and there is no list.
+-- click casts it and there is no list. A `spells` spec is item-like, but its
+-- list and shown entries are spell IDs.
 -- Optional: `page` ("camp" for the camp page, "buffs" otherwise), `events`, `unitEvents`,
 -- `OnEvent(event, ...)` returning true when no update should follow, and
 -- `OnHide(combat)`, combat true when it hides for combat.
@@ -366,8 +391,15 @@ local function CreateReminder(spec)
         return button
     end
 
+    -- `itemID` is a spell ID for a `spells` spec; Pick gets it either way.
     local function ShowItem(button, itemID)
         button.itemID = itemID
+        if spec.spells then
+            button.spellID = itemID
+            button.texture:SetTexture(SpellTexture(itemID))
+            button.count:SetText("")
+            return
+        end
         button.texture:SetTexture((select(5, GetItemInfoInstant(itemID))))
         button.count:SetText(GetItemCount(itemID))
     end
@@ -623,36 +655,24 @@ function ScarletUI:SetupWeaponReminder()
         -- The first hand holding a weapon with no temporary enchant that an
         -- enhancement in the bags fits, highest required level first.
         Find = function(settings)
-            local enchants = { GetWeaponEnchantInfo() }
             if expiry then expiry:Cancel() end
             expiry = nil
-            -- Unreadable counts as enchanted, so the reminder stays quiet.
-            if IsSecret(enchants[1]) or IsSecret(enchants[5]) then return end
-            -- Main hand first; an off hand's fields follow the main hand's four.
-            local soonest
-            for index, hand in ipairs(HANDS) do
-                local enchanted, left = enchants[index * 4 - 3], enchants[index * 4 - 2]
-                if enchanted and left and (not soonest or left < soonest) then soonest = left end
-                hand.enchanted = enchanted
-            end
+            local enchanted, soonest = WeaponEnchants()
+            if not enchanted then return end
             if soonest then expiry = C_Timer.NewTimer(soonest / 1000 + 1, icon.Update) end
 
             local level, _, class = UnitLevel("player"), UnitClass("player")
-            for _, hand in ipairs(HANDS) do
-                local weapon = not hand.enchanted and GetInventoryItemID("player", hand.slot)
+            for index, hand in ipairs(HANDS) do
+                local weapon, subclass
+                if not enchanted[index] then weapon, subclass = Weapon(hand.slot) end
                 if weapon then
-                    local _, _, _, _, _, classID, subclass = GetItemInfoInstant(weapon)
-                    -- A weapon (class 2), not a shield or held item.
-                    local items, shown = {}, nil
-                    if classID == 2 and subclass ~= FISHING_POLE then
-                        items, shown = FindItems(function(itemID)
-                            local kind = ENHANCEMENTS[itemID]
-                            if not kind or kind == "poison" and class ~= "ROGUE" then return end
-                            if STONE_FITS[kind] and not STONE_FITS[kind][subclass] then return end
-                            local required = select(5, GetItemInfo(itemID)) or 0
-                            return required <= level and required
-                        end, settings.items[hand.slot])
-                    end
+                    local items, shown = FindItems(function(itemID)
+                        local kind = ENHANCEMENTS[itemID]
+                        if not kind or kind == "poison" and class ~= "ROGUE" then return end
+                        if STONE_FITS[kind] and not STONE_FITS[kind][subclass] then return end
+                        local required = select(5, GetItemInfo(itemID)) or 0
+                        return required <= level and required
+                    end, settings.items[hand.slot])
                     if shown then
                         slot = hand.slot
                         return items, shown, "/use item:" .. shown .. "\n/use " .. slot,
@@ -727,8 +747,9 @@ end
 -- otherwise the first the player knows. A client without a spell never
 -- reports it known, so one list serves every client.
 -- ponytail: hand-kept from memory of the Classic, TBC, Mists, and Retail spell
--- IDs, not checked against a database. Paladin blessings (left to PallyPower),
--- weapon imbues and poisons (the weapon reminder) are left out.
+-- IDs, not checked against a database. Paladin blessings (left to PallyPower)
+-- and poisons (the weapon reminder) are left out. An `imbue` buff is a Shaman
+-- weapon imbue: its chains are the imbues, picked per hand (see CreateImbue).
 local CLASS_BUFFS = {
     MAGE = {
         { key = "arcaneIntellect", name = "Arcane Intellect", label = "Intellect", scope = "group", chains = {
@@ -766,6 +787,12 @@ local CLASS_BUFFS = {
         { key = "shamanShield", name = "Lightning or Water Shield", label = "Shield", scope = "self", chains = {
             { 324, 325, 905, 945, 8134, 10431, 10432, 25469, 25472, 192106 }, -- Lightning Shield
             { 24398, 33736, 52127 },                                          -- Water Shield
+        } },
+        { key = "weaponImbue", name = "Weapon Imbues", label = "Imbue", scope = "self", imbue = true, chains = {
+            { 8017, 8018, 8019, 10399, 16314, 16315, 16316, 25479, 25485 }, -- Rockbiter Weapon
+            { 8024, 8027, 8030, 16339, 16341, 16342, 25489, 318038 },        -- Flametongue Weapon
+            { 8033, 8038, 10456, 16355, 16356, 25500 },                      -- Frostbrand Weapon
+            { 8232, 8235, 10486, 16362, 25505, 33757 },                      -- Windfury Weapon
         } },
     },
     WARLOCK = {
@@ -940,6 +967,74 @@ local function CreateClassBuff(buff, names)
     return icon
 end
 
+-- A Shaman's imbues: shown while the main hand, then the off hand, holds a
+-- weapon with no temporary enchant. Left-click lists the imbues the player
+-- knows to pick one for that hand (per character); otherwise the one cast
+-- last, else the first known. Right-click casts it.
+-- ponytail: a plain cast, trusting the game to imbue the main hand first and
+-- the off hand once the main hand has one (TBC, Mists), so the off hand is
+-- only offered after the main hand. Retail's hand-bound imbues ignore the pick's hand.
+local function CreateImbue(buff)
+    local chainOf = {}
+    for index, chain in ipairs(buff.chains) do
+        for _, spellID in ipairs(chain) do chainOf[spellID] = index end
+    end
+    local function Rank(index) return index and buff.chains[index] and HighestKnown(buff.chains[index]) end
+    local function KnownImbues()
+        local spells = {}
+        for index in ipairs(buff.chains) do spells[#spells + 1] = Rank(index) end
+        return spells
+    end
+    local function Picks() return ScarletUI.db.char.weaponImbues end
+
+    local icon, slot, expiry, lowPower
+    icon = CreateReminder({
+        name = "ScarletUIClassBuffWeaponImbue",
+        label = buff.label,
+        spells = true,
+        pickHint = "Click to pick this for this hand. Click it again to go back to the one you cast last.",
+        Settings = function() return ScarletUI.db.global.classBuffReminders[buff.key] end,
+        Find = function()
+            lowPower = false
+            if expiry then expiry:Cancel() end
+            expiry = nil
+            local enchanted, soonest = WeaponEnchants()
+            if not enchanted then return end
+            if soonest then expiry = C_Timer.NewTimer(soonest / 1000 + 1, icon.Update) end
+            local spells, picks = KnownImbues(), Picks()
+            if #spells == 0 then return end
+            for index, hand in ipairs(HANDS) do
+                if not enchanted[index] and Weapon(hand.slot) then
+                    local shown = Rank(picks[hand.slot]) or Rank(picks.last) or spells[1]
+                    lowPower = NoPower(shown)
+                    if lowPower then return end
+                    slot = hand.slot
+                    return spells, shown, "/cast " .. SpellName(shown),
+                        "Right-click to cast " .. SpellName(shown) .. " on your " .. hand.name .. ". Left-click to choose another."
+                end
+            end
+        end,
+        -- Picked per hand. Clicking the picked imbue again goes back to the last cast.
+        Pick = function(_, spellID)
+            local picks = Picks()
+            picks[slot] = picks[slot] ~= chainOf[spellID] and chainOf[spellID] or nil
+        end,
+        events = { "SPELLS_CHANGED", "PLAYER_EQUIPMENT_CHANGED" },
+        unitEvents = { "UNIT_INVENTORY_CHANGED", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_POWER_UPDATE" },
+        OnEvent = function(event, _, _, spellID)
+            if event == "UNIT_SPELLCAST_SUCCEEDED" then
+                if not IsSecret(spellID) and chainOf[spellID] then Picks().last = chainOf[spellID] end
+                return true
+            end
+            -- Power changes all the time; they only matter while short of it.
+            return event == "UNIT_POWER_UPDATE" and not lowPower
+        end,
+    })
+    icon.buff = buff
+    function icon.Known() return #KnownImbues() > 0 end
+    return icon
+end
+
 -- One icon per class buff of the player's class that this client has.
 function ScarletUI:SetupClassBuffs()
     if self.classBuffFrames then
@@ -960,7 +1055,7 @@ function ScarletUI:SetupClassBuffs()
             end
             any = any or names[index] ~= nil
         end
-        if any then icons[#icons + 1] = CreateClassBuff(buff, names) end
+        if any then icons[#icons + 1] = (buff.imbue and CreateImbue or CreateClassBuff)(buff, names) end
     end
     if #icons == 0 then return end
     self.classBuffFrames = icons
