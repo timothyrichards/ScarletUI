@@ -747,7 +747,9 @@ end
 -- otherwise the first the player knows. A client without a spell never
 -- reports it known, so one list serves every client.
 -- ponytail: hand-kept from memory of the Classic, TBC, Mists, and Retail spell
--- IDs, not checked against a database. Paladin blessings (left to PallyPower)
+-- IDs. Checked in December 2026 against WhatsTraining's Forever (Camelot),
+-- Vanilla and TBC trainer data: every trained rank is listed; Mists and Retail
+-- IDs are unchecked. Paladin blessings (left to PallyPower)
 -- and poisons (the weapon reminder) are left out. An `imbue` buff is a Shaman
 -- weapon imbue: its chains are the imbues, picked per hand (see CreateImbue).
 local CLASS_BUFFS = {

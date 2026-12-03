@@ -590,7 +590,10 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
     member is out of range it rechecks every 5 s. Icons exist for buffs whose
     spells this client names; each switch (`classBuff_<key>` on the Reminders
     page) shows once the player knows a rank. Paladin blessings and poisons
-    are left out. The IDs are hand-kept from memory.
+    are left out, so a Paladin's Reminders page has no class buff switch at
+    all (the cause of a v1.17.0 "no class buff options" report: the owner was
+    on a Paladin). The IDs are hand-kept from memory; the Classic and TBC ranks
+    were checked against WhatsTraining's Forever, Vanilla and TBC trainer data.
     Shaman weapon imbues (`weaponImbue`, `imbue = true`, `CreateImbue`,
     `ScarletUIClassBuffWeaponImbue`) are item-like instead: a `spells = true`
     spec whose list and shown entries are spell IDs. Shown for the main hand,

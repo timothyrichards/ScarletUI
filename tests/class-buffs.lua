@@ -225,16 +225,34 @@ ScarletUI:UpdateClassBuffs()
 assert(not armor.shown)
 
 -- Classes with no buffs here get no icons; neither do buffs the client lacks.
+-- A Paladin is one by design (blessings are left to PallyPower): its Reminders
+-- page has no class buff switch. That is why none showed after v1.17.0.
 ScarletUI.classBuffFrames = nil
-class = "ROGUE"
-ScarletUI:SetupClassBuffs()
-assert(ScarletUI.classBuffFrames == nil)
+for _, token in ipairs({ "ROGUE", "PALADIN" }) do
+    class = token
+    ScarletUI:SetupClassBuffs()
+    assert(ScarletUI.classBuffFrames == nil)
+    for key in pairs(ScarletUI:GetRemindersSettingsPage(ScarletUI.db.global, 1).args) do
+        assert(not key:find("^classBuff_"), key)
+    end
+end
 class = "PRIEST"
 ScarletUI:SetupClassBuffs()
 assert(#ScarletUI.classBuffFrames == 2 and widgets.ScarletUIClassBuffFortitude and widgets.ScarletUIClassBuffInnerFire)
 assert(ScarletUI.classBuffFrames[2].buff.key == "innerFire") -- not Divine Spirit
 -- A priest who knows no rank yet: no icon, no switch.
-assert(not widgets.ScarletUIClassBuffFortitude.shown and ScarletUI:GetRemindersSettingsPage(ScarletUI.db.global, 1).args.classBuff_fortitude.hidden())
+local fortitude = widgets.ScarletUIClassBuffFortitude
+local fortitudeOption = ScarletUI:GetRemindersSettingsPage(ScarletUI.db.global, 1).args.classBuff_fortitude
+assert(not fortitude.shown and fortitudeOption.hidden())
+-- A spellbook that is not ready at login: once the rank is known, the next
+-- SPELLS_CHANGED shows the icon, and the switch is shown when the page is drawn.
+known[1243] = true
+assert(not fortitudeOption.hidden())
+fortitude.scripts.OnEvent(fortitude, "SPELLS_CHANGED")
+Wait(0.5)
+assert(fortitude.shown and fortitude.attributes.spell == 1243 and fortitude.attributes.unit == "player")
+known[1243] = nil
+ScarletUI:UpdateClassBuffs()
 
 -- Classic's Battle Shout costs rage, which drains out of combat: no icon until
 -- there is rage for it. Power changes are ignored while it is not short.
