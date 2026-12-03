@@ -8,8 +8,9 @@
 --
 -- Best means conjured first, then the most health (or mana) restored, then the
 -- highest required level, then the smaller stack. Only items the character's
--- level allows count. Food that makes the character Well Fed is left to the
--- Food Buff reminder, so the macros never eat it.
+-- level allows count. Food or drink that does more than restore (Well Fed,
+-- a stat buff, a holiday drink's extra) is never used: the Food Buff reminder
+-- covers buff food, and the macros only eat and drink to restore.
 --
 -- No item table: what an item restores is read from its "Use:" tooltip line
 -- (the number before the client's word for health or mana) and conjured from
@@ -43,6 +44,12 @@ Macros.MACROS = {
     { name = "SUI Mana", stat = "mana", food = false, none = "mana potion or mana gem" },
 }
 
+-- A number as the client writes it, thousands separators dropped: "150,000"
+-- and "150.000" give 150000, "4200." gives 4200.
+local function Number(text)
+    return tonumber((text:gsub("[,.](%d%d%d)", "%1"):match("^%d+")))
+end
+
 -- The restore in a use text: the last number before the first `word`, with
 -- thousands separators dropped. "Restores 1050 to 1750 health." gives 1750.
 -- Nothing when that word is a price: "... at the cost of 600 to 1000 health"
@@ -56,7 +63,33 @@ function Macros.Amount(text, word)
     if before:find("cost of", 1, true) then return end
     local last
     for number in before:gmatch("%d[%d,.]*") do last = number end
-    return last and tonumber((last:gsub("[,.](%d%d%d)", "%1"):match("^%d+")))
+    return last and Number(last)
+end
+
+-- Whether a food or drink use text does more than restore `health` and `mana`.
+-- A plain line names its restores and at most one duration ("Restores 2148
+-- health over 27 sec."), so any other number is an extra effect: "If you spend
+-- at least 10 seconds eating ... gain 12 Stamina", "Also increases your Spirit
+-- by 25". Counting numbers works in every client language; the English words
+-- catch an extra without a number.
+local EXTRA = { "well fed", "you will become", "also ", "increase", "gain " }
+function Macros.Extra(text, health, mana)
+    local rest = {}
+    for number in text:gmatch("%d[%d,.]*") do rest[#rest + 1] = Number(number) end
+    for _, amount in ipairs({ health or 0, mana or 0 }) do
+        for i, n in ipairs(rest) do
+            if amount > 0 and n == amount then
+                table.remove(rest, i)
+                break
+            end
+        end
+    end
+    if #rest > 1 then return true end
+    local lower = text:lower()
+    for _, word in ipairs(EXTRA) do
+        if lower:find(word, 1, true) then return true end
+    end
+    return false
 end
 
 -- Best first: conjured, then the restore, then the required level, then the
@@ -160,12 +193,6 @@ local function Info(itemID)
     -- No use line yet, or only its "Use:" while the spell's text loads.
     if not use or not use:sub(#trigger + 1):find("%S") then return nil end
     local food = subclassID == FOOD_AND_DRINK
-    local wellFed = WellFedName()
-    if food and (ScarletUI.BuffFoodLevel and ScarletUI.BuffFoodLevel(itemID)
-        or wellFed and use:lower():find(wellFed, 1, true)) then
-        known[itemID] = false
-        return false
-    end
     local info = {
         food = food,
         health = Macros.Amount(use, HEALTH or "health") or 0,
@@ -173,7 +200,15 @@ local function Info(itemID)
         conjured = conjured,
         level = level or 0,
     }
-    if info.health == 0 and info.mana == 0 then info = false end
+    -- Buff food or drink: the Forever list, the client's own Well Fed name, or
+    -- anything beyond the restore.
+    local wellFed = WellFedName()
+    if info.health == 0 and info.mana == 0 or food and (
+        ScarletUI.BuffFoodLevel and ScarletUI.BuffFoodLevel(itemID)
+        or wellFed and use:lower():find(wellFed, 1, true)
+        or Macros.Extra(use:sub(#trigger + 1), info.health, info.mana)) then
+        info = false
+    end
     known[itemID] = info
     return info
 end
