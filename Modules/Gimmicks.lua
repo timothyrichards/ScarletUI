@@ -372,7 +372,9 @@ local function BuildMachine()
             text, color = "HOLY JACKPOT!  " .. (known and total or ""), CRIT
         end
         if mana and tier ~= "BUST" then
-            text, color = text .. " mana", tier == "WIN" and MANA or color
+            -- Secret amounts leave "2 / 3", a count, not mana: the colour says mana.
+            if known then text = text .. " mana" end
+            if tier == "WIN" then color = MANA end
         end
         banner:SetText(text)
         banner:SetTextColor(unpack(color))
@@ -690,8 +692,15 @@ local function OnSwing(duration, swingType)
         -- Without reels already turning for it (the first swing of a fight), they start here.
         if not (early and early.seal == spent and early.stacks == stacks) then ns.Spin(spent, stacks) end
         -- Anything that came with the swing means it landed: no need to wait for its own hit.
+        -- A mana gain only counts for Wisdom stacks; for others it may be a potion.
         C_Timer.After(ns.HIT_WINDOW + 0.05, function()
-            if swing == this and #With(this) > 0 then Settle(true) end
+            if swing ~= this then return end
+            for _, event in ipairs(With(this)) do
+                if not event.mana or this.spent == WISDOM then
+                    Settle(true)
+                    return
+                end
+            end
         end)
     end
     C_Timer.After(WHITE_WAIT, function()
@@ -714,14 +723,21 @@ local function OnCast(spellID)
 end
 
 local function OnHit(unit, action, indicator, amount, school)
-    Log(unit == "player" and "self" or "hit", action, indicator, amount, school)
+    if unit == "player" then
+        -- Only mana gains matter here; hits taken would crowd the log.
+        if IsSecret(action) or action == "WOUND" or not ns.Active() or not InCombatLockdown() then return end
+        Log("self", action, indicator, amount, school)
+        -- ponytail: any mana gain in a swing's window fills a Wisdom reel. The
+        -- client names no spell, so Judgement of Wisdom on the target (the
+        -- player's own, restoring mana on their own hits) fills a reel whose
+        -- stack did not proc, as can a potion.
+        if action == "ENERGIZE" then Note({ amount = amount, secret = IsSecret(amount), mana = true }) end
+        return
+    end
+    Log("hit", action, indicator, amount, school)
     -- The amount is a secret on Forever; the rest is readable.
     if IsSecret(action) or IsSecret(indicator) or IsSecret(school) then return end
-    if unit == "player" then
-        -- ponytail: any mana gain in a swing's window fills a Wisdom reel, a
-        -- potion or another player's Judgement of Wisdom too; the client names no spell.
-        if action == "ENERGIZE" then Note({ amount = amount, secret = IsSecret(amount), mana = true }) end
-    elseif school == HOLY then
+    if school == HOLY then
         if action == "WOUND" then
             Note({ amount = amount, secret = IsSecret(amount), crit = indicator == "CRITICAL" })
         end
@@ -807,7 +823,7 @@ local function OnEvent(_, event, unit, ...)
     elseif event == "UNIT_POWER_FREQUENT" then
         -- ponytail: a probe, it only logs, in case ENERGIZE does not show
         -- Wisdom's mana; remove once a log shows which does.
-        if ... == "MANA" then Log("mana", UnitPower("player", 0)) end
+        if ... == "MANA" and ns.Active() and InCombatLockdown() then Log("mana", UnitPower("player", 0)) end
     elseif event == "UNIT_AURA" then
         Resync()
         AuraProbe(...)
