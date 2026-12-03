@@ -180,6 +180,8 @@ local function FoodLevel(itemID)
     end
     return textFoods[itemID] and (select(5, GetItemInfo(itemID)) or 0)
 end
+-- ConsumableMacros.lua keeps these foods out of its macros.
+ScarletUI.BuffFoodLevel = FoodLevel
 
 -- The use spell's own aura is hidden, but it also applies the ordinary Food
 -- (433) or Drink (430) aura, which ends when the player stands up. Every rank

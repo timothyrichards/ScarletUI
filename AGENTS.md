@@ -567,6 +567,28 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
     `active` in `Update` and `LayOutBar` shows the ones on the current page.
     The item IDs come from fan sites and cover the kits, each profession's
     skill 20 item, the Alchemy Laboratory, and the Tanning Rack only.
+- `Modules/ConsumableMacros.lua`: Buffet-style macros (`db.global.consumableMacros`, off by
+  default, Consumable Macros toggle on the Reminders page), every client. Four character macros,
+  `SUI Food`, `SUI Water`, `SUI Health` and `SUI Mana`, created if missing (`CreateMacro(..., true)`;
+  one of the same name, account or character, is edited instead), `#showtooltip` and one `/use`
+  line so a press uses one item: Food and Water the best food or drink, Health and Mana
+  `/use [combat] item:X; item:Y` with the best healthstone or healing potion (mana potion or mana
+  gem) in combat and the best food (drink) out of it. Best is conjured first (the tooltip's
+  `ITEM_CONJURED` line), then the restore, then the required level, then the smaller stack; items
+  above the character's level are skipped. No item table: candidates are Consumable class items of
+  subclass 0, 1, 5 (food and drink) or 8 with a use spell, and the restore is the last number before
+  the client's `HEALTH` or `MANA` word in the tooltip's `ITEM_SPELL_TRIGGER_ONUSE` line (a range
+  gives its top), read from `C_TooltipInfo.GetItemByID` or a hidden `GameTooltip`.
+  A word after "cost of" is a price, not a restore, and `NEVER` (Demonic and Dark Rune, the
+  Dreamless Sleep potions) is left out by ID. A use line that is only "Use:" counts as loading. Outgrown's
+  food table was generated from Forever's client tables alone, so it is not used. Buff food (Well
+  Fed in the use text, or `ScarletUI.BuffFoodLevel` from `Reminders.lua`, which knows Forever's)
+  is left out. Rewritten on `BAG_UPDATE_DELAYED`, `PLAYER_LEVEL_UP` (its level argument; `UnitLevel`
+  lags) and, when something waited, `PLAYER_REGEN_ENABLED`; never in combat, never with unchanged
+  text, and not before 2 s after the first `PLAYER_ENTERING_WORLD`, when character macros have
+  loaded. An item whose data is still loading is retried 1 s later, up to five times per change.
+  With no free character slot it prints one chat line per macro and session. Turning it off leaves
+  the macros as they are. Tested in `tests/consumable-macros.lua`, run by the module-loading check.
 - `Modules/SpecGearSets.lua`: gear set per talent specialization, Forever only.
   `ScarletUISpecGearSet`, a dropdown at the left of the talent window's header
   row, lists the Equipment Manager sets; the set picked for the Primary or

@@ -68,6 +68,8 @@ ScarletUI.defaults = {
         xpFoodModule = {
             enabled = true,
         },
+        -- SUI Food, Water, Health and Mana macros (ConsumableMacros.lua).
+        consumableMacros = false,
         weaponReminderModule = {
             enabled = true,
             -- The enhancement picked for each hand, keyed by inventory slot.
