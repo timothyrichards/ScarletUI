@@ -293,9 +293,9 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   naming it stops in-combat calls. A 0.1s `OnUpdate` runs only while the target is
   attackable (`PLAYER_TARGET_CHANGED`, `UNIT_FACTION`). Tested in
   `tests/hunter-dead-zone.lua`. Wands have no 8 yd minimum, so the tint stays hunters only.
-  The off-hand and ranged swing timers show only while their swing runs
-  (`db.global.swingOffHandOnlyWhileSwinging`, `swingRangedOnlyWhileSwinging`, on by
-  default, in the same card's Swing Timer section; the main hand is untouched). The frames
+  The main-hand, off-hand and ranged swing timers show only while their swing runs
+  (`db.global.swingMainHandOnlyWhileSwinging`, `swingOffHandOnlyWhileSwinging`,
+  `swingRangedOnlyWhileSwinging`, on by default, in the same card's Swing Timer section). The frames
   stay shown, so the bottom-managed layout never reflows and Blizzard's OnHide never
   clears a swing: a post-hook on each one's `ApplyRangePresentation` (the only place
   Blizzard sets those alphas; it runs on swing start and end, range changes, and Edit

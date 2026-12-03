@@ -278,14 +278,15 @@ function ScarletUI:SetupHunterDeadZone()
     Update()
 end
 
--- Off-hand and ranged swing timers only while a swing runs (Forever). Between
--- swings Blizzard keeps a bar shown, empty. Hiding the frame would let the
+-- Main-hand, off-hand and ranged swing timers only while a swing runs (Forever).
+-- Between swings Blizzard keeps a bar shown, empty. Hiding the frame would let the
 -- bottom-managed layout move the bars around it, and its OnHide clears the swing,
 -- so its own regions go transparent instead. Blizzard sets their alpha only in
 -- ApplyRangePresentation, which runs when a swing starts or ends, on range
 -- changes, and entering or leaving Edit Mode, so a post-hook has the last word.
 -- The frame's own alpha stays Edit Mode's Opacity. In Edit Mode the bars show.
 local SWING_ONLY_BARS = {
+    SwingTimerMainHandFrame = "swingMainHandOnlyWhileSwinging",
     SwingTimerOffHandFrame = "swingOffHandOnlyWhileSwinging",
     SwingTimerRangedFrame = "swingRangedOnlyWhileSwinging",
 }

@@ -1,6 +1,8 @@
 -- Run from the addon root: lua tests/swing-only-bars.lua
--- Off-hand and ranged swing timers show only while their swing runs; main hand is untouched.
-ScarletUI = { db = { global = { swingOffHandOnlyWhileSwinging = true, swingRangedOnlyWhileSwinging = true } } }
+-- Main-hand, off-hand and ranged swing timers show only while their swing runs.
+ScarletUI = { db = { global = {
+    swingMainHandOnlyWhileSwinging = true, swingOffHandOnlyWhileSwinging = true, swingRangedOnlyWhileSwinging = true,
+} } }
 dofile("Modules/FrameTweaks.lua")
 
 local function Region() return { alpha = 1, SetAlpha = function(t, a) t.alpha = a end } end
@@ -32,13 +34,17 @@ assert(ScarletUI.UpdateSwingOnlyBars == nil)
 SwingTimerMainHandFrame, SwingTimerOffHandFrame, SwingTimerRangedFrame = Timer(), Timer(), Timer()
 local main, off, ranged = SwingTimerMainHandFrame, SwingTimerOffHandFrame, SwingTimerRangedFrame
 ScarletUI:SetupSwingOnlyBars()
-assert(Hidden(off) and Hidden(ranged) and Full(main)) -- idle at login; main hand as Blizzard has it
+assert(Hidden(main) and Hidden(off) and Hidden(ranged)) -- idle at login
+
+-- A main-hand swing shows its bar alone, and the bar goes when the swing ends.
+main:ResetSwingTimer(2.6)
+assert(Full(main) and Hidden(off) and Hidden(ranged))
 main:ClearSwingTimer()
-assert(Full(main))
+assert(Hidden(main))
 
 -- The off-hand swing shows its bar, and the bar goes when the swing ends.
 off:ResetSwingTimer(1.4)
-assert(Full(off) and Hidden(ranged))
+assert(Full(off) and Hidden(ranged) and Hidden(main))
 off:ClearSwingTimer()
 assert(Hidden(off))
 -- A throw shows the ranged bar until its timer runs out.
@@ -52,35 +58,41 @@ assert(Hidden(ranged))
 ranged.isOutOfRange = false
 
 -- Only alpha changes: the frames stay shown where they were, so nothing reflows.
-assert(off.shown and ranged.shown and off.point == "kept" and ranged.point == "kept")
+for _, t in ipairs({ main, off, ranged }) do assert(t.shown and t.point == "kept") end
 
--- Edit Mode shows both bars to place them, and they go again on leaving.
-off:SetIsInEditMode(true)
-ranged:SetIsInEditMode(true)
-assert(Full(off) and Full(ranged))
-off:SetIsInEditMode(false)
-ranged:SetIsInEditMode(false)
-assert(Hidden(off) and Hidden(ranged))
+-- Edit Mode shows the bars to place them, and they go again on leaving.
+for _, t in ipairs({ main, off, ranged }) do t:SetIsInEditMode(true) end
+assert(Full(main) and Full(off) and Full(ranged))
+for _, t in ipairs({ main, off, ranged }) do t:SetIsInEditMode(false) end
+assert(Hidden(main) and Hidden(off) and Hidden(ranged))
 
 -- Each bar has its own switch, and turning one off brings its bar straight back.
 ScarletUI.db.global.swingOffHandOnlyWhileSwinging = false
 ScarletUI.UpdateSwingOnlyBars()
-assert(Full(off) and Hidden(ranged))
+assert(Full(off) and Hidden(ranged) and Hidden(main))
 ScarletUI.db.global.swingOffHandOnlyWhileSwinging = true
+ScarletUI.db.global.swingMainHandOnlyWhileSwinging = false
 ScarletUI.UpdateSwingOnlyBars()
-assert(Hidden(off))
+assert(Hidden(off) and Full(main) and Hidden(ranged))
+main:ResetSwingTimer(2.6)
+main:ClearSwingTimer() -- off, the main hand stays up between swings
+assert(Full(main))
+ScarletUI.db.global.swingMainHandOnlyWhileSwinging = true
+ScarletUI.UpdateSwingOnlyBars()
+assert(Hidden(main))
 
 -- Setup reruns (after a reset) don't hook twice.
 local apply = off.ApplyRangePresentation
 ScarletUI:SetupSwingOnlyBars()
 assert(off.ApplyRangePresentation == apply)
 
--- The defaults turn both on; the original UI leaves Blizzard's bars alone.
+-- The defaults turn all three on; the original UI leaves Blizzard's bars alone.
 LibStub = function() return {} end
 dofile("Modules/Database.lua")
-assert(ScarletUI.defaults.global.swingOffHandOnlyWhileSwinging and ScarletUI.defaults.global.swingRangedOnlyWhileSwinging)
-assert(ScarletUI.originalUIDefaults.global.swingOffHandOnlyWhileSwinging == false)
-assert(ScarletUI.originalUIDefaults.global.swingRangedOnlyWhileSwinging == false)
+for _, key in ipairs({ "swingMainHandOnlyWhileSwinging", "swingOffHandOnlyWhileSwinging", "swingRangedOnlyWhileSwinging" }) do
+    assert(ScarletUI.defaults.global[key] == true)
+    assert(ScarletUI.originalUIDefaults.global[key] == false)
+end
 
 SwingTimerMainHandFrame, SwingTimerOffHandFrame, SwingTimerRangedFrame, hooksecurefunc, LibStub = nil, nil, nil, nil, nil
-print("PASS: off-hand and ranged swing timers show only while swinging, stay in place, show in Edit Mode, per-bar toggles")
+print("PASS: main-hand, off-hand and ranged swing timers show only while swinging, stay in place, show in Edit Mode, per-bar toggles")

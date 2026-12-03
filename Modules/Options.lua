@@ -127,13 +127,26 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                                 type = "header",
                                 order = 1,
                             },
+                            swingMainHandOnlyWhileSwinging = {
+                                name = "Main Hand Only While Swinging",
+                                desc = "Show the main-hand swing timer only while a main-hand swing is running. It keeps its place, so the other bars don't move. Edit Mode still shows it.",
+                                type = "toggle",
+                                hidden = function() return not (self.UpdateSwingOnlyBars and SwingTimerMainHandFrame) end,
+                                width = 1.5,
+                                order = 2,
+                                get = function(_) return database.swingMainHandOnlyWhileSwinging end,
+                                set = function(_, val)
+                                    database.swingMainHandOnlyWhileSwinging = val
+                                    self.UpdateSwingOnlyBars()
+                                end,
+                            },
                             swingOffHandOnlyWhileSwinging = {
                                 name = "Off Hand Only While Swinging",
                                 desc = "Show the off-hand swing timer only while an off-hand swing is running. It keeps its place, so the other bars don't move. Edit Mode still shows it.",
                                 type = "toggle",
                                 hidden = function() return not (self.UpdateSwingOnlyBars and SwingTimerOffHandFrame) end,
                                 width = 1.5,
-                                order = 2,
+                                order = 3,
                                 get = function(_) return database.swingOffHandOnlyWhileSwinging end,
                                 set = function(_, val)
                                     database.swingOffHandOnlyWhileSwinging = val
@@ -146,7 +159,7 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                                 type = "toggle",
                                 hidden = function() return not (self.UpdateSwingOnlyBars and SwingTimerRangedFrame) end,
                                 width = 1.5,
-                                order = 3,
+                                order = 4,
                                 get = function(_) return database.swingRangedOnlyWhileSwinging end,
                                 set = function(_, val)
                                     database.swingRangedOnlyWhileSwinging = val
@@ -159,7 +172,7 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                                 type = "toggle",
                                 hidden = function() return not self.autoShotClipBand end,
                                 width = 1.5,
-                                order = 4,
+                                order = 5,
                                 get = function(_) return database.autoShotClip end,
                                 set = function(_, val)
                                     database.autoShotClip = val
@@ -172,7 +185,7 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                                 type = "toggle",
                                 hidden = function() return not self.hunterDeadZoneOverlay end,
                                 width = 1.5,
-                                order = 5,
+                                order = 6,
                                 get = function(_) return database.hunterDeadZone end,
                                 set = function(_, val)
                                     database.hunterDeadZone = val
