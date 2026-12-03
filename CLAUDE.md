@@ -22,4 +22,4 @@ Every change merged to `master` bumps the version in all TOCs, in the same merge
 - MINOR for new features or options.
 - MAJOR for breaking changes, such as a saved-variable reset.
 
-After merging, tag the merge commit `vX.Y.Z` (`git tag vX.Y.Z`). Never push tags.
+After merging, tag the merge commit with an annotated tag (`git tag -a vX.Y.Z -m "vX.Y.Z"`), never a lightweight one: CurseForge packages a pushed annotated tag as a Release, and anything else as an Alpha. Never push tags.
