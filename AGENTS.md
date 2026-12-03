@@ -578,7 +578,9 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   above the character's level are skipped. No item table: candidates are Consumable class items of
   subclass 0, 1, 5 (food and drink) or 8 with a use spell, and the restore is the last number before
   the client's `HEALTH` or `MANA` word in the tooltip's `ITEM_SPELL_TRIGGER_ONUSE` line (a range
-  gives its top), read from `C_TooltipInfo.GetItemByID` or a hidden `GameTooltip`. Outgrown's
+  gives its top), read from `C_TooltipInfo.GetItemByID` or a hidden `GameTooltip`.
+  A word after "cost of" is a price, not a restore, and `NEVER` (Demonic and Dark Rune, the
+  Dreamless Sleep potions) is left out by ID. A use line that is only "Use:" counts as loading. Outgrown's
   food table was generated from Forever's client tables alone, so it is not used. Buff food (Well
   Fed in the use text, or `ScarletUI.BuffFoodLevel` from `Reminders.lua`, which knows Forever's)
   is left out. Rewritten on `BAG_UPDATE_DELAYED`, `PLAYER_LEVEL_UP` (its level argument; `UnitLevel`

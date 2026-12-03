@@ -28,6 +28,11 @@ local CONSUMABLE, FOOD_AND_DRINK = 0, 5
 -- drink, other. Elixirs, flasks, scrolls, enhancements and bandages never.
 local SUBCLASSES = { [0] = true, [1] = true, [5] = true, [8] = true }
 local RETRIES, RETRY_DELAY = 5, 1 -- while an item's data is still loading
+-- Items whose text names a health or mana amount but which are no safe heal:
+-- Demonic and Dark Rune (mana at the cost of health), and the Dreamless Sleep
+-- potions (heal while asleep, a 12 s incapacitate). Listed by ID so every
+-- client language leaves them out.
+local NEVER = { [12662] = true, [20520] = true, [12190] = true, [20002] = true, [22836] = true }
 
 Macros.MACROS = {
     { name = "SUI Food", food = "health" },
@@ -38,12 +43,17 @@ Macros.MACROS = {
 
 -- The restore in a use text: the last number before the first `word`, with
 -- thousands separators dropped. "Restores 1050 to 1750 health." gives 1750.
+-- Nothing when that word is a price: "... at the cost of 600 to 1000 health"
+-- (English only; NEVER covers the known items in every language).
 function Macros.Amount(text, word)
     if not (text and word) then return end
-    local at = text:lower():find(word:lower(), 1, true)
+    local lower = text:lower()
+    local at = lower:find(word:lower(), 1, true)
     if not at then return end
+    local before = lower:sub(1, at - 1)
+    if before:find("cost of", 1, true) then return end
     local last
-    for number in text:sub(1, at - 1):gmatch("%d[%d,.]*") do last = number end
+    for number in before:gmatch("%d[%d,.]*") do last = number end
     return last and tonumber((last:gsub("[,.](%d%d%d)", "%1"):match("^%d+")))
 end
 
@@ -142,7 +152,7 @@ local known = {}
 local function Info(itemID)
     if known[itemID] ~= nil then return known[itemID] end
     local _, _, _, _, _, classID, subclassID = GetItemInfoInstant(itemID)
-    if classID ~= CONSUMABLE or not SUBCLASSES[subclassID] then
+    if NEVER[itemID] or classID ~= CONSUMABLE or not SUBCLASSES[subclassID] then
         known[itemID] = false
         return false
     end
@@ -158,7 +168,8 @@ local function Info(itemID)
         if text == (ITEM_CONJURED or "Conjured Item") then conjured = true end
         if not use and text:sub(1, #trigger) == trigger then use = text end
     end
-    if not use then return nil end -- loading
+    -- No use line yet, or only its "Use:" while the spell's text loads.
+    if not use or not use:sub(#trigger + 1):find("%S") then return nil end
     local food = subclassID == FOOD_AND_DRINK
     local wellFed = WellFedName()
     if food and (ScarletUI.BuffFoodLevel and ScarletUI.BuffFoodLevel(itemID)

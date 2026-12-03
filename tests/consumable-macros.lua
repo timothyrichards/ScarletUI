@@ -24,8 +24,12 @@ local ITEMS = {
     [3825] = { "Elixir of Fortitude", 2, 25, "Use: Increases the player's maximum health by 120 for 1 hour." },
     [14530] = { "Heavy Runecloth Bandage", 7, 0, "Use: Heals 2000 damage over 8 sec." },
     [6948] = { "Hearthstone", 0, 0, nil },
+    -- Not heals: mana that costs health, and a heal that puts you to sleep.
+    [12662] = { "Demonic Rune", 0, 40, "Use: Restores 900 to 1500 mana at the cost of 600 to 1000 health." },
+    [20002] = { "Greater Dreamless Sleep Potion", 1, 47, "Use: Puts the imbiber in a dreamless sleep for 12 sec. During that time the imbiber heals 2100 health and 2100 mana." },
 }
 local loading = {} -- item IDs whose data hasn't arrived
+local bare = {} -- item IDs whose use line is only "Use:" (spell text loading)
 C_Item = {
     GetItemInfoInstant = function(id) return id, nil, nil, nil, nil, ITEMS[id] and 0 or 15, ITEMS[id] and ITEMS[id][2] or 0 end,
     GetItemInfo = function(id)
@@ -39,7 +43,7 @@ C_TooltipInfo = { GetItemByID = function(id)
     local lines = { { leftText = item[1] } }
     if item[5] then lines[#lines + 1] = { leftText = "Conjured Item" } end
     lines[#lines + 1] = { leftText = "Requires Level " .. item[3] }
-    if item[4] then lines[#lines + 1] = { leftText = item[4] } end
+    if item[4] then lines[#lines + 1] = { leftText = bare[id] and "Use: " or item[4] } end
     return { lines = lines }
 end }
 C_Spell = { GetSpellName = function(id) return id == 19705 and "Well Fed" or nil end }
@@ -112,6 +116,8 @@ assert(M.Amount("Use: Restores 1050 to 1750 health.", "health") == 1750)
 assert(M.Amount("Use: Restores 150,000 health and 87,500 mana over 20 sec.", "health") == 150000)
 assert(M.Amount("Use: Restores 150,000 health and 87,500 mana over 20 sec.", "mana") == 87500)
 assert(M.Amount("Use: Restores 1440 to 1760 mana and health.", "health") == 1760)
+-- A health price is no heal; the mana before it still counts.
+assert(M.Amount(ITEMS[12662][4], "health") == nil and M.Amount(ITEMS[12662][4], "mana") == 1500)
 
 ScarletUI:SetupConsumableMacros()
 ScarletUI:SetupConsumableMacros() -- a second setup builds nothing more
@@ -119,7 +125,7 @@ bags[0] = {
     { 8766, 20 }, { 1645, 5 }, { 8079, 20 }, { 18300, 10 }, -- drinks
     { 8932, 20 }, { 13546, 3 }, { 4599, 20 }, { 12218, 5 }, { 250066, 5 }, -- food
     { 13446, 5 }, { 3928, 5 }, { 9421, 1 }, { 13444, 5 }, { 8008, 1 }, -- combat
-    { 3825, 1 }, { 14530, 20 }, { 6948, 1 }, {}, -- never used
+    { 3825, 1 }, { 14530, 20 }, { 6948, 1 }, { 12662, 5 }, { 20002, 5 }, {}, -- never used
 }
 
 -- Nothing is written until macros have loaded after the first world entry.
@@ -180,6 +186,24 @@ assert(#timers == 1)
 loading[8950] = nil
 RunTimers()
 assert(Body("SUI Food") == "#showtooltip\n/use item:8950" and #timers == 0)
+
+-- Runes and Dreamless Sleep are never used, even where they would restore the most.
+bags[0] = { { 3928, 1 }, { 12662, 5 }, { 20002, 5 } }
+Fire("BAG_UPDATE_DELAYED")
+assert(Body("SUI Health") == "#showtooltip\n/use [combat] item:3928", Body("SUI Health"))
+assert(Body("SUI Mana"):find("no drink or mana potion"), Body("SUI Mana"))
+
+-- A use line still waiting for its spell's text is loading, not a non-heal.
+bags[0] = { { 8952, 1 } }
+ITEMS[8952] = { "Roasted Quail", 5, 45, "Use: Restores 2148 health over 27 sec. Must remain seated while eating." }
+bare[8952] = true
+Fire("BAG_UPDATE_DELAYED")
+assert(Body("SUI Food"):find("no food") and #timers == 1)
+bare[8952] = nil
+RunTimers()
+assert(Body("SUI Food") == "#showtooltip\n/use item:8952", Body("SUI Food"))
+bags[0] = { { 8950, 1 } }
+Fire("BAG_UPDATE_DELAYED")
 
 -- A deleted macro comes back; with no free slot a chat line says so once, no error.
 table.remove(macros, GetMacroIndexByName("SUI Water"))
