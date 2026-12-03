@@ -16,6 +16,9 @@ local ITEMS = {
     [13546] = { "Bloodbelly Fish", 5, 25, "Use: Restores 1392 health over 27 sec. Must remain seated while eating." },
     [12218] = { "Monster Omelet", 5, 35, "Use: Restores 1392 health over 27 sec. If you spend at least 10 seconds eating you will become well fed and gain 12 Stamina and Spirit for 15 min." },
     [250066] = { "Forever Buff Food", 5, 45, "Use: Restores 2148 health over 30 sec." },
+    -- More than a restore, without Well Fed: a Spirit drink, and an extra with no number.
+    [18284] = { "Kreeg's Stout Beatdown", 5, 45, "Use: Restores 4410 mana over 30 sec. Also increases your Spirit by 25 for 15 min." },
+    [90001] = { "Festive Pudding", 5, 45, "Use: Restores 2500 health over 30 sec. You will become festive." },
     [13446] = { "Major Healing Potion", 1, 45, "Use: Restores 1050 to 1750 health." },
     [3928] = { "Superior Healing Potion", 1, 35, "Use: Restores 700 to 900 health." },
     [9421] = { "Major Healthstone", 0, 48, "Use: Instantly restores 1200 health.", true },
@@ -136,6 +139,19 @@ assert(M.Amount("Use: Restores 1440 to 1760 mana and health.", "health") == 1760
 -- A health price is no heal; the mana before it still counts.
 assert(M.Amount(ITEMS[12662][4], "health") == nil and M.Amount(ITEMS[12662][4], "mana") == 1500)
 
+-- Food and drink doing more than restore, in any client language: any number
+-- besides the restores and one duration is an extra effect.
+assert(not M.Extra("Restores 2148 health over 27 sec. Must remain seated while eating.", 2148, 0))
+assert(not M.Extra("Restores 2148 health and 4410 mana over 30 sec.", 2148, 4410)) -- Conjured Manna Biscuit
+assert(not M.Extra("Restores 1440 health and 1440 mana over 30 sec.", 1440, 1440))
+assert(not M.Extra("Restores 4200 mana.", 0, 4200))
+assert(M.Extra(" " .. ITEMS[12218][4]:sub(5), 1392, 0)) -- Well Fed
+assert(M.Extra(" " .. ITEMS[18284][4]:sub(5), 0, 4410))
+assert(M.Extra(" " .. ITEMS[90001][4]:sub(5), 2500, 0)) -- English words, no number
+assert(not M.Extra(" Stellt im Verlauf von 27 Sek. 1.392 Gesundheit wieder her.", 1392, 0))
+assert(M.Extra(" Stellt im Verlauf von 27 Sek. 1.392 Gesundheit wieder her. Wenn Ihr mindestens 10 Sek. mit Essen verbringt, werdet Ihr satt und erhaltet 12 Ausdauer und Willenskraft für 15 Min.", 1392, 0))
+assert(M.Extra("在30秒内恢复1392点生命值。在进食10秒后获得12点耐力和精神，持续15分钟。", 1392, 0))
+
 ScarletUI:SetupConsumableMacros()
 ScarletUI:SetupConsumableMacros() -- a second setup builds nothing more
 bags[0] = {
@@ -143,6 +159,7 @@ bags[0] = {
     { 8932, 20 }, { 13546, 3 }, { 4599, 20 }, { 12218, 5 }, { 250066, 5 }, -- food
     { 13446, 5 }, { 3928, 5 }, { 9421, 1 }, { 13444, 5 }, { 8008, 1 }, -- combat
     { 3825, 1 }, { 14530, 20 }, { 6948, 1 }, { 12662, 5 }, { 20002, 5 }, {}, -- never used
+    { 18284, 5 }, { 90001, 5 }, -- buff drink and food, never used
 }
 
 -- v1.15.0 left character macros; the character's own macros stay.
@@ -163,7 +180,8 @@ assert(#mine == 1 and mine[1].name == "Mine", #mine)
 
 -- Level 50: the level 55 drinks wait, so Morning Glory Dew beats Moonberry Juice.
 assert(Body("SUI Water") == "#showtooltip\n/use item:8766", Body("SUI Water"))
--- Most health first. Buff food (by its text or the Forever list) is never eaten.
+-- Most health first. Buff food and drink (by its text or the Forever list) is never used,
+-- though Kreeg's 4410 mana and the pudding's 2500 health beat the rest.
 assert(Body("SUI Food") == "#showtooltip\n/use item:8932", Body("SUI Food"))
 -- Health and Mana are stones and potions only; the conjured healthstone and mana gem come first.
 assert(Body("SUI Health") == "#showtooltip\n/use item:9421", Body("SUI Health"))
