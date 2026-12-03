@@ -573,7 +573,7 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
             },
             consumableMacros = {
                 name = "Consumable Macros",
-                desc = "Keep four character macros, SUI Food, SUI Water, SUI Health and SUI Mana, pointed at the best item in your bags: conjured first, then the one that restores the most that your level allows. Health and Mana use a healthstone, potion or mana gem in combat and food or drink out of it. Food that makes you Well Fed is left out. Updated when your bags change, after combat; turning this off leaves the macros as they are.",
+                desc = "Keep four general (account-wide) macros, SUI Food, SUI Water, SUI Health and SUI Mana, pointed at the best item in your bags: conjured first, then the one that restores the most that your level allows. Food and Water eat and drink; Health and Mana use only a healthstone, healing potion, mana potion or mana gem, never food or drink. Food that makes you Well Fed is left out. Updated when your bags change, after combat; turning this off leaves the macros as they are.",
                 type = "toggle",
                 width = 1.5,
                 order = 3,

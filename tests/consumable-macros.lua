@@ -65,27 +65,44 @@ UnitLevel = function() return level end
 InCombatLockdown = function() return combat end
 
 -- Character macros.
-local macros, writes, slotsFree = {}, 0, true
-GetMacroIndexByName = function(name)
+-- General macros are indices 1-120, character macros 121 on; MAX_ACCOUNT_MACROS
+-- stays unset like before the macro window loads.
+local macros, mine, writes, slotsFree = {}, {}, 0, true -- general, character
+local function Slot(i) if i > 120 then return mine, i - 120 end return macros, i end
+GetMacroInfo = function(i)
+    local list, at = Slot(i)
+    return list[at] and list[at].name
+end
+local function Index(name)
     for i, m in ipairs(macros) do if m.name == name then return i end end
     return 0
 end
-GetMacroBody = function(i) return macros[i].body end
+GetMacroBody = function(i)
+    local list, at = Slot(i)
+    return list[at].body
+end
 EditMacro = function(i, name, icon, body)
     assert(not combat, "EditMacro in combat")
     writes = writes + 1
-    macros[i] = { name = name, body = body }
+    local list, at = Slot(i)
+    list[at] = { name = name, body = body }
 end
-GetNumMacros = function() return 0, #macros end
+DeleteMacro = function(i)
+    assert(not combat, "DeleteMacro in combat")
+    local list, at = Slot(i)
+    assert(list[at], "DeleteMacro on an empty slot")
+    table.remove(list, at)
+end
+GetNumMacros = function() return #macros, #mine end
 CreateMacro = function(name, icon, body, perCharacter)
     assert(not combat, "CreateMacro in combat")
-    assert(perCharacter and icon)
+    assert(not perCharacter and icon, "not a general macro")
     if not slotsFree then error("CreateMacro(): Too many macros") end
     writes = writes + 1
     macros[#macros + 1] = { name = name, body = body }
     return #macros
 end
-local function Body(name) return macros[GetMacroIndexByName(name)].body end
+local function Body(name) return macros[Index(name)].body end
 
 local timers = {}
 C_Timer = { After = function(_, f) timers[#timers + 1] = f end }
@@ -128,21 +145,29 @@ bags[0] = {
     { 3825, 1 }, { 14530, 20 }, { 6948, 1 }, { 12662, 5 }, { 20002, 5 }, {}, -- never used
 }
 
+-- v1.15.0 left character macros; the character's own macros stay.
+mine = {
+    { name = "SUI Food", body = "old" }, { name = "Mine", body = "/dance" },
+    { name = "SUI Mana", body = "old" }, { name = "SUI Water", body = "old" },
+}
+
 -- Nothing is written until macros have loaded after the first world entry.
 Fire("BAG_UPDATE_DELAYED")
 assert(#macros == 0)
 Fire("PLAYER_ENTERING_WORLD")
 assert(#macros == 0)
 RunTimers()
+-- Four general macros; the old character copies are gone.
 assert(#macros == 4 and writes == 4)
+assert(#mine == 1 and mine[1].name == "Mine", #mine)
 
 -- Level 50: the level 55 drinks wait, so Morning Glory Dew beats Moonberry Juice.
 assert(Body("SUI Water") == "#showtooltip\n/use item:8766", Body("SUI Water"))
 -- Most health first. Buff food (by its text or the Forever list) is never eaten.
 assert(Body("SUI Food") == "#showtooltip\n/use item:8932", Body("SUI Food"))
--- In combat the conjured healthstone and mana gem come first.
-assert(Body("SUI Health") == "#showtooltip\n/use [combat] item:9421; item:8932", Body("SUI Health"))
-assert(Body("SUI Mana") == "#showtooltip\n/use [combat] item:8008; item:8766", Body("SUI Mana"))
+-- Health and Mana are stones and potions only; the conjured healthstone and mana gem come first.
+assert(Body("SUI Health") == "#showtooltip\n/use item:9421", Body("SUI Health"))
+assert(Body("SUI Mana") == "#showtooltip\n/use item:8008", Body("SUI Mana"))
 
 -- Unchanged bags write nothing.
 Fire("BAG_UPDATE_DELAYED")
@@ -151,29 +176,30 @@ assert(writes == 4)
 -- Conjured first: at 55 Conjured Crystal Water beats Hyjal Nectar's same 4200.
 -- PLAYER_LEVEL_UP brings the new level before UnitLevel has it.
 Fire("PLAYER_LEVEL_UP", 55)
-assert(Body("SUI Water") == "#showtooltip\n/use item:8079" and writes == 6) -- Water and Mana
+assert(Body("SUI Water") == "#showtooltip\n/use item:8079" and writes == 5) -- Water only
 
 -- Changes in combat wait for it to end.
 combat = true
 bags[0][5] = {} -- Alterac Swiss eaten up
 bags[0][12] = {} -- healthstone used
 Fire("BAG_UPDATE_DELAYED")
-assert(writes == 6)
+assert(writes == 5)
 combat = false
 Fire("PLAYER_REGEN_ENABLED")
 -- Level 25 Bloodbelly Fish ties level 35 Cured Ham Steak's 1392; the higher level wins.
 assert(Body("SUI Food") == "#showtooltip\n/use item:4599", Body("SUI Food"))
-assert(Body("SUI Health") == "#showtooltip\n/use [combat] item:13446; item:4599")
+assert(Body("SUI Health") == "#showtooltip\n/use item:13446", Body("SUI Health"))
 -- Leaving combat with nothing pending writes nothing.
 local before = writes
 Fire("PLAYER_REGEN_ENABLED")
 assert(writes == before)
 
--- Only combat items, or only food, leave the other half of the macro empty.
+-- Drink never stands in for a mana potion, nor a potion for food.
 bags[0] = { { 13446, 1 }, { 1645, 1 } }
 Fire("BAG_UPDATE_DELAYED")
-assert(Body("SUI Health") == "#showtooltip\n/use [combat] item:13446")
-assert(Body("SUI Mana") == "#showtooltip\n/use [nocombat] item:1645")
+assert(Body("SUI Health") == "#showtooltip\n/use item:13446")
+assert(Body("SUI Water") == "#showtooltip\n/use item:1645")
+assert(Body("SUI Mana") == '#showtooltip\n/run print("Scarlet UI: no mana potion or mana gem in your bags.")', Body("SUI Mana"))
 assert(Body("SUI Food") == '#showtooltip\n/run print("Scarlet UI: no food in your bags.")')
 
 -- An item still loading is looked at again shortly.
@@ -190,8 +216,8 @@ assert(Body("SUI Food") == "#showtooltip\n/use item:8950" and #timers == 0)
 -- Runes and Dreamless Sleep are never used, even where they would restore the most.
 bags[0] = { { 3928, 1 }, { 12662, 5 }, { 20002, 5 } }
 Fire("BAG_UPDATE_DELAYED")
-assert(Body("SUI Health") == "#showtooltip\n/use [combat] item:3928", Body("SUI Health"))
-assert(Body("SUI Mana"):find("no drink or mana potion"), Body("SUI Mana"))
+assert(Body("SUI Health") == "#showtooltip\n/use item:3928", Body("SUI Health"))
+assert(Body("SUI Mana"):find("no mana potion or mana gem"), Body("SUI Mana"))
 
 -- A use line still waiting for its spell's text is loading, not a non-heal.
 bags[0] = { { 8952, 1 } }
@@ -206,15 +232,17 @@ bags[0] = { { 8950, 1 } }
 Fire("BAG_UPDATE_DELAYED")
 
 -- A deleted macro comes back; with no free slot a chat line says so once, no error.
-table.remove(macros, GetMacroIndexByName("SUI Water"))
+-- An old character copy is kept until the general one exists.
+table.remove(macros, Index("SUI Water"))
+mine[#mine + 1] = { name = "SUI Water", body = "old" }
 slotsFree = false
 Fire("BAG_UPDATE_DELAYED")
 Fire("BAG_UPDATE_DELAYED")
-assert(#printed == 1 and printed[1]:find("No free character macro slot for SUI Water", 1, true), printed[1])
-assert(GetMacroIndexByName("SUI Water") == 0)
+assert(#printed == 1 and printed[1]:find("No free general macro slot for SUI Water", 1, true), printed[1])
+assert(Index("SUI Water") == 0 and #mine == 2)
 slotsFree = true
 Fire("BAG_UPDATE_DELAYED")
-assert(Body("SUI Water"):find("no drink"))
+assert(Body("SUI Water"):find("no drink") and #mine == 1)
 
 -- Off: macros are left as they are.
 ScarletUI.db.global.consumableMacros = false
@@ -229,5 +257,5 @@ dofile("Modules/Database.lua")
 assert(ScarletUI.defaults.global.consumableMacros == false)
 
 C_Item, C_TooltipInfo, C_Spell, C_Container, C_Timer, LibStub = nil, nil, nil, nil, nil, nil
-GetMacroIndexByName, GetMacroBody, EditMacro, GetNumMacros, CreateMacro, CreateFrame = nil, nil, nil, nil, nil, nil
+GetMacroInfo, GetMacroBody, EditMacro, DeleteMacro, GetNumMacros, CreateMacro, CreateFrame = nil, nil, nil, nil, nil, nil, nil
 print("PASS: consumable macros pick conjured then the best restore the level allows, skip buff food, wait out combat, never rewrite unchanged text, and report a full macro list")
