@@ -593,7 +593,7 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
         local who = buff.scope == "group" and "you or a party or raid member in range lacks it" or "you lack it"
         page.args["classBuff_" .. buff.key] = {
             name = buff.name,
-            desc = "Show an icon while " .. who .. ". Click the icon to cast it"
+            desc = "Show an icon while " .. who .. " and you have the mana or rage to cast it. Click the icon to cast it"
                 .. (buff.scope == "group" and " on them; its number is how many lack it" or "")
                 .. ". Hidden in combat; drag any reminder icon to move them all, Ctrl-click one to reset their position.",
             type = "toggle",

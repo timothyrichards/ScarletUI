@@ -43,12 +43,16 @@ local NAMES = {
     [168] = "Frost Armor", [7301] = "Frost Armor", [7302] = "Ice Armor", [7320] = "Ice Armor",
     [6117] = "Mage Armor",
     [1243] = "Power Word: Fortitude", [588] = "Inner Fire",
+    [6673] = "Battle Shout", [5242] = "Battle Shout",
 }
+-- Spells the player lacks the mana or rage for.
+local short = {}
 local known = { [1459] = true, [10156] = true, [10157] = true, [168] = true, [7301] = true,
     [7302] = true, [7320] = true }
 C_Spell = {
     GetSpellName = function(id) return NAMES[id] end,
     GetSpellTexture = function(id) return "spell" .. id end,
+    IsSpellUsable = function(id) return not short[id], short[id] == true end,
     IsSpellInRange = function(id, unit)
         assert(known[id], "range checked with an unknown spell")
         return unit ~= "party2"
@@ -181,6 +185,15 @@ auras.player["Frost Armor"] = nil
 ScarletUI:UpdateClassBuffs()
 assert(armor.shown and armor.attributes.spell == 7301)
 
+-- Out of mana: hidden until a power change finds enough.
+short[7301] = true
+ScarletUI:UpdateClassBuffs()
+assert(not armor.shown)
+short[7301] = nil
+armor.scripts.OnEvent(armor, "UNIT_POWER_UPDATE", "player")
+Wait(0.5)
+assert(armor.shown and armor.attributes.spell == 7301)
+
 -- Combat hides it and changes nothing until it ends; so does death.
 armor.scripts.OnEvent(armor, "PLAYER_REGEN_DISABLED")
 combat = true
@@ -221,4 +234,19 @@ assert(ScarletUI.classBuffFrames[2].buff.key == "innerFire") -- not Divine Spiri
 -- A priest who knows no rank yet: no icon, no switch.
 assert(not widgets.ScarletUIClassBuffFortitude.shown and ScarletUI:GetRemindersSettingsPage(ScarletUI.db.global, 1).args.classBuff_fortitude.hidden())
 
-print("PASS: class buff reminders cast the highest known rank on the player or a group member in range, count either version, treat secret auras as buffed, throttle events, remember the armor worn, hide in combat and death, and have a switch each")
+-- Classic's Battle Shout costs rage, which drains out of combat: no icon until
+-- there is rage for it. Power changes are ignored while it is not short.
+ScarletUI.classBuffFrames = nil
+class, known[5242], known[6673] = "WARRIOR", true, true
+short[5242] = true
+ScarletUI:SetupClassBuffs()
+local shout = widgets.ScarletUIClassBuffBattleShout
+assert(shout.unitEvents.UNIT_POWER_UPDATE == "player" and not shout.shown)
+short[5242] = nil
+shout.scripts.OnEvent(shout, "UNIT_POWER_UPDATE", "player")
+Wait(0.5)
+assert(shout.shown and shout.attributes.spell == 5242)
+shout.scripts.OnEvent(shout, "UNIT_POWER_UPDATE", "player")
+assert(Pending() == 0)
+
+print("PASS: class buff reminders cast the highest known rank on the player or a group member in range, count either version, treat secret auras as buffed, throttle events, remember the armor worn, hide in combat and death and without the power to cast, and have a switch each")

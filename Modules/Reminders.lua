@@ -816,6 +816,16 @@ local function InRange(spellID, unit)
     return not IsSecret(inRange) and (inRange == true or inRange == 1)
 end
 
+-- Whether the player lacks the mana or rage to cast it now. Classic's Battle
+-- Shout needs rage, which drains away out of combat, where the icon shows.
+-- Unreadable counts as lacking, so the reminder stays quiet.
+local function NoPower(spellID)
+    local check = C_Spell and C_Spell.IsSpellUsable or IsUsableSpell
+    if not check then return false end
+    local _, noPower = check(spellID)
+    return IsSecret(noPower) or noPower and true or false
+end
+
 -- The player first, then the rest of the party or raid.
 local function GroupUnits()
     local units = { "player" }
@@ -832,8 +842,9 @@ end
 
 local function CreateClassBuff(buff, names)
     local group = buff.scope == "group"
-    -- The self buff chain last seen on the player.
-    local worn
+    -- The self buff chain last seen on the player, and whether the last look
+    -- found it missing but the player short of power (then power changes count).
+    local worn, lowPower
     local icon, timer, due
 
     -- Whether `unit` has the buff of any chain, and which; every rank shares
@@ -875,15 +886,21 @@ local function CreateClassBuff(buff, names)
         spell = true,
         Settings = function() return ScarletUI.db.global.classBuffReminders[buff.key] end,
         Find = function()
+            lowPower = false
             if not group then
                 local buffed, chain = Buffed("player")
                 worn = chain or worn
                 local spellID = not buffed and Spell()
-                if spellID then return nil, spellID, "player", "Click to cast " .. SpellName(spellID) .. "." end
-                return
+                if not spellID then return end
+                lowPower = NoPower(spellID)
+                if lowPower then return end
+                return nil, spellID, "player", "Click to cast " .. SpellName(spellID) .. "."
             end
             local spellID = Spell()
             if not spellID then return end
+            -- Not worth a look at the group until it can be cast.
+            lowPower = NoPower(spellID)
+            if lowPower then return end
             local target, missing, away = nil, 0, false
             for _, unit in ipairs(GroupUnits()) do
                 if Is(UnitIsConnected(unit)) and not Is(UnitIsDeadOrGhost(unit)) then
@@ -904,8 +921,10 @@ local function CreateClassBuff(buff, names)
                 missing > 1 and missing or nil
         end,
         events = group and { "SPELLS_CHANGED", "UNIT_AURA", "GROUP_ROSTER_UPDATE" } or { "SPELLS_CHANGED" },
-        unitEvents = not group and { "UNIT_AURA" } or nil,
+        unitEvents = group and { "UNIT_POWER_UPDATE" } or { "UNIT_AURA", "UNIT_POWER_UPDATE" },
         OnEvent = function(event, unit)
+            -- Power changes all the time; they only matter while short of it.
+            if event == "UNIT_POWER_UPDATE" and not lowPower then return true end
             -- Group members only, not the same unit again as target or nameplate.
             if event == "UNIT_AURA" and group and not (unit == "player" or type(unit) == "string"
                 and (unit:find("^party%d") or unit:find("^raid%d"))) then

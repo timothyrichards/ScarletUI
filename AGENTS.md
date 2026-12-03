@@ -582,7 +582,10 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
     both versions, and cast the single version (the group one where that is all
     the client has) on the first such member; the corner counts them. Auras are
     looked up by name (`GetAuraDataBySpellName`, `HELPFUL`); secret or failed
-    lookups count as buffed. `UNIT_AURA` (party and raid tokens only),
+    lookups count as buffed. Neither shows while `C_Spell.IsSpellUsable` (or
+    `IsUsableSpell`) says the player lacks the power (Classic Battle Shout's
+    rage drains out of combat); then the player's `UNIT_POWER_UPDATE` updates
+    it, and is ignored otherwise. `UNIT_AURA` (party and raid tokens only),
     `GROUP_ROSTER_UPDATE`, and `SPELLS_CHANGED` update once per 0.5 s; while a
     member is out of range it rechecks every 5 s. Icons exist for buffs whose
     spells this client names; each switch (`classBuff_<key>` on the Reminders
