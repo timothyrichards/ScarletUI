@@ -140,9 +140,9 @@ assert(#macros == 4 and writes == 4)
 assert(Body("SUI Water") == "#showtooltip\n/use item:8766", Body("SUI Water"))
 -- Most health first. Buff food (by its text or the Forever list) is never eaten.
 assert(Body("SUI Food") == "#showtooltip\n/use item:8932", Body("SUI Food"))
--- In combat the conjured healthstone and mana gem come first.
-assert(Body("SUI Health") == "#showtooltip\n/use [combat] item:9421; item:8932", Body("SUI Health"))
-assert(Body("SUI Mana") == "#showtooltip\n/use [combat] item:8008; item:8766", Body("SUI Mana"))
+-- Health and Mana are stones and potions only; the conjured healthstone and mana gem come first.
+assert(Body("SUI Health") == "#showtooltip\n/use item:9421", Body("SUI Health"))
+assert(Body("SUI Mana") == "#showtooltip\n/use item:8008", Body("SUI Mana"))
 
 -- Unchanged bags write nothing.
 Fire("BAG_UPDATE_DELAYED")
@@ -151,29 +151,30 @@ assert(writes == 4)
 -- Conjured first: at 55 Conjured Crystal Water beats Hyjal Nectar's same 4200.
 -- PLAYER_LEVEL_UP brings the new level before UnitLevel has it.
 Fire("PLAYER_LEVEL_UP", 55)
-assert(Body("SUI Water") == "#showtooltip\n/use item:8079" and writes == 6) -- Water and Mana
+assert(Body("SUI Water") == "#showtooltip\n/use item:8079" and writes == 5) -- Water only
 
 -- Changes in combat wait for it to end.
 combat = true
 bags[0][5] = {} -- Alterac Swiss eaten up
 bags[0][12] = {} -- healthstone used
 Fire("BAG_UPDATE_DELAYED")
-assert(writes == 6)
+assert(writes == 5)
 combat = false
 Fire("PLAYER_REGEN_ENABLED")
 -- Level 25 Bloodbelly Fish ties level 35 Cured Ham Steak's 1392; the higher level wins.
 assert(Body("SUI Food") == "#showtooltip\n/use item:4599", Body("SUI Food"))
-assert(Body("SUI Health") == "#showtooltip\n/use [combat] item:13446; item:4599")
+assert(Body("SUI Health") == "#showtooltip\n/use item:13446", Body("SUI Health"))
 -- Leaving combat with nothing pending writes nothing.
 local before = writes
 Fire("PLAYER_REGEN_ENABLED")
 assert(writes == before)
 
--- Only combat items, or only food, leave the other half of the macro empty.
+-- Drink never stands in for a mana potion, nor a potion for food.
 bags[0] = { { 13446, 1 }, { 1645, 1 } }
 Fire("BAG_UPDATE_DELAYED")
-assert(Body("SUI Health") == "#showtooltip\n/use [combat] item:13446")
-assert(Body("SUI Mana") == "#showtooltip\n/use [nocombat] item:1645")
+assert(Body("SUI Health") == "#showtooltip\n/use item:13446")
+assert(Body("SUI Water") == "#showtooltip\n/use item:1645")
+assert(Body("SUI Mana") == '#showtooltip\n/run print("Scarlet UI: no mana potion or mana gem in your bags.")', Body("SUI Mana"))
 assert(Body("SUI Food") == '#showtooltip\n/run print("Scarlet UI: no food in your bags.")')
 
 -- An item still loading is looked at again shortly.
@@ -190,8 +191,8 @@ assert(Body("SUI Food") == "#showtooltip\n/use item:8950" and #timers == 0)
 -- Runes and Dreamless Sleep are never used, even where they would restore the most.
 bags[0] = { { 3928, 1 }, { 12662, 5 }, { 20002, 5 } }
 Fire("BAG_UPDATE_DELAYED")
-assert(Body("SUI Health") == "#showtooltip\n/use [combat] item:3928", Body("SUI Health"))
-assert(Body("SUI Mana"):find("no drink or mana potion"), Body("SUI Mana"))
+assert(Body("SUI Health") == "#showtooltip\n/use item:3928", Body("SUI Health"))
+assert(Body("SUI Mana"):find("no mana potion or mana gem"), Body("SUI Mana"))
 
 -- A use line still waiting for its spell's text is loading, not a non-heal.
 bags[0] = { { 8952, 1 } }

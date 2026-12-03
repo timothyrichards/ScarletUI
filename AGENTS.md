@@ -572,8 +572,8 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
   `SUI Food`, `SUI Water`, `SUI Health` and `SUI Mana`, created if missing (`CreateMacro(..., true)`;
   one of the same name, account or character, is edited instead), `#showtooltip` and one `/use`
   line so a press uses one item: Food and Water the best food or drink, Health and Mana
-  `/use [combat] item:X; item:Y` with the best healthstone or healing potion (mana potion or mana
-  gem) in combat and the best food (drink) out of it. Best is conjured first (the tooltip's
+  the best healthstone or healing potion (mana potion or mana gem), never food or drink, and no
+  `[combat]` split since potions work out of combat too. Best is conjured first (the tooltip's
   `ITEM_CONJURED` line), then the restore, then the required level, then the smaller stack; items
   above the character's level are skipped. No item table: candidates are Consumable class items of
   subclass 0, 1, 5 (food and drink) or 8 with a use spell, and the restore is the last number before

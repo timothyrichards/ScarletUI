@@ -3,8 +3,8 @@
 --
 --   SUI Food    the best food
 --   SUI Water   the best drink
---   SUI Health  in combat a healthstone or healing potion, otherwise food
---   SUI Mana    in combat a mana potion or mana gem, otherwise drink
+--   SUI Health  the best healthstone or healing potion, never food
+--   SUI Mana    the best mana potion or mana gem, never drink
 --
 -- Best means conjured first, then the most health (or mana) restored, then the
 -- highest required level, then the smaller stack. Only items the character's
@@ -34,11 +34,13 @@ local RETRIES, RETRY_DELAY = 5, 1 -- while an item's data is still loading
 -- client language leaves them out.
 local NEVER = { [12662] = true, [20520] = true, [12190] = true, [20002] = true, [22836] = true }
 
+-- stat: what the item restores; food: food and drink (true) or everything else
+-- (false); none: what the macro says when the bags hold nothing for it.
 Macros.MACROS = {
-    { name = "SUI Food", food = "health" },
-    { name = "SUI Water", food = "mana" },
-    { name = "SUI Health", food = "health", combat = "health" },
-    { name = "SUI Mana", food = "mana", combat = "mana" },
+    { name = "SUI Food", stat = "health", food = true, none = "food" },
+    { name = "SUI Water", stat = "mana", food = true, none = "drink" },
+    { name = "SUI Health", stat = "health", food = false, none = "healthstone or healing potion" },
+    { name = "SUI Mana", stat = "mana", food = false, none = "mana potion or mana gem" },
 }
 
 -- The restore in a use text: the last number before the first `word`, with
@@ -80,30 +82,17 @@ function Macros.Best(items, stat, food)
     return list[1]
 end
 
--- The macro text for one spec, given the picked out-of-combat and combat items.
-function Macros.Body(spec, outside, inside)
-    local lines = { "#showtooltip" }
-    if outside and inside then
-        lines[2] = ("/use [combat] item:%d; item:%d"):format(inside.id, outside.id)
-    elseif inside then
-        lines[2] = ("/use [combat] item:%d"):format(inside.id)
-    elseif outside then
-        lines[2] = (spec.combat and "/use [nocombat] item:%d" or "/use item:%d"):format(outside.id)
-    else
-        local what = spec.combat and (spec.combat == "health" and "food or healing potion" or "drink or mana potion")
-            or (spec.food == "health" and "food" or "drink")
-        lines[2] = ('/run print("Scarlet UI: no %s in your bags.")'):format(what)
-    end
-    return table.concat(lines, "\n")
+-- The macro text for one spec, given its picked item (nil if none).
+function Macros.Body(spec, item)
+    if item then return ("#showtooltip\n/use item:%d"):format(item.id) end
+    return ('#showtooltip\n/run print("Scarlet UI: no %s in your bags.")'):format(spec.none)
 end
 
 -- The bodies of all four macros for a list of bag items.
 function Macros.Bodies(items)
     local bodies = {}
     for _, spec in ipairs(Macros.MACROS) do
-        local outside = Macros.Best(items, spec.food, true)
-        local inside = spec.combat and Macros.Best(items, spec.combat, false)
-        bodies[spec.name] = Macros.Body(spec, outside, inside)
+        bodies[spec.name] = Macros.Body(spec, Macros.Best(items, spec.stat, spec.food))
     end
     return bodies
 end
