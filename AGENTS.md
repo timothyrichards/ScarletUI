@@ -589,8 +589,20 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
     `GROUP_ROSTER_UPDATE`, and `SPELLS_CHANGED` update once per 0.5 s; while a
     member is out of range it rechecks every 5 s. Icons exist for buffs whose
     spells this client names; each switch (`classBuff_<key>` on the Reminders
-    page) shows once the player knows a rank. Paladin blessings, weapon imbues,
-    and poisons are left out. The IDs are hand-kept from memory.
+    page) shows once the player knows a rank. Paladin blessings and poisons
+    are left out, so a Paladin's Reminders page has no class buff switch at
+    all (the cause of a v1.17.0 "no class buff options" report: the owner was
+    on a Paladin). The IDs are hand-kept from memory; the Classic and TBC ranks
+    were checked against WhatsTraining's Forever, Vanilla and TBC trainer data.
+    Shaman weapon imbues (`weaponImbue`, `imbue = true`, `CreateImbue`,
+    `ScarletUIClassBuffWeaponImbue`) are item-like instead: a `spells = true`
+    spec whose list and shown entries are spell IDs. Shown for the main hand,
+    then the off hand, holding a weapon with no temporary enchant (the weapon
+    reminder's `WeaponEnchants` and `Weapon`); right-click runs `/cast <name>`,
+    trusting the game to imbue the main hand first, then the off hand.
+    Left-click picks one per hand, stored per character by chain index in
+    `db.char.weaponImbues[slot]`; otherwise `weaponImbues.last`, set from the
+    player's `UNIT_SPELLCAST_SUCCEEDED`, else the first known imbue.
 - `Modules/ConsumableMacros.lua`: Buffet-style macros (`db.global.consumableMacros`, off by
   default, Consumable Macros toggle on the Reminders page), every client. Four general (account-wide)
   macros, `SUI Food`, `SUI Water`, `SUI Health` and `SUI Mana`, created if missing
