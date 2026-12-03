@@ -75,6 +75,10 @@ ScarletUI.defaults = {
             -- The enhancement picked for each hand, keyed by inventory slot.
             items = {},
         },
+        -- Class buff reminders, keyed by the buff's key in Reminders.lua.
+        classBuffReminders = {
+            ["*"] = { enabled = true },
+        },
         -- Forever's camp items, the second page of the reminders bar.
         campReminderModule = {
             enabled = true,
