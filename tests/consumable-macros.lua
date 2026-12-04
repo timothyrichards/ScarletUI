@@ -21,7 +21,11 @@ local ITEMS = {
     [90001] = { "Festive Pudding", 5, 45, "Use: Restores 2500 health over 30 sec. You will become festive." },
     [13446] = { "Major Healing Potion", 1, 45, "Use: Restores 1050 to 1750 health." },
     [3928] = { "Superior Healing Potion", 1, 35, "Use: Restores 700 to 900 health." },
-    [9421] = { "Major Healthstone", 0, 48, "Use: Instantly restores 1200 health.", true },
+    -- Healthstones say "life", not "health". 19012 stands in for another client
+    -- language, whose text names neither word: its item ID still counts it.
+    [9421] = { "Major Healthstone", 0, 48, "Use: Instantly restores 1200 life.", true },
+    [19013] = { "Major Healthstone", 0, 48, "Use: Instantly restores 1,440 life.", true },
+    [19012] = { "Major Healthstone", 0, 48, "Use: Stellt sofort 1.320 Lebenspunkte wieder her.", true },
     [13444] = { "Major Mana Potion", 1, 49, "Use: Restores 1350 to 2250 mana." },
     [8008] = { "Mana Ruby", 0, 48, "Use: Restores 1000 to 1200 mana.", true },
     [3825] = { "Elixir of Fortitude", 2, 25, "Use: Increases the player's maximum health by 120 for 1 hour." },
@@ -136,6 +140,14 @@ assert(M.Amount("Use: Restores 1050 to 1750 health.", "health") == 1750)
 assert(M.Amount("Use: Restores 150,000 health and 87,500 mana over 20 sec.", "health") == 150000)
 assert(M.Amount("Use: Restores 150,000 health and 87,500 mana over 20 sec.", "mana") == 87500)
 assert(M.Amount("Use: Restores 1440 to 1760 mana and health.", "health") == 1760)
+-- Healthstones restore "life"; a healthstone ID counts in any language.
+assert(M.Health(ITEMS[19013][4], 19013) == 1440)
+assert(M.Health("Use: Instantly restores 1440 life.", 1) == 1440)
+assert(M.Health(ITEMS[19012][4], 19012) == 1320)
+assert(M.Health(ITEMS[19012][4], 1) == 0)
+assert(M.Health("Use: Instantly restores 25% of your health.", 5512) == 25)
+assert(M.Health("Use: Schwups.", 5512) == 1)
+assert(M.Health(ITEMS[13444][4], 13444) == 0)
 -- A health price is no heal; the mana before it still counts.
 assert(M.Amount(ITEMS[12662][4], "health") == nil and M.Amount(ITEMS[12662][4], "mana") == 1500)
 
@@ -230,6 +242,14 @@ assert(#timers == 1)
 loading[8950] = nil
 RunTimers()
 assert(Body("SUI Food") == "#showtooltip\n/use item:8950" and #timers == 0)
+
+-- A conjured healthstone beats a potion restoring more, in any client language.
+bags[0] = { { 13446, 5 }, { 19013, 1 } }
+Fire("BAG_UPDATE_DELAYED")
+assert(Body("SUI Health") == "#showtooltip\n/use item:19013", Body("SUI Health"))
+bags[0] = { { 13446, 5 }, { 19012, 1 } }
+Fire("BAG_UPDATE_DELAYED")
+assert(Body("SUI Health") == "#showtooltip\n/use item:19012", Body("SUI Health"))
 
 -- Runes and Dreamless Sleep are never used, even where they would restore the most.
 bags[0] = { { 3928, 1 }, { 12662, 5 }, { 20002, 5 } }
