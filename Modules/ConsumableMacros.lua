@@ -13,8 +13,10 @@
 -- covers buff food, and the macros only eat and drink to restore.
 --
 -- No item table: what an item restores is read from its "Use:" tooltip line
--- (the number before the client's word for health or mana) and conjured from
--- the "Conjured Item" line, so it works the same on every client. Outgrown's
+-- (the number before the client's word for health or mana, or before "life",
+-- the word healthstones use) and conjured from the "Conjured Item" line, so it
+-- works the same on every client. Healthstones are also known by item ID, for
+-- clients whose healthstone text names neither word. Outgrown's
 -- food data was generated from Forever's client tables only, so it is not used.
 --
 -- Macros are rewritten on bag changes, level-ups and leaving combat. EditMacro
@@ -34,6 +36,15 @@ local RETRIES, RETRY_DELAY = 5, 1 -- while an item's data is still loading
 -- potions (heal while asleep, a 12 s incapacitate). Listed by ID so every
 -- client language leaves them out.
 local NEVER = { [12662] = true, [20520] = true, [12190] = true, [20002] = true, [22836] = true }
+-- Healthstones, every rank and Improved Healthstone version: Minor, Lesser,
+-- plain, Greater, Major, Master, Demonic and Fel, and the later single
+-- Healthstone (5512) and Demonic Healthstone.
+local HEALTHSTONES = {}
+for _, id in ipairs({
+    5512, 19004, 19005, 5511, 19006, 19007, 5509, 19008, 19009, 5510, 19010, 19011,
+    9421, 19012, 19013, 22103, 22104, 22105, 36889, 36890, 36891, 36892, 36893, 36894,
+    224464,
+}) do HEALTHSTONES[id] = true end
 
 -- stat: what the item restores; food: food and drink (true) or everything else
 -- (false); none: what the macro says when the bags hold nothing for it.
@@ -64,6 +75,19 @@ function Macros.Amount(text, word)
     local last
     for number in before:gmatch("%d[%d,.]*") do last = number end
     return last and Number(last)
+end
+
+-- The health a use text restores: the number before the client's word for
+-- health, or before "life" ("Use: Instantly restores 1,440 life." on a
+-- healthstone). A healthstone whose text names neither word (another client
+-- language) still counts, with its largest number, or 1 when it has none: being
+-- conjured puts it first anyway.
+function Macros.Health(text, itemID)
+    local amount = Macros.Amount(text, HEALTH or "health") or Macros.Amount(text, "life")
+    if amount or not HEALTHSTONES[itemID] then return amount or 0 end
+    local most = 1
+    for number in (text or ""):gmatch("%d[%d,.]*") do most = math.max(most, Number(number) or 0) end
+    return most
 end
 
 -- Whether a food or drink use text does more than restore `health` and `mana`.
@@ -195,7 +219,7 @@ local function Info(itemID)
     local food = subclassID == FOOD_AND_DRINK
     local info = {
         food = food,
-        health = Macros.Amount(use, HEALTH or "health") or 0,
+        health = Macros.Health(use, itemID),
         mana = Macros.Amount(use, MANA or "mana") or 0,
         conjured = conjured,
         level = level or 0,
