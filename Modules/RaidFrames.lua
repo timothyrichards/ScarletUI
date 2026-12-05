@@ -11,13 +11,24 @@
 -- SetUnit and FullUpdate call their steps one at a time.
 --
 -- Off by default, and the switch needs a reload: with it off nothing here runs.
--- With it on, PartyFrame (which holds CompactPartyFrame) and
--- CompactRaidFrameContainer are reparented once, out of combat, to a hidden
--- frame. That is the only write to Blizzard frames (allowed by name in
+-- A second switch, keepBlizzard (on by default while this is experimental),
+-- leaves Blizzard's party and raid frames as they are, managed by Edit Mode,
+-- and ours show beside them at our own anchor: nothing here writes to a
+-- Blizzard frame then. With it off, PartyFrame (which holds CompactPartyFrame)
+-- and CompactRaidFrameContainer are reparented once, out of combat, to a
+-- hidden frame. That is the only write to Blizzard frames (allowed by name in
 -- tests/taint-rules.lua): Blizzard's manager re-shows its containers on every
--- group change, so a Hide() would not last. Turning the switch off reloads
+-- group change, so a Hide() would not last. Changing either switch reloads
 -- rather than reparenting back, which would run Blizzard's party frame setup
 -- from our code.
+--
+-- Nothing we do to our buttons reaches Blizzard's (checked against Forever
+-- 1.60.1's source): the buttons read our own copy of the option table, and
+-- Blizzard's updates write only the button's own fields and children, apart
+-- from GetIconAnchor's file-local anchor table, whose relativeTo every caller
+-- sets just before reading it. Each private aura anchor has its own ID, and
+-- Blizzard's private aura UI keeps one watcher per unit with any number of
+-- anchors, so ours and Blizzard's for the same unit live side by side.
 --
 -- Our code writes the buttons' fields, so Blizzard's updates on them run
 -- tainted, and Forever hides some values from tainted code (secret values).
@@ -27,8 +38,8 @@
 -- so it stops failing, and each distinct error reaches the error handler once. Blocked protected calls are printed too, and
 -- /sui raidframes lists everything that happened this session.
 
-ScarletUI.defaults.global.raidFrames = { enabled = false, growDirection = "DOWN" }
-ScarletUI.originalUIDefaults.global.raidFrames = { enabled = false, growDirection = "DOWN" }
+ScarletUI.defaults.global.raidFrames = { enabled = false, keepBlizzard = true, growDirection = "DOWN" }
+ScarletUI.originalUIDefaults.global.raidFrames = { enabled = false, keepBlizzard = true, growDirection = "DOWN" }
 
 local AceConfigRegistry = LibStub("AceConfigRegistry-3.0")
 local TEMPLATE = "CompactRaidGroupUnitFrameTemplate"
@@ -125,7 +136,7 @@ local options = {} -- our buttons' copy of DefaultCompactUnitFrameOptions
 local pending = {} -- buttons changed in combat: SetUnit again when it ends
 local seen = {}    -- error text -> times seen
 local report = { off = {}, other = {}, blocked = {}, blockedOrder = {}, combatChanges = 0, redone = 0 }
-local headers, anchor, unlocked, layoutPending, waiting, status, handlersRegistered
+local headers, anchor, unlocked, layoutPending, waiting, status, handlersRegistered, keptBlizzard
 
 -- The innermost update in the stack that DISPLAYS knows and that is still on.
 -- One that is off yet still fails (its option did not stop it) passes the
@@ -223,10 +234,13 @@ end
 
 -- In combat: the private aura anchor without the container's aura settings
 -- attributes, which are protected; they hold sizes and filters, not the unit.
+-- The old unit's anchor comes off even once the move is off: no private auras
+-- rather than another player's. The button is pending, so it is anchored
+-- again when combat ends.
 local function MoveAuras(button, unit)
     local mixin = CompactUnitIndividualPrivateAuraAnchorMixin
+    Call(nil, mixin.RemovePrivateAuraAnchor, button)
     Call("auras", function()
-        mixin.RemovePrivateAuraAnchor(button)
         mixin.AddPrivateAuraAnchor(button, unit)
         button.privateAuraUnit = unit -- only once anchored: Blizzard skips a unit it thinks is done
     end)
@@ -235,9 +249,12 @@ end
 -- CompactUnitFrame_SetUnit one step at a time: in Blizzard's, the first update
 -- that fails stops the rest, private auras included. The header has set the
 -- unit attribute and SetupButton the clicks. A button changed in combat is
--- done again in full when combat ends.
+-- done again in full when combat ends. Only a new unit resets the vehicle
+-- display: the redo after combat keeps it, and UpdateInVehicle corrects it.
 local function SetUnit(button, unit)
-    button.unit, button.displayedUnit, button.inVehicle = unit, unit, false
+    if unit ~= button.unit then
+        button.unit, button.displayedUnit, button.inVehicle, button.hasValidVehicleDisplay = unit, unit, false, false
+    end
     button.readyCheckStatus, button.readyCheckDecay, button.isTanking = nil, nil, nil
     button.healthBar.healthBackground = nil
     button.aurasDirty, button.healthDirty, button.healPredictionDirty, button.needsUpdate = nil, nil, nil, nil
@@ -258,6 +275,8 @@ local function OnAttributeChanged(self, name, value)
 end
 
 local function OnEvent(self, event, ...)
+    -- Blizzard's answers the nameplate cast bar CVar with its full SetUnit; raid frames have no cast bar.
+    if event == "CVAR_UPDATE" then return end
     local unit = ...
     local full = FULL_UPDATE[event]
     if full then
@@ -336,7 +355,13 @@ local function PlaceAnchor()
     if settings.x and settings.y then
         anchor:SetPoint("CENTER", UIParent, "BOTTOMLEFT", settings.x, settings.y)
     else
-        anchor:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 30, -260)
+        -- Right of where Blizzard's party and raid frames sit by default and in
+        -- ScarletUI's Edit Mode layouts (all left of x = 720), so both show.
+        -- ponytail: a full raid (8 columns of 90 grown Up or Down, 734 wide)
+        -- runs past the right edge of a 16:9 screen (about 1365) from here, and
+        -- no spot beside Blizzard's Standard raid frames holds it, so it needs
+        -- Move; the Reset Position description says so.
+        anchor:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 740, -120)
     end
 end
 
@@ -446,10 +471,13 @@ function ScarletUI:SetupRaidFrames()
     RegisterAttributeDriver(headers[1], "state-visibility", "[group:raid] hide; [group:party] show; hide")
     RegisterAttributeDriver(headers[2], "state-visibility", "[group:raid] show; hide")
     -- Last, so a failure above leaves Blizzard's frames alone.
-    local hidden = CreateFrame("Frame", nil, UIParent)
-    hidden:Hide()
-    PartyFrame:SetParent(hidden)
-    CompactRaidFrameContainer:SetParent(hidden)
+    keptBlizzard = self.db.global.raidFrames.keepBlizzard
+    if not keptBlizzard then
+        local hidden = CreateFrame("Frame", nil, UIParent)
+        hidden:Hide()
+        PartyFrame:SetParent(hidden)
+        CompactRaidFrameContainer:SetParent(hidden)
+    end
     status = nil
 end
 
@@ -498,6 +526,10 @@ function ScarletUI:PrintRaidFramesReport()
         or not self.db.global.raidFrames.enabled and "off, Blizzard's party and raid frames are in use"
         or status or "switched on, reload to use them"
     self:Print("Raid frames: " .. state .. ".")
+    if headers then
+        self:Print(keptBlizzard and "- Mode: side by side, Blizzard's party and raid frames are kept."
+            or "- Mode: Blizzard's party and raid frames are hidden.")
+    end
     if not report.off[1] then self:Print("- No display has been turned off this session.") end
     for _, entry in ipairs(report.off) do
         self:Print("- Off: " .. entry[1] .. " (failed " .. seen[entry[2]] .. "x). " .. entry[2])
