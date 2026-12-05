@@ -4,11 +4,15 @@
 --
 -- It defines these globals: CreateFrame, UIParent, InCombatLockdown,
 -- issecretvalue, GetTime, C_Timer (After, NewTimer, NewTicker), GetBuildInfo,
--- and hooksecurefunc (a post-hook, as the client's). Everything else a test
+-- hooksecurefunc (a post-hook, as the client's), geterrorhandler, and WoW's
+-- Lua helpers (strmatch, strsplit, strtrim, tinsert, wipe, tContains, ...). Everything else a test
 -- fakes itself. The returned table:
 --
 --   mock.frames        every frame and region made, in order
 --   mock.Frame(...)    the same as CreateFrame(kind, name, parent, template)
+--   mock.templates[name] = function(frame) ... end  builds a Blizzard
+--                      template's parts (children, mixin methods) on each frame
+--                      made from it; mock.reset() clears them
 --   mock.fire(event, ...)  calls OnEvent on every frame registered for it
 --                      (unit events: only frames registered for that unit)
 --   mock.combat(on)    switches InCombatLockdown. It sends no events: send
@@ -18,6 +22,8 @@
 --                      length errors, as on Forever
 --   mock.wait(seconds) moves GetTime on and runs the timers that fall due
 --   mock.pending()     how many timers are still waiting
+--   mock.errors        what reached geterrorhandler() (Ace's safecall around
+--                      OnInitialize, OnEnable and callbacks), with tracebacks
 --   mock.CLIENTS       { "VANILLA", "TBC", "MOP", "FOREVER", "RETAIL" }
 --   mock.PROFILES[id]  { interface = 11509, toc = "ScarletUI-Vanilla.toc" }
 --   mock.API           which client has which API (see the table below)
@@ -38,8 +44,11 @@
 --   font (SetFontObject), layer, strata, level, scrollFrame (for a scroll child),
 --   isRegion (textures and font strings), secure (made from a Secure* template).
 -- Show fires OnShow and Hide fires OnHide when the shown state changes.
--- Any other method a test hasn't defined is a no-op that returns nothing;
--- lowercase keys that aren't set read as nil, as on a real frame.
+-- Any other method a test hasn't defined whose name starts with a widget API
+-- verb (Set, Get, Is, Enable, Register, Clear, Add, ...: see VERBS) is a no-op
+-- that returns nothing; any other key that isn't set reads as nil, as on a
+-- frame without that child or mixin method. Set a field to false to model a
+-- frame without a verb method.
 --
 -- Protected frames (those made from a template whose name has "Secure") follow
 -- the client's rules, and break the test with an error when code doesn't:
@@ -114,8 +123,13 @@ local API = {
     { "GetActionBarToggles",                  "y",    "y",  "y",  "y",    "y" },  -- Options.lua
     { "C_NamePlate",                          "y",    "y",  "y",  "y",    "y?" }, -- unguarded in Nameplates.lua
     { "SwingTimerMainHandFrame",              "n?",   "n?", "n?", "y",    "n?" }, -- FrameTweaks.lua
+    { "SwingTimerOffHandFrame",               "n?",   "n?", "n?", "y",    "n?" },
+    { "SwingTimerRangedFrame",                "n?",   "n?", "n?", "y",    "n?" },
+    { "MicroMenu",                            "n?",   "n?", "n?", "y",    "y?" }, -- Options.lua: Forever's art
+    { "CooldownViewerSettings",               "n?",   "n?", "n?", "y?",   "y?" },
     { "C_SwingTimer",                         "n?",   "n?", "n?", "y?",   "n?" },
     { "PlayerFrameManaBar",                   "y?",   "y?", "y?", "n",    "n?" }, -- FiveSecondRule.lua
+    { "PlayerFrame_GetManaBar",               "n?",   "n?", "n?", "y?",   "y?" },
     { "C_SpecializationInfo",                 "n?",   "n?", "y?", "y",    "y?" },  -- SpecGearSets.lua, Gimmicks.lua
     { "C_Traits",                             "n?",   "n?", "y?", "y",    "y?" },  -- Gimmicks.lua, Forever only
     { "C_TooltipInfo",                        "y?",   "y?", "y?", "y",    "y?" },  -- faedacc
@@ -227,6 +241,7 @@ end
 -- Frames ------------------------------------------------------------------
 
 mock.frames = {}
+mock.templates = {}
 local Frame = {}
 
 -- What a region's position hangs on: each anchor's target (the parent when a
@@ -364,6 +379,20 @@ end
 function methods:GetWidth() return self.width or 0 end
 function methods:GetHeight() return self.height or 0 end
 function methods:GetSize() return self:GetWidth(), self:GetHeight() end
+-- Text is measured at 6 by 12 per character; frames sit at 0, 0, unscaled.
+function methods:GetStringWidth() return #tostring(self.text or "") * 6 end
+function methods:GetUnboundedStringWidth() return self:GetStringWidth() end
+function methods:GetStringHeight() return 12 end
+function methods:GetLeft() return 0 end
+function methods:GetBottom() return 0 end
+function methods:GetRight() return self:GetWidth() end
+function methods:GetTop() return self:GetHeight() end
+function methods:GetCenter() return self:GetWidth() / 2, self:GetHeight() / 2 end
+function methods:GetScale() return self.scale or 1 end
+function methods:SetScale(scale) self.scale = scale end
+function methods:GetEffectiveScale() return self.scale or 1 end
+function methods:GetAlpha() return self.alpha or 1 end
+function methods:SetAlpha(alpha) self.alpha = alpha end
 
 function methods:SetAttribute(key, value)
     Guard(self, "SetAttribute")
@@ -411,6 +440,7 @@ function methods:CreateFontString(name, layer) return mock.Frame("FontString", n
 function methods:CreateMaskTexture(name, layer) return mock.Frame("MaskTexture", name, self, nil, layer) end
 function methods:CreateLine(name, layer) return mock.Frame("Line", name, self, nil, layer) end
 function methods:CreateAnimationGroup() return mock.Frame("AnimationGroup", nil, self) end
+function methods:CreateAnimation(kind) return mock.Frame(kind or "Animation", nil, self) end
 -- A button's normal, pushed and highlight textures: regions, made on first use.
 for _, part in ipairs({ "Normal", "Pushed", "Highlight", "Disabled", "Checked" }) do
     local field = part:lower() .. "Texture"
@@ -421,9 +451,17 @@ for _, part in ipairs({ "Normal", "Pushed", "Highlight", "Disabled", "Checked" }
     methods["Get" .. part .. "Texture"] = function(self) return self[field] end
 end
 
+-- The widget API's verbs: any other method name starting with one is a no-op.
+-- Other capitalized keys (children such as ScrollBar, mixin methods such as
+-- EnumerateValidItems) read as nil, as on a frame without them.
+local VERBS = {}
+for verb in ([[Set Get Is Has Can Enable Disable Register Unregister Clear Start Stop Lock Unlock
+    Raise Lower Add Remove Click Play Adjust Apply Release Num Fade]]):gmatch("%a+") do
+    VERBS[verb] = true
+end
 Frame.__index = function(_, key)
     if methods[key] then return methods[key] end
-    if type(key) == "string" and key:match("^%u") then return noop end
+    if type(key) == "string" and VERBS[key:match("^%u%l+")] then return noop end
 end
 
 function mock.Frame(kind, name, parent, template, layer)
@@ -436,6 +474,9 @@ function mock.Frame(kind, name, parent, template, layer)
     }, Frame)
     mock.frames[#mock.frames + 1] = f
     if name then _G[name] = f end
+    for part in tostring(template):gmatch("[^,%s]+") do
+        if mock.templates[part] then mock.templates[part](f) end
+    end
     return f
 end
 
@@ -451,9 +492,16 @@ end
 
 -- Globals -----------------------------------------------------------------
 
+-- The error handler (geterrorhandler()), as the client's: it reports and the
+-- caller carries on. Ace's safecall runs OnInitialize and OnEnable through it.
+function mock.OnError(message)
+    mock.errors[#mock.errors + 1] = debug.traceback(tostring(message), 2)
+    return message
+end
+
 local function Install()
     combat, clock, timers, stripped = false, 0, {}, {}
-    mock.frames = {}
+    mock.frames, mock.templates = {}, {}
     CreateFrame = function(kind, name, parent, template) return mock.Frame(kind, name, parent, template) end
     UIParent = mock.Frame("Frame", "UIParent")
     InCombatLockdown = function() return combat end
@@ -465,9 +513,42 @@ local function Install()
         NewTicker = function(interval, fn, iterations) return Schedule(interval, fn, interval, iterations) end,
     }
     GetBuildInfo = function() return "mock", "0", "Dec 1 2026", mock.PROFILES.RETAIL.interface end
+    -- WoW's Lua aliases and helpers.
+    strmatch, strfind, strsub, strlen, strlower, strupper, strrep, strbyte, strchar, format, gsub =
+        string.match, string.find, string.sub, string.len, string.lower, string.upper, string.rep,
+        string.byte, string.char, string.format, string.gsub
+    tinsert, tremove, sort = table.insert, table.remove, table.sort
+    floor, ceil, abs, max, min = math.floor, math.ceil, math.abs, math.max, math.min
+    strtrim = function(s, chars)
+        chars = chars and ("[" .. chars:gsub("[%]%%%-^]", "%%%0") .. "]") or "%s"
+        return (s:gsub("^" .. chars .. "+", ""):gsub(chars .. "+$", ""))
+    end
+    strsplit = function(sep, s, limit)
+        local parts, start = {}, 1
+        while not limit or #parts < limit - 1 do
+            local at = s:find(sep, start, true)
+            if not at then break end
+            parts[#parts + 1], start = s:sub(start, at - 1), at + #sep
+        end
+        parts[#parts + 1] = s:sub(start)
+        return unpack(parts)
+    end
+    strlenutf8 = function(s) return (select(2, s:gsub("[^\128-\191]", ""))) end
+    strjoin = function(sep, ...) return table.concat({ ... }, sep) end
+    wipe = function(t) for key in pairs(t) do t[key] = nil end return t end
+    tContains = function(t, value)
+        for _, v in ipairs(t) do if v == value then return true end end
+        return false
+    end
+    mock.errors = {}
+    geterrorhandler = function() return mock.OnError end
+    securecallfunction = function(fn, ...) return fn(...) end
+    debugstack = function() return "" end
     hooksecurefunc = function(target, method, hook)
         if type(target) == "string" then target, method, hook = _G, target, method end
         local original = target[method]
+        -- The client refuses to hook what isn't a function.
+        if type(original) ~= "function" then error("hooksecurefunc: " .. tostring(method) .. " is not a function", 2) end
         rawset(target, method, function(...)
             local results = { original(...) }
             hook(...)
@@ -476,6 +557,13 @@ local function Install()
     end
 end
 Install()
+
+-- WoW's xpcall passes its extra arguments on to the function; Lua 5.1's doesn't.
+local plainXpcall = xpcall
+xpcall = function(fn, handler, ...)
+    local args, count = { ... }, select("#", ...)
+    return plainXpcall(function() return fn(unpack(args, 1, count)) end, handler)
+end
 
 -- The globals as this file left them, for mock.reset().
 local snapshot = {}
