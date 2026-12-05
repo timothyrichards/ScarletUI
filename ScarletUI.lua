@@ -3,7 +3,6 @@ local AceDB = LibStub("AceDB-3.0")
 local AceConfig = LibStub("AceConfig-3.0")
 local AceConfigDialog = LibStub("AceConfigDialog-3.0")
 local AceConfigRegistry = LibStub("AceConfigRegistry-3.0")
-local IsAddOnLoaded = C_AddOns.IsAddOnLoaded or IsAddOnLoaded
 
 -- Dialog to reload after addon settings are changed
 StaticPopupDialogs['SCARLET_UI_RELOAD_DIALOG'] = {
@@ -377,7 +376,3 @@ ScarletUI:RegisterEventHandler("TIME_PLAYED_MSG", function(_, total)
     SavePlayed()
 end)
 ScarletUI:RegisterEventHandler("PLAYER_LOGOUT", SavePlayed)
-
---hooksecurefunc("SetCVar", function(k, v)
---    print("CVar", k, "changed to", v)
---end)
