@@ -269,6 +269,32 @@ assert(shout.shown and shout.attributes.spell == 5242)
 shout.scripts.OnEvent(shout, "UNIT_POWER_UPDATE", "player")
 assert(Pending() == 0)
 
+-- Druid: Mark of the Wild, Thorns and Omen of Clarity, the self ones on the player.
+ScarletUI.classBuffFrames = nil
+NAMES[1126], NAMES[782], NAMES[9910], NAMES[16864] = "Mark of the Wild", "Thorns", "Thorns", "Omen of Clarity"
+class, known[467], known[782], known[16864] = "DRUID", true, true, true
+ScarletUI:SetupClassBuffs()
+local thorns, omen = widgets.ScarletUIClassBuffThorns, widgets.ScarletUIClassBuffOmenOfClarity
+assert(#ScarletUI.classBuffFrames == 3 and thorns and omen and ScarletUI.classBuffFrames[1].buff.key == "markOfTheWild")
+assert(thorns.shown and thorns.attributes.spell == 782 and thorns.attributes.unit == "player")
+assert(omen.shown and omen.attributes.spell == 16864 and omen.attributes.unit == "player")
+local druidPage = ScarletUI:GetRemindersSettingsPage(ScarletUI.db.global, 1)
+assert(druidPage.args.classBuff_thorns.name == "Thorns" and not druidPage.args.classBuff_thorns.hidden())
+assert(druidPage.args.classBuff_omenOfClarity.name == "Omen of Clarity")
+auras.player.Thorns, auras.player["Omen of Clarity"] = {}, {}
+ScarletUI:UpdateClassBuffs()
+assert(not thorns.shown and not omen.shown)
+-- Mists and Retail: Omen of Clarity is a passive with no buff, so neither
+-- the icon nor the switch shows for it.
+auras.player["Omen of Clarity"] = nil
+C_Spell.IsSpellPassive = function(id) return id == 16864 end
+ScarletUI:UpdateClassBuffs()
+assert(not omen.shown and druidPage.args.classBuff_omenOfClarity.hidden())
+C_Spell.IsSpellPassive = nil
+-- Omen of Clarity is a talent before Forever: no switch without it.
+known[467], known[782], known[16864] = nil, nil, nil
+assert(druidPage.args.classBuff_omenOfClarity.hidden())
+
 -- Shaman weapon imbues: shown while a weapon hand has no temporary enchant;
 -- right-click casts the imbue, left-click picks one per hand (per character),
 -- defaulting to the one cast last.
@@ -357,4 +383,4 @@ assert(imbueOption.hidden())
 ScarletUI:UpdateClassBuffs()
 assert(not imbue.shown)
 
-print("PASS: class buff reminders cast the highest known rank on the player or a group member in range, count either version, treat secret auras as buffed, throttle events, remember the armor worn, hide in combat and death and without the power to cast, and have a switch each; Shaman imbues are picked per hand and default to the last cast")
+print("PASS: class buff reminders cast the highest known rank on the player or a group member in range, count either version, treat secret auras as buffed, throttle events, remember the armor worn, cover Druid Thorns and Omen of Clarity, hide in combat and death and without the power to cast, and have a switch each; Shaman imbues are picked per hand and default to the last cast")

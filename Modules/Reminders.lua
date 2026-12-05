@@ -779,6 +779,12 @@ local CLASS_BUFFS = {
             { 1126, 5232, 6756, 5234, 8907, 9884, 9885, 26990 }, -- Mark of the Wild
             { 21849, 21850, 26991 },                             -- Gift of the Wild
         } },
+        { key = "thorns", name = "Thorns", label = "Thorns", scope = "self", chains = {
+            { 467, 782, 1075, 8914, 9756, 9910, 26992 }, -- Thorns
+        } },
+        { key = "omenOfClarity", name = "Omen of Clarity", label = "Omen", scope = "self", chains = {
+            { 16864 }, -- Omen of Clarity (a talent before Forever)
+        } },
     },
     SHAMAN = {
         { key = "shamanShield", name = "Lightning or Water Shield", label = "Shield", scope = "self", chains = {
@@ -816,10 +822,19 @@ local RANGE_RECHECK = 5  -- seconds between looks while a member is out of range
 -- A plain true or false; secret counts as false.
 local function Is(value) return not IsSecret(value) and value and true or false end
 
+-- A passive (Omen of Clarity on Mists and Retail) has no buff to remind of
+-- and cannot be cast, so it counts as unknown.
+local function Passive(spellID)
+    local check = C_Spell and C_Spell.IsSpellPassive or IsPassiveSpell
+    if not check then return false end
+    local ok, passive = pcall(check, spellID)
+    return ok and Is(passive)
+end
+
 local function Known(spellID)
     local check = IsPlayerSpell or C_SpellBook and C_SpellBook.IsSpellKnown or IsSpellKnown
     local ok, known = pcall(check, spellID)
-    return ok and Is(known)
+    return ok and Is(known) and not Passive(spellID)
 end
 
 local function HighestKnown(chain)
