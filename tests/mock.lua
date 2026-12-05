@@ -63,57 +63,70 @@ mock.PROFILES = {
     RETAIL = { interface = 120100, toc = "ScarletUI-Mainline.toc" },
 }
 
--- Which client has which API, in mock.CLIENTS order. "y" has it, "n" lacks it;
--- a "?" marks a cell the code, the tests and the commit history don't settle
--- (taken from memory of the clients; check in game with /dump before relying
--- on it). Only API the code gates on, or that differs between clients, is
--- listed; anything not here is left as the test defines it.
--- Sources: the gates and comments in Modules/*.lua, tests/*.lua and the commits
--- they cite, as of December 2026.
+-- Which client has which API, in mock.CLIENTS order. "y" has it, "n" lacks it.
+-- A "?" marks a cell nothing in the repo settles (the code, its comments, the
+-- tests or the commits): a guess from memory of the clients, to check in game
+-- with /dump before relying on it. Only API the code gates on, or that differs
+-- between clients, is listed; anything else is left as the test defines it.
+-- Sources as of December 2026: 0f95fac (the aura, spell name, known, range and
+-- usable APIs class buffs use exist on every client's UI source), AGENTS.md,
+-- and the comments and tests named per row.
 local API = {
-    --                                    VANILLA TBC   MOP   FOREVER RETAIL
-    -- Secret values: Forever (AGENTS.md); Retail 12.x has them too.
-    { "issecretvalue",                    "n",    "n",  "n",  "y",    "y?" },
-    -- Spells. Omen of Clarity is passive on Mists and Retail (commit 952ee6e),
-    -- which Reminders.lua reads through C_Spell.IsSpellPassive or IsPassiveSpell.
-    { "C_Spell",                          "y?",   "y?", "y?", "y",    "y" },
-    { "C_Spell.GetSpellName",             "y?",   "y?", "y?", "y",    "y" },
-    { "C_Spell.GetSpellTexture",          "y?",   "y?", "y?", "y",    "y" },
-    { "C_Spell.GetSpellCooldown",         "y?",   "y?", "y?", "y",    "y" },
-    { "C_Spell.IsSpellUsable",            "y?",   "y?", "y?", "y?",   "y" },
-    { "C_Spell.IsSpellInRange",           "y?",   "y?", "y?", "y?",   "y" },
-    { "C_Spell.IsSpellPassive",           "y?",   "y?", "y?", "y?",   "y" },
-    { "IsPassiveSpell",                   "y?",   "y?", "y?", "y?",   "n?" },
-    { "GetSpellInfo",                     "y",    "y",  "y?", "y?",   "n?" },
-    { "IsPlayerSpell",                    "y",    "y",  "y?", "y",    "y?" },
-    { "IsUsableSpell",                    "y?",   "y?", "y?", "y?",   "n?" },
-    { "IsSpellInRange",                   "y?",   "y?", "y?", "y?",   "n?" },
-    { "C_UnitAuras.GetAuraDataBySpellName", "y?", "y?", "y?", "y",    "y" },
-    { "C_UnitAuras.GetPlayerAuraBySpellID", "y?", "y?", "y?", "y",    "y" },
-    -- Items and bags.
-    { "C_Item",                           "y?",   "y?", "y?", "y",    "y" },
-    { "C_Container",                      "y",    "y",  "y",  "y",    "y" },
-    { "C_Bank",                           "n?",   "n?", "n?", "y",    "y" },
-    { "C_EquipmentSet",                   "n",    "y?", "y?", "y",    "y" },
-    { "C_TransmogOutfitInfo",             "n",    "n",  "n",  "y",    "y?" },
-    { "KEYRING_CONTAINER",                "y",    "y",  "n?", "n?",   "n" },
-    { "REAGENTBANK_CONTAINER",            "n",    "n",  "n?", "n?",   "y?" },
+    --                                        VANILLA TBC  MOP   FOREVER RETAIL
+    -- Secret values: Forever (AGENTS.md).
+    { "issecretvalue",                        "n?",   "n?", "n?", "y",    "y?" },
+    -- Spells. Omen of Clarity is a passive on Mists and Retail (952ee6e);
+    -- Reminders.lua asks C_Spell.IsSpellPassive, else IsPassiveSpell.
+    { "C_Spell",                              "y",    "y",  "y",  "y",    "y" },
+    { "C_Spell.GetSpellName",                 "y",    "y",  "y",  "y",    "y" },
+    { "C_Spell.IsSpellInRange",               "y",    "y",  "y",  "y",    "y" },
+    { "C_Spell.IsSpellUsable",                "y",    "y",  "y",  "y",    "y" },
+    { "IsPlayerSpell",                        "y",    "y",  "y",  "y",    "y" },
+    { "C_Spell.GetSpellTexture",              "y?",   "y?", "y?", "y?",   "y?" },
+    { "C_Spell.GetSpellCooldown",             "y?",   "y?", "y?", "y",    "y?" }, -- Tracking.lua (Forever's is secret)
+    { "C_Spell.IsSpellPassive",               "y?",   "y?", "y?", "y?",   "y?" },
+    { "IsPassiveSpell",                       "y?",   "y?", "y?", "y?",   "n?" },
+    { "GetSpellInfo",                         "y?",   "y?", "y?", "y?",   "n?" },
+    { "IsUsableSpell",                        "y?",   "y?", "y?", "y?",   "n?" },
+    { "IsSpellInRange",                       "y?",   "y?", "y?", "y?",   "n?" },
+    { "C_SpellBook.IsSpellKnown",             "y?",   "y?", "y?", "y",    "y?" }, -- Gimmicks.lua, Forever only
+    { "C_UnitAuras.GetAuraDataBySpellName",   "y",    "y",  "y",  "y",    "y" },
+    { "C_UnitAuras.GetPlayerAuraBySpellID",   "y?",   "y?", "y?", "y",    "y?" }, -- Reminders.lua's Well Fed
+    { "UnitBuff",                             "y",    "y",  "y",  "y?",   "n?" }, -- Nameplates.lua, unguarded
+    -- Items, bags and bank.
+    { "C_Item",                               "y",    "y",  "y",  "y",    "y" },  -- unguarded in ItemLevel.lua
+    { "GetItemInfo",                          "y?",   "y?", "y?", "n?",   "n" },  -- Tooltips.lua: none on Mainline
+    { "C_Container",                          "y",    "y",  "y",  "y?",   "y?" }, -- unguarded in Bag.lua
+    { "C_Container.SetSortBagsRightToLeft",   "n",    "n",  "n",  "y",    "y" },  -- BagSort.lua
+    { "C_Bank.FetchPurchasedBankTabIDs",      "n",    "n",  "n",  "y",    "y" },  -- BankCache.lua
+    { "GetNumBankSlots",                      "y",    "y",  "y",  "n?",   "n?" }, -- BankCache.lua
+    { "C_EquipmentSet",                       "n",    "n",  "y?", "y",    "y" },  -- ItemLevel.lua, SpecGearSets.lua
+    { "C_TransmogOutfitInfo",                 "n?",   "n?", "n?", "y",    "y" },  -- Transmog.lua
+    { "KEYRING_CONTAINER",                    "y",    "y",  "n?", "y?",   "n?" }, -- Bag.lua drops it from 5.0
     -- Professions: Mists has no skill list (Fishing.lua).
-    { "GetProfessions",                   "n?",   "n?", "y",  "y?",   "y" },
-    { "GetNumSkillLines",                 "y",    "y",  "n",  "y?",   "n" },
-    { "C_TradeSkillUI",                   "n?",   "n?", "y?", "y",    "y" },
-    -- Character and UI.
-    { "C_EditMode",                       "y?",   "y?", "y?", "y",    "y" },
-    { "C_SwingTimer",                     "n?",   "n?", "n?", "y",    "n?" },
-    { "C_SpecializationInfo",             "n?",   "y?", "y?", "y",    "y" },
-    { "C_Traits",                         "n",    "n",  "n?", "n?",   "y" },
-    { "C_TooltipInfo",                    "y?",   "y?", "y?", "y",    "y" },
-    { "C_AddOns",                         "y",    "y",  "y",  "y",    "y" },
-    { "IsAddOnLoaded",                    "y?",   "y?", "y?", "n?",   "n?" },
-    { "GetMouseFoci",                     "y?",   "y?", "y?", "y",    "y" },
-    { "GetMouseFocus",                    "n?",   "n?", "n?", "n?",   "n" },
-    { "Menu",                             "y?",   "y?", "y?", "y",    "y" },
-    { "GetCVarInfo",                      "y?",   "y?", "y?", "y",    "y" },
+    { "GetProfessions",                       "n",    "n",  "y",  "y?",   "y?" },
+    { "GetNumSkillLines",                     "y",    "y",  "n",  "y?",   "n?" },
+    { "C_SkillInfo.GetSkillLineInfoByID",     "n",    "n",  "n?", "y",    "y?" }, -- module-loading.lua's Fishing
+    { "C_TradeSkillUI",                       "y?",   "y?", "y?", "y",    "y?" },  -- CraftProfit.lua, Forever only
+    -- Character, combat and UI.
+    { "C_EditMode",                           "y",    "y",  "y",  "y",    "y" },  -- AGENTS.md, 6b46ce5
+    { "GroupLootContainer",                   "y",    "y",  "y",  "y",    "y" },  -- bbff761
+    { "GetActionBarToggles",                  "y",    "y",  "y",  "y",    "y" },  -- Options.lua
+    { "C_NamePlate",                          "y",    "y",  "y",  "y",    "y?" }, -- unguarded in Nameplates.lua
+    { "SwingTimerMainHandFrame",              "n?",   "n?", "n?", "y",    "n?" }, -- FrameTweaks.lua
+    { "C_SwingTimer",                         "n?",   "n?", "n?", "y?",   "n?" },
+    { "PlayerFrameManaBar",                   "y?",   "y?", "y?", "n",    "n?" }, -- FiveSecondRule.lua
+    { "C_SpecializationInfo",                 "n?",   "n?", "y?", "y",    "y?" },  -- SpecGearSets.lua, Gimmicks.lua
+    { "C_Traits",                             "n?",   "n?", "y?", "y",    "y?" },  -- Gimmicks.lua, Forever only
+    { "C_TooltipInfo",                        "y?",   "y?", "y?", "y",    "y?" },  -- faedacc
+    { "TooltipDataProcessor",                 "y?",   "y?", "y?", "y?",   "y?" },
+    { "EventRegistry",                        "y?",   "y?", "y?", "y",    "y" },  -- CraftProfit.lua, ItemLevel.lua
+    { "Menu",                                 "y?",   "y?", "y?", "y",    "y?" }, -- unit-menu.lua's Forever
+    { "C_AddOns",                             "y",    "y",  "y",  "y",    "y" },  -- unguarded in CVars.lua
+    { "IsAddOnLoaded",                        "y?",   "y?", "y?", "n?",   "n?" },
+    { "C_CVar.GetCVarInfo",                   "y?",   "y?", "y?", "y?",   "y?" },
+    { "GetMouseFoci",                         "y?",   "y?", "y?", "y?",   "y?" },
+    { "GetMouseFocus",                        "n?",   "n?", "n?", "n?",   "n?" },
 }
 mock.API = {}
 for _, row in ipairs(API) do
