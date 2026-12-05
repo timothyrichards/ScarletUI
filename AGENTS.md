@@ -806,17 +806,16 @@ that were never saved. CVar changes and restores are blocked during combat.
 
 ## Development and checks
 
-Run from the repository root with Lua 5.1:
+Run every test, each in a fresh Lua 5.1 state:
 
 ```sh
-lua tests/module-loading.lua
-lua tests/bag-item-level.lua
+python tools/run-tests.py
 ```
 
-The module-loading check also runs `tests/client-compatibility.lua`. These checks
-cover client detection, remaining settings/setup, old saved settings, shared Edit
-Mode presets, profile installation, chat, and native bag/bank item-level paths.
-They use WoW API mocks; they do not prove in-game rendering or protected API
+It exits non-zero and names the failing files if any test fails. It needs Python's
+`lupa` package (there is no standalone Lua on the dev PC) and the gitignored `Libs/`
+folder; in a worktree, copy `Libs` from the main checkout.
+The tests use WoW API mocks; they do not prove in-game rendering or protected API
 behavior. After changes, verify every TOC entry exists and run `git diff --check`.
 Check login, `/sui`, `/sui move`, affected frames, and Lua errors in-game when possible.
 No separate build or lint tool is configured.
@@ -850,4 +849,4 @@ repository configuration or staging unrelated files.
 
 ## Versioning
 
-Semver in every TOC (`## Version: MAJOR.MINOR.PATCH`, identical across all five; `tests/toc-version.lua` checks). Each change merged to `master` bumps it: PATCH for fixes, MINOR for new features or options, MAJOR for breaking changes (e.g. a saved-variable reset). Tag the merge commit with an annotated tag (`git tag -a vX.Y.Z -m "vX.Y.Z"`) so CurseForge packages it as a Release. Never push.
+Semver in every TOC (`## Version: MAJOR.MINOR.PATCH`, identical across all five; `tests/toc-version.lua` checks). Branches never change the TOC versions. After a merge, on `master` in the main checkout, run `python tools/release.py patch|minor|major` (`--dry-run` first to preview): PATCH for fixes, MINOR for new features or options, MAJOR for breaking changes (e.g. a saved-variable reset). It refuses a dirty tree or another branch, runs the tests, bumps the latest `v*` tag, rewrites all five TOCs, commits, and makes the annotated tag CurseForge packages as a Release. Changes that touch only tooling or docs need no release. Never push.
