@@ -825,6 +825,13 @@ Commands: `/sui` opens settings, `/sui welcome` the welcome window,
 `/sui move` opens Blizzard Edit Mode,
 `/sui debug` toggles diagnostics, and `/sui help` lists every command.
 
+`tests/taint-rules.lua` reads the bytecode of every TOC-loaded file and fails on
+writing a global (or a field of a global table) that isn't ours, on references to
+`ClearOutfit`, `ChangeToOutfit`, `CastSpellByName`, `SetActiveSpecGroup`, or
+`UseContainerItem`, and on `UIDropDownMenu*`, `EasyMenu`, or `UnitPopup_*`. Hook
+Blizzard code with `hooksecurefunc` or `HookScript` instead. A safe hit goes in its
+`ALLOWED` table with a comment saying why.
+
 ## Local installations
 
 The development checkout is `G:\World of Warcraft Addons\ScarletUI`.
