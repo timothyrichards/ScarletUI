@@ -4,9 +4,11 @@
 -- lay the buttons out, so the layout follows group changes in combat. Each
 -- button is Blizzard's own raid unit frame (CompactRaidGroupUnitFrameTemplate,
 -- the one with the private aura container), set up by DefaultCompactUnitFrameSetup
--- and CompactUnitFrame_SetUnit, so health, auras, dispel highlights, range,
--- heal prediction, role and ready check icons are Blizzard's code. Sizes come
--- from Edit Mode's Party Frames and Raid Frames settings.
+-- and updated by Blizzard's CompactUnitFrame_* functions, so health, auras,
+-- dispel highlights, range, heal prediction, role and ready check icons are
+-- Blizzard's code. Sizes come from Edit Mode's Party Frames and Raid Frames
+-- settings. Blizzard's SetUnit and UpdateAll never run on our buttons: our
+-- SetUnit and FullUpdate call their steps one at a time.
 --
 -- Off by default, and the switch needs a reload: with it off nothing here runs.
 -- With it on, PartyFrame (which holds CompactPartyFrame) and
@@ -20,9 +22,9 @@
 -- Our code writes the buttons' fields, so Blizzard's updates on them run
 -- tainted, and Forever hides some values from tainted code (secret values).
 -- Every Blizzard update on our buttons runs through Call: an update that fails
--- is printed once, sent to the error handler once, and its display is turned
--- off until reload (`off`, plus a false in our copy of Blizzard's option table)
--- so it stops failing. Blocked protected calls are printed too, and
+-- is named from the stack, printed and turned off until reload (`off`, which
+-- our code skips by name, plus a false in our copy of Blizzard's option table)
+-- so it stops failing, and each distinct error reaches the error handler once. Blocked protected calls are printed too, and
 -- /sui raidframes lists everything that happened this session.
 
 ScarletUI.defaults.global.raidFrames = { enabled = false, growDirection = "DOWN" }
@@ -57,8 +59,9 @@ function ScarletUI.RaidFrameLayout(direction, spacing)
 end
 
 -- Blizzard's updates that may fail on our buttons, by function name: the name
--- shown in chat, then the option keys that make the update return before the
--- failing part. Those without keys are skipped by our wrappers instead.
+-- shown in chat, then the option keys that turn the display off. Our code also
+-- skips each one by name once it is off: heal prediction fails before its
+-- option check, and distance and the health color have no option.
 local DISPLAYS = {
     CompactUnitFrame_UpdateHealPrediction = { "heal prediction and absorbs", "displayHealPrediction" },
     CompactUnitFrame_UpdateInRange = { "range fading", "fadeOutOfRange" },
@@ -72,20 +75,32 @@ local DISPLAYS = {
     CompactUnitFrame_UpdateHealthColor = { "health bar color" },
     auras = { "moving auras to a new unit in combat" },
 }
--- Events that only feed one display, dropped once it is off.
-local EVENT_DISPLAY = {
-    UNIT_IN_RANGE_UPDATE = "CompactUnitFrame_UpdateInRange",
-    UNIT_DISTANCE_CHECK_UPDATE = "CompactUnitFrame_UpdateDistance",
-}
--- Events Blizzard answers with CompactUnitFrame_UpdateAll, whose Show, Hide,
--- SetSize, and SetAttribute calls are protected in combat.
+-- Events Blizzard answers with CompactUnitFrame_UpdateAll; ours (FullUpdate)
+-- answers them instead. true: every button; "unit": the button showing arg1;
+-- "vehicle": that one, or every one when arg1 is the player.
 local FULL_UPDATE = {
-    GROUP_ROSTER_UPDATE = true, PLAYER_ENTERING_WORLD = true, VARIABLES_LOADED = true, UNIT_PET = true,
-    UNIT_ENTERED_VEHICLE = true, UNIT_EXITED_VEHICLE = true, PLAYER_GAINS_VEHICLE_DATA = true, PLAYER_LOSES_VEHICLE_DATA = true,
+    GROUP_ROSTER_UPDATE = true, PLAYER_ENTERING_WORLD = true, VARIABLES_LOADED = true, UNIT_PET = "unit",
+    UNIT_ENTERED_VEHICLE = "vehicle", UNIT_EXITED_VEHICLE = "vehicle",
+    PLAYER_GAINS_VEHICLE_DATA = "vehicle", PLAYER_LOSES_VEHICLE_DATA = "vehicle",
 }
+-- CompactUnitFrame_OnEvent's branches that call distance or the health color,
+-- run one update at a time so one that is off does not stop the rest.
+local EVENT_STEPS = {
+    UNIT_IN_RANGE_UPDATE = { "CompactUnitFrame_UpdateInRange" },
+    UNIT_DISTANCE_CHECK_UPDATE = { "CompactUnitFrame_UpdateDistance" },
+    UNIT_CONNECTION = { "CompactUnitFrame_UpdateHealthColor", "CompactUnitFrame_UpdatePowerColor",
+        "CompactUnitFrame_UpdateStatusText" },
+    UNIT_NAME_UPDATE = { "CompactUnitFrame_SetHealthDirty", "CompactUnitFrame_UpdateHealthColor" },
+    UNIT_THREAT_SITUATION_UPDATE = { "CompactUnitFrame_UpdateAggroHighlight", "CompactUnitFrame_UpdateAggroFlash",
+        "CompactUnitFrame_UpdateHealthBorder", "CompactUnitFrame_UpdateHealthColor" },
+    -- Not unit events: every button.
+    GROUP_JOINED = { "CompactUnitFrame_UpdateAggroHighlight", "CompactUnitFrame_UpdateHealthBorder",
+        "CompactUnitFrame_UpdateHealthColor" },
+}
+EVENT_STEPS.GROUP_LEFT = EVENT_STEPS.GROUP_JOINED
 -- CompactUnitFrame_UpdateAll's updates for a unit that exists, without the
 -- setup function (SetSize), UpdateInVehicle (SetAttribute), and UpdateVisible
--- (Show and Hide; the header shows and hides our buttons).
+-- (Show and Hide), which FullUpdate runs out of combat only.
 local UPDATE_ALL = {
     "CompactUnitFrame_UpdateMaxHealth", "CompactUnitFrame_UpdateHealth", "CompactUnitFrame_UpdateMaxPower",
     "CompactUnitFrame_UpdatePower", "CompactUnitFrame_UpdatePowerColor", "CompactUnitFrame_UpdateSelectionHighlight",
@@ -98,48 +113,55 @@ local UPDATE_ALL = {
 -- Checked by name against Forever 1.60.1.71309's source; the live build may differ.
 local NEEDED = {
     "PartyFrame", "CompactRaidFrameContainer", "CompactRaidGroupTypeEnum", "DefaultCompactUnitFrameSetup",
-    "DefaultCompactUnitFrameOptions", "CompactUnitIndividualPrivateAuraAnchorMixin", "CompactUnitFrame_SetUnit",
-    "CompactUnitFrame_OnEvent", "CompactUnitFrame_OnUpdate", "CompactUnitFrame_OnShow", "CompactUnitFrame_OnHide",
-    "CompactUnitFrame_RegisterEvents", "CompactUnitFrame_UnregisterEvents", "CompactUnitFrame_SetUpdateAllEvent",
-    "CompactUnitFrame_UpdateHealth", "SecureGroupHeader_Update", "RegisterAttributeDriver", "C_XMLUtil",
+    "DefaultCompactUnitFrameOptions", "CompactUnitIndividualPrivateAuraAnchorMixin", "CompactUnitFrame_OnEvent",
+    "CompactUnitFrame_OnUpdate", "CompactUnitFrame_UpdateUnitEvents", "CompactUnitFrame_RegisterEvents",
+    "CompactUnitFrame_UnregisterEvents", "CompactUnitFrame_SetUpdateAllEvent", "CompactUnitFrame_UpdateInVehicle",
+    "CompactUnitFrame_UpdateVisible", "CompactUnitFrame_UpdateHealth", "SecureGroupHeader_Update",
+    "RegisterAttributeDriver", "C_XMLUtil",
 }
 
 local off = {}     -- DISPLAYS key -> true once its update failed
 local options = {} -- our buttons' copy of DefaultCompactUnitFrameOptions
-local pending = {} -- buttons whose unit changed in combat: full SetUnit when it ends
+local pending = {} -- buttons changed in combat: SetUnit again when it ends
 local seen = {}    -- error text -> times seen
 local report = { off = {}, other = {}, blocked = {}, blockedOrder = {}, combatChanges = 0, redone = 0 }
 local headers, anchor, unlocked, layoutPending, waiting, status, handlersRegistered
 
--- The innermost Blizzard update in the stack that DISPLAYS knows.
+-- The innermost update in the stack that DISPLAYS knows and that is still on.
+-- One that is off yet still fails (its option did not stop it) passes the
+-- blame to the update that called it.
 local function Culprit(stack)
     for name in stack:gmatch("[`']([%w_]+)'") do
-        if DISPLAYS[name] then return name end
+        if DISPLAYS[name] and not off[name] then return name end
     end
 end
 
+-- The stack names the failing update; the caller's key is only the fallback,
+-- since a display's update calls others (range calls the center icons). Each
+-- display that goes off is printed; each distinct error reaches the error
+-- handler, or chat if no display owns it, once.
 local function Fail(key, err)
     local text = tostring(err)
     local count = seen[text]
     seen[text] = (count or 0) + 1
-    if count then return end -- each distinct error is reported once
-    key = key or Culprit(debugstack and debugstack(1, 40, 0) or "")
-    local display = key and DISPLAYS[key]
-    if not display then
-        report.other[#report.other + 1] = text
-        ScarletUI:Print("Raid frames: " .. text)
-    elseif not off[key] then
-        off[key] = true
+    local name = Culprit(debugstack and debugstack(1, 40, 0) or "") or key and not off[key] and key
+    if name then
+        local display = DISPLAYS[name]
+        off[name] = true
         for i = 2, #display do options[display[i]] = false end
         report.off[#report.off + 1] = { display[1], text }
         ScarletUI:Print("Raid frames: " .. display[1] .. " failed and is off until you reload. " .. text)
+    elseif not count then
+        report.other[#report.other + 1] = text
+        ScarletUI:Print("Raid frames: " .. text)
     end
+    if count then return end
     local handler = geterrorhandler and geterrorhandler()
     if handler then handler(err) end
 end
 
--- Runs fn(...) and reports a failure. key names the DISPLAYS entry when the
--- caller knows it (skipped once off); otherwise the stack is searched.
+-- Runs fn(...) and reports a failure. key names the DISPLAYS entry the caller
+-- runs, skipped once it is off.
 local function Call(key, fn, ...)
     if key and off[key] then return true end
     local args, n = { ... }, select("#", ...)
@@ -155,88 +177,103 @@ local function CopyOptions()
 end
 
 -- Blizzard's setup (size from Edit Mode, bars, icon and aura sizes), out of
--- combat only: its SetSize and aura attributes are protected. UpdateAll runs
--- it again through updateAllSetupFunc.
+-- combat only: its SetSize and aura attributes are protected.
 local function Layout(button)
     if InCombatLockdown() then return end
     Call(nil, DefaultCompactUnitFrameSetup, button)
-    button.updateAllSetupFunc = Layout
+    button.updateAllSetupFunc = Layout -- for any Blizzard UpdateAll that still reaches it
     CopyOptions()
     button.optionTable = options
 end
 
+local UpdateHealth
+
+-- One of Blizzard's updates on our button, skipped once its display is off.
+local function Step(button, name)
+    local update = name == "CompactUnitFrame_UpdateHealth" and UpdateHealth or _G[name]
+    if update then Call(DISPLAYS[name] and name, update, button) end
+end
+
 -- Blizzard's health update also redraws the name and the bar color; once the
--- color has failed, move only the bar.
-local function UpdateHealth(button)
-    if off.CompactUnitFrame_UpdateHealthColor then
-        button.healthBar:SetValue(UnitHealth(button.displayedUnit))
-    else
-        CompactUnitFrame_UpdateHealth(button)
-    end
+-- color is off, move the bar and redraw the name only.
+UpdateHealth = function(button)
+    if not off.CompactUnitFrame_UpdateHealthColor then return CompactUnitFrame_UpdateHealth(button) end
+    button.healthBar:SetValue(UnitHealth(button.displayedUnit))
+    Step(button, "CompactUnitFrame_UpdateName")
 end
 
 local function SafeUpdateAll(button)
     local unit = button.displayedUnit
     if not unit or not UnitExists(unit) then return end
-    for _, name in ipairs(UPDATE_ALL) do
-        local update = name == "CompactUnitFrame_UpdateHealth" and UpdateHealth or _G[name]
-        if update then Call(DISPLAYS[name] and name, update, button) end
-    end
+    for _, name in ipairs(UPDATE_ALL) do Step(button, name) end
 end
 
--- The private aura anchor without the container's aura attributes, which are
--- protected in combat; they hold sizes and filters, not the unit.
+-- Our CompactUnitFrame_UpdateAll: Blizzard's stops at the first update that
+-- fails. Its protected steps wait for the end of combat.
+local function FullUpdate(button)
+    if InCombatLockdown() then
+        pending[button] = true
+    else
+        Layout(button)
+        Call(nil, CompactUnitFrame_UpdateInVehicle, button)
+        Call(nil, CompactUnitFrame_UpdateVisible, button)
+    end
+    SafeUpdateAll(button)
+end
+
+-- In combat: the private aura anchor without the container's aura settings
+-- attributes, which are protected; they hold sizes and filters, not the unit.
 local function MoveAuras(button, unit)
     local mixin = CompactUnitIndividualPrivateAuraAnchorMixin
     Call("auras", function()
         mixin.RemovePrivateAuraAnchor(button)
-        button.privateAuraUnit = unit
         mixin.AddPrivateAuraAnchor(button, unit)
+        button.privateAuraUnit = unit -- only once anchored: Blizzard skips a unit it thinks is done
     end)
 end
 
--- CompactUnitFrame_SetUnit's field writes, events, and updates, without its
--- protected calls (SetAttribute, RegisterForClicks, the aura attributes).
-local function ChangeUnitInCombat(button, unit)
-    report.combatChanges = report.combatChanges + 1
+-- CompactUnitFrame_SetUnit one step at a time: in Blizzard's, the first update
+-- that fails stops the rest, private auras included. The header has set the
+-- unit attribute and SetupButton the clicks. A button changed in combat is
+-- done again in full when combat ends.
+local function SetUnit(button, unit)
     button.unit, button.displayedUnit, button.inVehicle = unit, unit, false
     button.readyCheckStatus, button.readyCheckDecay, button.isTanking = nil, nil, nil
     button.healthBar.healthBackground = nil
     button.aurasDirty, button.healthDirty, button.healPredictionDirty, button.needsUpdate = nil, nil, nil, nil
-    if unit then
-        Call(nil, CompactUnitFrame_RegisterEvents, button)
-        SafeUpdateAll(button)
-        pending[button] = true
+    Call(nil, unit and CompactUnitFrame_RegisterEvents or CompactUnitFrame_UnregisterEvents, button)
+    FullUpdate(button)
+    if InCombatLockdown() then
+        report.combatChanges = report.combatChanges + 1
+        MoveAuras(button, unit)
     else
-        Call(nil, CompactUnitFrame_UnregisterEvents, button)
+        -- Forced, so it also anchors after a move that failed in combat.
+        Call(nil, function() button:UpdatePrivateAuras(true) end)
     end
-    MoveAuras(button, unit)
-end
-
-local function SetUnitNow(button, unit, again)
-    if again and unit then button.unit = nil end -- SetUnit acts only on a change
-    Call(nil, CompactUnitFrame_SetUnit, button, unit)
-    -- SetUnit's "menu" runs Blizzard's menu code tainted; the secure
-    -- "togglemenu" action opens the same unit menu.
-    button:SetAttribute("*type2", "togglemenu")
 end
 
 local function OnAttributeChanged(self, name, value)
-    -- Our SetUnit and Blizzard's vehicle swap set a unit we already show.
-    if name ~= "unit" or value == self.unit or value == self.displayedUnit then return end
-    if InCombatLockdown() then ChangeUnitInCombat(self, value) else SetUnitNow(self, value) end
+    -- Blizzard's vehicle swap sets a unit we already show.
+    if name == "unit" and value ~= self.unit and value ~= self.displayedUnit then SetUnit(self, value) end
 end
 
 local function OnEvent(self, event, ...)
-    if FULL_UPDATE[event] and InCombatLockdown() then
-        if self.unit then
-            pending[self] = true
-            SafeUpdateAll(self)
+    local unit = ...
+    local full = FULL_UPDATE[event]
+    if full then
+        if self.unit and (full == true or unit == self.unit or unit == self.displayedUnit
+            or full == "vehicle" and unit == "player") then
+            FullUpdate(self)
         end
         return
     end
-    local display = EVENT_DISPLAY[event]
-    if display and off[display] then return end
+    local steps = EVENT_STEPS[event]
+    if steps then
+        if event == "GROUP_JOINED" or event == "GROUP_LEFT" or unit == self.unit or unit == self.displayedUnit then
+            for _, name in ipairs(steps) do Step(self, name) end
+        end
+        return
+    end
     Call(nil, CompactUnitFrame_OnEvent, self, event, ...)
 end
 
@@ -254,8 +291,15 @@ local function OnUpdate(self, elapsed)
     end
 end
 
-local function OnShow(self) Call(nil, CompactUnitFrame_OnShow, self) end
-local function OnHide(self) Call(nil, CompactUnitFrame_OnHide, self) end
+-- CompactUnitFrame_OnShow and OnHide, with range and distance skipped once off.
+local function OnShow(self)
+    Call(nil, CompactUnitFrame_UpdateUnitEvents, self)
+    if self.displayedUnit then
+        Step(self, "CompactUnitFrame_UpdateInRange")
+        Step(self, "CompactUnitFrame_UpdateDistance")
+    end
+end
+local function OnHide(self) Call(nil, CompactUnitFrame_UpdateUnitEvents, self) end
 
 local function SetupButton(button, groupType)
     button.groupType = groupType -- picks Edit Mode's Party or Raid Frames sizes
@@ -263,8 +307,9 @@ local function SetupButton(button, groupType)
     button:SetScript("OnShow", OnShow)
     button:SetScript("OnHide", OnHide)
     button:HookScript("OnAttributeChanged", OnAttributeChanged)
-    -- SecureUnitButton_OnLoad's clicks, now: a button first given a unit in
-    -- combat could not register them.
+    -- SecureUnitButton_OnLoad's clicks, once (Blizzard's SetUnit, which sets
+    -- them, never runs on our buttons). Its "menu" would run Blizzard's menu
+    -- code tainted; the secure "togglemenu" opens the same unit menu.
     button:RegisterForClicks("AnyUp")
     button:SetAttribute("*type1", "target")
     button:SetAttribute("*type2", "togglemenu")
@@ -342,7 +387,7 @@ local function OnCombatEnd()
     for button in pairs(pending) do
         pending[button] = nil
         report.redone = report.redone + 1
-        SetUnitNow(button, button:GetAttribute("unit"), true)
+        SetUnit(button, button.unit)
     end
     if layoutPending then ScarletUI:ApplyRaidFrameLayout() end
 end

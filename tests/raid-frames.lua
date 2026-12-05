@@ -71,6 +71,14 @@ CreateFrame = function(_, name, parent, template)
     if template == "SecureGroupHeaderTemplate" then frame.shown = false end
     if template == "CompactRaidGroupUnitFrameTemplate" then
         frame.healthBar = { SetValue = function(self, value) self.value = value end }
+        -- ContainerPrivateAuraBehaviorMixin's: it sets the aura attributes, protected in combat.
+        frame.UpdatePrivateAuras = function(self, force)
+            if combat then self.auraAttributesInCombat = true end
+            if self.displayedUnit == self.privateAuraUnit and not force then return end
+            self.privateAuraUnit = self.displayedUnit
+            CompactUnitIndividualPrivateAuraAnchorMixin.RemovePrivateAuraAnchor(self)
+            CompactUnitIndividualPrivateAuraAnchorMixin.AddPrivateAuraAnchor(self, self.displayedUnit)
+        end
     end
     return frame
 end
@@ -101,36 +109,47 @@ local function Blizzard(name)
 end
 PartyFrame, CompactRaidFrameContainer = Blizzard("PartyFrame"), Blizzard("CompactRaidFrameContainer")
 
--- Blizzard's compact unit frame code, as far as the module uses it.
-local calls = {}
+-- Blizzard's compact unit frame code, as far as the module uses it. Forever's
+-- secret values make a comparison in tainted code an error; secret[name] turns
+-- that on for one update. Like the real ones, some mocks compare before their
+-- option check or have no option.
+local calls, secret = {}, {}
 local function Count(name) calls[name] = (calls[name] or 0) + 1 end
+local function Secret(name)
+    if secret[name] then error("attempt to compare a secret " .. name .. " value") end
+end
+local function Protected(name) if combat then Count("protected in combat: " .. name) end end
 CompactRaidGroupTypeEnum = { Party = 1, Raid = 2 }
 DefaultCompactUnitFrameOptions = { displayHealPrediction = true, displayName = true, fadeOutOfRange = true }
-DefaultCompactUnitFrameSetup = function(frame) Count("setup"); assert(frame.groupType) end
+DefaultCompactUnitFrameSetup = function(frame) Protected("setup"); Count("setup"); assert(frame.groupType) end
 CompactUnitIndividualPrivateAuraAnchorMixin = {
-    RemovePrivateAuraAnchor = function() Count("removeAuras") end,
-    AddPrivateAuraAnchor = function(frame, unit) Count("addAuras"); frame.auraUnit = unit end,
+    RemovePrivateAuraAnchor = function(frame) frame.auraUnit = nil end,
+    AddPrivateAuraAnchor = function(frame, unit) Secret("aura"); frame.auraUnit = unit end,
 }
-CompactUnitFrame_SetUnit = function(frame, unit)
-    if frame.unit == unit then return end -- Blizzard's also acts only on a change
-    Count("setUnit")
-    frame.unit, frame.displayedUnit = unit, unit
-    frame:SetAttribute("unit", unit)
-    frame:SetAttribute("*type2", "menu")
-end
+CompactUnitFrame_SetUnit = function() error("Blizzard's SetUnit ran on our button") end
 CompactUnitFrame_SetUpdateAllEvent = function(frame, event) frame.updateAllEvent = event end
 CompactUnitFrame_RegisterEvents = function() Count("registerEvents") end
 CompactUnitFrame_UnregisterEvents = function() Count("unregisterEvents") end
+CompactUnitFrame_UpdateUnitEvents = noop
+CompactUnitFrame_UpdateInVehicle = function() Protected("vehicle") end
+CompactUnitFrame_UpdateVisible = function(frame) Protected("visible"); frame.shown = frame.unit ~= nil end
 CompactUnitFrame_OnEvent = function() Count("onEvent") end
-CompactUnitFrame_OnShow, CompactUnitFrame_OnHide = noop, noop
 CompactUnitFrame_UpdateHealth = function() Count("health") end
-CompactUnitFrame_UpdateName = function() Count("name") end
--- Forever's secret values: comparing one from tainted code is an error.
-local secret = false
+CompactUnitFrame_UpdateRoleIcon = function() Count("roleIcon") end
+CompactUnitFrame_UpdateInRange = function(frame)
+    if not frame.optionTable.fadeOutOfRange then return end
+    Count("inRange")
+    Secret("range") -- UnitInRange
+end
+-- As Blizzard's: a distance change redraws the center icons. Neither has an
+-- option that stops the failing part.
+CompactUnitFrame_UpdateDistance = function(frame) Count("distance"); CompactUnitFrame_UpdateCenterStatusIcon(frame) end
+CompactUnitFrame_UpdateCenterStatusIcon = function() Count("centerIcons"); Secret("phase") end
+-- Blizzard's compares maxHealth before it checks displayHealPrediction.
 CompactUnitFrame_UpdateHealPrediction = function(frame)
-    if not frame.optionTable.displayHealPrediction then return end
     Count("healPrediction")
-    if secret then error("attempt to compare a secret number value") end
+    Secret("health")
+    if not frame.optionTable.displayHealPrediction then return end
 end
 CompactUnitFrame_OnUpdate = function(frame)
     if frame.healPredictionDirty then
@@ -183,16 +202,16 @@ ScarletUI:ApplyRaidFrameLayout() -- no headers: nothing to do
 
 -- A name the live build lacks: one line, and still nothing touched.
 settings.enabled = true
-local setUnit = CompactUnitFrame_SetUnit
-CompactUnitFrame_SetUnit = nil
+local updateVisible = CompactUnitFrame_UpdateVisible
+CompactUnitFrame_UpdateVisible = nil
 C_XMLUtil.GetTemplateInfo = function(name) if name == "SecureGroupHeaderTemplate" then return {} end end
 ScarletUI:SetupRaidFrames()
-assert(#printed == 1 and printed[1]:find("CompactUnitFrame_SetUnit, CompactRaidGroupUnitFrameTemplate", 1, true))
+assert(#printed == 1 and printed[1]:find("CompactUnitFrame_UpdateVisible, CompactRaidGroupUnitFrameTemplate", 1, true))
 assert(printed[1]:find("unchanged"))
 assert(created == 0 and #blizzardCalls == 0 and not ScarletUI:RaidFramesReady())
 ScarletUI:PrintRaidFramesReport()
-assert(printed[2]:find("lacks CompactUnitFrame_SetUnit"))
-CompactUnitFrame_SetUnit = setUnit
+assert(printed[2]:find("lacks CompactUnitFrame_UpdateVisible"))
+CompactUnitFrame_UpdateVisible = updateVisible
 C_XMLUtil.GetTemplateInfo = function(name) return { name = name } end
 
 -- Switch on: two headers and every button made out of combat, then only the
@@ -248,63 +267,95 @@ combat = false
 Fire("PLAYER_REGEN_ENABLED")
 assert(party:GetAttribute("point") == "BOTTOM" and party.updates == 1 and (raid.updates or 0) == 1)
 
--- The header gives a button its unit; out of combat Blizzard's SetUnit runs,
--- and the secure togglemenu replaces its tainted menu action.
+-- The header gives a button its unit. Our SetUnit runs Blizzard's steps one at
+-- a time: the first to fail (range: UnitInRange is secret on Forever) is
+-- turned off, and the rest still run, private auras and clicks included.
+printed, secret.range = {}, true
 button:SetAttribute("unit", "party1")
-assert(button.unit == "party1" and calls.setUnit == 1 and button:GetAttribute("*type2") == "togglemenu")
+assert(button.unit == "party1" and button.shown and button:GetAttribute("*type2") == "togglemenu")
+assert(calls.inRange == 1 and calls.roleIcon == 1 and calls.healPrediction == 1, "the updates after range ran")
+assert(button.auraUnit == "party1" and button.privateAuraUnit == "party1", "the button got its aura anchor")
+assert(#printed == 1 and printed[1]:find("range fading failed and is off until you reload", 1, true))
+assert(printed[1]:find("secret range value", 1, true) and handled == 1)
+assert(button.optionTable.fadeOutOfRange == false)
 
--- In combat SetUnit's protected calls are skipped and it runs in full after combat.
-combat = true
-local registered = calls.registerEvents or 0
-button:SetAttribute("unit", "party2")
-assert(button.unit == "party2" and button.displayedUnit == "party2" and calls.setUnit == 1)
-assert(calls.registerEvents == registered + 1 and button.auraUnit == "party2")
-combat = false
-Fire("PLAYER_REGEN_ENABLED")
-assert(calls.setUnit == 2 and button.unit == "party2" and button:GetAttribute("*type2") == "togglemenu")
+-- The stack names the failing update, not the one our code called: distance
+-- calls the center icons. One that is off and still fails passes the blame to
+-- its caller, and the repeated error is not sent to the handler again.
+secret.phase = true
+button.OnEvent(button, "UNIT_DISTANCE_CHECK_UPDATE", "party1")
+assert(#printed == 2 and printed[2]:find("center icons (phase, summon, resurrect, other group) failed", 1, true))
+assert(handled == 2 and button.optionTable.displayInOtherPhase == false)
+button.OnEvent(button, "UNIT_DISTANCE_CHECK_UPDATE", "party1")
+assert(#printed == 3 and printed[3]:find("distance check failed", 1, true) and handled == 2)
+local distance, centerIcons = calls.distance, calls.centerIcons
+button.OnEvent(button, "UNIT_DISTANCE_CHECK_UPDATE", "party1")
+button.OnEvent(button, "UNIT_DISTANCE_CHECK_UPDATE", "party2") -- another unit's event
+button.scripts.OnShow(button)
+button.OnEvent(button, "UNIT_IN_RANGE_UPDATE", "party1")
+assert(calls.distance == distance and calls.centerIcons == centerIcons and calls.inRange == 1, "off updates are skipped")
 
--- A failing display is printed once, sent to the error handler once, and
--- turned off for the session: no retry every frame.
-printed, secret = {}, true
-local healed = calls.healPrediction
-assert(healed > 0, "the in-combat update ran it")
+-- Heal prediction fails before its option check, so turning the option off is
+-- not enough: our updates skip it by name.
+secret.health = true
 button.healPredictionDirty = true
-button.OnUpdate(button, 0.1) -- the stack names the failing update
-assert(calls.healPrediction == healed + 1 and handled == 1 and #printed == 1, "reported once")
-assert(printed[1]:find("heal prediction and absorbs failed and is off until you reload", 1, true))
-assert(printed[1]:find("secret number value", 1, true))
+button.OnUpdate(button, 0.1) -- Blizzard's OnUpdate calls it: named from the stack
+assert(#printed == 4 and printed[4]:find("heal prediction and absorbs failed", 1, true) and handled == 3)
 assert(button.healPredictionDirty == false and button.optionTable.displayHealPrediction == false)
+local healed = calls.healPrediction
 for _ = 1, 3 do
     button.healPredictionDirty = true
     button.OnUpdate(button, 0.1)
 end
-combat = true
-button:SetAttribute("unit", "party3") -- SafeUpdateAll skips it by name now
-combat = false
+button.OnEvent(button, "GROUP_ROSTER_UPDATE")
+assert(calls.healPrediction == healed and #printed == 4, "the failing display is not retried")
+
+-- In combat our SetUnit skips the protected steps and moves the aura anchor
+-- without the aura attributes. If that move fails, the button is not marked as
+-- anchored, and after combat a forced update anchors it, even when the unit
+-- went back to the one Blizzard last anchored.
+local registered, setups = calls.registerEvents, calls.setup
+combat, secret.aura = true, true
+button:SetAttribute("unit", "party2")
+assert(button.unit == "party2" and button.displayedUnit == "party2" and calls.registerEvents == registered + 1)
+assert(button.privateAuraUnit == "party1" and button.auraUnit == nil, "off party1, and failed on party2")
+assert(#printed == 5 and printed[5]:find("moving auras to a new unit in combat failed", 1, true))
+button:SetAttribute("unit", "party1") -- back again; the move is off now and skipped
+button.OnEvent(button, "GROUP_ROSTER_UPDATE") -- in combat: displays only
+assert(calls.setup == setups and button.auraUnit == nil and #printed == 5)
+combat, secret.aura = false, false
 Fire("PLAYER_REGEN_ENABLED")
-assert(calls.healPrediction == healed + 1 and handled == 1 and #printed == 1, "the failing display is not retried")
+assert(button.privateAuraUnit == "party1" and button.auraUnit == "party1", "the forced update anchors a unit Blizzard thinks is done")
+assert(calls.setup == setups + 1)
+assert(button:GetAttribute("*type2") == "togglemenu" and calls.healPrediction == healed)
+for name in pairs(calls) do assert(not name:find("protected in combat"), name) end
+assert(not button.auraAttributesInCombat)
 
 -- Blocked calls: printed once each, counted, and only ours.
 Fire("ADDON_ACTION_BLOCKED", "ScarletUI", "Show()")
 Fire("ADDON_ACTION_BLOCKED", "ScarletUI", "Show()")
 Fire("ADDON_ACTION_FORBIDDEN", "OtherAddon", "Hide()")
-assert(#printed == 2 and printed[2]:find("Blizzard blocked Show()", 1, true))
+assert(#printed == 6 and printed[6]:find("Blizzard blocked Show()", 1, true))
 
 -- An error no display owns is printed and listed, not turned off.
-button.OnEvent(button, "UNIT_AURA", "party3")
+button.OnEvent(button, "UNIT_AURA", "party2")
 CompactUnitFrame_OnEvent = function() error("something else") end
-button.OnEvent(button, "UNIT_AURA", "party3")
-button.OnEvent(button, "UNIT_AURA", "party3")
-assert(#printed == 3 and printed[3]:find("something else") and handled == 2)
+button.OnEvent(button, "UNIT_AURA", "party2")
+button.OnEvent(button, "UNIT_AURA", "party2")
+assert(#printed == 7 and printed[7]:find("something else") and handled == 5)
 
 printed = {}
 ScarletUI:PrintRaidFramesReport()
 local text = table.concat(printed, "\n")
 assert(printed[1] == "Raid frames: on.")
-assert(text:find("Off: heal prediction and absorbs (failed 1x)", 1, true))
+for _, display in ipairs({ "range fading", "center icons", "distance check", "heal prediction and absorbs",
+    "moving auras to a new unit in combat" }) do
+    assert(text:find("Off: " .. display, 1, true), display)
+end
 assert(text:find("Blocked: Show() (2x)", 1, true) and not text:find("Hide()", 1, true))
 assert(text:find("Other error (2x):", 1, true) and text:find("something else", 1, true))
-assert(text:find("Group changes in combat: 2, redone after combat: 2.", 1, true))
+assert(text:find("Group changes in combat: 2, redone after combat: 1.", 1, true))
+assert(calls.onEvent == 1, "only the event no step list covers reached Blizzard's OnEvent")
 
 -- The options page: the switch first, labelled experimental, the rest locked until it is on.
 local page = ScarletUI:Options().args.raidFramesSettings
