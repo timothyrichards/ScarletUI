@@ -22,6 +22,6 @@ For a manual checkout, copy the matching library folders from that archive into
 `Libs`, keeping the other dependencies. This update does not fix the beta client's
 separately reported failure to restore SavedVariables.
 
-Run `lua tests/client-compatibility.lua` from the repository root to check
+Run `python tools/run-tests.py` (it includes `tests/client-compatibility.lua`) to check
 client detection, UI mode selection, and the beta manifest. These checks do
 not replace an in-game check of login, settings, bags, bank, and Edit Mode.
