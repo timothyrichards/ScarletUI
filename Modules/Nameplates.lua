@@ -189,7 +189,7 @@ threatThrottleFrame:SetScript("OnUpdate", function(_, dt)
     end
 end)
 
--- A group member's pet token, in Blizzard's own form: pet, partypetN, raidpetN.
+-- A group member's pet token, in Blizzard's own form: pet, partypetN, raidpetN (never playerpet).
 local petTokens = setmetatable({ player = "pet" }, { __index = function(t, member)
     t[member] = member:gsub("^(%a+)(%d+)$", "%1pet%2")
     return t[member]
@@ -929,6 +929,7 @@ local function UnitMenuPlayerName(contextData)
 end
 
 -- Blizzard's Menu API extends its unit menus without tainting them; older clients get no entry.
+-- Don't fall back to UIDropDownMenu or UnitPopup_ShowMenu hooks there: those tainted.
 local UNIT_MENUS = { "PLAYER", "PARTY", "RAID_PLAYER", "RAID", "FOCUS", "FRIEND" }
 function ScarletUI:SetupUnitMenu()
     if self.unitMenuRegistered or not (Menu and Menu.ModifyMenu) then return end

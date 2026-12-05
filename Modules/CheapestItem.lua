@@ -48,6 +48,7 @@ local function IsIgnored(bag, slot, itemID, classID, subclassID, isCraftingReage
 end
 
 -- Item IDs saved in any Equipment Manager set. Era and TBC have no Equipment Manager.
+-- Skipping them also keeps the red glow off items that get the teal gear set glow (ItemLevel.lua).
 -- ponytail: matches by item ID, so spare copies of a set item are skipped too;
 -- C_EquipmentSet.GetItemLocations gives exact bag slots if that matters.
 local function GetEquipmentSetItems()

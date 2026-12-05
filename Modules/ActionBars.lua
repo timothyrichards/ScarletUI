@@ -1,6 +1,8 @@
 -- Shares the Settings > Action Bars toggles (bars 2-8) across characters.
 -- They are per-character game settings, not CVars. Bars in module.ignored
--- keep each character's own state.
+-- keep each character's own state. Saved in db.global.actionBarToggles; the
+-- removed Action Bars module's actionbarsModule may linger in old saves and
+-- stays unused.
 local function GetToggles()
     local toggles = {}
     for i = 1, select("#", GetActionBarToggles()) do

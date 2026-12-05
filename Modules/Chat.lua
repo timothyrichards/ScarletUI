@@ -10,6 +10,11 @@ function ScarletUI:SetupChat()
 
     if not self.chatEventRegistered then
         self.chatEventRegistered = true
+        -- This event fires often, so SetupChat reruns a lot. Don't call dock, tab or
+        -- edit-box functions (FCFDock_SelectWindow, voice transcription updates) from
+        -- it unless something changed: their taint reaches the chat edit box, which
+        -- ChatFrameUtil.InsertLink reads before Shift-clicking a map pin calls the
+        -- protected CopyToClipboard.
         self:RegisterEventHandler("UPDATE_FLOATING_CHAT_WINDOWS", function()
             ScarletUI:SetupChat()
         end)

@@ -5,9 +5,12 @@
 -- rested XP, and zone are saved at login, logout, and on change
 -- (db.global.characterCache) and shown in the same viewer. Retail and Forever
 -- keep the bank in purchased tabs
--- (C_Bank.FetchPurchasedBankTabIDs; Forever's are bank bags); Era, TBC, and
--- Mists in the bank container and bank bags. The Warband/account bank is not
--- saved. Only add-on data is written; tooltips get post-hooked lines.
+-- (C_Bank.FetchPurchasedBankTabIDs; Forever's are bank bags, and its bag -1 is
+-- the keyring, not a bank container); Era, TBC, and Mists in the bank container
+-- and bank bags. The Warband/account bank is not saved. Only add-on data is
+-- written; tooltips get post-hooked lines.
+-- Neither cache has an AceDB default, so AceDB's logout strip of default-only
+-- tables never touches them; Reset Defaults (db:ResetDB) wipes both.
 local BankCache = {}
 ScarletUI.BankCache = BankCache
 
@@ -737,7 +740,9 @@ local function BuildViewer()
         return text
     end
     -- A character's Bags and Bank groups. `notes` keeps empty ones, with a line
-    -- saying why; without it only groups with items are added.
+    -- saying why; without it only groups with items are added. Older saves lack
+    -- fields: characters saved before the summary existed have only a bank, and
+    -- saves from before 1.13.4 have no `equipped` bags.
     local function AddGroups(groups, c, now, notes)
         local bags, bank = c.info and c.info.bags, c.entry
         local bagItems, bankItems = bags and bags.items or {}, bank and bank.items or {}

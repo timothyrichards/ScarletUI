@@ -114,6 +114,9 @@ ScarletUI.defaults = {
         },
         CVarModule = {
             enabled = false,
+            -- The raid frame values are the ones the old Party and Raid presets
+            -- shared. raidOptionDisplayPets is left to the client: those presets
+            -- disagreed on it.
             overrides = {
                 raidOptionDisplayMainTankAndAssist = '0',
                 raidFramesHealthText = 'perc',
@@ -189,22 +192,6 @@ ScarletUI.originalUIDefaults = {
                 lfg = true
             },
         },
-        CVarModule = {
-            enabled = false,
-            overrides = {
-                raidOptionDisplayMainTankAndAssist = '0',
-                raidFramesHealthText = 'perc',
-                raidFramesDisplayOnlyDispellableDebuffs = '1',
-                raidFramesDisplayDebuffs = '1',
-                raidFramesDisplayPowerBars = '1',
-                damageMeterEnabled = '1',
-                enableMouseoverCast = '1',
-                raidFramesDisplayClassColor = '1',
-                threatShowNumeric = '1',
-            },
-            hiddenCVars = {},
-            originalValues = {},
-        }
     },
     char = {
         cvarOriginalValues = {},
@@ -216,6 +203,16 @@ ScarletUI.originalUIDefaults = {
         },
     }
 }
+
+-- Reset to Blizzard UI keeps the default CVar settings. A copy, not the same
+-- table: MergeTables can put it into the saved settings, which must not share
+-- tables with AceDB's defaults.
+local function Copy(source)
+    local result = {}
+    for k, v in pairs(source) do result[k] = type(v) == "table" and Copy(v) or v end
+    return result
+end
+ScarletUI.originalUIDefaults.global.CVarModule = Copy(ScarletUI.defaults.global.CVarModule)
 
 -- Run before AceDB fills defaults: older versions omitted enabled=true on logout.
 -- Also the only place a fresh install is told apart from an existing one: a

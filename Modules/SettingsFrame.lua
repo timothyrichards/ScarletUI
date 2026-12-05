@@ -13,7 +13,8 @@ local TEXT_WIDTH = 330 -- a row's name and description; the control takes the re
 -- card. `name` and `desc` default to the first group's. Top-level pages
 -- missing from here are appended, so a new page is never lost. `master` marks
 -- a page whose groups have no switch of their own; it gets one made of its
--- settings (see SetSettingsPageEnabled).
+-- settings (see SetSettingsPageEnabled). AceConfig rejects unknown option
+-- keys, so layout hints like these belong here, not in the options table.
 local NAV = {
     { header = "Display" },
     { "generalSettings.interface", master = true,
@@ -167,7 +168,8 @@ end
 -- The switch of a `master` page. Off turns off every toggle on the page (and
 -- every select that has an OFF value) through its own setter, remembering
 -- what was on in db.global.settingsMasters[page.id], by option key (so keys
--- on one page must differ); on puts those back.
+-- on one page must differ, hidden ones too, as another client may show them;
+-- tests/module-loading.lua checks); on puts those back.
 -- ponytail: the modules know nothing of this, so a setting turned on elsewhere
 -- (the AddOns settings panel) while a page is off stays on. Give modules a real per-category
 -- flag if that ever matters.
@@ -858,7 +860,8 @@ function Render()
             headers = headers + 1
             local header = navHeaders[headers] or nav:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
             navHeaders[headers] = header
-            -- Four sections and fifteen pages (Era) fill the 470 px list.
+            -- Four sections and fifteen pages (Era) fill the 470 px list: another
+            -- page needs a merge with an existing one, or a scrolling list.
             y = y + (headers > 1 and 8 or 2)
             header:ClearAllPoints()
             header:SetPoint("TOPLEFT", 12, -y)

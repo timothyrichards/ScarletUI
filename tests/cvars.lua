@@ -41,8 +41,14 @@ local values, writes = {}, {}
 for name, value in pairs(expected) do
     assert(ScarletUI:ArrayHasValue(ScarletUI.knownCVars, name), name)
     assert(ScarletUI.defaults.global.CVarModule.overrides[name] == value, name)
-    assert(ScarletUI.originalUIDefaults.global.CVarModule.overrides[name] == value, name)
     values[name] = value == "0" and "1" or "0"
+end
+-- Reset to Blizzard UI uses a copy of the CVar defaults, sharing no tables.
+do
+    local original, default = ScarletUI.originalUIDefaults.global.CVarModule, ScarletUI.defaults.global.CVarModule
+    assert(original ~= default and original.overrides ~= default.overrides)
+    for name, value in pairs(default.overrides) do assert(original.overrides[name] == value, name) end
+    for name in pairs(original.overrides) do assert(default.overrides[name], name) end
 end
 -- Preserve the native pet setting instead of choosing between old raid profiles.
 assert(ScarletUI.defaults.global.CVarModule.overrides.raidOptionDisplayPets == nil)

@@ -11,7 +11,8 @@ end
 
 -- Temporary fix for Forever: GamepadBagBar only hides its bag buttons when
 -- Gamepad UI is on, so they appear on the combined backpack when it is off.
--- Blizzard never shows or hides the bar itself, so it is safe to own.
+-- Blizzard never shows or hides the bar itself, so it is safe to own. Remove
+-- this once Blizzard fixes GamepadBagBarMixin:OnLoad.
 local function UpdateGamepadBagBar()
     GamepadBagBar:SetShown(InputUtil.IsGamepadUIEnabled())
 end
