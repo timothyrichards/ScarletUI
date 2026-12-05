@@ -8,7 +8,11 @@ PARTS = ("major", "minor", "patch")
 
 
 def git(*args):
-    return subprocess.run(("git",) + args, check=True, capture_output=True, text=True).stdout.strip()
+    # stderr is not captured, so git's own error message reaches the terminal.
+    result = subprocess.run(("git",) + args, stdout=subprocess.PIPE, text=True)
+    if result.returncode:
+        fail("git %s failed" % " ".join(args))
+    return result.stdout.strip()
 
 
 def fail(message):
@@ -47,28 +51,31 @@ tocs = sorted(glob.glob("*.toc"))
 if len(tocs) != 5:
     fail("expected 5 TOC files, found %d" % len(tocs))
 
+texts = {}  # every TOC is checked before any is written
+for toc in tocs:
+    with open(toc, "rb") as f:
+        text = f.read()
+    texts[toc], count = re.subn(rb"(?m)^(## Version:[ \t]*)[^\r\n]*", lambda m: m.group(1) + new.encode(), text)
+    if count != 1:
+        fail("%s has %d ## Version lines, expected 1" % (toc, count))
+
 print("%s -> %s (%s)" % (latest, tag, part))
 print("running tests")
 if subprocess.run((sys.executable, "tools/run-tests.py")).returncode:
     fail("tests failed, nothing changed")
 
-for toc in tocs:
-    with open(toc, "rb") as f:
-        text = f.read()
-    text, count = re.subn(rb"(?m)^(## Version:[ \t]*)[^\r\n]*", lambda m: m.group(1) + new.encode(), text)
-    if count != 1:
-        fail("%s has %d ## Version lines, expected 1" % (toc, count))
-    if dry:
-        print("would set ## Version: %s in %s" % (new, toc))
-    else:
-        with open(toc, "wb") as f:
-            f.write(text)
-
 if dry:
+    for toc in tocs:
+        print("would set ## Version: %s in %s" % (new, toc))
     print('would run: git commit -m "Release %s" %s' % (tag, " ".join(tocs)))
     print('would run: git tag -a %s -m %s' % (tag, tag))
     sys.exit(0)
 
-git("commit", "-m", "Release " + tag, "--", *tocs)
-git("tag", "-a", tag, "-m", tag)
+for toc, text in texts.items():
+    with open(toc, "wb") as f:
+        f.write(text)
+if subprocess.run(("git", "commit", "-q", "-m", "Release " + tag, "--") + tuple(tocs)).returncode:
+    fail("commit failed; the TOCs are rewritten but uncommitted (undo: git checkout -- *.toc)")
+if subprocess.run(("git", "tag", "-a", tag, "-m", tag)).returncode:
+    fail("tagging failed after the release commit; tag it with: git tag -a %s -m %s" % (tag, tag))
 print("released %s: committed and tagged, not pushed" % tag)

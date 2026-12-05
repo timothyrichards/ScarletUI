@@ -30,4 +30,4 @@ python tools/release.py patch|minor|major
 
 The script refuses a dirty tree or a branch other than `master`, runs the tests, bumps the latest `v*` tag, rewrites `## Version` in all five TOCs, commits that, and creates an annotated tag (CurseForge packages a pushed annotated tag as a Release, anything else as an Alpha). It never pushes; never push tags yourself either.
 
-If it refuses because the main checkout has uncommitted changes from other chats, don't stash, commit or discard them: report that the release is still pending.
+If it refuses because the main checkout has uncommitted changes from other chats, don't stash, commit or discard them: report that the release is still pending. Do the same if it stops on a test failure that also happens on `master` without your change.
