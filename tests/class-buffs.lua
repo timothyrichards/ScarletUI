@@ -284,6 +284,13 @@ assert(druidPage.args.classBuff_omenOfClarity.name == "Omen of Clarity")
 auras.player.Thorns, auras.player["Omen of Clarity"] = {}, {}
 ScarletUI:UpdateClassBuffs()
 assert(not thorns.shown and not omen.shown)
+-- Mists and Retail: Omen of Clarity is a passive with no buff, so neither
+-- the icon nor the switch shows for it.
+auras.player["Omen of Clarity"] = nil
+C_Spell.IsSpellPassive = function(id) return id == 16864 end
+ScarletUI:UpdateClassBuffs()
+assert(not omen.shown and druidPage.args.classBuff_omenOfClarity.hidden())
+C_Spell.IsSpellPassive = nil
 -- Omen of Clarity is a talent before Forever: no switch without it.
 known[467], known[782], known[16864] = nil, nil, nil
 assert(druidPage.args.classBuff_omenOfClarity.hidden())

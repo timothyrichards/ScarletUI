@@ -573,7 +573,8 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
     casts, like the item reminders; left-click only Ctrl-resets the bar),
     and `Find` returns the spell ID, the unit, a hint, and the corner number.
     `CLASS_BUFFS` holds, per class token, each buff's spell ID chains (lowest
-    rank first; the highest known via `IsPlayerSpell` is cast) and a scope.
+    rank first; the highest known via `IsPlayerSpell` is cast, passives counting
+    as unknown) and a scope.
     Self buffs (mage and warlock armors, Inner Fire, shaman shields, Battle
     Shout, Trueshot Aura, Thorns, Omen of Clarity) show while no chain's buff
     is on the player; chains are alternatives and the one last seen worn is cast. Group buffs (Arcane

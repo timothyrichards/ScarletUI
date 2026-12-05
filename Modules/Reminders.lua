@@ -822,10 +822,19 @@ local RANGE_RECHECK = 5  -- seconds between looks while a member is out of range
 -- A plain true or false; secret counts as false.
 local function Is(value) return not IsSecret(value) and value and true or false end
 
+-- A passive (Omen of Clarity on Mists and Retail) has no buff to remind of
+-- and cannot be cast, so it counts as unknown.
+local function Passive(spellID)
+    local check = C_Spell and C_Spell.IsSpellPassive or IsPassiveSpell
+    if not check then return false end
+    local ok, passive = pcall(check, spellID)
+    return ok and Is(passive)
+end
+
 local function Known(spellID)
     local check = IsPlayerSpell or C_SpellBook and C_SpellBook.IsSpellKnown or IsSpellKnown
     local ok, known = pcall(check, spellID)
-    return ok and Is(known)
+    return ok and Is(known) and not Passive(spellID)
 end
 
 local function HighestKnown(chain)
