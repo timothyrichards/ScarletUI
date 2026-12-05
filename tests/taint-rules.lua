@@ -3,7 +3,9 @@
 --   * writing a global, or a field of a global table, that isn't ours
 --     (PutItemInBag = function ... replaces Blizzard's function for every caller);
 --   * referencing protected calls that only work from secure templates;
---   * UIDropDownMenu / EasyMenu / UnitPopup, which spread taint into Blizzard menus.
+--   * UIDropDownMenu / EasyMenu / UnitPopup, which spread taint into Blizzard menus;
+--   * reparenting a Blizzard frame (PartyFrame:SetParent(...)), which taints it
+--     and everything anchored to it.
 -- It reads Lua 5.1 bytecode from string.dump, so comments, strings in comments
 -- and table-constructor fields (OnAccept = function) never cause false hits.
 
@@ -20,6 +22,12 @@ end
 
 -- Hits that are safe, keyed "file: rule name". Each needs a reason.
 local ALLOWED = {
+    -- The experimental Forever raid frames hide Blizzard's party and raid frames
+    -- the way Blizzard's own hidden-parent pattern does: once, out of combat, only
+    -- when the player turned the switch on, and only after every name checked out.
+    -- These are the only writes to Blizzard's protected frames in that module.
+    ["Modules/RaidFrames.lua: reparent PartyFrame"] = true,
+    ["Modules/RaidFrames.lua: reparent CompactRaidFrameContainer"] = true,
 }
 
 -- Lua 5.1 bytecode reader -------------------------------------------------
@@ -63,7 +71,7 @@ end
 
 -- Ops that never write register A, so they can't clobber a tracked global.
 local NO_WRITE = { [7] = 1, [8] = 1, [9] = 1, [22] = 1, [23] = 1, [24] = 1, [25] = 1, [26] = 1, [29] = 1, [30] = 1, [34] = 1, [35] = 1 }
-local GETGLOBAL, SETGLOBAL, SETTABLE, CLOSURE = 5, 7, 9, 36
+local GETGLOBAL, SETGLOBAL, SETTABLE, SELF, CLOSURE = 5, 7, 9, 11, 36
 
 local function Check(f, report)
     for _, s in pairs(f.k) do
@@ -82,6 +90,11 @@ local function Check(f, report)
         elseif op == SETTABLE and fromGlobal[a] and not IsOwn(fromGlobal[a]) then
             local b = math.floor(ins / 8388608)
             report("global write", fromGlobal[a] .. "." .. tostring(b >= 256 and f.k[b - 256] or "?"), line)
+        elseif op == SELF then -- R(A) := R(B)[RK(C)], the method lookup of B:C(...)
+            local b, c = math.floor(ins / 8388608), math.floor(ins / 16384) % 512
+            if c >= 256 and f.k[c - 256] == "SetParent" and fromGlobal[b] and not IsOwn(fromGlobal[b]) then
+                report("reparent", fromGlobal[b], line)
+            end
         end
         if op == GETGLOBAL then
             fromGlobal[a] = f.k[bx]
@@ -110,6 +123,8 @@ assert(Keys(Scan("GameTooltip.SetItem = function() end", "x")) == "x: global wri
 assert(Keys(Scan("local t = { OnAccept = function() end }\nScarletUI.x = 1\nStaticPopupDialogs.X = t\nSlashCmdList.X = print\nSLASH_SCARLETUI1 = '/sui'", "x")) == "")
 assert(Keys(Scan("-- CastSpellByName in a comment\nlocal f = CreateFrame('Frame', nil, nil, 'UIDropDownMenuTemplate')\nC_Container.UseContainerItem(0, 1)", "x"))
     == "x: menu API UIDropDownMenuTemplate\nx: protected call UseContainerItem")
+assert(Keys(Scan("PartyFrame:SetParent(UIParent)\nlocal f = CreateFrame('Frame')\nf:SetParent(PartyFrame)\nScarletUIFrame:SetParent(UIParent)", "x"))
+    == "x: reparent PartyFrame")
 
 -- Every .lua file any TOC loads.
 local files, seen = {}, {}

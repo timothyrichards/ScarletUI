@@ -349,7 +349,7 @@ for _, path in ipairs(files) do
     end
 end
 assert(#commands >= 14, "Found " .. #commands .. " commands")
-ScarletUI.PrintThreatDebug, GroupLootContainer = noop, {}
+ScarletUI.PrintThreatDebug, ScarletUI.PrintRaidFramesReport, GroupLootContainer = noop, noop, {}
 SLASH_SCARLETUISEALSLOTS1, SLASH_SCARLETUICRAFTPROFIT1 = "/sealslots", "/craftprofit"
 printed = {}
 ScarletUI:SlashCommand("help")
@@ -358,10 +358,11 @@ for _, command in ipairs(commands) do
     assert(help:find(command .. "[,:]") , "/sui help leaves out " .. command)
 end
 -- Commands this client lacks are left out.
-ScarletUI.PrintThreatDebug, SLASH_SCARLETUISEALSLOTS1, ScarletUI.editMode = nil, nil, false
+ScarletUI.PrintThreatDebug, ScarletUI.PrintRaidFramesReport, SLASH_SCARLETUISEALSLOTS1, ScarletUI.editMode = nil, nil, nil, false
 printed = {}
 ScarletUI:SlashCommand("help")
 help = table.concat(printed, "\n")
-assert(not help:find("/sealslots") and not help:find("/sui threatdebug") and not help:find("/sui move"))
+assert(not help:find("/sealslots") and not help:find("/sui threatdebug") and not help:find("/sui move")
+    and not help:find("/sui raidframes"))
 assert(help:find("/sui welcome") and help:find("/cp"))
 print("PASS: /sui help lists every command this client has")

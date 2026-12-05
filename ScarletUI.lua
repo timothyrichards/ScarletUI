@@ -151,6 +151,7 @@ function ScarletUI:Setup()
     self:SetupItemLevels()
     self:SetupTidyIcons()
     if self.SetupNameplates then self:SetupNameplates() end
+    if self.SetupRaidFrames then self:SetupRaidFrames() end -- Forever only, experimental
     self:SetupSpellCostPercent()
     self:SetupZoneLevels()
     self:SetupFiveSecondRule()
@@ -268,6 +269,7 @@ local COMMANDS = {
     { "/sui debug", "Toggle the debug frame." },
     { "/sui setcheck", "Print the gear sets the item under the mouse is saved in." },
     { "/sui threatdebug", "Print what the threat calls return for each nameplate.", function(self) return self.PrintThreatDebug end },
+    { "/sui raidframes", "Print what the experimental raid frames turned off, and which calls Blizzard blocked, this session.", function(self) return self.PrintRaidFramesReport end },
     { "/sealslots, /slots", "Seal Slots: test spins a made-up result, sound turns its sounds on or off.", function() return SLASH_SCARLETUISEALSLOTS1 end },
     { "/cp, /craftprofit", "Toggle the Craft Profit window.", function() return SLASH_SCARLETUICRAFTPROFIT1 end },
 }
@@ -298,6 +300,8 @@ function ScarletUI:SlashCommand(msg)
         self.debugContainer:SetShown(not self.debugContainer:IsShown())
     elseif msg == "threatdebug" and self.PrintThreatDebug then
         self:PrintThreatDebug()
+    elseif msg == "raidframes" and self.PrintRaidFramesReport then
+        self:PrintRaidFramesReport()
     elseif msg == "setcheck" then
         self:SetCheck()
     elseif msg == "help" then

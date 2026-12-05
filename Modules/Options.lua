@@ -40,6 +40,8 @@ function ScarletUI:Options()
             auctionSettings = self:GetAuctionSettingsPage(database, 6.5),
             -- Nameplates load on Era, TBC, Mists, and Forever (threat numbers and colors only).
             nameplatesModuleSettings = self.GetNameplatesModuleSettingsPage and self:GetNameplatesModuleSettingsPage(database, defaults.nameplatesModule, 7),
+            -- Raid frames load on Forever only (experimental).
+            raidFramesSettings = self.SetupRaidFrames and self:GetRaidFramesSettingsPage(database, 7.5),
             CVarModuleSettings = self:GetCVarModuleSettingsPage(database, 8),
         }
     }
@@ -551,6 +553,61 @@ function ScarletUI:GetStatDisplaySettingsPage(database, order)
                     ranged = Role("RANGED", "Ranged", "ranged attack power, crit chance, hit chance, and attack speed", 1),
                     caster = Role("CASTER", "Caster", "spell power, healing, spell crit and hit chance, and mana per 5 seconds while casting", 2),
                 },
+            },
+        },
+    }
+end
+
+-- Forever only (Modules/RaidFrames.lua). The switch takes effect after a
+-- reload, so the rest waits until the frames exist.
+function ScarletUI:GetRaidFramesSettingsPage(database, order)
+    local settings = database.raidFrames
+    local function Off() return self:InCombat() or not self:RaidFramesReady() end
+    return {
+        name = "Raid Frames",
+        desc = "Party and raid frames that grow up, down, left, or right.",
+        type = "group",
+        disabled = function() return self:InCombat() end,
+        order = order,
+        args = {
+            enabled = Toggle(settings, "enabled", {
+                name = "Raid Frames (experimental)",
+                desc = "Replaces Blizzard's party and raid frames with Blizzard's own raid frames in a layout that can grow up, down, left, or right. Their size and auras follow Edit Mode's Party Frames and Raid Frames settings.\n\nNeeds a reload. Some displays may not work in combat yet: one that fails is turned off until the next reload, and /sui raidframes lists what failed.",
+                width = 1,
+                order = 0,
+            }, function() self:ShowReloadDialog() end),
+            growDirection = {
+                name = "Grow Direction",
+                desc = "Which way the frames fill from the anchor. In a raid, Up and Down add columns to the right; Left and Right add rows below.",
+                type = "select",
+                width = 1,
+                order = 1,
+                disabled = function() return self:InCombat() or not settings.enabled end,
+                values = { DOWN = "Down", UP = "Up", RIGHT = "Right", LEFT = "Left" },
+                sorting = { "DOWN", "UP", "RIGHT", "LEFT" },
+                get = function(_) return settings.growDirection end,
+                set = function(_, val)
+                    settings.growDirection = val
+                    self:ApplyRaidFrameLayout()
+                end,
+            },
+            move = {
+                name = function() return self:RaidFramesUnlocked() and "Lock" or "Move" end,
+                desc = "Show the anchor to drag the frames. Right-click it or press Lock when done; it locks when combat starts.",
+                type = "execute",
+                width = 1,
+                order = 2,
+                disabled = Off,
+                func = function() self:ToggleRaidFrameMover() end,
+            },
+            resetPosition = {
+                name = "Reset Position",
+                desc = "Put the frames back at the left side of the screen.",
+                type = "execute",
+                width = 1,
+                order = 3,
+                disabled = Off,
+                func = function() self:ResetRaidFramePosition() end,
             },
         },
     }
