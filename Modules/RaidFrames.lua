@@ -1,0 +1,467 @@
+-- Listed only in the Forever manifest (ScarletUI-Camelot.toc). Experimental.
+-- Party and raid frames that grow up, down, left, or right; Edit Mode's always
+-- fill from the top left. Two secure group headers (SecureGroupHeaderTemplate)
+-- lay the buttons out, so the layout follows group changes in combat. Each
+-- button is Blizzard's own raid unit frame (CompactRaidGroupUnitFrameTemplate,
+-- the one with the private aura container), set up by DefaultCompactUnitFrameSetup
+-- and CompactUnitFrame_SetUnit, so health, auras, dispel highlights, range,
+-- heal prediction, role and ready check icons are Blizzard's code. Sizes come
+-- from Edit Mode's Party Frames and Raid Frames settings.
+--
+-- Off by default, and the switch needs a reload: with it off nothing here runs.
+-- With it on, PartyFrame (which holds CompactPartyFrame) and
+-- CompactRaidFrameContainer are reparented once, out of combat, to a hidden
+-- frame. That is the only write to Blizzard frames (allowed by name in
+-- tests/taint-rules.lua): Blizzard's manager re-shows its containers on every
+-- group change, so a Hide() would not last. Turning the switch off reloads
+-- rather than reparenting back, which would run Blizzard's party frame setup
+-- from our code.
+--
+-- Our code writes the buttons' fields, so Blizzard's updates on them run
+-- tainted, and Forever hides some values from tainted code (secret values).
+-- Every Blizzard update on our buttons runs through Call: an update that fails
+-- is printed once, sent to the error handler once, and its display is turned
+-- off until reload (`off`, plus a false in our copy of Blizzard's option table)
+-- so it stops failing. Blocked protected calls are printed too, and
+-- /sui raidframes lists everything that happened this session.
+
+ScarletUI.defaults.global.raidFrames = { enabled = false, growDirection = "DOWN" }
+ScarletUI.originalUIDefaults.global.raidFrames = { enabled = false, growDirection = "DOWN" }
+
+local AceConfigRegistry = LibStub("AceConfigRegistry-3.0")
+local TEMPLATE = "CompactRaidGroupUnitFrameTemplate"
+local SPACING = 2
+
+-- The header's attributes per direction. It takes the absolute value of the
+-- point's direction, so the offset's sign alone picks the side. Up and Down
+-- add raid columns to the right; Left and Right add rows below. `corner` is
+-- the header corner that stays on the anchor.
+local LAYOUTS = {
+    DOWN = { point = "TOP", x = 0, y = -1, column = "LEFT", corner = "TOPLEFT" },
+    UP = { point = "BOTTOM", x = 0, y = 1, column = "LEFT", corner = "BOTTOMLEFT" },
+    RIGHT = { point = "LEFT", x = 1, y = 0, column = "TOP", corner = "TOPLEFT" },
+    LEFT = { point = "RIGHT", x = -1, y = 0, column = "TOP", corner = "TOPRIGHT" },
+}
+local LAYOUT_ATTRIBUTES = { "point", "xOffset", "yOffset", "columnAnchorPoint", "columnSpacing" }
+
+function ScarletUI.RaidFrameLayout(direction, spacing)
+    local layout = LAYOUTS[direction] or LAYOUTS.DOWN
+    return {
+        point = layout.point,
+        xOffset = layout.x * spacing,
+        yOffset = layout.y * spacing,
+        columnAnchorPoint = layout.column,
+        columnSpacing = spacing,
+        corner = layout.corner,
+    }
+end
+
+-- Blizzard's updates that may fail on our buttons, by function name: the name
+-- shown in chat, then the option keys that make the update return before the
+-- failing part. Those without keys are skipped by our wrappers instead.
+local DISPLAYS = {
+    CompactUnitFrame_UpdateHealPrediction = { "heal prediction and absorbs", "displayHealPrediction" },
+    CompactUnitFrame_UpdateInRange = { "range fading", "fadeOutOfRange" },
+    CompactUnitFrame_UpdateDistance = { "distance check" },
+    CompactUnitFrame_UpdateSelectionHighlight = { "target highlight", "displaySelectionHighlight" },
+    CompactUnitFrame_UpdateAggroHighlight = { "aggro highlight", "displayAggroHighlight" },
+    CompactUnitFrame_UpdateStatusText = { "status text", "displayStatusText" },
+    CompactUnitFrame_UpdateCenterStatusIcon = { "center icons (phase, summon, resurrect, other group)",
+        "displayInOtherPhase", "displayIncomingSummon", "displayIncomingResurrect", "displayInOtherGroup" },
+    CompactUnitFrame_UpdateName = { "name", "displayName" },
+    CompactUnitFrame_UpdateHealthColor = { "health bar color" },
+    auras = { "moving auras to a new unit in combat" },
+}
+-- Events that only feed one display, dropped once it is off.
+local EVENT_DISPLAY = {
+    UNIT_IN_RANGE_UPDATE = "CompactUnitFrame_UpdateInRange",
+    UNIT_DISTANCE_CHECK_UPDATE = "CompactUnitFrame_UpdateDistance",
+}
+-- Events Blizzard answers with CompactUnitFrame_UpdateAll, whose Show, Hide,
+-- SetSize, and SetAttribute calls are protected in combat.
+local FULL_UPDATE = {
+    GROUP_ROSTER_UPDATE = true, PLAYER_ENTERING_WORLD = true, VARIABLES_LOADED = true, UNIT_PET = true,
+    UNIT_ENTERED_VEHICLE = true, UNIT_EXITED_VEHICLE = true, PLAYER_GAINS_VEHICLE_DATA = true, PLAYER_LOSES_VEHICLE_DATA = true,
+}
+-- CompactUnitFrame_UpdateAll's updates for a unit that exists, without the
+-- setup function (SetSize), UpdateInVehicle (SetAttribute), and UpdateVisible
+-- (Show and Hide; the header shows and hides our buttons).
+local UPDATE_ALL = {
+    "CompactUnitFrame_UpdateMaxHealth", "CompactUnitFrame_UpdateHealth", "CompactUnitFrame_UpdateMaxPower",
+    "CompactUnitFrame_UpdatePower", "CompactUnitFrame_UpdatePowerColor", "CompactUnitFrame_UpdateSelectionHighlight",
+    "CompactUnitFrame_UpdateAggroHighlight", "CompactUnitFrame_UpdateAggroFlash", "CompactUnitFrame_UpdateHealthBorder",
+    "CompactUnitFrame_UpdateInRange", "CompactUnitFrame_UpdateDistance", "CompactUnitFrame_UpdateStatusText",
+    "CompactUnitFrame_UpdateHealPrediction", "CompactUnitFrame_UpdateRoleIcon", "CompactUnitFrame_UpdateReadyCheck",
+    "CompactUnitFrame_UpdateCenterStatusIcon", "CompactUnitFrame_UpdatePlayerLevelDiff", "CompactUnitFrame_UpdateWidgetSet",
+    "CompactUnitFrame_UpdateLevel",
+}
+-- Checked by name against Forever 1.60.1.71309's source; the live build may differ.
+local NEEDED = {
+    "PartyFrame", "CompactRaidFrameContainer", "CompactRaidGroupTypeEnum", "DefaultCompactUnitFrameSetup",
+    "DefaultCompactUnitFrameOptions", "CompactUnitIndividualPrivateAuraAnchorMixin", "CompactUnitFrame_SetUnit",
+    "CompactUnitFrame_OnEvent", "CompactUnitFrame_OnUpdate", "CompactUnitFrame_OnShow", "CompactUnitFrame_OnHide",
+    "CompactUnitFrame_RegisterEvents", "CompactUnitFrame_UnregisterEvents", "CompactUnitFrame_SetUpdateAllEvent",
+    "CompactUnitFrame_UpdateHealth", "SecureGroupHeader_Update", "RegisterAttributeDriver", "C_XMLUtil",
+}
+
+local off = {}     -- DISPLAYS key -> true once its update failed
+local options = {} -- our buttons' copy of DefaultCompactUnitFrameOptions
+local pending = {} -- buttons whose unit changed in combat: full SetUnit when it ends
+local seen = {}    -- error text -> times seen
+local report = { off = {}, other = {}, blocked = {}, blockedOrder = {}, combatChanges = 0, redone = 0 }
+local headers, anchor, unlocked, layoutPending, waiting, status, handlersRegistered
+
+-- The innermost Blizzard update in the stack that DISPLAYS knows.
+local function Culprit(stack)
+    for name in stack:gmatch("[`']([%w_]+)'") do
+        if DISPLAYS[name] then return name end
+    end
+end
+
+local function Fail(key, err)
+    local text = tostring(err)
+    local count = seen[text]
+    seen[text] = (count or 0) + 1
+    if count then return end -- each distinct error is reported once
+    key = key or Culprit(debugstack and debugstack(1, 40, 0) or "")
+    local display = key and DISPLAYS[key]
+    if not display then
+        report.other[#report.other + 1] = text
+        ScarletUI:Print("Raid frames: " .. text)
+    elseif not off[key] then
+        off[key] = true
+        for i = 2, #display do options[display[i]] = false end
+        report.off[#report.off + 1] = { display[1], text }
+        ScarletUI:Print("Raid frames: " .. display[1] .. " failed and is off until you reload. " .. text)
+    end
+    local handler = geterrorhandler and geterrorhandler()
+    if handler then handler(err) end
+end
+
+-- Runs fn(...) and reports a failure. key names the DISPLAYS entry when the
+-- caller knows it (skipped once off); otherwise the stack is searched.
+local function Call(key, fn, ...)
+    if key and off[key] then return true end
+    local args, n = { ... }, select("#", ...)
+    return xpcall(function() return fn(unpack(args, 1, n)) end, function(err) Fail(key, err) end)
+end
+
+local function CopyOptions()
+    for key in pairs(options) do options[key] = nil end
+    for key, value in pairs(DefaultCompactUnitFrameOptions) do options[key] = value end
+    for name in pairs(off) do
+        for i = 2, #DISPLAYS[name] do options[DISPLAYS[name][i]] = false end
+    end
+end
+
+-- Blizzard's setup (size from Edit Mode, bars, icon and aura sizes), out of
+-- combat only: its SetSize and aura attributes are protected. UpdateAll runs
+-- it again through updateAllSetupFunc.
+local function Layout(button)
+    if InCombatLockdown() then return end
+    Call(nil, DefaultCompactUnitFrameSetup, button)
+    button.updateAllSetupFunc = Layout
+    CopyOptions()
+    button.optionTable = options
+end
+
+-- Blizzard's health update also redraws the name and the bar color; once the
+-- color has failed, move only the bar.
+local function UpdateHealth(button)
+    if off.CompactUnitFrame_UpdateHealthColor then
+        button.healthBar:SetValue(UnitHealth(button.displayedUnit))
+    else
+        CompactUnitFrame_UpdateHealth(button)
+    end
+end
+
+local function SafeUpdateAll(button)
+    local unit = button.displayedUnit
+    if not unit or not UnitExists(unit) then return end
+    for _, name in ipairs(UPDATE_ALL) do
+        local update = name == "CompactUnitFrame_UpdateHealth" and UpdateHealth or _G[name]
+        if update then Call(DISPLAYS[name] and name, update, button) end
+    end
+end
+
+-- The private aura anchor without the container's aura attributes, which are
+-- protected in combat; they hold sizes and filters, not the unit.
+local function MoveAuras(button, unit)
+    local mixin = CompactUnitIndividualPrivateAuraAnchorMixin
+    Call("auras", function()
+        mixin.RemovePrivateAuraAnchor(button)
+        button.privateAuraUnit = unit
+        mixin.AddPrivateAuraAnchor(button, unit)
+    end)
+end
+
+-- CompactUnitFrame_SetUnit's field writes, events, and updates, without its
+-- protected calls (SetAttribute, RegisterForClicks, the aura attributes).
+local function ChangeUnitInCombat(button, unit)
+    report.combatChanges = report.combatChanges + 1
+    button.unit, button.displayedUnit, button.inVehicle = unit, unit, false
+    button.readyCheckStatus, button.readyCheckDecay, button.isTanking = nil, nil, nil
+    button.healthBar.healthBackground = nil
+    button.aurasDirty, button.healthDirty, button.healPredictionDirty, button.needsUpdate = nil, nil, nil, nil
+    if unit then
+        Call(nil, CompactUnitFrame_RegisterEvents, button)
+        SafeUpdateAll(button)
+        pending[button] = true
+    else
+        Call(nil, CompactUnitFrame_UnregisterEvents, button)
+    end
+    MoveAuras(button, unit)
+end
+
+local function SetUnitNow(button, unit, again)
+    if again and unit then button.unit = nil end -- SetUnit acts only on a change
+    Call(nil, CompactUnitFrame_SetUnit, button, unit)
+    -- SetUnit's "menu" runs Blizzard's menu code tainted; the secure
+    -- "togglemenu" action opens the same unit menu.
+    button:SetAttribute("*type2", "togglemenu")
+end
+
+local function OnAttributeChanged(self, name, value)
+    -- Our SetUnit and Blizzard's vehicle swap set a unit we already show.
+    if name ~= "unit" or value == self.unit or value == self.displayedUnit then return end
+    if InCombatLockdown() then ChangeUnitInCombat(self, value) else SetUnitNow(self, value) end
+end
+
+local function OnEvent(self, event, ...)
+    if FULL_UPDATE[event] and InCombatLockdown() then
+        if self.unit then
+            pending[self] = true
+            SafeUpdateAll(self)
+        end
+        return
+    end
+    local display = EVENT_DISPLAY[event]
+    if display and off[display] then return end
+    Call(nil, CompactUnitFrame_OnEvent, self, event, ...)
+end
+
+-- Blizzard keeps OnUpdate set while a frame has its own (button.OnUpdate).
+local function OnUpdate(self, elapsed)
+    if not (self.healthDirty or self.healPredictionDirty or self.aurasDirty or self.readyCheckDecay) then return end
+    if off.CompactUnitFrame_UpdateHealPrediction then self.healPredictionDirty = false end
+    if self.healthDirty and off.CompactUnitFrame_UpdateHealthColor then
+        self.healthDirty = false
+        Call(nil, UpdateHealth, self)
+    end
+    if not Call(nil, CompactUnitFrame_OnUpdate, self, elapsed) then
+        -- Blizzard clears each flag after its update succeeds; a failing one would rerun every frame.
+        self.healthDirty, self.healPredictionDirty, self.aurasDirty = false, false, false
+    end
+end
+
+local function OnShow(self) Call(nil, CompactUnitFrame_OnShow, self) end
+local function OnHide(self) Call(nil, CompactUnitFrame_OnHide, self) end
+
+local function SetupButton(button, groupType)
+    button.groupType = groupType -- picks Edit Mode's Party or Raid Frames sizes
+    button.OnEvent, button.OnUpdate = OnEvent, OnUpdate
+    button:SetScript("OnShow", OnShow)
+    button:SetScript("OnHide", OnHide)
+    button:HookScript("OnAttributeChanged", OnAttributeChanged)
+    -- SecureUnitButton_OnLoad's clicks, now: a button first given a unit in
+    -- combat could not register them.
+    button:RegisterForClicks("AnyUp")
+    button:SetAttribute("*type1", "target")
+    button:SetAttribute("*type2", "togglemenu")
+    CompactUnitFrame_SetUpdateAllEvent(button, "GROUP_ROSTER_UPDATE") -- as Blizzard's raid frames
+    Layout(button)
+end
+
+local function CreateHeader(name, groupType, count, attributes)
+    local header = CreateFrame("Frame", name, UIParent, "SecureGroupHeaderTemplate")
+    header:SetAttribute("template", TEMPLATE)
+    for key, value in pairs(attributes) do header:SetAttribute(key, value) end
+    -- Every button now, out of combat: one made in combat could not be set up.
+    -- The header is still hidden, so none of them shows.
+    header:SetAttribute("startingIndex", 1 - count)
+    SecureGroupHeader_Update(header)
+    for i = 1, count do SetupButton(header:GetAttribute("child" .. i), groupType) end
+    header:SetAttribute("startingIndex", 1)
+    return header
+end
+
+local function PlaceAnchor()
+    local settings = ScarletUI.db.global.raidFrames
+    anchor:ClearAllPoints()
+    if settings.x and settings.y then
+        anchor:SetPoint("CENTER", UIParent, "BOTTOMLEFT", settings.x, settings.y)
+    else
+        anchor:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 30, -260)
+    end
+end
+
+-- The headers are anchored to it, which protects it in combat: it only
+-- changes out of combat, and locks when combat starts.
+local function SetLocked(locked)
+    if InCombatLockdown() then return end
+    unlocked = not locked
+    anchor:EnableMouse(unlocked)
+    anchor.background:SetShown(unlocked)
+    anchor.label:SetShown(unlocked)
+    AceConfigRegistry:NotifyChange("ScarletUI")
+end
+
+local function CreateAnchor()
+    local frame = CreateFrame("Frame", "ScarletUIRaidFramesAnchor", UIParent)
+    frame:SetSize(170, 18)
+    frame:SetFrameStrata("DIALOG")
+    frame:SetMovable(true)
+    frame:SetClampedToScreen(true)
+    frame:RegisterForDrag("LeftButton")
+    frame.background = frame:CreateTexture(nil, "BACKGROUND")
+    frame.background:SetAllPoints()
+    frame.background:SetColorTexture(0.1, 0.45, 0.9, 0.7)
+    frame.label = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    frame.label:SetPoint("CENTER")
+    frame.label:SetText("Raid frames: drag, right-click to lock")
+    frame:SetScript("OnDragStart", function(self)
+        if not InCombatLockdown() then self:StartMoving() end
+    end)
+    frame:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local settings = ScarletUI.db.global.raidFrames
+        settings.x, settings.y = self:GetCenter()
+        PlaceAnchor()
+    end)
+    frame:SetScript("OnMouseUp", function(_, button)
+        if button == "RightButton" then SetLocked(true) end
+    end)
+    return frame
+end
+
+local function OnCombatEnd()
+    if waiting then
+        waiting = nil
+        ScarletUI:SetupRaidFrames()
+    end
+    for button in pairs(pending) do
+        pending[button] = nil
+        report.redone = report.redone + 1
+        SetUnitNow(button, button:GetAttribute("unit"), true)
+    end
+    if layoutPending then ScarletUI:ApplyRaidFrameLayout() end
+end
+
+local function OnBlocked(_, addon, call)
+    if addon ~= "ScarletUI" then return end
+    call = tostring(call)
+    if not report.blocked[call] then
+        report.blockedOrder[#report.blockedOrder + 1] = call
+        ScarletUI:Print("Raid frames: Blizzard blocked " .. call .. " in combat. /sui raidframes lists every blocked call.")
+    end
+    report.blocked[call] = (report.blocked[call] or 0) + 1
+end
+
+local function Missing()
+    local missing = {}
+    for _, name in ipairs(NEEDED) do
+        if _G[name] == nil then missing[#missing + 1] = name end
+    end
+    for _, template in ipairs({ "SecureGroupHeaderTemplate", TEMPLATE }) do
+        if C_XMLUtil and not C_XMLUtil.GetTemplateInfo(template) then missing[#missing + 1] = template end
+    end
+    return missing[1] and missing
+end
+
+function ScarletUI:SetupRaidFrames()
+    if headers or not self.db.global.raidFrames.enabled then return end
+    local missing = Missing()
+    if missing then
+        status = "not set up, this client lacks " .. table.concat(missing, ", ")
+        self:Print("Raid frames: " .. status .. ". Blizzard's party and raid frames are unchanged.")
+        return
+    end
+    if not handlersRegistered then
+        handlersRegistered = true
+        self:RegisterEventHandler("PLAYER_REGEN_DISABLED", function() if unlocked then SetLocked(true) end end)
+        self:RegisterEventHandler("PLAYER_REGEN_ENABLED", OnCombatEnd)
+        self:RegisterEventHandler("ADDON_ACTION_BLOCKED", OnBlocked)
+        self:RegisterEventHandler("ADDON_ACTION_FORBIDDEN", OnBlocked)
+    end
+    if InCombatLockdown() then -- a reload in combat
+        waiting, status = true, "waiting for combat to end"
+        return
+    end
+    anchor = CreateAnchor()
+    PlaceAnchor()
+    SetLocked(true)
+    headers = {
+        CreateHeader("ScarletUIPartyHeader", CompactRaidGroupTypeEnum.Party, 5,
+            { showParty = true, showPlayer = true, unitsPerColumn = 5, maxColumns = 1 }),
+        CreateHeader("ScarletUIRaidHeader", CompactRaidGroupTypeEnum.Raid, 40,
+            { showRaid = true, groupBy = "GROUP", groupingOrder = "1,2,3,4,5,6,7,8", unitsPerColumn = 5, maxColumns = 8 }),
+    }
+    self:ApplyRaidFrameLayout()
+    -- The party header would also show your subgroup in a raid.
+    RegisterAttributeDriver(headers[1], "state-visibility", "[group:raid] hide; [group:party] show; hide")
+    RegisterAttributeDriver(headers[2], "state-visibility", "[group:raid] show; hide")
+    -- Last, so a failure above leaves Blizzard's frames alone.
+    local hidden = CreateFrame("Frame", nil, UIParent)
+    hidden:Hide()
+    PartyFrame:SetParent(hidden)
+    CompactRaidFrameContainer:SetParent(hidden)
+    status = nil
+end
+
+function ScarletUI:ApplyRaidFrameLayout()
+    if not headers then return end
+    if InCombatLockdown() then
+        layoutPending = true
+        return
+    end
+    layoutPending = nil
+    local layout = ScarletUI.RaidFrameLayout(self.db.global.raidFrames.growDirection, SPACING)
+    for _, header in ipairs(headers) do
+        -- One relayout with every attribute, not one per attribute.
+        header:SetAttribute("_ignore", "attributeChanges")
+        for _, key in ipairs(LAYOUT_ATTRIBUTES) do header:SetAttribute(key, layout[key]) end
+        header:SetAttribute("_ignore", nil)
+        -- The header never clears a shown button's points, so the old direction's would stay.
+        local i, child = 1, header:GetAttribute("child1")
+        while child do
+            child:ClearAllPoints()
+            i = i + 1
+            child = header:GetAttribute("child" .. i)
+        end
+        header:ClearAllPoints()
+        header:SetPoint(layout.corner, anchor, layout.corner)
+        if header:IsVisible() then SecureGroupHeader_Update(header) end
+    end
+end
+
+function ScarletUI:RaidFramesReady() return headers ~= nil end
+function ScarletUI:RaidFramesUnlocked() return unlocked end
+
+function ScarletUI:ToggleRaidFrameMover()
+    if anchor then SetLocked(unlocked) end -- locks when unlocked, and the reverse
+end
+
+function ScarletUI:ResetRaidFramePosition()
+    local settings = self.db.global.raidFrames
+    settings.x, settings.y = nil, nil
+    if anchor and not InCombatLockdown() then PlaceAnchor() end
+end
+
+-- /sui raidframes: the session's result in one place, for a report from a dungeon.
+function ScarletUI:PrintRaidFramesReport()
+    local state = headers and "on"
+        or not self.db.global.raidFrames.enabled and "off, Blizzard's party and raid frames are in use"
+        or status or "switched on, reload to use them"
+    self:Print("Raid frames: " .. state .. ".")
+    if not report.off[1] then self:Print("- No display has been turned off this session.") end
+    for _, entry in ipairs(report.off) do
+        self:Print("- Off: " .. entry[1] .. " (failed " .. seen[entry[2]] .. "x). " .. entry[2])
+    end
+    for _, call in ipairs(report.blockedOrder) do
+        self:Print("- Blocked: " .. call .. " (" .. report.blocked[call] .. "x)")
+    end
+    for _, text in ipairs(report.other) do
+        self:Print("- Other error (" .. seen[text] .. "x): " .. text)
+    end
+    self:Print("- Group changes in combat: " .. report.combatChanges .. ", redone after combat: " .. report.redone .. ".")
+end

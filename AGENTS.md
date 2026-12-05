@@ -8,7 +8,7 @@ and source are authoritative when client versions change.
 
 All manifests load the same addon files in the same order, except that Vanilla,
 TBC, and Mists append `Modules\Bag.lua` and `Modules\Nameplates.lua`, and Forever
-appends only `Modules\Nameplates.lua`:
+appends `Modules\Nameplates.lua` and `Modules\RaidFrames.lua`:
 
 | Manifest | Client | Interface |
 | --- | --- | --- |
@@ -33,11 +33,15 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
 
 Gate client-specific code on the API existing, not on the client identifier:
 registering an event the client lacks errors (for example `EQUIPMENT_SETS_CHANGED`
-without `C_EquipmentSet`). `Bag.lua` and `Nameplates.lua` add their own AceDB
-defaults and settings pages; the parent checks `self.SetupBags`,
-`self.SetupNameplates`, and the `Get*SettingsPage` methods before using them.
+without `C_EquipmentSet`). `Bag.lua`, `Nameplates.lua`, and `RaidFrames.lua` add their
+own AceDB defaults and settings pages; the parent checks `self.SetupBags`,
+`self.SetupNameplates`, `self.SetupRaidFrames`, and the `Get*SettingsPage` methods
+before using them.
 
 The actionbar, movers, unit-frame, and raid-frame modules have been removed.
+The exception is Forever's experimental `RaidFrames.lua` (saved key `raidFrames`,
+page `raidFramesSettings`; the old `raidFramesModule` names stay gone): off by
+default, it lays Blizzard's own raid unit frames out with secure group headers.
 Blizzard handles those frames, bags on Retail and Forever, and nameplates on Retail
 (and on Forever apart from the threat numbers and threat colors). Keep native bag/bank
 item-level overlays and the independent CVar controls when changing related code.
@@ -62,7 +66,9 @@ item-level overlays and the independent CVar controls when changing related code
 
 - Never write fields into Blizzard frames or tables, or replace Blizzard
   functions. Watch them with `hooksecurefunc` or `HookScript` post-hooks and keep
-  state in addon locals or weak tables.
+  state in addon locals or weak tables. The one exception: with the experimental
+  raid frames switched on, `RaidFrames.lua` reparents `PartyFrame` and
+  `CompactRaidFrameContainer` to a hidden frame once, out of combat.
 - Never call Blizzard's secure functions or write its globals (such as the threat
   color objects) from addon code: they then run tainted and error on secret values.
 - Don't add buttons to Blizzard menus (`AddButton`) or parent frames into their
@@ -175,14 +181,16 @@ Hand-kept data tables (item and spell IDs, writs) carry a comment naming their
 source and what was not checked in game.
 
 Commands: `/sui` opens settings, `/sui welcome` the welcome window,
-`/sui move` opens Blizzard Edit Mode, `/sui debug` toggles diagnostics, and
+`/sui move` opens Blizzard Edit Mode, `/sui debug` toggles diagnostics,
+`/sui raidframes` reports what the experimental raid frames turned off, and
 `/sui help` lists every command (`COMMANDS` in `ScarletUI.lua`; `tests/welcome.lua`
 fails if a subcommand has no line there).
 
 `tests/taint-rules.lua` reads the bytecode of every TOC-loaded file and fails on
 writing a global (or a field of a global table) that isn't ours, on references to
 `ClearOutfit`, `ChangeToOutfit`, `CastSpellByName`, `SetActiveSpecGroup`, or
-`UseContainerItem`, and on `UIDropDownMenu*`, `EasyMenu`, or `UnitPopup_*`. Hook
+`UseContainerItem`, on `UIDropDownMenu*`, `EasyMenu`, or `UnitPopup_*`, and on
+`SetParent` called on a Blizzard global (`PartyFrame:SetParent(...)`). Hook
 Blizzard code with `hooksecurefunc` or `HookScript` instead. A safe hit goes in its
 `ALLOWED` table with a comment saying why.
 

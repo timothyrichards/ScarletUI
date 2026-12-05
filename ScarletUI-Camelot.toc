@@ -46,5 +46,6 @@ Modules\Tooltips.lua
 Modules\Writs.lua
 Modules\ZoneLevels.lua
 
-# Forever: nameplate threat numbers only
+# Forever: nameplate threat numbers and the experimental raid frames
 Modules\Nameplates.lua
+Modules\RaidFrames.lua

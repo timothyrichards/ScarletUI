@@ -22,6 +22,7 @@ local NAV = {
     { "actionBarTogglesSettings", master = true },
     { "chatModuleSettings" },
     { "nameplatesModuleSettings" },
+    { "raidFramesSettings" },
     { "statDisplaySettings" },
     { header = "Items" },
     { "generalSettings.itemLevel", master = true, desc = "Show item levels and enchants on equipment and in bags." },
