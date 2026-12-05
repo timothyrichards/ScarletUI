@@ -3,10 +3,12 @@
 --   local mock = dofile("tests/mock.lua")
 --
 -- It defines these globals: CreateFrame, UIParent, InCombatLockdown,
--- issecretvalue, GetTime, C_Timer (After, NewTimer, NewTicker), GetBuildInfo,
--- hooksecurefunc (a post-hook, as the client's), geterrorhandler, and WoW's
--- Lua helpers (strmatch, strsplit, strtrim, tinsert, wipe, tContains, ...). Everything else a test
--- fakes itself. The returned table:
+-- issecretvalue (until mock.client removes it), GetTime, C_Timer (After,
+-- NewTimer, NewTicker), GetBuildInfo, hooksecurefunc (a post-hook that refuses
+-- a missing function, as the client's), geterrorhandler, WoW's xpcall (which
+-- passes arguments on), and WoW's Lua helpers (strmatch, strsplit, strtrim,
+-- strlenutf8, tinsert, wipe, tContains, ...). Everything else a test fakes
+-- itself. The returned table:
 --
 --   mock.frames        every frame and region made, in order
 --   mock.Frame(...)    the same as CreateFrame(kind, name, parent, template)
@@ -44,6 +46,7 @@
 --   font (SetFontObject), layer, strata, level, scrollFrame (for a scroll child),
 --   isRegion (textures and font strings), secure (made from a Secure* template).
 -- Show fires OnShow and Hide fires OnHide when the shown state changes.
+-- Text measures 6 by 12 per character; frames sit at 0, 0 with scale 1.
 -- Any other method a test hasn't defined whose name starts with a widget API
 -- verb (Set, Get, Is, Enable, Register, Clear, Add, ...: see VERBS) is a no-op
 -- that returns nothing; any other key that isn't set reads as nil, as on a

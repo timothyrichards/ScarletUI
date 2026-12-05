@@ -171,6 +171,14 @@ behavior. After changes, verify every TOC entry exists and run `git diff --check
 Check login, `/sui`, `/sui move`, affected frames, and Lua errors in-game when possible.
 No separate build or lint tool is configured. `tools/` is not packaged.
 
+New tests stand alone (no `dofile` of another test, no state shared between
+files) and build on `tests/mock.lua`, whose header documents its API: recording
+frames, timers, combat lockdown, secret values, the protected-frame rules, and
+per-client API profiles (`mock.CLIENTS`, `mock.client(id)`) to loop a test over
+every client. `tests/option-toggles.lua` shows loading the whole addon from a TOC
+on it. Older tests keep their own mocks; `tests/module-loading.lua` chains several
+tests through shared globals and is left that way for now.
+
 Hand-kept data tables (item and spell IDs, writs) carry a comment naming their
 source and what was not checked in game.
 
