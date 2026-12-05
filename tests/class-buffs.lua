@@ -1,37 +1,11 @@
 -- Run from the addon root: lua tests/class-buffs.lua
 -- Class buff reminders: an icon that casts the player's missing class buff,
 -- on the player for a self buff, on a group member in range for a group buff.
-local function noop() end
-local widgets = {}
-local function Widget(kind, name, parent, template)
-    local widget = { kind = kind, name = name, parent = parent, template = template, scripts = {}, attributes = {},
-        events = {}, unitEvents = {}, shown = true }
-    widget.SetScript = function(self, script, fn) self.scripts[script] = fn end
-    widget.SetAttribute = function(self, attribute, value)
-        assert(not InCombatLockdown(), "attribute changed in combat")
-        self.attributes[attribute] = value
-    end
-    widget.Show = function(self) self.shown = true end
-    widget.Hide = function(self) self.shown = false end
-    widget.SetShown = function(self, shown) self.shown = shown and true or false end
-    widget.IsShown = function(self) return self.shown end
-    widget.SetText = function(self, text) self.text = text end
-    widget.SetTexture = function(self, texture) self.icon = texture end
-    widget.RegisterEvent = function(self, event) self.events[event] = true end
-    widget.RegisterUnitEvent = function(self, event, unit) self.unitEvents[event] = unit end
-    widget.CreateTexture = function() return Widget("Texture") end
-    widget.CreateFontString = function() return Widget("FontString") end
-    if name then widgets[name] = widget end
-    return setmetatable(widget, { __index = function() return noop end })
-end
-CreateFrame = Widget
-UIParent = Widget("Frame")
-GameTooltip = Widget("Frame")
+local mock = dofile("tests/mock.lua")
+GameTooltip = CreateFrame("GameTooltip", "GameTooltip")
 
-local SECRET = {}
-issecretvalue = function(value) return value == SECRET end
-local combat, dead, class = false, false, "MAGE"
-InCombatLockdown = function() return combat end
+local SECRET = mock.SECRET
+local dead, class = false, "MAGE"
 UnitIsDeadOrGhost = function(unit) return unit == "player" and dead or unit == "party3" end
 UnitClass = function() return "Mage", class end
 IsControlKeyDown = function() return false end
@@ -78,39 +52,13 @@ UnitIsUnit = function(a, b) return a == "raid2" and b == "player" end
 UnitIsConnected = function() return true end
 UnitName = function(unit) return unit == "party1" and SECRET or ({ party2 = "Bob", raid1 = "Ann" })[unit] end
 
-local clock, timers = 0, {}
-GetTime = function() return clock end
-C_Timer = { NewTimer = function(delay, fn)
-    local timer = { at = clock + delay, fn = fn }
-    timer.Cancel = function() timer.cancelled = true end
-    timers[#timers + 1] = timer
-    return timer
-end }
-local function Wait(seconds)
-    clock = clock + seconds
-    local due = {}
-    for index = #timers, 1, -1 do
-        local timer = timers[index]
-        if timer.cancelled or timer.at <= clock then table.remove(timers, index) end
-        if not timer.cancelled and timer.at <= clock then due[#due + 1] = timer end
-    end
-    for _, timer in ipairs(due) do timer.fn() end
-end
-local function Pending()
-    local count = 0
-    for _, timer in ipairs(timers) do if not timer.cancelled then count = count + 1 end end
-    return count
-end
+local Wait, Pending = mock.wait, mock.pending
 
 ScarletUI = { db = { global = { xpFoodModule = {}, classBuffReminders = setmetatable({}, { __index = function(t, key)
     t[key] = { enabled = true }
     return t[key]
 end }) } } }
-function ScarletUI:CreateIconButton(parent, _, name, template)
-    local button = Widget("Button", name, parent, template)
-    button.texture = Widget("Texture")
-    return button
-end
+dofile("Modules/Helpers.lua")
 -- Read once, on load. 1001 and 1002 are weapons (class 2), 1003 a shield (class 4).
 GetItemInfoInstant = function(id) return id, nil, nil, nil, nil, id == 1003 and 4 or 2, 0 end
 dofile("Modules/Reminders.lua")
@@ -118,7 +66,7 @@ LibStub = function() return {} end
 dofile("Modules/Options.lua")
 
 ScarletUI:SetupClassBuffs()
-local intellect, armor = widgets.ScarletUIClassBuffArcaneIntellect, widgets.ScarletUIClassBuffMageArmor
+local intellect, armor = ScarletUIClassBuffArcaneIntellect, ScarletUIClassBuffMageArmor
 assert(#ScarletUI.classBuffFrames == 2 and intellect and armor)
 -- Right-click casts, like the other reminders; left-click casts nothing.
 assert(intellect.template == "SecureActionButtonTemplate" and intellect.attributes.type2 == "spell")
@@ -127,7 +75,7 @@ assert(intellect.events.GROUP_ROSTER_UPDATE and intellect.events.UNIT_AURA and a
 
 -- Solo and unbuffed: the highest known rank, cast on the player.
 assert(intellect.shown and intellect.attributes.spell == 10157 and intellect.attributes.unit == "player")
-assert(intellect.spellID == 10157 and intellect.texture.icon == "spell10157" and intellect.hint:find("on yourself"))
+assert(intellect.spellID == 10157 and intellect.texture.file == "spell10157" and intellect.hint:find("on yourself"))
 -- No armor worn: the best known one, Ice Armor, at its highest known rank.
 assert(armor.shown and armor.attributes.spell == 7320 and armor.attributes.unit == "player")
 
@@ -198,11 +146,11 @@ assert(armor.shown and armor.attributes.spell == 7301)
 
 -- Combat hides it and changes nothing until it ends; so does death.
 armor.scripts.OnEvent(armor, "PLAYER_REGEN_DISABLED")
-combat = true
+mock.combat(true)
 assert(not armor.shown)
 ScarletUI:UpdateClassBuffs()
 Wait(10)
-combat = false
+mock.combat(false)
 armor.scripts.OnEvent(armor, "PLAYER_REGEN_ENABLED")
 assert(armor.shown)
 dead = true
@@ -238,10 +186,10 @@ for _, token in ipairs({ "ROGUE", "PALADIN" }) do
 end
 class = "PRIEST"
 ScarletUI:SetupClassBuffs()
-assert(#ScarletUI.classBuffFrames == 2 and widgets.ScarletUIClassBuffFortitude and widgets.ScarletUIClassBuffInnerFire)
+assert(#ScarletUI.classBuffFrames == 2 and ScarletUIClassBuffFortitude and ScarletUIClassBuffInnerFire)
 assert(ScarletUI.classBuffFrames[2].buff.key == "innerFire") -- not Divine Spirit
 -- A priest who knows no rank yet: no icon, no switch.
-local fortitude = widgets.ScarletUIClassBuffFortitude
+local fortitude = ScarletUIClassBuffFortitude
 local fortitudeOption = ScarletUI:GetRemindersSettingsPage(ScarletUI.db.global, 1).args.classBuff_fortitude
 assert(not fortitude.shown and fortitudeOption.hidden())
 -- A spellbook that is not ready at login: once the rank is known, the next
@@ -260,7 +208,7 @@ ScarletUI.classBuffFrames = nil
 class, known[5242], known[6673] = "WARRIOR", true, true
 short[5242] = true
 ScarletUI:SetupClassBuffs()
-local shout = widgets.ScarletUIClassBuffBattleShout
+local shout = ScarletUIClassBuffBattleShout
 assert(shout.unitEvents.UNIT_POWER_UPDATE == "player" and not shout.shown)
 short[5242] = nil
 shout.scripts.OnEvent(shout, "UNIT_POWER_UPDATE", "player")
@@ -274,7 +222,7 @@ ScarletUI.classBuffFrames = nil
 NAMES[1126], NAMES[782], NAMES[9910], NAMES[16864] = "Mark of the Wild", "Thorns", "Thorns", "Omen of Clarity"
 class, known[467], known[782], known[16864] = "DRUID", true, true, true
 ScarletUI:SetupClassBuffs()
-local thorns, omen = widgets.ScarletUIClassBuffThorns, widgets.ScarletUIClassBuffOmenOfClarity
+local thorns, omen = ScarletUIClassBuffThorns, ScarletUIClassBuffOmenOfClarity
 assert(#ScarletUI.classBuffFrames == 3 and thorns and omen and ScarletUI.classBuffFrames[1].buff.key == "markOfTheWild")
 assert(thorns.shown and thorns.attributes.spell == 782 and thorns.attributes.unit == "player")
 assert(omen.shown and omen.attributes.spell == 16864 and omen.attributes.unit == "player")
@@ -316,11 +264,11 @@ GetWeaponEnchantInfo = function()
 end
 GetInventoryItemID = function(_, slot) return slot == 16 and 1001 or slot == 17 and offHand or nil end
 ScarletUI:SetupClassBuffs()
-local imbue = widgets.ScarletUIClassBuffWeaponImbue
+local imbue = ScarletUIClassBuffWeaponImbue
 assert(#ScarletUI.classBuffFrames == 1 and imbue and ScarletUI.classBuffFrames[1].buff.key == "weaponImbue")
 assert(imbue.attributes.type2 == "macro" and imbue.attributes.type == nil)
 -- Bare hands: the first known imbue, at its highest rank, for the main hand.
-assert(imbue.shown and imbue.spellID == 8017 and imbue.texture.icon == "spell8017")
+assert(imbue.shown and imbue.spellID == 8017 and imbue.texture.file == "spell8017")
 assert(imbue.attributes.macrotext2 == "/cast Rockbiter Weapon" and imbue.hint:find("main hand"))
 assert(#imbue.items == 3 and imbue.items[2] == 8027 and imbue.items[3] == 8232)
 -- Casting one makes it the default; other casts change nothing.
@@ -339,7 +287,7 @@ local flametongue
 for _, button in ipairs(buttons) do
     if button.parent ~= UIParent and button.itemID == 8027 and button.shown then flametongue = button end
 end
-assert(flametongue and flametongue.spellID == 8027 and flametongue.texture.icon == "spell8027")
+assert(flametongue and flametongue.spellID == 8027 and flametongue.texture.file == "spell8027")
 flametongue.scripts.OnClick()
 assert(ScarletUI.db.char.weaponImbues[17] == 2 and ScarletUI.db.char.weaponImbues[16] == nil)
 assert(imbue.spellID == 8027 and imbue.attributes.macrotext2 == "/cast Flametongue Weapon")

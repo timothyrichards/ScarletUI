@@ -5,13 +5,12 @@
 -- on, its default, the template ignored every click unless the button sets
 -- useOnKeyDown false). Overlays come off when combat starts, the pane closes when
 -- a Blizzard tab is selected, and nothing is written into Blizzard's frames.
--- The stubs refuse to anchor a protected frame to a chain that reaches a
--- texture or font string, as Forever does (v1.12.3's BugSack).
+-- tests/mock.lua refuses to anchor a protected frame to a chain that reaches
+-- a texture or font string, as Forever does (v1.12.3's BugSack).
+local mock = dofile("tests/mock.lua")
 local function noop() end
-local frames = {}
-local Frame = {}
+local frames = mock.frames
 local outfitCalls = {}
-local combat = false
 
 -- SecureActionButton_OnClick and SECURE_ACTIONS.outfit, as far as the overlay uses them.
 local function SecureClick(self, down)
@@ -24,40 +23,11 @@ local function SecureClick(self, down)
     end
 end
 
--- What a region's position hangs on: each anchor's target (the parent when a
--- point names none) and, for a scroll child, its ScrollFrame (SetScrollChild
--- and SetVerticalScroll are protected for that reason).
-local function Anchors(f)
-    local list = {}
-    for _, point in ipairs(f.points or {}) do
-        list[#list + 1] = type(point[2]) == "table" and point[2] or f.parent
-    end
-    list[#list + 1] = f.allPoints
-    list[#list + 1] = f.scrollFrame
-    return list
-end
-
--- The client's rule, from the owner's BugSack on Forever (v1.12.3): "Action
--- [SetPoint] failed because[Cannot anchor protected frames to regions]:
--- attempted from: Button:SetAllPoints". The overlay's target was a Button, but
--- its anchors led, through the list's ScrollFrame, to a texture. Protection
--- spreads to everything a protected frame is anchored to, and a texture or
--- font string can't be protected, so no protected frame may hang on one.
-local function CheckProtectedAnchor(target, seen)
-    seen = seen or {}
-    if not target or seen[target] then return end
-    seen[target] = true
-    if target.isRegion then error("Action[SetPoint] failed because[Cannot anchor protected frames to regions]", 0) end
-    for _, anchor in ipairs(Anchors(target)) do CheckProtectedAnchor(anchor, seen) end
-end
-
-local function NewFrame(_, name, parent, template)
-    local f = setmetatable({ scripts = {}, events = {}, shown = true, parent = parent }, Frame)
-    frames[#frames + 1] = f
-    if name then _G[name] = f end
+-- Blizzard's templates, as far as the tab, the list and the overlays use them.
+local function NewFrame(kind, name, parent, template)
+    local f = mock.Frame(kind or "Frame", name, parent, template)
     if template == "SecureActionButtonTemplate" then
-        f.secure, f.attributes, f.clicks = true, {}, {}
-        function f:SetAttribute(key, value) self.attributes[key] = value end
+        f.clicks = {}
         function f:RegisterForClicks(...) self.clicks = { ... } end
     elseif template == "LargeSideTabButtonTemplate" then
         f.Icon, f.SelectedTexture = NewFrame(), NewFrame()
@@ -82,81 +52,22 @@ local function MouseClick(f)
     end
 end
 
-local function Visible(f)
-    while f do
-        if not f.shown then return false end
-        f = f.parent
-    end
-    return true
-end
-
-Frame.__index = function(_, key)
-    if key:match("^%l") or key == "Icon" or key == "SelectedTexture" then return nil end
-    if key == "SetScript" then return function(self, script, handler) self.scripts[script] = handler end end
-    if key == "HookScript" then return function(self, script, handler) self.scripts[script] = handler end end
-    if key == "RegisterEvent" then return function(self, event) self.events[event] = true end end
-    if key == "SetParent" then return function(self, p) self.parent = p end end
-    if key == "Show" then return function(self)
-        local was = self.shown
-        self.shown = true
-        if not was and self.scripts.OnShow then self.scripts.OnShow(self) end
-    end end
-    if key == "Hide" then return function(self) self.shown = false end end
-    if key == "SetShown" then return function(self, shown) if shown then self:Show() else self:Hide() end end end
-    if key == "IsShown" then return function(self) return self.shown end end
-    if key == "SetPoint" then return function(self, ...)
-        local target = select(2, ...)
-        if self.secure then CheckProtectedAnchor(type(target) == "table" and target or self.parent) end
-        self.points = self.points or {}
-        self.points[#self.points + 1] = { ... }
-    end end
-    if key == "ClearAllPoints" then return function(self) self.points, self.allPoints = nil, nil end end
-    if key == "SetScrollChild" then return function(self, child) child.scrollFrame = self end end
-    if key == "SetAtlas" then return function(self, atlas, useSize)
-        self.atlas = atlas
-        if useSize then
-            local info = C_Texture.GetAtlasInfo(atlas)
-            self.width, self.height = info.width, info.height
-        end
-    end end
-    if key == "GetHeight" then return function(self) return self.height end end
-    if key == "SetSize" then return function(self, w, h) self.width, self.height = w, h end end
-    if key == "SetText" then return function(self, text) self.text = text end end
-    if key == "SetFontObject" then return function(self, font) self.font = font end end
-    if key == "SetHeight" then return function(self, h) self.height = h end end
-    if key == "SetWidth" then return function(self, w) self.width = w end end
-    if key == "SetAllPoints" then return function(self, target)
-        target = target or self.parent
-        if self.secure then CheckProtectedAnchor(target) end
-        self.points, self.allPoints = nil, target
-    end end
-    if key == "SetFrameStrata" then return function(self, strata) self.strata = strata end end
-    if key == "SetFrameLevel" then return function(self, level) self.level = level end end
-    if key == "GetFrameLevel" then return function(self) return self.level or 10 end end
-    if key == "CreateFontString" or key == "CreateTexture" then return function(self, _, layer)
-        local region = NewFrame(nil, nil, self)
-        region.layer, region.isRegion = layer, true
-        return region
-    end end
-    return noop
-end
 CreateFrame, SOUNDKIT, GameTooltip = NewFrame, {}, { SetOwner = noop, SetText = noop, AddLine = noop, Show = noop, Hide = noop }
 PlaySound = noop
-InCombatLockdown = function() return combat end
 
--- hooksecurefunc, as the client: a post-hook, written past any guard.
-local hooks = {}
-hooksecurefunc = function(target, method, hook)
-    if type(target) == "string" then target, method, hook = _G, target, method end
-    local original = target[method]
-    rawset(target, method, function(...) original(...); hook(...) end)
-    hooks[method] = true
+-- hooksecurefunc, as the client (the mock's: a post-hook, written past any
+-- guard), noting what was hooked.
+local hooks, hook = {}, hooksecurefunc
+hooksecurefunc = function(target, method, ...)
+    hooks[type(target) == "string" and target or method] = true
+    return hook(target, method, ...)
 end
 
 -- Forever's CharacterFrame: six mode tabs and a right-hand pane. Any field
 -- the addon writes into it, or into its tab list, would taint Blizzard's code.
 local function Guard(t)
-    return setmetatable(t, { __index = getmetatable(t) and Frame.__index,
+    local meta = getmetatable(t)
+    return setmetatable(t, { __index = meta and meta.__index,
         __newindex = function(_, k) error("wrote CharacterFrame field " .. tostring(k), 2) end })
 end
 local tabs = {}
@@ -166,8 +77,7 @@ local characterFrame = NewFrame(nil, "CharacterFrame")
 characterFrame.RightPaneHost, characterFrame.LeftPaneHost = NewFrame(), NewFrame()
 -- The frame trim and Forever's pane divider, which Blizzard's panes sit under.
 local function Art(atlas)
-    local region = NewFrame()
-    region.isRegion = true
+    local region = NewFrame("Texture")
     region.GetAtlas = function() return atlas end
     region.IsVisible = function() return true end
     return region
@@ -217,6 +127,14 @@ do
     scroll:SetPoint("TOPLEFT", host, "TOPLEFT")
     button:SetAllPoints()
     assert(button.allPoints == child)
+    -- In combat a protected frame keeps its attributes, visibility, place and parent.
+    mock.combat(true)
+    for _, change in ipairs({ "SetAttribute", "Show", "Hide", "SetPoint", "ClearAllPoints", "SetParent" }) do
+        local ok, err = pcall(button[change], button, "TOP")
+        assert(not ok and err:match("blocked in combat"), change .. " on a protected frame in combat")
+    end
+    scroll:Hide() -- a plain frame may
+    mock.combat(false)
     button:Hide() -- out of the overlay counts below
 end
 
@@ -245,7 +163,7 @@ assert(pane.shown and tab.SelectedTexture.shown and not tabs[1].SelectedTexture.
 
 local function Overlays()
     local list = {}
-    for _, f in ipairs(frames) do if f.secure and Visible(f) then list[#list + 1] = f end end
+    for _, f in ipairs(frames) do if f.secure and f:IsVisible() then list[#list + 1] = f end end
     return list
 end
 assert(#Overlays() == 2, #Overlays() .. " secure overlays")
@@ -347,10 +265,10 @@ assert(tab.strata == nil)
 -- sends once, before the lockdown, and stay off until combat ends.
 pane.scripts.OnEvent(pane, "PLAYER_REGEN_DISABLED")
 assert(#Overlays() == 0 and overlay.parent == nil)
-combat = true
+mock.combat(true)
 pane:Hide(); pane:Show() -- reopened in combat
 assert(#Overlays() == 0)
-combat = false
+mock.combat(false)
 pane.scripts.OnEvent(pane, "PLAYER_REGEN_ENABLED")
 assert(#Overlays() == 2)
 
@@ -360,7 +278,7 @@ assert(not pane.shown and not tab.SelectedTexture.shown)
 -- From another page (Reputation), the tab brings the character page up with
 -- the pane, through the call Blizzard's Character tab makes, in combat too.
 for _, inCombat in ipairs({ false, true }) do
-    combat = inCombat
+    mock.combat(inCombat)
     PaperDollFrame.shown = false
     local before = #toggles
     tab.customMouseUpHandler(tab, "LeftButton", true)
@@ -368,7 +286,7 @@ for _, inCombat in ipairs({ false, true }) do
     assert(PaperDollFrame.shown and pane.shown and tab.SelectedTexture.shown, "character page not opened with the pane")
     characterFrame:SetSelectedModeTabByFrame("ReputationFrame")
 end
-combat = false
+mock.combat(false)
 -- Already on the character page: no second switch.
 PaperDollFrame.shown = true
 local before = #toggles
