@@ -4,6 +4,11 @@ ScarletUI.reloadCVars = {
     'XpBarText',
 }
 
+-- Only CVars that exist on at least one active client. Removed for existing on
+-- none: useCompactPartyFrames, nameplateMotion, nameplateGlobalScale,
+-- nameplateLargerScale, nameplateSelfScale/Alpha/TopInset, nameplateShowFriends
+-- (now nameplateShowFriendlyPlayers), and the unsuffixed floatingCombatText*
+-- CVars (now the _v2 ones).
 ScarletUI.knownCVars = {
     'advancedCombatLogging',
     'autoLootDefault',

@@ -176,6 +176,8 @@ local function Refresh()
         local row = Row(i)
         local disabled = outfit.isDisabled or combat
         row.outfit, row.worn, row.disabled = outfit, outfit.outfitID == active, disabled
+        -- A red question mark is the outfit's real icon (134400,
+        -- INV_Misc_QuestionMark): Blizzard's new-outfit popup preselects it.
         row.icon:SetTexture(outfit.icon)
         row.icon:SetDesaturated(disabled)
         row.label:SetText(outfit.name)

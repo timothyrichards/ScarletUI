@@ -358,7 +358,8 @@ function ScarletUI:UpdateBankItemLevels()
         end
     end
 
-    -- Retail: bank panels use pooled buttons with GetItemLocation (BankPanelItemButtonMixin).
+    -- Retail and Forever (whose bank bags are BankPanel tabs): bank panels use pooled
+    -- buttons with GetItemLocation (BankPanelItemButtonMixin).
     -- Duck-type to find them — works across expansions regardless of frame naming.
     local function scanForItemButtons(frame, depth)
         if not frame or not frame:IsShown() or depth > 3 then return end

@@ -13,7 +13,10 @@ local function Toggle(tbl, key, option, update)
 end
 
 -- Each feature's on/off switch lives on the page for that feature; there is no
--- central list of modules.
+-- central list of modules. Settings that only work with a switch on are
+-- disabled (never hidden) while it is off. An option's own `disabled` replaces
+-- its group's in AceConfig, so it must check the group's condition too.
+-- AceConfig sorts negative `order` values last.
 function ScarletUI:Options()
     local database = self.db.global;
     local defaults = self.db.defaults.global;

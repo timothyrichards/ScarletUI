@@ -529,6 +529,8 @@ local function CreateReminder(spec)
     return icon
 end
 
+-- The XP names (xpFoodModule, ScarletUIXPFood) are from when this was Forever's
+-- XP food reminder; they stay so saved settings and positions carry over.
 function ScarletUI:SetupXPFood()
     if self.xpFoodFrame then
         -- Setup reruns after a settings reset.
@@ -745,7 +747,9 @@ end
 -- IDs. Checked in December 2026 against WhatsTraining's Forever (Camelot),
 -- Vanilla and TBC trainer data: every trained rank is listed; Mists and Retail
 -- IDs are unchecked. Paladin blessings (left to PallyPower)
--- and poisons (the weapon reminder) are left out. An `imbue` buff is a Shaman
+-- and poisons (the weapon reminder) are left out, so a Paladin's Reminders page
+-- has no class buff switch at all (behind a v1.17.0 "no class buff options"
+-- report). An `imbue` buff is a Shaman
 -- weapon imbue: its chains are the imbues, picked per hand (see CreateImbue).
 local CLASS_BUFFS = {
     MAGE = {

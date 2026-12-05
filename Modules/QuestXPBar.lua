@@ -6,7 +6,8 @@
 -- its StatusBar, anchored to the fill texture so it follows Blizzard's fill
 -- animation; our state stays in locals, never on Blizzard's frames.
 -- Blizzard's Era and TBC quest log shows no XP reward; where
--- GetQuestLogRewardXP gives 0, nothing is drawn.
+-- GetQuestLogRewardXP gives 0, nothing is drawn. Whether it returns any XP on
+-- Era and TBC is unchecked in game.
 local overlays = {} -- XP bar frame -> our texture
 
 local function CompletedQuestXP()

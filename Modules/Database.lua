@@ -114,6 +114,9 @@ ScarletUI.defaults = {
         },
         CVarModule = {
             enabled = false,
+            -- The raid frame values are the ones the old Party and Raid presets
+            -- shared. raidOptionDisplayPets is left to the client: those presets
+            -- disagreed on it.
             overrides = {
                 raidOptionDisplayMainTankAndAssist = '0',
                 raidFramesHealthText = 'perc',

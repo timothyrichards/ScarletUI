@@ -26,7 +26,8 @@ EnchantText.WEAPON_FONT_SIZE = 8
 EnchantText.WEAPON_GAP = 5
 
 -- Slots each expansion can enchant (by Enchanting or by arcanums, inscriptions,
--- armor kits, spellthread and scopes). Hand-kept: neck, trinkets, shirt, tabard and
+-- armor kits, spellthread and scopes). Hand-kept, not copied from ElvUI's list (it
+-- wasn't installed to compare against): neck, trinkets, shirt, tabard and
 -- belt never count. `rings` is true where anyone can enchant them, "enchanter" where
 -- only an enchanter can (only checked for the player, since inspect can't see professions).
 local CLASSIC_ARMOR = { Head = true, Shoulder = true, Back = true, Chest = true, Wrist = true, Hands = true, Legs = true, Feet = true }
