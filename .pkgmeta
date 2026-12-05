@@ -5,6 +5,10 @@ ignore:
     - .gitignore
     - .pkgmeta
     - README.md
+    - AGENTS.md
+    - CLAUDE.md
+    - docs
+    - tests
     - tools
 
 externals:
