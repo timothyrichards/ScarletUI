@@ -127,6 +127,25 @@ do
     scroll:SetPoint("TOPLEFT", host, "TOPLEFT")
     button:SetAllPoints()
     assert(button.allPoints == child)
+    -- A frame the protected one hangs on can't be moved onto a texture after
+    -- the fact either: not re-anchored, re-parented, or put in a scroll frame
+    -- that hangs on one. The failing call changes nothing.
+    local other = NewFrame(nil, nil, host)
+    other:SetPoint("TOPLEFT", art, "BOTTOMLEFT")
+    for _, move in ipairs({
+        function() scroll:SetPoint("TOPLEFT", art, "BOTTOMLEFT") end,
+        function() scroll:SetAllPoints(art) end,
+        function() child:SetPoint("TOP", art) end,
+        function() other:SetScrollChild(child) end,
+    }) do
+        local ok, err = pcall(move)
+        assert(not ok and err:match("Cannot anchor protected frames to regions"), "stub let a protected frame's anchor move onto a texture")
+    end
+    assert(#scroll.points == 1 and scroll.points[1][2] == host and child.scrollFrame == scroll and child.points == nil)
+    local region = host:CreateTexture()
+    child:SetParent(region) -- the parent only counts for points that name no frame
+    assert(button.allPoints == child)
+    child:SetParent(nil)
     -- In combat a protected frame keeps its attributes, visibility, place and parent.
     mock.combat(true)
     for _, change in ipairs({ "SetAttribute", "Show", "Hide", "SetPoint", "ClearAllPoints", "SetParent" }) do

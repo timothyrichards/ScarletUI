@@ -137,7 +137,6 @@ local function Fakes()
     GetQuestLogRewardXP = Const(0)
     C_PaperDollInfo = { GetInspectItemLevel = Const(0) }
     C_Texture = { GetAtlasInfo = noop }
-    C_Timer.NewTicker = C_Timer.NewTicker
     PlaySound, PlaySoundFile, StopSound, MuteSoundFile, UnmuteSoundFile = noop, noop, noop, noop, noop
     SOUNDKIT = setmetatable({}, { __index = Const(1) })
     StaticPopupDialogs, StaticPopup_Show, StaticPopup_Hide, StaticPopup_Visible = {}, noop, noop, noop
@@ -282,7 +281,10 @@ for _, client in ipairs(mock.CLIENTS) do
         for _, value in ipairs({ true, false, before == true }) do
             local ok, err = xpcall(function() option.set(info, value) end, debug.traceback)
             if ok then ok, err = xpcall(function() mock.wait(1) end, debug.traceback) end -- what the change put on a timer
-            if ok and #mock.errors > 0 then ok, err = false, table.remove(mock.errors) end
+            if ok and #mock.errors > 0 then
+                ok, err = false, table.concat(mock.errors, "\n")
+                for index = #mock.errors, 1, -1 do mock.errors[index] = nil end
+            end
             if not ok then
                 failures[#failures + 1] = toggle.path .. " set(" .. tostring(value) .. "): " .. tostring(err)
                 break

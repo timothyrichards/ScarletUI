@@ -59,7 +59,10 @@
 --     SetPoint, SetAllPoints, ClearAllPoints, SetSize, SetWidth, SetHeight or
 --     SetParent;
 --   * never anchored, through any chain of anchors, parents of unanchored points
---     or scroll frames, to a texture or font string.
+--     or scroll frames, to a texture or font string. Checked when the protected
+--     frame is anchored and again whenever a frame on its chain is re-anchored,
+--     re-parented or made a scroll child; the failing call errors and changes
+--     nothing.
 local mock = {}
 
 local function noop() end
@@ -276,6 +279,37 @@ local function CheckAnchor(target, seen)
     for _, anchor in ipairs(Anchors(target)) do CheckAnchor(anchor, seen) end
 end
 
+-- Whether `target` is on f's chain of anchors.
+local function Reaches(f, target, seen)
+    seen = seen or {}
+    if type(f) ~= "table" or seen[f] then return false end
+    seen[f] = true
+    if f == target then return true end
+    for _, anchor in ipairs(Anchors(f)) do
+        if Reaches(anchor, target, seen) then return true end
+    end
+    return false
+end
+
+-- A plain frame a protected frame hangs on is protected too: when its anchors
+-- change (SetPoint, SetAllPoints, SetParent, becoming a scroll child), every
+-- protected frame whose chain reaches it is checked again, and a change that
+-- would hang one on a region fails and is undone, as in the client.
+local function Reanchor(self, change)
+    local points, allPoints, parent, scrollFrame = self.points, self.allPoints, self.parent, self.scrollFrame
+    change()
+    if self.secure then return end
+    for _, f in ipairs(mock.frames) do
+        if f.secure and Reaches(f, self) then
+            local ok, err = pcall(CheckAnchor, f)
+            if not ok then
+                self.points, self.allPoints, self.parent, self.scrollFrame = points, allPoints, parent, scrollFrame
+                error(err, 0)
+            end
+        end
+    end
+end
+
 local function Guard(self, method)
     if self.secure and combat then
         error(("blocked in combat: %s:%s on a protected frame"):format(tostring(self.name or self.kind), method), 3)
@@ -295,7 +329,7 @@ function methods:GetParent() return self.parent end
 function methods:SetParent(parent)
     Guard(self, "SetParent")
     if type(parent) == "string" then parent = _G[parent] end
-    self.parent = parent
+    Reanchor(self, function() self.parent = parent end)
 end
 function methods:GetChildren()
     local list = {}
@@ -345,15 +379,20 @@ function methods:SetPoint(...)
         if type(target) == "string" then target = _G[target] end
         CheckAnchor(type(target) == "table" and target or self.parent)
     end
-    self.points = self.points or {}
-    self.points[#self.points + 1] = { ... }
+    local point = { ... }
+    Reanchor(self, function()
+        local points = {}
+        for index, existing in ipairs(self.points or {}) do points[index] = existing end
+        points[#points + 1] = point
+        self.points = points
+    end)
 end
 function methods:SetAllPoints(target)
     Guard(self, "SetAllPoints")
     if type(target) == "string" then target = _G[target] end
     target = target or self.parent
     if self.secure then CheckAnchor(target) end
-    self.points, self.allPoints = nil, target
+    Reanchor(self, function() self.points, self.allPoints = nil, target end)
 end
 function methods:ClearAllPoints()
     Guard(self, "ClearAllPoints")
@@ -364,7 +403,10 @@ function methods:GetPoint(index)
     if point then return unpack(point) end
 end
 function methods:GetNumPoints() return self.points and #self.points or (self.allPoints and 2 or 0) end
-function methods:SetScrollChild(child) child.scrollFrame, self.scrollChild = self, child end
+function methods:SetScrollChild(child)
+    Reanchor(child, function() child.scrollFrame = self end)
+    self.scrollChild = child
+end
 function methods:GetScrollChild() return self.scrollChild end
 
 function methods:SetSize(width, height)
