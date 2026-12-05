@@ -50,7 +50,6 @@ local GetContainerNumSlots = C_Container.GetContainerNumSlots or GetContainerNum
 local GetContainerItemInfo = C_Container.GetContainerItemInfo or GetContainerItemInfo
 local GetContainerItemLink = C_Container.GetContainerItemLink or GetContainerItemLink
 local PickupContainerItem = C_Container.PickupContainerItem or PickupContainerItem
-local UseContainerItem = C_Container.UseContainerItem or UseContainerItem
 local GetContainerItemCooldown = C_Container.GetContainerItemCooldown or GetContainerItemCooldown
 local ContainerIDToInventoryID = C_Container.ContainerIDToInventoryID or ContainerIDToInventoryID
 local SplitContainerItem = C_Container.SplitContainerItem or SplitContainerItem
@@ -79,8 +78,6 @@ local hiddenBags = {}
 local searchText = ""
 local headerHeight = 28
 local lastBagCounts = {}
-local bagEquipInProgress = false
-local origPutItemInBag = PutItemInBag
 local bagStateHandled = false
 local bagStateResetFrame
 local bagBindingFrame
@@ -1331,14 +1328,6 @@ function ScarletUI:SetupBags()
         self.bagFrame.currencyFooter.goldIcon:SetSize(16, 16)
         self.bagFrame.currencyFooter.goldIcon:SetPoint("LEFT", self.bagFrame.currencyFooter.goldText, "RIGHT", 1, 0)
 
-        -- Override PutItemInBag to detect bag equips (must be pre-hook; no hooksecurefunc alternative)
-        PutItemInBag = function(slot)
-            if CursorHasItem() then
-                bagEquipInProgress = true
-            end
-            origPutItemInBag(slot)
-        end
-
         -- Suppress default container frames so only the custom bag UI shows
         for i = 1, NUM_CONTAINER_FRAMES do
             local frame = _G["ContainerFrame" .. i]
@@ -1364,11 +1353,10 @@ function ScarletUI:SetupBags()
                 HideBagFrame()
             end
         end)
+        -- Equipping a bag (click or drag onto a bag slot) never reaches ToggleBag:
+        -- Blizzard's BagSlotButton_OnClick only toggles when PutItemInBag
+        -- returns false, i.e. the cursor held nothing.
         hooksecurefunc("ToggleBag", function(bagID)
-            if bagEquipInProgress then
-                bagEquipInProgress = false
-                return
-            end
             if IsPlayerBag(bagID) then
                 ToggleBagFrameIfUnhandled()
             end
@@ -1491,7 +1479,7 @@ function ScarletUI:SetupBags()
         return button
     end
 
-    totalSlots = 0
+    local totalSlots = 0
     for bag = BACKPACK_CONTAINER, NUM_BAG_SLOTS do
         for slot = 1, GetContainerNumSlots(bag) do
             totalSlots = totalSlots + 1
@@ -1614,7 +1602,6 @@ function ScarletUI:SetupBags()
         end
 
         self:RegisterEventHandler("BAG_UPDATE", function()
-            bagEquipInProgress = false
             if CheckBagSlotCountChanged() then
                 ScarletUI:SetupBags()
             else
