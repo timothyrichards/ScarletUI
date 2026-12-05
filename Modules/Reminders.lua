@@ -779,6 +779,12 @@ local CLASS_BUFFS = {
             { 1126, 5232, 6756, 5234, 8907, 9884, 9885, 26990 }, -- Mark of the Wild
             { 21849, 21850, 26991 },                             -- Gift of the Wild
         } },
+        { key = "thorns", name = "Thorns", label = "Thorns", scope = "self", chains = {
+            { 467, 782, 1075, 8914, 9756, 9910, 26992 }, -- Thorns
+        } },
+        { key = "omenOfClarity", name = "Omen of Clarity", label = "Omen", scope = "self", chains = {
+            { 16864 }, -- Omen of Clarity (a talent before Forever)
+        } },
     },
     SHAMAN = {
         { key = "shamanShield", name = "Lightning or Water Shield", label = "Shield", scope = "self", chains = {

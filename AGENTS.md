@@ -575,8 +575,8 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
     `CLASS_BUFFS` holds, per class token, each buff's spell ID chains (lowest
     rank first; the highest known via `IsPlayerSpell` is cast) and a scope.
     Self buffs (mage and warlock armors, Inner Fire, shaman shields, Battle
-    Shout, Trueshot Aura) show while no chain's buff is on the player; chains
-    are alternatives and the one last seen worn is cast. Group buffs (Arcane
+    Shout, Trueshot Aura, Thorns, Omen of Clarity) show while no chain's buff
+    is on the player; chains are alternatives and the one last seen worn is cast. Group buffs (Arcane
     Intellect, Fortitude, Divine Spirit, Mark of the Wild) show while the
     player or a connected, living party or raid member in spell range lacks
     both versions, and cast the single version (the group one where that is all
