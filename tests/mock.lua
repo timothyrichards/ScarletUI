@@ -46,6 +46,7 @@
 --   font (SetFontObject), layer, strata, level, scrollFrame (for a scroll child),
 --   isRegion (textures and font strings), secure (made from a Secure* template).
 -- Show fires OnShow and Hide fires OnHide when the shown state changes.
+-- SetAttribute fires OnAttributeChanged(frame, key, value), as the client does.
 -- Text measures 6 by 12 per character; frames sit at 0, 0 with scale 1.
 -- Any other method a test hasn't defined whose name starts with a widget API
 -- verb (Set, Get, Is, Enable, Register, Clear, Add, ...: see VERBS) is a no-op
@@ -442,6 +443,7 @@ function methods:SetAlpha(alpha) self.alpha = alpha end
 function methods:SetAttribute(key, value)
     Guard(self, "SetAttribute")
     self.attributes[key] = value
+    Run(self, "OnAttributeChanged", key, value)
 end
 function methods:GetAttribute(key) return self.attributes[key] end
 

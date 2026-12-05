@@ -1,88 +1,57 @@
 -- Run from the addon root: lua tests/raid-frames.lua
 -- The experimental Forever raid frames (Modules/RaidFrames.lua): the header
--- attributes per grow direction, the only writes to Blizzard's frames, and how
--- a failing Blizzard update is reported and turned off.
-dofile("tests/client-compatibility.lua")
-dofile("ScarletUI.lua")
+-- attributes per grow direction, the only writes to Blizzard's frames (none
+-- while Blizzard's frames are kept), and how a failing Blizzard update is
+-- reported and turned off. On tests/mock.lua; the buttons are protected, as
+-- CompactUnitFrameTemplate inherits SecureUnitButtonTemplate.
+local mock = dofile("tests/mock.lua")
 local function noop() end
+-- What ScarletUI.lua and the modules below read while loading.
 LibStub = function()
-    return { NotifyChange = noop, AddLayout = noop, ApplyChanges = noop }
+    return { NewAddon = function() return {} end, NotifyChange = noop, AddLayout = noop, ApplyChanges = noop }
 end
+StaticPopupDialogs = {}
+local reloads = 0
+StaticPopup_Show = function(name) if name == "SCARLET_UI_RELOAD_DIALOG" then reloads = reloads + 1 end end
 GetScreenWidth = function() return 1920 end
 GetScreenHeight = function() return 1080 end
-GetBuildInfo = function() return nil, nil, nil, 16001 end
 Enum = { EditModeLayoutType = { Account = 1 } }
+mock.client("FOREVER")
+dofile("ScarletUI.lua")
 for _, name in ipairs({ "Database", "Helpers", "Options", "EditModeLayouts", "EditMode" }) do
     dofile("Modules/" .. name .. ".lua")
 end
 ScarletUI.db = { global = ScarletUI.defaults.global, char = ScarletUI.defaults.char, defaults = ScarletUI.defaults }
 ScarletUI.knownCVars = {}
 GetCVar = function() return nil end
-local combat = false
-InCombatLockdown = function() return combat end
 
 -- Without the module (every client but Forever) there is no page and no command.
 assert(ScarletUI:Options().args.raidFramesSettings == nil)
 assert(ScarletUI.defaults.global.raidFrames == nil and ScarletUI.PrintRaidFramesReport == nil)
 
 -- Our frames ----------------------------------------------------------------
-local frames, created = {}, 0
-local Frame = {}
-Frame.__index = Frame
-function Frame:SetAttribute(key, value)
-    self.attributes[key] = value
-    if self.scripts.OnAttributeChanged then self.scripts.OnAttributeChanged(self, key, value) end
-end
-function Frame:GetAttribute(key) return self.attributes[key] end
-function Frame:SetScript(script, fn) self.scripts[script] = fn end
-function Frame:HookScript(script, fn) assert(not self.scripts[script]); self.scripts[script] = fn end
-function Frame:RegisterForClicks(...) self.clicks = { ... } end
-function Frame:ClearAllPoints() self.points = {} end
-function Frame:SetPoint(...) self.points[#self.points + 1] = { ... } end
-function Frame:SetAllPoints() end
-function Frame:Show() self.shown = true end
-function Frame:Hide() self.shown = false end
-function Frame:SetShown(shown) self.shown = shown end
-function Frame:IsVisible() return self.shown end
-function Frame:EnableMouse(on) self.mouse = on end
-function Frame:SetSize() end
-function Frame:SetFrameStrata() end
-function Frame:SetMovable() end
-function Frame:SetClampedToScreen() end
-function Frame:RegisterForDrag() end
-function Frame:SetColorTexture() end
-function Frame:SetText() end
-function Frame:StartMoving() end
-function Frame:StopMovingOrSizing() end
-function Frame:GetCenter() return 400, 500 end
-function Frame:SetParent() error("our frames are never reparented") end
-local function NewFrame(name, parent, template)
-    local frame = setmetatable({ name = name, parent = parent, template = template, attributes = {}, scripts = {},
-        points = {}, shown = true }, Frame)
-    if name then _G[name] = frame end
-    frames[#frames + 1] = frame
-    return frame
-end
-function Frame:CreateTexture() return NewFrame() end
-function Frame:CreateFontString() return NewFrame() end
-CreateFrame = function(_, name, parent, template)
+local created = 0
+local function NoReparent() error("our frames are never reparented") end
+CreateFrame = function(kind, name, parent, template)
     created = created + 1
-    local frame = NewFrame(name, parent, template)
-    if template == "SecureGroupHeaderTemplate" then frame.shown = false end
-    if template == "CompactRaidGroupUnitFrameTemplate" then
-        frame.healthBar = { SetValue = function(self, value) self.value = value end }
-        -- ContainerPrivateAuraBehaviorMixin's: it sets the aura attributes, protected in combat.
-        frame.UpdatePrivateAuras = function(self, force)
-            if combat then self.auraAttributesInCombat = true end
-            if self.displayedUnit == self.privateAuraUnit and not force then return end
-            self.privateAuraUnit = self.displayedUnit
-            CompactUnitIndividualPrivateAuraAnchorMixin.RemovePrivateAuraAnchor(self)
-            CompactUnitIndividualPrivateAuraAnchorMixin.AddPrivateAuraAnchor(self, self.displayedUnit)
-        end
-    end
+    local frame = mock.Frame(kind, name, parent, template)
+    frame.SetParent = NoReparent
     return frame
 end
-UIParent = NewFrame("UIParent")
+mock.templates.SecureGroupHeaderTemplate = function(frame) frame.shown = false end
+mock.templates.CompactRaidGroupUnitFrameTemplate = function(frame)
+    frame.secure = true
+    frame.healthBar = { SetValue = function(self, value) self.value = value end }
+    function frame:RegisterForClicks(...) self.clicks = { ... } end
+    -- ContainerPrivateAuraBehaviorMixin's: it sets the aura attributes, protected in combat.
+    frame.UpdatePrivateAuras = function(self, force)
+        if InCombatLockdown() then self.auraAttributesInCombat = true end
+        if self.displayedUnit == self.privateAuraUnit and not force then return end
+        self.privateAuraUnit = self.displayedUnit
+        CompactUnitIndividualPrivateAuraAnchorMixin.RemovePrivateAuraAnchor(self)
+        CompactUnitIndividualPrivateAuraAnchorMixin.AddPrivateAuraAnchor(self, self.displayedUnit)
+    end
+end
 -- Only what the module calls: the buttons a header makes on its first update.
 SecureGroupHeader_Update = function(header)
     local start = header:GetAttribute("startingIndex") or 1
@@ -93,6 +62,11 @@ SecureGroupHeader_Update = function(header)
         end
     end
     header.updates = (header.updates or 0) + 1
+end
+-- The header's secure code gives a button its unit, in combat too.
+local function Assign(button, unit)
+    button.attributes.unit = unit
+    button.scripts.OnAttributeChanged(button, "unit", unit)
 end
 RegisterAttributeDriver = function(frame, attribute, driver) frame.drivers = { [attribute] = driver } end
 C_XMLUtil = { GetTemplateInfo = function(name) return { name = name } end }
@@ -118,7 +92,7 @@ local function Count(name) calls[name] = (calls[name] or 0) + 1 end
 local function Secret(name)
     if secret[name] then error("attempt to compare a secret " .. name .. " value") end
 end
-local function Protected(name) if combat then Count("protected in combat: " .. name) end end
+local function Protected(name) if InCombatLockdown() then Count("protected in combat: " .. name) end end
 CompactRaidGroupTypeEnum = { Party = 1, Raid = 2 }
 DefaultCompactUnitFrameOptions = { displayHealPrediction = true, displayName = true, fadeOutOfRange = true }
 DefaultCompactUnitFrameSetup = function(frame) Protected("setup"); Count("setup"); assert(frame.groupType) end
@@ -126,12 +100,24 @@ CompactUnitIndividualPrivateAuraAnchorMixin = {
     RemovePrivateAuraAnchor = function(frame) frame.auraUnit = nil end,
     AddPrivateAuraAnchor = function(frame, unit) Secret("aura"); frame.auraUnit = unit end,
 }
-CompactUnitFrame_SetUnit = function() error("Blizzard's SetUnit ran on our button") end
+CompactUnitFrame_SetUnit = function() Count("blizzardSetUnit"); error("Blizzard's SetUnit ran on our button") end
 CompactUnitFrame_SetUpdateAllEvent = function(frame, event) frame.updateAllEvent = event end
 CompactUnitFrame_RegisterEvents = function() Count("registerEvents") end
 CompactUnitFrame_UnregisterEvents = function() Count("unregisterEvents") end
 CompactUnitFrame_UpdateUnitEvents = noop
-CompactUnitFrame_UpdateInVehicle = function() Protected("vehicle") end
+-- As Blizzard's: a unit in a vehicle shows the vehicle, by its pet token.
+local vehicles = {}
+CompactUnitFrame_UpdateInVehicle = function(frame)
+    Protected("vehicle")
+    local vehicle = vehicles[frame.unit]
+    if vehicle and not frame.hasValidVehicleDisplay then
+        frame.hasValidVehicleDisplay, frame.displayedUnit = true, vehicle
+        frame:SetAttribute("unit", vehicle)
+    elseif not vehicle and frame.hasValidVehicleDisplay then
+        frame.hasValidVehicleDisplay, frame.displayedUnit = false, frame.unit
+        frame:SetAttribute("unit", frame.unit)
+    end
+end
 CompactUnitFrame_UpdateVisible = function(frame) Protected("visible"); frame.shown = frame.unit ~= nil end
 CompactUnitFrame_OnEvent = function() Count("onEvent") end
 CompactUnitFrame_UpdateHealth = function() Count("health") end
@@ -159,10 +145,7 @@ CompactUnitFrame_OnUpdate = function(frame)
 end
 UnitExists = function(unit) return unit ~= nil end
 UnitHealth = function() return 100 end
-unpack = unpack or table.unpack
-debugstack = function() return debug.traceback() end
-local handled = 0
-geterrorhandler = function() return function() handled = handled + 1 end end
+debugstack = function() return debug.traceback() end -- the mock's is empty; Fail reads the stack
 
 local printed = {}
 ScarletUI.Print = function(_, text) printed[#printed + 1] = text end
@@ -177,6 +160,7 @@ end
 dofile("Modules/RaidFrames.lua")
 local settings = ScarletUI.db.global.raidFrames
 assert(settings.enabled == false and settings.growDirection == "DOWN")
+assert(settings.keepBlizzard == true, "Blizzard's frames are kept by default while the feature is experimental")
 assert(ScarletUI.originalUIDefaults.global.raidFrames.enabled == false)
 
 -- The header attributes per grow direction. The header uses the offset's sign
@@ -214,9 +198,10 @@ assert(printed[2]:find("lacks CompactUnitFrame_UpdateVisible"))
 CompactUnitFrame_UpdateVisible = updateVisible
 C_XMLUtil.GetTemplateInfo = function(name) return { name = name } end
 
--- Switch on: two headers and every button made out of combat, then only the
--- two reparents to a hidden frame.
-printed = {}
+-- Switch on, Blizzard's frames hidden: two headers and every button made out
+-- of combat, then only the two reparents to a hidden frame. (Kept, the
+-- default, is checked at the end: the setup runs once per session.)
+printed, settings.keepBlizzard = {}, false
 ScarletUI:SetupRaidFrames()
 assert(ScarletUI:RaidFramesReady() and #printed == 0)
 local party, raid = ScarletUIPartyHeader, ScarletUIRaidHeader
@@ -252,18 +237,18 @@ for direction, e in pairs(EXPECTED) do
         local point = header.points[1]
         assert(#header.points == 1 and point[1] == e[5] and point[2] == ScarletUIRaidFramesAnchor and point[3] == e[5])
     end
-    assert(#button.points == 0, "the old direction's points are cleared")
+    assert(not button.points, "the old direction's points are cleared")
 end
 
 -- In combat the change waits for combat to end.
 settings.growDirection = "DOWN"
 ScarletUI:ApplyRaidFrameLayout()
 party.shown, party.updates = true, 0
-combat = true
+mock.combat(true)
 settings.growDirection = "UP"
 ScarletUI:ApplyRaidFrameLayout()
 assert(party:GetAttribute("point") == "TOP")
-combat = false
+mock.combat(false)
 Fire("PLAYER_REGEN_ENABLED")
 assert(party:GetAttribute("point") == "BOTTOM" and party.updates == 1 and (raid.updates or 0) == 1)
 
@@ -271,12 +256,12 @@ assert(party:GetAttribute("point") == "BOTTOM" and party.updates == 1 and (raid.
 -- a time: the first to fail (range: UnitInRange is secret on Forever) is
 -- turned off, and the rest still run, private auras and clicks included.
 printed, secret.range = {}, true
-button:SetAttribute("unit", "party1")
+Assign(button, "party1")
 assert(button.unit == "party1" and button.shown and button:GetAttribute("*type2") == "togglemenu")
 assert(calls.inRange == 1 and calls.roleIcon == 1 and calls.healPrediction == 1, "the updates after range ran")
 assert(button.auraUnit == "party1" and button.privateAuraUnit == "party1", "the button got its aura anchor")
 assert(#printed == 1 and printed[1]:find("range fading failed and is off until you reload", 1, true))
-assert(printed[1]:find("secret range value", 1, true) and handled == 1)
+assert(printed[1]:find("secret range value", 1, true) and #mock.errors == 1)
 assert(button.optionTable.fadeOutOfRange == false)
 
 -- The stack names the failing update, not the one our code called: distance
@@ -285,9 +270,9 @@ assert(button.optionTable.fadeOutOfRange == false)
 secret.phase = true
 button.OnEvent(button, "UNIT_DISTANCE_CHECK_UPDATE", "party1")
 assert(#printed == 2 and printed[2]:find("center icons (phase, summon, resurrect, other group) failed", 1, true))
-assert(handled == 2 and button.optionTable.displayInOtherPhase == false)
+assert(#mock.errors == 2 and button.optionTable.displayInOtherPhase == false)
 button.OnEvent(button, "UNIT_DISTANCE_CHECK_UPDATE", "party1")
-assert(#printed == 3 and printed[3]:find("distance check failed", 1, true) and handled == 2)
+assert(#printed == 3 and printed[3]:find("distance check failed", 1, true) and #mock.errors == 2)
 local distance, centerIcons = calls.distance, calls.centerIcons
 button.OnEvent(button, "UNIT_DISTANCE_CHECK_UPDATE", "party1")
 button.OnEvent(button, "UNIT_DISTANCE_CHECK_UPDATE", "party2") -- another unit's event
@@ -300,7 +285,7 @@ assert(calls.distance == distance and calls.centerIcons == centerIcons and calls
 secret.health = true
 button.healPredictionDirty = true
 button.OnUpdate(button, 0.1) -- Blizzard's OnUpdate calls it: named from the stack
-assert(#printed == 4 and printed[4]:find("heal prediction and absorbs failed", 1, true) and handled == 3)
+assert(#printed == 4 and printed[4]:find("heal prediction and absorbs failed", 1, true) and #mock.errors == 3)
 assert(button.healPredictionDirty == false and button.optionTable.displayHealPrediction == false)
 local healed = calls.healPrediction
 for _ = 1, 3 do
@@ -315,15 +300,18 @@ assert(calls.healPrediction == healed and #printed == 4, "the failing display is
 -- anchored, and after combat a forced update anchors it, even when the unit
 -- went back to the one Blizzard last anchored.
 local registered, setups = calls.registerEvents, calls.setup
-combat, secret.aura = true, true
-button:SetAttribute("unit", "party2")
+Fire("PLAYER_REGEN_DISABLED")
+mock.combat(true)
+secret.aura = true
+Assign(button, "party2")
 assert(button.unit == "party2" and button.displayedUnit == "party2" and calls.registerEvents == registered + 1)
 assert(button.privateAuraUnit == "party1" and button.auraUnit == nil, "off party1, and failed on party2")
 assert(#printed == 5 and printed[5]:find("moving auras to a new unit in combat failed", 1, true))
-button:SetAttribute("unit", "party1") -- back again; the move is off now and skipped
+Assign(button, "party1") -- back again; the move is off now and skipped
 button.OnEvent(button, "GROUP_ROSTER_UPDATE") -- in combat: displays only
 assert(calls.setup == setups and button.auraUnit == nil and #printed == 5)
-combat, secret.aura = false, false
+mock.combat(false)
+secret.aura = false
 Fire("PLAYER_REGEN_ENABLED")
 assert(button.privateAuraUnit == "party1" and button.auraUnit == "party1", "the forced update anchors a unit Blizzard thinks is done")
 assert(calls.setup == setups + 1)
@@ -342,12 +330,13 @@ button.OnEvent(button, "UNIT_AURA", "party2")
 CompactUnitFrame_OnEvent = function() error("something else") end
 button.OnEvent(button, "UNIT_AURA", "party2")
 button.OnEvent(button, "UNIT_AURA", "party2")
-assert(#printed == 7 and printed[7]:find("something else") and handled == 5)
+assert(#printed == 7 and printed[7]:find("something else") and #mock.errors == 5)
 
 printed = {}
 ScarletUI:PrintRaidFramesReport()
 local text = table.concat(printed, "\n")
 assert(printed[1] == "Raid frames: on.")
+assert(printed[2] == "- Mode: Blizzard's party and raid frames are hidden.")
 for _, display in ipairs({ "range fading", "center icons", "distance check", "heal prediction and absorbs",
     "moving auras to a new unit in combat" }) do
     assert(text:find("Off: " .. display, 1, true), display)
@@ -356,6 +345,40 @@ assert(text:find("Blocked: Show() (2x)", 1, true) and not text:find("Hide()", 1,
 assert(text:find("Other error (2x):", 1, true) and text:find("something else", 1, true))
 assert(text:find("Group changes in combat: 2, redone after combat: 1.", 1, true))
 assert(calls.onEvent == 1, "only the event no step list covers reached Blizzard's OnEvent")
+
+-- Blizzard's OnEvent answers the nameplate cast bar CVar with its full SetUnit
+-- (its check compares hideCastbar, which ours never sets). Ours drops the
+-- event: raid frames have no cast bar.
+CompactUnitFrame_OnEvent = function(frame, event, arg1)
+    if event == "CVAR_UPDATE" and arg1 == "nameplateShowCastBars" then CompactUnitFrame_SetUnit(frame, frame.unit) end
+end
+button.OnEvent(button, "CVAR_UPDATE", "nameplateShowCastBars")
+assert(not calls.blizzardSetUnit, "Blizzard's SetUnit never runs on our button")
+
+-- Once moving auras is off, a unit change in a later combat still takes the
+-- old unit's anchor off: no private auras rather than another player's. The
+-- new unit's are anchored when combat ends.
+assert(button.auraUnit == "party1")
+Fire("PLAYER_REGEN_DISABLED")
+mock.combat(true)
+Assign(button, "party3")
+assert(button.unit == "party3" and button.auraUnit == nil, "no private auras from the last unit")
+mock.combat(false)
+Fire("PLAYER_REGEN_ENABLED")
+assert(button.auraUnit == "party3" and button.privateAuraUnit == "party3")
+
+-- A unit in a vehicle shows the vehicle. A full-update event in combat marks
+-- the button for a redo when combat ends, and the redo keeps the vehicle.
+vehicles.party3 = "partypet3"
+button.OnEvent(button, "UNIT_ENTERED_VEHICLE", "party3")
+assert(button.unit == "party3" and button.displayedUnit == "partypet3" and button:GetAttribute("unit") == "partypet3")
+Fire("PLAYER_REGEN_DISABLED")
+mock.combat(true)
+button.OnEvent(button, "GROUP_ROSTER_UPDATE")
+mock.combat(false)
+Fire("PLAYER_REGEN_ENABLED")
+assert(button.displayedUnit == "partypet3", "the redo after combat keeps the vehicle")
+for name in pairs(calls) do assert(not name:find("protected in combat"), name) end
 
 -- The options page: the switch first, labelled experimental, the rest locked until it is on.
 local page = ScarletUI:Options().args.raidFramesSettings
@@ -374,6 +397,18 @@ settings.enabled = false
 assert(grow.disabled())
 settings.enabled = true
 
+-- The second switch, right under the first: it needs a reload, and is locked while the first is off.
+local keep = page.args.keepBlizzard
+assert(keep.type == "toggle" and keep.name == "Keep Blizzard's party and raid frames")
+assert(keep.order > switch.order and keep.order < grow.order and keep.desc:find("Needs a reload"))
+reloads = 0
+keep.set(nil, true)
+assert(settings.keepBlizzard == true and keep.get() == true and reloads == 1)
+assert(not keep.disabled())
+settings.enabled = false
+assert(keep.disabled())
+settings.enabled = true
+
 -- Move shows the anchor; combat locks it.
 assert(page.args.move.name() == "Move" and not page.args.move.disabled())
 page.args.move.func()
@@ -383,4 +418,23 @@ assert(ScarletUIRaidFramesAnchor.mouse == false and not ScarletUI:RaidFramesUnlo
 settings.x, settings.y = 10, 20
 page.args.resetPosition.func()
 assert(settings.x == nil and ScarletUIRaidFramesAnchor.points[1][1] == "TOPLEFT")
+
+-- Blizzard's frames kept, the default, in a new session: the module never
+-- calls a Blizzard frame, SetParent included, and ours start right of where
+-- Blizzard's party and raid frames sit (left of x = 720 by default and in
+-- ScarletUI's Edit Mode layouts).
+local calledBefore = #blizzardCalls
+dofile("Modules/RaidFrames.lua")
+settings = ScarletUI.db.global.raidFrames
+assert(settings.keepBlizzard == true)
+settings.enabled = true
+printed = {}
+ScarletUI:SetupRaidFrames()
+assert(ScarletUI:RaidFramesReady() and #printed == 0)
+assert(#blizzardCalls == calledBefore, "with Blizzard's frames kept, nothing calls them")
+local start = ScarletUIRaidFramesAnchor.points[1]
+assert(start[1] == "TOPLEFT" and start[2] == UIParent and start[3] == "TOPLEFT" and start[4] >= 720, "ours start right of Blizzard's")
+ScarletUI:PrintRaidFramesReport()
+assert(printed[1] == "Raid frames: on.")
+assert(printed[2] == "- Mode: side by side, Blizzard's party and raid frames are kept.")
 print("PASS: raid frames")

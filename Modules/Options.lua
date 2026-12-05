@@ -576,6 +576,13 @@ function ScarletUI:GetRaidFramesSettingsPage(database, order)
                 width = 1,
                 order = 0,
             }, function() self:ShowReloadDialog() end),
+            keepBlizzard = Toggle(settings, "keepBlizzard", {
+                name = "Keep Blizzard's party and raid frames",
+                desc = "Leaves Blizzard's party and raid frames on screen, where Edit Mode puts them, and shows these beside them at their own anchor, so you can compare the two. On while the raid frames are experimental; turn it off to hide Blizzard's.\n\nNeeds a reload.",
+                width = 1,
+                order = 0.5,
+                disabled = function() return self:InCombat() or not settings.enabled end,
+            }, function() self:ShowReloadDialog() end),
             growDirection = {
                 name = "Grow Direction",
                 desc = "Which way the frames fill from the anchor. In a raid, Up and Down add columns to the right; Left and Right add rows below.",
@@ -602,7 +609,7 @@ function ScarletUI:GetRaidFramesSettingsPage(database, order)
             },
             resetPosition = {
                 name = "Reset Position",
-                desc = "Put the frames back at the left side of the screen.",
+                desc = "Put the frames back at their starting spot, right of where Blizzard's party and raid frames sit.",
                 type = "execute",
                 width = 1,
                 order = 3,
