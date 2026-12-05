@@ -609,7 +609,7 @@ function ScarletUI:GetRaidFramesSettingsPage(database, order)
             },
             resetPosition = {
                 name = "Reset Position",
-                desc = "Put the frames back at their starting spot, right of where Blizzard's party and raid frames sit.",
+                desc = "Put the frames back at their starting spot, right of where Blizzard's party and raid frames sit. A full raid is too wide for that spot on most screens: use Move to place it.",
                 type = "execute",
                 width = 1,
                 order = 3,

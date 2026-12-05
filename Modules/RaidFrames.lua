@@ -357,6 +357,10 @@ local function PlaceAnchor()
     else
         -- Right of where Blizzard's party and raid frames sit by default and in
         -- ScarletUI's Edit Mode layouts (all left of x = 720), so both show.
+        -- ponytail: a full raid (8 columns of 90 grown Up or Down, 734 wide)
+        -- runs past the right edge of a 16:9 screen (about 1365) from here, and
+        -- no spot beside Blizzard's Standard raid frames holds it, so it needs
+        -- Move; the Reset Position description says so.
         anchor:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 740, -120)
     end
 end

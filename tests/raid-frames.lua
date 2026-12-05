@@ -418,6 +418,9 @@ assert(ScarletUIRaidFramesAnchor.mouse == false and not ScarletUI:RaidFramesUnlo
 settings.x, settings.y = 10, 20
 page.args.resetPosition.func()
 assert(settings.x == nil and ScarletUIRaidFramesAnchor.points[1][1] == "TOPLEFT")
+-- The starting spot holds a party beside Blizzard's frames, not a full raid: the description says to Move it.
+assert(page.args.resetPosition.desc:find("A full raid is too wide for that spot", 1, true))
+assert(page.args.resetPosition.desc:find("use Move", 1, true))
 
 -- Blizzard's frames kept, the default, in a new session: the module never
 -- calls a Blizzard frame, SetParent included, and ours start right of where
