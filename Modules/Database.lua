@@ -127,6 +127,8 @@ ScarletUI.defaults = {
                 enableMouseoverCast = '1',
                 raidFramesDisplayClassColor = '1',
                 threatShowNumeric = '1',
+                -- Words, not the raw bitfield string: see bitfieldCVars in CVars.lua.
+                nameplateThreatDisplay = 'Health Bar Color',
             },
             hiddenCVars = {},
             originalValues = {},
