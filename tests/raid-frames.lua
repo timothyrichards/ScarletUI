@@ -215,6 +215,10 @@ local isPlayer, friend = true, true
 UnitIsPlayer = function() return isPlayer end
 UnitTreatAsPlayerForDisplay = function() return false end
 UnitIsFriend = function() return friend end
+local attackable, alternateRule = false, false
+UnitCanAttack = function() return attackable end
+Enum.GameRule = { PlayerNameplateAlternateHealthColor = 7 }
+C_GameRules = { IsGameRuleActive = function(rule) return rule == 7 and alternateRule end }
 UnitClass = function() return "Priest", secret.identity and SECRET or "PRIEST" end
 UnitName = function() return "Name", secret.identity and SECRET or nil end
 UnitInRaid = function() return secret.identity and SECRET or nil end
@@ -278,6 +282,7 @@ SetTextureWithAddressModeOptions = function(texture, atlas) texture.atlas = atla
 local function Color(r, g, b)
     return { r = r, g = g, b = b, GetRGB = function() return r, g, b end, GetRGBA = function() return r, g, b, 1 end }
 end
+PLAYER_NAMEPLATE_ALTERNATE_HEALTH_COLOR = Color(0.6, 0.2, 0.8)
 RAID_CLASS_COLORS = { PRIEST = Color(1, 1, 1), MAGE = Color(0.25, 0.78, 0.92) }
 local FRIENDLY, FRIENDLY_BG = Color(0, 1, 0), Color(0.1, 0.1, 0.1)
 CompactUnitFrame_GetOptionUseClassColors = function(frame) return frame.optionTable.useClassColors end
@@ -553,6 +558,11 @@ assert(HealthColor() == "0,1,0", "an NPC without allowClassColorsForNPCs: the fr
 friend = false
 assert(HealthColor() == "1,0,0", "and red when not friendly")
 isPlayer, friend = true, true
+attackable = true
+assert(HealthColor() == "1,1,1", "attackable, without the game rule: the class color")
+alternateRule = true
+assert(HealthColor() == "0.6,0.2,0.8", "attackable under the alternate color rule")
+attackable, alternateRule = false, false
 DefaultCompactUnitFrameOptions.useClassColors = false
 button.OnEvent(button, "GROUP_ROSTER_UPDATE") -- copies the options again
 assert(HealthColor() == "0,1,0", "class colors off: the friendly color")
@@ -735,6 +745,11 @@ assert(#printed == 1 and printed[1]:find("name failed", 1, true) and printed[1]:
 assert(#mock.errors == errors and button.optionTable.displayName == false)
 broken.name = false
 assert(not calls.blizzardHealthColor, "Blizzard's health color never ran on our button")
+-- One no display owns is not handled: it still reaches the handler once.
+CompactUnitFrame_OnEvent = function() error("attempt to compare local 'unit' (a secret string value)") end
+button.OnEvent(button, "UNIT_AURA", "party3")
+button.OnEvent(button, "UNIT_AURA", "party3")
+assert(#printed == 2 and #mock.errors == errors + 1)
 
 -- Once moving auras is off, a unit change in a later combat still takes the
 -- old unit's anchor off: no private auras rather than another player's. The
