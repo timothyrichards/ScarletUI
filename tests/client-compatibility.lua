@@ -69,10 +69,11 @@ for _, client in ipairs({ "Mainline", "Camelot", "Vanilla", "TBC", "Mists" }) do
     assert(contents:match("## LoadSavedVariablesFirst: 1[\r\n]"), client .. " must load saved settings first")
 end
 -- Era, TBC, and Mists append the Classic-UI-only modules so Retail never loads them.
--- Forever adds Nameplates.lua, for its threat numbers, and the experimental RaidFrames.lua.
+-- Forever adds Nameplates.lua, for its threat numbers, the experimental RaidFrames.lua,
+-- and BetterLFG.lua (Forever's group finder alone has the APIs it uses).
 local modern = manifestFiles("ScarletUI-Mainline.toc")
 local classic = modern .. "\nModules\\Bag.lua\nModules\\Nameplates.lua"
-for client, expected in pairs({ Camelot = { 16001, modern .. "\nModules\\Nameplates.lua\nModules\\RaidFrames.lua" }, Vanilla = { 11509, classic }, TBC = { 20506, classic },
+for client, expected in pairs({ Camelot = { 16001, modern .. "\nModules\\Nameplates.lua\nModules\\RaidFrames.lua\nModules\\BetterLFG.lua" }, Vanilla = { 11509, classic }, TBC = { 20506, classic },
     Mists = { 50504, classic } }) do
     local path = "ScarletUI-" .. client .. ".toc"
     local manifest = assert(io.open(path, "r"))

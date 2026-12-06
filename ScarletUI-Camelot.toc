@@ -46,6 +46,7 @@ Modules\Tooltips.lua
 Modules\Writs.lua
 Modules\ZoneLevels.lua
 
-# Forever: nameplate threat numbers and the experimental raid frames
+# Forever: nameplate threat numbers, the experimental raid frames and Better LFG
 Modules\Nameplates.lua
 Modules\RaidFrames.lua
+Modules\BetterLFG.lua
