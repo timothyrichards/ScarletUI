@@ -35,8 +35,13 @@ local function NewFrame(_, name, parent, template)
     return f
 end
 local FIELDS = { CloseButton = true, TitleText = true, Slider = true }
-Frame.__index = function(_, key)
+Frame.__index = function(self, key)
     if FIELDS[key] or key:match("^%l") then return nil end
+    -- InsetFrameTemplate's fill.
+    if key == "Bg" then
+        rawset(self, "Bg", NewFrame("Region", nil, self))
+        return self.Bg
+    end
     if key == "SetScript" then return function(self, script, handler) self.scripts[script] = handler end end
     if key == "Show" then return function(self) self.shown = true end end
     if key == "Hide" then return function(self) self.shown = false; self.hides = (self.hides or 0) + 1 end end
