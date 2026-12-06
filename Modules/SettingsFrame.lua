@@ -15,9 +15,13 @@ local TAB_SIDES = 20  -- a tab's width beyond its text (TAB_SIDES_PADDING)
 local TAB_MIN = 72    -- the narrowest tab: its two side pieces
 local TAB_PITCH = 28  -- from one row of tabs to the next when they wrap
 local TAB_X = 4       -- the first tab's indent
-local TAB_GAP = 8     -- from the tab row's edge to the first row under it
+local TAB_GAP = 8     -- from the tab row to the first row under it
 local TAB_LEAD = 10   -- beyond a card's gap, from the page's switch above the tab row to the row
--- The thin gold-brown rule of a section header, and of the edge under the tabs.
+-- The panel a tab's settings sit in (see Panel): its top edge is the 3 px
+-- `_UI-Frame-InnerTopTile`, which the selected tab reaches down over.
+local TAB_DROP = 3
+local PANEL_PAD = 8   -- from a tab's last row to the panel's bottom edge
+-- The thin gold-brown rule of a section header.
 local RULE = { 0.6, 0.48, 0.28, 0.4 }
 local RULE_END = 12   -- a rule stops this far short of the content's right edge
 
@@ -449,7 +453,7 @@ end
 -- The tab row under a page's title: { tabs = { { name, lit }... }, selected =
 -- name, select = fn }. Blizzard's top tabs (PanelTopTabButtonTemplate): gold
 -- text, the selected tab taller, gold-edged and white, its foot over the top
--- edge Layout draws under the row; a name grey while `lit` is false (see
+-- edge of the panel Layout draws under the row; a name grey while `lit` is false (see
 -- NameState). Widths are Blizzard's, a little narrower if that keeps every
 -- tab on one row. Otherwise they wrap, and the selected tab's row
 -- stands in front, on the edge, the others stacked behind it. A name
@@ -529,9 +533,11 @@ function Widgets.tabs(parent)
                 button:SetEnabled(not active)
                 button:SetWidth(button.width)
                 button:ClearAllPoints()
-                -- The selected tab reaches 1 px lower, over the edge under the row.
-                button:SetPoint("TOPLEFT", x, -((r - 1) * TAB_PITCH + (active and 1 or 0)))
-                button:SetFrameLevel(self:GetFrameLevel() + r)
+                -- The selected tab reaches lower, over the panel's top edge;
+                -- the others sit on it. All stand above the panel (one level
+                -- over the row), the front row in front.
+                button:SetPoint("TOPLEFT", x, -((r - 1) * TAB_PITCH + (active and TAB_DROP or 0)))
+                button:SetFrameLevel(self:GetFrameLevel() + r + 1)
                 button.label:SetWidth(math.min(button.text, button.width - TAB_SIDES - padding))
                 button.label:ClearAllPoints()
                 button.label:SetPoint("CENTER", 0, active and -4 or -8)
@@ -540,7 +546,7 @@ function Widgets.tabs(parent)
             end
         end
         for i = #item.tabs + 1, #buttons do buttons[i]:Hide() end
-        self.height = (#rows - 1) * TAB_PITCH + TAB_HEIGHT + 1
+        self.height = (#rows - 1) * TAB_PITCH + TAB_HEIGHT + TAB_DROP
     end
     return w
 end
@@ -904,19 +910,65 @@ local function Acquire(kind)
     return pool[n]
 end
 
-local backgrounds, edge = {}, nil
+local backgrounds = {}
+
+-- The panel a tab's settings sit in, from the tab row down past its last row,
+-- framed as the page list and this pane are (InsetFrameTemplate): its
+-- NineSlice layout's eight pieces, taken from the texture templates of the
+-- same names that every client's SharedUIPanelTemplates.xml defines (atlases
+-- on Retail and Forever, UI-Frame files on Classic). They hold no scripts.
+-- The pieces sit on a frame one level over the rows, so a card's title bar
+-- runs under the sides; the fill, a card's, sits under the rows. A client
+-- missing a piece shows the fill alone.
+local panel, panelFill
+local function Panel()
+    if panel then return panel end
+    panel = CreateFrame("Frame", nil, content)
+    local function Piece(template)
+        local ok, texture = pcall(panel.CreateTexture, panel, nil, "BORDER", template)
+        return ok and texture or panel:CreateTexture(nil, "BORDER")
+    end
+    local tl, tr = Piece("UI-Frame-InnerTopLeft"), Piece("UI-Frame-InnerTopRight")
+    local bl, br = Piece("UI-Frame-InnerBotLeftCorner"), Piece("UI-Frame-InnerBotRight")
+    tl:SetPoint("TOPLEFT")
+    tr:SetPoint("TOPRIGHT")
+    bl:SetPoint("BOTTOMLEFT", 0, -1)  -- the layout's own offsets
+    br:SetPoint("BOTTOMRIGHT", 0, -1)
+    local top, bottom = Piece("_UI-Frame-InnerTopTile"), Piece("_UI-Frame-InnerBotTile")
+    top:SetPoint("TOPLEFT", tl, "TOPRIGHT")
+    top:SetPoint("TOPRIGHT", tr, "TOPLEFT")
+    bottom:SetPoint("BOTTOMLEFT", bl, "BOTTOMRIGHT")
+    bottom:SetPoint("BOTTOMRIGHT", br, "BOTTOMLEFT")
+    local left, right = Piece("!UI-Frame-InnerLeftTile"), Piece("!UI-Frame-InnerRightTile")
+    left:SetPoint("TOPLEFT", tl, "BOTTOMLEFT")
+    left:SetPoint("BOTTOMLEFT", bl, "TOPLEFT")
+    right:SetPoint("TOPRIGHT", tr, "BOTTOMRIGHT")
+    right:SetPoint("BOTTOMRIGHT", br, "TOPRIGHT")
+    panelFill = content:CreateTexture(nil, "BACKGROUND")
+    panelFill:SetColorTexture(0, 0, 0, 0.3)
+    panelFill:SetAllPoints(panel)
+    return panel
+end
 
 -- Widgets still in use stay shown: hiding one mid-drag ends the drag, so a
 -- slider moved one step per drag.
 local function Layout(items)
     for kind in pairs(pools) do used[kind] = 0 end
     for _, background in ipairs(backgrounds) do background:Hide() end
-    if edge then edge:Hide() end
+    if panel then
+        panel:Hide()
+        panelFill:Hide()
+    end
 
-    -- A darker panel behind each card's rows sets it apart from the next.
-    local y, cardTop, cards = 0, nil, 0
+    -- A darker panel behind each card's rows sets it apart from the next;
+    -- under the tab row, the tab's panel is that.
+    local y, cardTop, cards, panelTop = 0, nil, 0, nil
     local function CloseCard()
         if not cardTop then return end
+        if panelTop then
+            y, cardTop = y + 14, nil
+            return
+        end
         cards = cards + 1
         local background = backgrounds[cards] or content:CreateTexture(nil, "BACKGROUND")
         backgrounds[cards] = background
@@ -953,17 +1005,11 @@ local function Layout(items)
                 widget:Hide()
             end
             if item.card then cardTop = y end
-            -- The edge the tabs stand on: a section header's rule along the
-            -- tab row's last pixel, so it runs under the front row only. The
-            -- row draws over it: the unselected tabs sit on it and the
-            -- selected tab's foot breaks through it.
+            -- The tab's panel starts where the front row's unselected tabs
+            -- stand; the selected tab's foot covers its top edge.
             if item.tabs then
-                edge = edge or content:CreateTexture(nil, "BORDER")
-                edge:SetColorTexture(unpack(RULE))
-                edge:ClearAllPoints()
-                edge:SetPoint("TOPLEFT", 0, -(y - 1))
-                edge:SetSize(WIDTH - RULE_END, 1)
-                edge:Show()
+                panelTop = y - TAB_DROP
+                Panel():SetFrameLevel(widget:GetFrameLevel() + 1)
                 y = y + TAB_GAP
             end
         end
@@ -971,7 +1017,17 @@ local function Layout(items)
     for kind, pool in pairs(pools) do
         for i = used[kind] + 1, #pool do pool[i]:Hide() end
     end
+    local last = y
     CloseCard()
+    if panelTop then
+        local bottom = last + PANEL_PAD
+        panel:ClearAllPoints()
+        panel:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -panelTop)
+        panel:SetSize(WIDTH, bottom - panelTop)
+        panel:Show()
+        panelFill:Show()
+        y = math.max(y, bottom + 6)
+    end
     content:SetHeight(math.max(y, 1))
 end
 

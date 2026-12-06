@@ -515,7 +515,7 @@ function methods:EnableMouse(on) self.mouse = on end
 function methods:IsMouseEnabled() return self.mouse end
 function methods:IsProtected() return self.secure, self.secure end
 
-function methods:CreateTexture(name, layer) return mock.Frame("Texture", name, self, nil, layer) end
+function methods:CreateTexture(name, layer, template) return mock.Frame("Texture", name, self, template, layer) end
 function methods:CreateFontString(name, layer) return mock.Frame("FontString", name, self, nil, layer) end
 function methods:CreateMaskTexture(name, layer) return mock.Frame("MaskTexture", name, self, nil, layer) end
 function methods:CreateLine(name, layer) return mock.Frame("Line", name, self, nil, layer) end

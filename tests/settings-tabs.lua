@@ -4,7 +4,8 @@
 -- tab row and never inside a tab, a search still reaches every tab, and each page remembers its tab. Pages merged
 -- in NAV (Interface with Stat Display, Items, Gameplay) show a tab per former
 -- page, each with its own switch inside its tab. The tabs are Blizzard's top tabs standing on
--- a header's rule, the selected tab's settings under it. Also the page list,
+-- a panel framed with the inset border of the window's own panes, the
+-- selected tab's settings inside it; no flat rule. Also the page list,
 -- which scrolls inside its panel once it outgrows the window.
 local mock = dofile("tests/mock.lua")
 
@@ -150,8 +151,8 @@ local function Rows(list)
     for _, name in ipairs(list) do
         local button = TabButton(name)
         local _, _, y = unpack(button.points[1])
-        -- The selected tab stands 1 px lower than its row.
-        local top = button.active[1].shown and y + 1 or y
+        -- The selected tab stands 3 px lower than its row.
+        local top = button.active[1].shown and y + 3 or y
         if not of[top] then tops[#tops + 1] = top end
         of[top] = of[top] or {}
         table.insert(of[top], name)
@@ -159,13 +160,43 @@ local function Rows(list)
     table.sort(tops, function(a, b) return a > b end)
     return of, tops
 end
--- The edge under the tab row: textures on the page, under the row.
-local function Edges()
-    local list = {}
+-- The tab's panel: the frame holding InsetFrameTemplate's eight border
+-- pieces (texture templates), and those pieces by template; nil while hidden.
+local PIECES = { "UI-Frame-InnerTopLeft", "UI-Frame-InnerTopRight", "UI-Frame-InnerBotLeftCorner", "UI-Frame-InnerBotRight",
+    "_UI-Frame-InnerTopTile", "_UI-Frame-InnerBotTile", "!UI-Frame-InnerLeftTile", "!UI-Frame-InnerRightTile" }
+local function Panel()
     for _, f in ipairs(mock.frames) do
-        if f.kind == "Texture" and f.layer == "BORDER" and f.parent == pageScroll.scrollChild and f.shown then list[#list + 1] = f end
+        if f.kind == "Texture" and f.template == PIECES[1] and f.parent:IsVisible() then
+            local pieces = {}
+            for _, g in ipairs(mock.frames) do
+                if g.parent == f.parent and g.template then pieces[g.template] = g end
+            end
+            return f.parent, pieces
+        end
     end
-    return list
+end
+-- Flat 1 px rules on the page itself (a section header's rule is on its row).
+local function FlatRules()
+    local n = 0
+    for _, f in ipairs(mock.frames) do
+        if f.kind == "Texture" and f.color and f.height == 1 and f.parent == pageScroll.scrollChild and f.shown then n = n + 1 end
+    end
+    return n
+end
+-- The lowest visible row's bottom on the page, the panel left out.
+local function LastRow(panel)
+    local bottom = 0
+    for _, f in ipairs(mock.frames) do
+        if f.parent == pageScroll.scrollChild and not f.isRegion and f ~= panel and f:IsVisible() then
+            bottom = math.max(bottom, -f.points[1][5] + f.height)
+        end
+    end
+    return bottom
+end
+-- The panel's top and bottom on the page.
+local function Span(panel)
+    local top = -panel.points[1][5]
+    return top, top + panel.height
 end
 local function NavButton(id)
     for _, f in ipairs(mock.frames) do if f.id == id and f:IsVisible() then return f end end
@@ -203,16 +234,38 @@ assert(map.inactive[1].atlas == "uiframe-tab-left" and map.inactive[1].shown and
 assert(map.glow[1].layer == "HIGHLIGHT" and map.glow[1].shown and not xp.glow[1].shown, "Only unselected tabs glow")
 assert(xp.label.font == "GameFontHighlightSmall" and map.label.font == "GameFontNormalSmall")
 assert(xp.height == 32 and xp.width == #"Experience Bar" * 6 + 20, "Blizzard's height and padding")
-assert(select(3, unpack(xp.points[1])) == select(3, unpack(map.points[1])) - 1, "The selected tab stands 1 px lower")
+assert(select(3, unpack(xp.points[1])) == select(3, unpack(map.points[1])) - 3, "The selected tab stands 3 px lower")
 local tabRow = xp.parent
--- The edge under the row is a section header's rule, alone: no box around the tab.
-local edges = Edges()
-assert(#edges == 1, "One edge under the tabs, no sides or bottom")
-local edge = edges[1]
-local edgeX, edgeTop = select(2, unpack(edge.points[1])), -select(3, unpack(edge.points[1]))
+-- The tab's settings sit in a panel framed as the window's panes are, not on a rule.
+assert(FlatRules() == 0, "No flat rule under the tabs")
+local panel, pieces = Panel()
+assert(panel, "A panel under the tabs")
+for _, name in ipairs(PIECES) do
+    assert(pieces[name] and pieces[name].layer == "BORDER" and pieces[name].shown, name)
+end
+assert(pieces["UI-Frame-InnerTopLeft"].points[1][1] == "TOPLEFT" and pieces["UI-Frame-InnerTopRight"].points[1][1] == "TOPRIGHT")
+assert(pieces["UI-Frame-InnerBotLeftCorner"].points[1][1] == "BOTTOMLEFT" and pieces["UI-Frame-InnerBotLeftCorner"].points[1][3] == -1)
+assert(pieces["UI-Frame-InnerBotRight"].points[1][1] == "BOTTOMRIGHT" and pieces["UI-Frame-InnerBotRight"].points[1][3] == -1)
+local top = pieces["_UI-Frame-InnerTopTile"]
+assert(top.points[1][2] == pieces["UI-Frame-InnerTopLeft"] and top.points[2][2] == pieces["UI-Frame-InnerTopRight"], "Top edge between the corners")
+local leftEdge = pieces["!UI-Frame-InnerLeftTile"]
+assert(leftEdge.points[1][2] == pieces["UI-Frame-InnerTopLeft"] and leftEdge.points[2][2] == pieces["UI-Frame-InnerBotLeftCorner"])
+local fill
+for _, f in ipairs(mock.frames) do if f.allPoints == panel then fill = f end end
+assert(fill and fill.layer == "BACKGROUND" and fill.parent == pageScroll.scrollChild and fill.color[4] == 0.3 and fill.shown,
+    "A card's dark fill under the rows")
+local panelTop, panelBottom = Span(panel)
 local rowTop = -select(5, unpack(tabRow.points[1]))
-assert(edgeTop == rowTop + tabRow.height - 1, "The edge is the tab row's last pixel, under the selected tab")
-assert(edgeX == 0 and edge.width == 580 - 12 and edge.height == 1, "It spans the content, short of the scroll bar")
+assert(panel.points[1][2] == pageScroll.scrollChild and panel.points[1][4] == 0 and panel.width == 580,
+    "The panel spans the content, which stops short of the scroll bar")
+local function Bottom(button) return rowTop - button.points[1][3] + button.height end
+assert(Bottom(map) == panelTop, "The unselected tabs sit on the panel's top edge")
+assert(Bottom(xp) == panelTop + 3, "The selected tab's foot covers the 3 px top edge")
+assert(xp.level > panel.level and map.level > panel.level and panel.level > tabRow:GetFrameLevel(),
+    "The tabs over the panel's edge, the edge over the rows")
+assert(panelBottom == LastRow(panel) + 8, "The panel ends under its tab's last row")
+assert(pageScroll.scrollChild.height >= panelBottom, "The page scrolls to the panel's end")
+local shortPanel = panel.height
 local inside = TabButton("Experience Bar")
 for _, f in ipairs(mock.frames) do
     if f.kind == "FontString" and f.text == "Enable Interface" and f:IsVisible() then inside = f.parent end
@@ -220,11 +273,12 @@ end
 local _, _, _, x, y = unpack(inside.points[1])
 assert(x == 0 and inside.width == 580, "The switch lines up with the title, no inset")
 assert(-y + inside.height + 14 + 10 <= rowTop, "The switch stands above the tab row, a clear gap between")
--- The tab's first row sits under the edge.
+-- The tab's first row sits inside the panel, on the page's left edge.
 for _, f in ipairs(mock.frames) do
     if f.kind == "FontString" and f.text == "XP per Hour" and f:IsVisible() then inside = f.parent end
 end
-assert(-select(5, unpack(inside.points[1])) >= edgeTop + 8, "A gap between the tabs and the first row")
+assert(-select(5, unpack(inside.points[1])) >= panelTop + 3 + 8, "A gap between the panel's top edge and the first row")
+assert(inside.points[1][4] == 0, "Rows keep the page's left edge, their text 12 px in")
 -- Its description leaves out Stat Display, which has its own switch.
 for _, f in ipairs(mock.frames) do
     if f.kind == "FontString" and f.text == "Enable Interface" and f:IsVisible() then inside = f.parent end
@@ -232,7 +286,7 @@ end
 assert(inside.desc == "Turn this off to switch off everything in Interface except Stat Display. Turning it back on restores the settings you had.",
     tostring(inside.desc))
 assert(Shown("Turn this off to switch off everything in Interface except Stat Display.") == 1)
-print("PASS: tabs are Blizzard's top tabs, on one row, on a header's rule, under the page's switch")
+print("PASS: tabs are Blizzard's top tabs, on one row, over an inset-framed panel, under the page's switch")
 
 -- 2. Another tab: its rows, its own section, the switch still above; scrolled to the top.
 pageScroll.offset = 120
@@ -248,20 +302,22 @@ for _, f in ipairs(mock.frames) do
 end
 rowAt = -select(5, unpack(TabButton("Experience Bar").parent.points[1]))
 assert(-select(5, unpack(switchRow.points[1])) < rowAt, "The switch stays above the tab row")
--- The edge under the tabs is drawn as the Swing Timer header's rule.
+-- The Swing Timer header keeps its rule; the panel grows to hold the longer tab.
 local rule
 for _, f in ipairs(mock.frames) do
     if f.kind == "Texture" and f.shown and f.layer == "ARTWORK" and f.height == 1 and f.color
         and f.parent.parent == pageScroll.scrollChild then rule = f end
 end
-assert(rule and #Edges() == 1, "A section header's rule, and the edge")
-for i = 1, 4 do assert(Edges()[1].color[i] == rule.color[i], "The edge is drawn as a header's rule") end
+assert(rule and FlatRules() == 0, "A section header's rule, no flat rule under the tabs")
+panel = Panel()
+assert(panel.height > shortPanel, "A longer tab, a taller panel")
+assert(select(2, Span(panel)) == LastRow(panel) + 8 and pageScroll.scrollChild.height >= select(2, Span(panel)))
 print("PASS: clicking a tab shows only its settings, with the page's switch, from the top")
 
 -- 3. One titled card: drawn as before, with its title bar and no tab row.
 local chat = NavButton("chatModuleSettings")
 chat.scripts.OnClick(chat)
-assert(Tabs() == "" and #Edges() == 0, "No tabs, no tab panel")
+assert(Tabs() == "" and not Panel(), "No tabs, no tab panel")
 assert(Shown("Chat Tabs") == 1 and Shown("Enable Chat") == 1 and Shown("Sticky Channels") == 1)
 print("PASS: a page with one section is unchanged")
 
@@ -276,7 +332,7 @@ print("PASS: a page reopens on the tab last chosen")
 -- 5. A search reaches settings on other tabs, listed untabbed; clearing it
 -- returns to the tab.
 Search("zone")
-assert(Tabs() == "" and #Edges() == 0, "Search results are untabbed")
+assert(Tabs() == "" and not Panel(), "Search results are untabbed")
 assert(Shown("Zone Levels on World Map") == 1 and Shown("Map and Tooltips") == 1)
 Search("")
 names, selected = Tabs()
@@ -320,11 +376,10 @@ local function CheckRows()
     local found
     for _, name in ipairs(front) do found = found or name == selected end
     assert(found, "The selected tab's row is in front")
-    local edges = Edges()
     local button = TabButton(front[1])
     local bottom = -select(5, unpack(button.parent.points[1])) - button.points[1][3]
-        + (button.active[1].shown and -1 or 0) + button.height
-    assert(#edges == 1 and -edges[1].points[1][3] == bottom, "The edge is under the front row")
+        + (button.active[1].shown and -3 or 0) + button.height
+    assert(Span(Panel()) == bottom, "The panel is under the front row")
     return of, tops
 end
 local of, tops = CheckRows()
