@@ -176,6 +176,7 @@ local off = {}     -- DISPLAYS key -> true once its update failed, or the client
 local options = {} -- our buttons' copy of DefaultCompactUnitFrameOptions
 local fadeRange, wantPhase -- the copied range fading and phase icon options (CopyOptions)
 local pending = {} -- buttons changed in combat: SetUnit again when it ends
+local recolor = {} -- buttons whose health color waited for a secret: redrawn when combat ends
 local seen = {}    -- error text -> times seen
 local report = { off = {}, other = {}, blocked = {}, blockedOrder = {}, combatChanges = 0, redone = 0 }
 local headers, anchor, unlocked, layoutPending, waiting, status, handlersRegistered, keptBlizzard
@@ -254,11 +255,11 @@ end
 -- true skips the update this time.
 local GUARDS = {
     -- UnitClass, and UnitIsUnit(unit, "player") in an `or`. The color stays
-    -- until the redo after combat.
+    -- until it is redrawn after combat.
     CompactUnitFrame_UpdateHealthColor = function(button)
         if IdentitySecret(button.unit) or ComparisonSecret(button.unit, "player")
             or ComparisonSecret(button.displayedUnit, "player") then
-            pending[button] = true
+            recolor[button] = true
             return true
         end
     end,
@@ -403,7 +404,9 @@ end
 
 -- Out of combat: the bars are anchored to the button's health bar, which
 -- makes their size and visibility protected in combat. A bar is as wide as
--- the health bar, so its values map to the same scale.
+-- the health bar, so its values map to the same scale: the button's width
+-- from DefaultCompactUnitFrameSetup's SetSize, less the health bar's 1px
+-- insets (the button may not be anchored yet, so its rect may not resolve).
 local function LayoutPrediction(button)
     for _, key in ipairs(BLIZZARD_PREDICTION) do button[key]:Hide() end
     local shown = options.displayHealPrediction and calculator ~= nil
@@ -411,7 +414,7 @@ local function LayoutPrediction(button)
     button.overHealAbsorbGlow:SetShown(shown)
     if not calculator then return end
     if not bars[button] then CreateBars(button) end
-    local width = button.healthBar:GetWidth()
+    local width = button:GetWidth() - 2
     for _, bar in pairs(bars[button]) do
         bar:SetWidth(width)
         bar:SetShown(shown)
@@ -728,12 +731,14 @@ local function OnCombatEnd()
         waiting = nil
         ScarletUI:SetupRaidFrames()
     end
-    local redo = {} -- a redo may mark its button again (GUARDS)
-    for button in pairs(pending) do redo[button], pending[button] = true, nil end
-    for button in pairs(redo) do
+    for button in pairs(pending) do
+        pending[button] = nil
         report.redone = report.redone + 1
         SetUnit(button, button.unit)
     end
+    local redraw = {} -- the guard may mark its button again
+    for button in pairs(recolor) do redraw[button], recolor[button] = true, nil end
+    for button in pairs(redraw) do Step(button, "CompactUnitFrame_UpdateHealthColor") end
     if layoutPending then ScarletUI:ApplyRaidFrameLayout() end
 end
 

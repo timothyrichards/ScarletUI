@@ -62,7 +62,7 @@ local PREDICTION = { "myHealPrediction", "otherHealPrediction", "totalAbsorb", "
 mock.templates.CompactRaidGroupUnitFrameTemplate = function(frame)
     frame.secure = true
     frame.healthBar = StatusBar(mock.Frame("StatusBar", nil, frame))
-    frame.healthBar.width = 100
+    -- Not anchored yet: its rect does not resolve.
     frame.statusText = mock.Frame("FontString", nil, frame)
     frame.statusText.SetFormattedText = FormattedText
     for _, key in ipairs(PREDICTION) do frame[key] = mock.Frame("Texture", nil, frame) end
@@ -222,7 +222,7 @@ DefaultCompactUnitFrameOptions = {
     displayHealPrediction = true, displayName = true, fadeOutOfRange = true, displayStatusText = true,
     healthText = "perc", displayInOtherPhase = true, displaySelectionHighlight = true, displayAggroHighlight = true,
 }
-DefaultCompactUnitFrameSetup = function(frame) Protected("setup"); Count("setup"); assert(frame.groupType) end
+DefaultCompactUnitFrameSetup = function(frame) Protected("setup"); Count("setup"); assert(frame.groupType); frame:SetSize(102, 40) end
 CompactUnitIndividualPrivateAuraAnchorMixin = {
     RemovePrivateAuraAnchor = function(frame) frame.auraUnit = nil end,
     AddPrivateAuraAnchor = function(frame, unit)
@@ -444,11 +444,13 @@ for _, bar in ipairs(bars) do assert(bar.value == SECRET) end
 assert(button.overAbsorbGlow.alpha == SECRET and button.overHealAbsorbGlow.alpha == SECRET)
 for _, name in ipairs({ "health", "inRange", "statusText", "healPrediction" }) do assert(not calls[name], name) end
 
--- The health color waits for the end of combat, when the button is done again.
+-- The health color is redrawn when combat ends; the button is not done again.
 for key in pairs(secret) do secret[key] = false end
+local registered = calls.registerEvents
 Fire("PLAYER_REGEN_ENABLED")
-assert(calls.healthColor == 1 and calls.name == 1 and calls.selection == 1 and calls.aggro == 1)
-assert(phaseOption == true and #printed == 0)
+assert(calls.healthColor == 1 and calls.registerEvents == registered and #printed == 0)
+Fire("PLAYER_REGEN_ENABLED")
+assert(calls.healthColor == 1, "once")
 
 -- Range fading, as Blizzard's: half alpha only when checked and out.
 local function Range(inRange, checked)
@@ -553,7 +555,8 @@ broken.centerIcons = false
 -- without the aura attributes. If that move fails, the button is not marked as
 -- anchored, and after combat a forced update anchors it, even when the unit
 -- went back to the one Blizzard last anchored.
-local registered, setups = calls.registerEvents, calls.setup
+registered = calls.registerEvents
+local setups = calls.setup
 Fire("PLAYER_REGEN_DISABLED")
 mock.combat(true)
 broken.aura = true
@@ -600,7 +603,7 @@ for _, display in ipairs({ "range fading", "status text", "heal prediction", "he
 end
 assert(text:find("Blocked: Show() (2x)", 1, true) and not text:find("Hide()", 1, true))
 assert(text:find("Other error (2x):", 1, true) and text:find("something else", 1, true))
-assert(text:find("Group changes in combat: 2, redone after combat: 2.", 1, true))
+assert(text:find("Group changes in combat: 2, redone after combat: 1.", 1, true))
 assert(calls.onEvent == 1, "only the event no step list covers reached Blizzard's OnEvent")
 
 -- Blizzard's OnEvent answers the nameplate cast bar CVar with its full SetUnit
