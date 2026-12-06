@@ -260,12 +260,17 @@ end
 
 -- `control` shows the full description held by `tip` (a row, or any table
 -- with name and desc). Rows clear `desc` when all of it is already on screen.
+-- A `note` (a page list row's or tab's state) shows alone, on one line.
 local function Tooltip(control, tip)
     control:SetScript("OnEnter", function(self)
-        if not tip.desc or tip.desc == "" then return end
+        if not tip.note and (not tip.desc or tip.desc == "") then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(tip.name, 1, 0.82, 0)
-        GameTooltip:AddLine(tip.desc, 1, 1, 1, true)
+        if tip.note then
+            GameTooltip:SetText(tip.note, 1, 1, 1)
+        else
+            GameTooltip:SetText(tip.name, 1, 0.82, 0)
+            GameTooltip:AddLine(tip.desc, 1, 1, 1, true)
+        end
         GameTooltip:Show()
     end)
     control:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -295,13 +300,19 @@ local function RowArt(button)
     end
 end
 
--- A feature's dot on a nav row or tab: green while on, gray while off, none
--- where there is no switch (`lit` nil).
-local function Dot(texture, lit)
-    texture:SetShown(lit ~= nil)
-    if lit ~= nil then
-        texture:SetTexture(lit and "Interface\\COMMON\\Indicator-Green" or "Interface\\COMMON\\Indicator-Gray")
-    end
+-- A page list row's or tab's name shows its feature's state, as Blizzard's
+-- lists do: gold, white when selected; while the feature is off (`lit`
+-- false), the disabled font's grey, as the AddOns list shows a disabled
+-- add-on, and a lighter grey when selected. Where there is no switch (`lit`
+-- nil) it reads as on. Hovering a grey name says why.
+local NAME_COLORS = {
+    on = { 1, 0.82, 0 }, onSelected = { 1, 1, 1 },
+    off = { 0.5, 0.5, 0.5 }, offSelected = { 0.78, 0.78, 0.78 },
+}
+local function NameState(button, name, selected, lit)
+    local c = NAME_COLORS[(lit == false and "off" or "on") .. (selected and "Selected" or "")]
+    button.label:SetTextColor(c[1], c[2], c[3])
+    button.note = lit == false and name .. " is disabled" or nil
 end
 
 -- Each constructor returns a frame with Apply(item) and a `height` the layout
@@ -437,9 +448,9 @@ end
 -- The tab row under a page's title: { tabs = { { name, lit }... }, selected =
 -- name, select = fn }. Blizzard's top tabs (PanelTopTabButtonTemplate): gold
 -- text, the selected tab taller, gold-edged and white, its foot over the top
--- edge Layout draws under the row; the nav's dot after the name
--- where `lit` isn't nil. Widths are Blizzard's, a little narrower if that
--- keeps every tab on one row. Otherwise they wrap, and the selected tab's row
+-- edge Layout draws under the row; a name grey while `lit` is false (see
+-- NameState). Widths are Blizzard's, a little narrower if that keeps every
+-- tab on one row. Otherwise they wrap, and the selected tab's row
 -- stands in front, on the edge, the others stacked behind it. A name
 -- wider than the whole row is cut short.
 function Widgets.tabs(parent)
@@ -462,10 +473,8 @@ function Widgets.tabs(parent)
         end
         button.label = button:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
         button.label:SetWordWrap(false)
-        button.status = button:CreateTexture(nil, "ARTWORK")
-        button.status:SetSize(10, 10)
-        button.status:SetPoint("LEFT", button.label, "RIGHT", 4, 0)
         button:SetScript("OnClick", Click)
+        Tooltip(button, button)
         buttons[i] = button
         return button
     end
@@ -476,16 +485,16 @@ function Widgets.tabs(parent)
         for i, tab in ipairs(item.tabs) do
             local button = Button(i)
             local label = button.label
-            button.tab, button.isActive, button.dot = tab.name, tab.name == item.selected, tab.lit ~= nil and 14 or 0
+            button.tab, button.isActive = tab.name, tab.name == item.selected
             label:SetFontObject(button.isActive and "GameFontHighlightSmall" or "GameFontNormalSmall")
+            NameState(button, tab.name, button.isActive, tab.lit)
             label:SetWidth(0)
             label:SetText(tab.name)
             button.text = math.ceil(label.GetUnboundedStringWidth and label:GetUnboundedStringWidth() or label:GetStringWidth())
-            Dot(button.status, tab.lit)
             list[i] = button
         end
         local function Width(button, padding)
-            return math.min(math.max(button.text + TAB_SIDES + padding + button.dot, TAB_MIN), room)
+            return math.min(math.max(button.text + TAB_SIDES + padding, TAB_MIN), room)
         end
         local padding = 0
         for _, p in ipairs({ 0, -6, -12 }) do
@@ -522,9 +531,9 @@ function Widgets.tabs(parent)
                 -- The selected tab reaches 1 px lower, over the edge under the row.
                 button:SetPoint("TOPLEFT", x, -((r - 1) * TAB_PITCH + (active and 1 or 0)))
                 button:SetFrameLevel(self:GetFrameLevel() + r)
-                button.label:SetWidth(math.min(button.text, button.width - TAB_SIDES - padding - button.dot))
+                button.label:SetWidth(math.min(button.text, button.width - TAB_SIDES - padding))
                 button.label:ClearAllPoints()
-                button.label:SetPoint("CENTER", -button.dot / 2, active and -4 or -8)
+                button.label:SetPoint("CENTER", 0, active and -4 or -8)
                 button:Show()
                 x = x + button.width
             end
@@ -1024,7 +1033,7 @@ local function PartItems(part, text, items)
 end
 
 -- A page's tabs: { name, items, lit }. A merged page has a tab per part,
--- led by its description, with a dot for its switch; a part of its own, or
+-- led by its description, its name showing its switch; a part of its own, or
 -- one marked `split`, has a tab per card, with its switch on each.
 local function Tabs(page)
     local tabs, merged = {}, #page.parts > 1
@@ -1113,10 +1122,10 @@ local function NavButton(i)
     RowArt(button)
     button.label = button:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     button.label:SetPoint("LEFT", 12, 0)
-    -- Lit while the page's feature is switched on.
-    button.status = button:CreateTexture(nil, "ARTWORK")
-    button.status:SetSize(12, 12)
-    button.status:SetPoint("RIGHT", -8, 0)
+    button.label:SetPoint("RIGHT", -8, 0)
+    button.label:SetJustifyH("LEFT")
+    button.label:SetWordWrap(false)
+    Tooltip(button, button)
     button:SetScript("OnClick", function(self)
         PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
         selected = self.id
@@ -1170,13 +1179,13 @@ function Render()
             button.label:SetText(entry.name)
             button.label:SetFontObject(active and "GameFontHighlight" or "GameFontNormal")
             button.selected:SetShown(active)
-            -- Lit while any of the page's features is on.
+            -- Grey only while every one of the page's features is off.
             local lit
             for _, part in ipairs(entry.parts) do
                 local on = Lit(part)
                 if on ~= nil then lit = lit or on end
             end
-            Dot(button.status, lit)
+            NameState(button, entry.name, active, lit)
             button:Show()
             y = y + 24
         end
