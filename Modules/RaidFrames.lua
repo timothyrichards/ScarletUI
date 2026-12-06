@@ -45,6 +45,10 @@
 -- container's SetBorderShown (Blizzard_CompactRaidFrameContainer.lua:147, :279)
 -- and Edit Mode hides Display Border for them (EditModeSystemTemplates.lua:1412).
 -- The raid manager's hide switch hides ours as Blizzard's (SetVisibility).
+-- Our Stack Groups From the Bottom (separate horizontal groups only) stacks
+-- them up from the bottom of Edit Mode's raid box, Group 1 lowest: the box is
+-- View Raid Size's groups tall at Blizzard's point, or hangs from our anchor
+-- with Blizzard's kept (PlaceGroups).
 --
 -- WoW's settings that ours can't follow, checked against Forever's source
 -- (Gethe/wow-ui-source, forever branch):
@@ -112,8 +116,11 @@
 -- session.
 
 -- reverse: our "Grow Up / Left". groupRoles: our "Sort Groups by Role".
-ScarletUI.defaults.global.raidFrames = { enabled = false, keepBlizzard = true, reverse = false, groupRoles = false }
-ScarletUI.originalUIDefaults.global.raidFrames = { enabled = false, keepBlizzard = true, reverse = false, groupRoles = false }
+-- stackFromBottom: our "Stack Groups From the Bottom" (PlaceGroups).
+ScarletUI.defaults.global.raidFrames = { enabled = false, keepBlizzard = true, reverse = false, groupRoles = false,
+    stackFromBottom = false }
+ScarletUI.originalUIDefaults.global.raidFrames = { enabled = false, keepBlizzard = true, reverse = false,
+    groupRoles = false, stackFromBottom = false }
 
 local AceConfigRegistry = LibStub("AceConfigRegistry-3.0")
 local TEMPLATE = "CompactRaidGroupUnitFrameTemplate"
@@ -1110,7 +1117,7 @@ end
 -- EDIT_MODE_LAYOUTS_UPDATED then follows (FollowWoW).
 local DEFAULT_WOW = { separate = true, raidVertical = true, rowSize = 5, raidSort = "GROUP", partyVertical = true,
     partySort = "GROUP", partyScale = 1, partyAlpha = 1, raidScale = 1, raidAlpha = 1, pets = false,
-    partyBorder = false, raidBorder = false }
+    partyBorder = false, raidBorder = false, viewGroups = 8 }
 local function ReadWoW()
     local E, I, S = Enum.EditModeUnitFrameSetting, Enum.EditModeUnitFrameSystemIndices, Enum.EditModeSystem.UnitFrame
     local function Get(index, setting) return EditModeManagerFrame:GetSettingValue(S, index, setting) end
@@ -1120,6 +1127,7 @@ local function ReadWoW()
     end
     local display, types = Get(I.Raid, E.RaidGroupDisplayType), Enum.RaidGroupDisplayType
     local rowSize = Get(I.Raid, E.RowSize)
+    local sizes, view = Enum.ViewRaidSize, E.ViewRaidSize and Get(I.Raid, E.ViewRaidSize)
     return {
         separate = display == types.SeparateGroupsVertical or display == types.SeparateGroupsHorizontal,
         raidVertical = display == types.SeparateGroupsVertical or display == types.CombineGroupsVertical,
@@ -1132,6 +1140,9 @@ local function ReadWoW()
         partyBorder = Get(I.Party, E.DisplayBorder) == 1, raidBorder = Get(I.Raid, E.DisplayBorder) == 1,
         -- As Blizzard's: on unless missing or "0" (CompactRaidFrameManager_SetDisplayPets).
         pets = (GetCVar("raidOptionDisplayPets") or "0") ~= "0",
+        -- View Raid Size: the groups Edit Mode's raid box shows (GetNumRaidGroupsForcedShown,
+        -- EditModeManager.lua:508); 8 if the setting is missing.
+        viewGroups = sizes and view ~= nil and (view == sizes.Ten and 2 or view == sizes.TwentyFive and 5) or 8,
     }
 end
 
@@ -1179,7 +1190,19 @@ end
 -- combat only (the headers are anchored to each other and to the box): in
 -- combat a group that fills grows in place without its room, its title over
 -- the group before, until combat ends.
-local groups, fitPending -- groups: { layout, vertical, border, at, separate, boxed }, set by ApplyRaidFrameLayout
+-- With our Stack Groups From the Bottom (`bottom`, separate horizontal groups
+-- only) the corners flip: Group 1 sits on the box's bottom corner and each
+-- group on the top corner of the one before, past that one's title. The box
+-- is then Edit Mode's raid box: View Raid Size's groups (2, 5 or 8), each a
+-- title and a row (CompactRaidGroup_UpdateLayout, CompactRaidGroup.lua:95;
+-- the border adds width only), on Blizzard's point, so a full raid fills it
+-- as without the option. Edit Mode's own box also counts used groups past
+-- those, and with ShowRaidFrames off shows only used groups; ours always
+-- follows View Raid Size. A bigger raid, and the pets, go on above it. Each
+-- header grows from its bottom (its buttons hang from its top, SecureGroupHeaders.lua:202),
+-- so in combat a group that fills pushes the ones above it up; one that
+-- empties leaves its title's room until combat ends.
+local groups, fitPending -- groups: { layout, vertical, border, at, separate, boxed, bottom, boxGroups }, set by ApplyRaidFrameLayout
 local function PlaceGroups()
     fitPending = nil
     if not groups then return end
@@ -1189,7 +1212,9 @@ local function PlaceGroups()
     end
     local layout, vertical, border, separate = groups.layout, groups.vertical, groups.border, groups.separate
     local flip, atTop = layout.corner:find("RIGHT") and -1 or 1, layout.corner:find("TOP") ~= nil
-    local along, across, before = 0, 0, false
+    local bottom, corner, nextCorner = groups.bottom, layout.corner, layout.next
+    if bottom then corner, nextCorner = (corner:gsub("TOP", "BOTTOM")), (nextCorner:gsub("BOTTOM", "TOP")) end
+    local along, across, before, previous = 0, 0, false, false
     for k = 3, 10 do
         local header = headers[k]
         local used = separate and header:GetAttribute("child1"):IsShown()
@@ -1197,16 +1222,18 @@ local function PlaceGroups()
         if vertical then
             if used and border then dx = before and 8 or 4 end
             if separate and k == 3 and atTop then dy = -TITLE end
+        elseif bottom then
+            if previous then dy = TITLE end -- the title of the group below
         elseif used then
             dy = -TITLE
         end
         header:ClearAllPoints()
         if k == 3 then
-            header:SetPoint(layout.corner, groups.at, layout.corner, dx * flip, dy)
+            header:SetPoint(corner, groups.at, corner, dx * flip, dy)
         else
-            header:SetPoint(layout.corner, headers[k - 1], layout.next, dx * flip, dy)
+            header:SetPoint(corner, headers[k - 1], nextCorner, dx * flip, dy)
         end
-        before = before or used
+        before, previous = before or used, used
         local width, height = header:GetSize()
         if vertical then
             along, across = along + dx + width, math.max(across, height)
@@ -1228,8 +1255,9 @@ local function PlaceGroups()
     local pets = headers[RAID_PETS]
     if pets then
         local dx, dy = vertical and margin or 0, vertical and atTop and TITLE or 0
+        if bottom then dy = previous and TITLE or 0 end
         pets:ClearAllPoints()
-        pets:SetPoint(layout.corner, headers[10], layout.next, dx * flip, dy)
+        pets:SetPoint(corner, headers[10], nextCorner, dx * flip, dy)
         if pets:GetAttribute("child1"):IsShown() then
             if vertical then
                 width, height = width + pets:GetWidth(), math.max(height, pets:GetHeight())
@@ -1239,6 +1267,7 @@ local function PlaceGroups()
         end
     end
     if groups.boxed then
+        if bottom then height = groups.boxGroups * (TITLE + headers[3]:GetAttribute("child1"):GetHeight()) end
         local scale = headers[3]:GetScale()
         raidHolder:SetSize(width * scale, height * scale)
     end
@@ -1524,8 +1553,14 @@ function ScarletUI:ApplyRaidFrameLayout()
         end
     end
     -- The headers have laid out (each in its own update, run by the last attribute).
-    groups = { layout = groupLayout, vertical = wow.raidVertical,
-        border = wow.raidBorder, at = raidAt, separate = wow.separate, boxed = raidPoint ~= nil }
+    local bottom = settings.stackFromBottom and wow.separate and not wow.raidVertical or nil
+    if bottom and not raidPoint then -- Blizzard's kept: our box hangs from the anchor's corner
+        raidHolder:ClearAllPoints()
+        raidHolder:SetPoint(groupLayout.corner, anchor, groupLayout.corner)
+        raidAt = raidHolder
+    end
+    groups = { layout = groupLayout, vertical = wow.raidVertical, border = wow.raidBorder, at = raidAt,
+        separate = wow.separate, boxed = raidPoint ~= nil or bottom, bottom = bottom, boxGroups = wow.viewGroups }
     PlaceGroups()
 end
 

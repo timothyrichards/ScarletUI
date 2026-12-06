@@ -592,6 +592,13 @@ function ScarletUI:GetRaidFramesSettingsPage(database, order)
                 order = 1,
                 disabled = function() return self:InCombat() or not settings.enabled end,
             }, function() self:ApplyRaidFrameLayout() end),
+            stackFromBottom = Toggle(settings, "stackFromBottom", {
+                name = "Stack Groups From the Bottom",
+                desc = "With separate horizontal groups (Edit Mode's Raid Frames > Groups), the groups stack up from the bottom of Edit Mode's raid frame box instead of down from its top: Group 1 at the bottom and each later group with anyone in it above, so a small raid sits at the bottom of the box. The box is as tall as Edit Mode's View Raid Size shows it; a bigger raid, and the pets, go on above it. With Blizzard's party and raid frames kept, the box hangs below the anchor (Move).\n\nVertical and combined groups and the party ignore it. In combat a group that fills pushes the ones above it up; its title may cover the group above until combat ends.",
+                width = 1,
+                order = 1.2,
+                disabled = function() return self:InCombat() or not settings.enabled end,
+            }, function() self:ApplyRaidFrameLayout() end),
             groupRoles = Toggle(settings, "groupRoles", {
                 name = "Sort Groups by Role",
                 desc = "With separate groups (Edit Mode's Raid Frames > Groups), each raid group lists tanks first, then healers, then damage, then players with no role. Off, as Blizzard's: the order of the raid window.\n\nEdit Mode's Sort Players By decides the order in a party and with combined groups. Roles are the group roles, and the order follows role changes in combat.",

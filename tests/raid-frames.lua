@@ -312,8 +312,9 @@ PartyFrame, CompactRaidFrameContainer = Blizzard("PartyFrame"), Blizzard("Compac
 -- reads 0, as every one does before Edit Mode has loaded its layouts.
 Enum.EditModeSystem = { UnitFrame = 3 }
 Enum.EditModeUnitFrameSystemIndices = { Party = 4, Raid = 5 }
-Enum.EditModeUnitFrameSetting = { UseHorizontalGroups = 6, DisplayBorder = 12, RaidGroupDisplayType = 13, SortPlayersBy = 14,
-    RowSize = 15 }
+Enum.EditModeUnitFrameSetting = { UseHorizontalGroups = 6, ViewRaidSize = 9, DisplayBorder = 12, RaidGroupDisplayType = 13,
+    SortPlayersBy = 14, RowSize = 15 }
+Enum.ViewRaidSize = { Ten = 0, TwentyFive = 1, Forty = 2 }
 Enum.RaidGroupDisplayType = { SeparateGroupsVertical = 0, SeparateGroupsHorizontal = 1, CombineGroupsVertical = 2,
     CombineGroupsHorizontal = 3 }
 Enum.SortPlayersBy = { Role = 0, Group = 1, Alphabetical = 2 }
@@ -652,6 +653,7 @@ end
 dofile("Modules/RaidFrames.lua")
 local settings = ScarletUI.db.global.raidFrames
 assert(settings.enabled == false and settings.reverse == false and settings.groupRoles == false)
+assert(settings.stackFromBottom == false and ScarletUI.originalUIDefaults.global.raidFrames.stackFromBottom == false)
 assert(settings.keepBlizzard == true, "Blizzard's frames are kept by default while the feature is experimental")
 assert(ScarletUI.originalUIDefaults.global.raidFrames.enabled == false)
 
@@ -1038,6 +1040,109 @@ ScarletUI:ApplyRaidFrameLayout()
 assert(groups[1].points[1][1] == "TOPRIGHT" and groups[1].points[1][2] == box and groups[1].points[1][3] == "TOPRIGHT")
 assert(groups[2].points[1][1] == "TOPRIGHT" and groups[2].points[1][3] == "BOTTOMRIGHT")
 HolderAt(party, 50, 400, "BOTTOMLEFT")
+-- Stack Groups From the Bottom: Group 1 on the bottom corner of Edit Mode's
+-- raid box, each later group on the top corner of the one before, past that
+-- one's title (an empty group has none). The box is View Raid Size's groups
+-- tall, each a title and a row (Forty 8, TwentyFive 5, Ten 2), so a full raid
+-- fills it as without the option. Groups 1 to 4 have players here.
+settings.reverse, settings.stackFromBottom = false, true
+SetEditMode("Raid", "ViewRaidSize", Enum.ViewRaidSize.Forty)
+ScarletUI:ApplyRaidFrameLayout()
+local function StackedFromBottom(corner, nextCorner)
+    local on, used = groups[1].points[1], 0
+    assert(#groups[1].points == 1 and on[1] == corner and on[2] == box and on[3] == corner and on[4] == 0 and on[5] == 0)
+    for k = 2, 8 do
+        on = groups[k].points[1]
+        local below = groups[k - 1]:GetAttribute("child1"):IsShown()
+        if below then used = used + 1 end
+        assert(#groups[k].points == 1 and on[1] == corner and on[2] == groups[k - 1] and on[3] == nextCorner
+            and on[4] == 0 and on[5] == (below and TITLE or 0), "group " .. k)
+    end
+    return used
+end
+assert(StackedFromBottom("BOTTOMLEFT", "TOPLEFT") == 4)
+BoxIs(5 * 102, 8 * (TITLE + 40))
+HolderAt(raid, 10, 500, "CENTER")
+SetEditMode("Raid", "ViewRaidSize", Enum.ViewRaidSize.Ten)
+ScarletUI:ApplyRaidFrameLayout()
+BoxIs(5 * 102, 2 * (TITLE + 40))
+SetEditMode("Raid", "ViewRaidSize", Enum.ViewRaidSize.TwentyFive)
+ScarletUI:ApplyRaidFrameLayout()
+BoxIs(5 * 102, 5 * (TITLE + 40))
+SetEditMode("Raid", "ViewRaidSize", Enum.ViewRaidSize.Forty)
+-- Edit Mode's Frame Size scales the box, on the same point.
+looks.CompactRaidFrameContainer.GetScale = 1.2
+ScarletUI:ApplyRaidFrameLayout()
+BoxIs(5 * 102 * 1.2, 8 * (TITLE + 40) * 1.2)
+HolderAt(raid, 10, 500, "CENTER")
+looks.CompactRaidFrameContainer.GetScale = 1
+-- Display Border: the same stack; the border's 4 on the right only, as without the option.
+SetEditMode("Raid", "DisplayBorder", 1)
+ScarletUI:ApplyRaidFrameLayout()
+StackedFromBottom("BOTTOMLEFT", "TOPLEFT")
+BoxIs(5 * 102 + 4, 8 * (TITLE + 40))
+SetEditMode("Raid", "DisplayBorder", 0)
+-- Grow Up / Left: rows fill right to left, from the box's bottom right.
+settings.reverse = true
+ScarletUI:ApplyRaidFrameLayout()
+StackedFromBottom("BOTTOMRIGHT", "TOPRIGHT")
+settings.reverse = false
+-- Pets above Group 8, past its title when it has one; the box stays Edit Mode's.
+hasPet.raid1, hasPet.raid12 = true, true
+GetCVar = function(name) if name == "raidOptionDisplayPets" then return "1" end end
+ScarletUI:ApplyRaidFrameLayout()
+at = raidPets.points[1]
+assert(at[1] == "BOTTOMLEFT" and at[2] == groups[8] and at[3] == "TOPLEFT" and at[4] == 0 and at[5] == 0)
+BoxIs(5 * 102, 8 * (TITLE + 40))
+for i = 36, 40 do roster.raid[#roster.raid + 1] = "raid" .. i end
+Tick()
+mock.wait(0)
+at = raidPets.points[1]
+assert(at[3] == "TOPLEFT" and at[5] == TITLE, "past Group 8's title")
+for _ = 36, 40 do roster.raid[#roster.raid] = nil end
+GetCVar = function() return nil end
+hasPet.raid1, hasPet.raid12 = nil, nil
+Tick()
+ScarletUI:ApplyRaidFrameLayout()
+mock.wait(0)
+-- In combat the anchors wait: a group that fills (Group 6 here) grows up from
+-- its bottom, and the one above gets its title's room when combat ends.
+Fire("PLAYER_REGEN_DISABLED")
+mock.combat(true)
+roster.raid[#roster.raid + 1] = "raid26"
+Tick()
+mock.wait(0)
+assert(groups[7].points[1][5] == 0 and groups[7].points[1][3] == "TOPLEFT")
+mock.combat(false)
+Fire("PLAYER_REGEN_ENABLED")
+assert(StackedFromBottom("BOTTOMLEFT", "TOPLEFT") == 5 and groups[7].points[1][5] == TITLE)
+roster.raid[#roster.raid] = nil
+Tick()
+mock.wait(0)
+assert(StackedFromBottom("BOTTOMLEFT", "TOPLEFT") == 4)
+-- Vertical and combined groups ignore it.
+local function LayoutShot()
+    local shot = { box.width, box.height }
+    for _, header in ipairs({ party, raid, raidPets, unpack(groups) }) do
+        for _, point in ipairs(header.points) do
+            for i = 1, 5 do shot[#shot + 1] = tostring(point[i]) end
+        end
+    end
+    return table.concat(shot, " ")
+end
+for _, display in ipairs({ "SeparateGroupsVertical", "CombineGroupsVertical", "CombineGroupsHorizontal" }) do
+    SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY[display])
+    settings.stackFromBottom = false
+    ScarletUI:ApplyRaidFrameLayout()
+    mock.wait(0)
+    local off = LayoutShot()
+    settings.stackFromBottom = true
+    ScarletUI:ApplyRaidFrameLayout()
+    mock.wait(0)
+    assert(LayoutShot() == off, display)
+end
+settings.reverse, settings.stackFromBottom = true, false
+SetEditMode("Raid", "ViewRaidSize", nil)
 -- Combined groups: the raid header sizes itself, on Blizzard's point; the box isn't fitted.
 SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.CombineGroupsVertical)
 ScarletUI:ApplyRaidFrameLayout()
@@ -1299,8 +1404,9 @@ end
 assert(text:find("Blocked: Show() (2x)", 1, true) and not text:find("Hide()", 1, true))
 assert(text:find("Other error (2x):", 1, true) and text:find("something else (in OnEvent UNIT_AURA, CompactUnitFrame_OnEvent)", 1, true))
 assert(text:find("the center icons broke (in OnEvent UNIT_DISTANCE_CHECK_UPDATE, CompactUnitFrame_UpdateDistance)", 1, true))
--- Redone: the one above, and the player's button after Edit Mode closed in combat (FollowWoW).
-assert(text:find("Group changes in combat: 2, redone after combat: 2.", 1, true))
+-- Redone: the one above, Group 6 filling with Stack Groups From the Bottom,
+-- and the player's button after Edit Mode closed in combat (FollowWoW).
+assert(text:find("Group changes in combat: 3, redone after combat: 3.", 1, true))
 assert(calls.onEvent == 1, "only the event no step list covers reached Blizzard's OnEvent")
 
 -- Blizzard's OnEvent answers the nameplate cast bar CVar with its full SetUnit
@@ -1434,6 +1540,36 @@ assert(settings.x == nil and ScarletUIRaidFramesAnchor.points[1][1] == "TOPLEFT"
 -- The starting spot holds a party beside Blizzard's frames, not a full raid: the description says to Move it.
 assert(page.args.resetPosition.desc:find("A full raid is too wide for that spot", 1, true))
 assert(page.args.resetPosition.desc:find("use Move", 1, true))
+-- Stack Groups From the Bottom with Blizzard's kept: the box is ours, hanging
+-- from the anchor's corner, so a full raid sits where it does without the option.
+SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.SeparateGroupsHorizontal)
+SetEditMode("Raid", "ViewRaidSize", Enum.ViewRaidSize.Forty)
+groupKind = "raid"
+for i = 1, 10 do roster.raid[i] = "raid" .. i end
+Tick()
+settings.stackFromBottom = true
+ScarletUI:ApplyRaidFrameLayout()
+mock.wait(0)
+local on = ScarletUIRaidGroup1.points[1]
+local holder = on[2]
+assert(on[1] == "BOTTOMLEFT" and holder ~= ScarletUIRaidFramesAnchor and on[3] == "BOTTOMLEFT" and on[5] == 0)
+on = holder.points[1]
+assert(#holder.points == 1 and on[1] == "TOPLEFT" and on[2] == ScarletUIRaidFramesAnchor and on[3] == "TOPLEFT")
+assert(holder.height == 8 * (TITLE + 40) and ScarletUIRaidGroup2.points[1][3] == "TOPLEFT")
+assert(ScarletUIRaidGroup3.points[1][5] == TITLE and ScarletUIRaidGroup4.points[1][5] == 0)
+assert(#blizzardCalls == calledBefore, "kept: nothing calls Blizzard's frames")
+settings.stackFromBottom = false
+ScarletUI:ApplyRaidFrameLayout()
+on = ScarletUIRaidGroup1.points[1]
+assert(on[1] == "TOPLEFT" and on[2] == ScarletUIRaidFramesAnchor and on[5] == -TITLE)
+SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.CombineGroupsVertical)
+SetEditMode("Raid", "ViewRaidSize", nil)
+roster.raid = {} -- emptied while still a raid: a hidden header keeps its units
+Tick()
+groupKind = nil
+Tick()
+ScarletUI:ApplyRaidFrameLayout()
+mock.wait(0)
 
 -- WoW's settings changed: ours follow a frame after Blizzard's, with no
 -- reload. Edit Mode's events, its EditMode.Exit callback, and a raid CVar
