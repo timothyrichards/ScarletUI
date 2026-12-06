@@ -1,8 +1,10 @@
 -- Run from the addon root: lua tests/settings-tabs.lua
 -- The /sui window's section tabs: a page's titled cards become a tab row under
 -- its title, the rows ahead of them (the page's switch) show on every tab, a
--- search still reaches every tab, and each page remembers its tab. Also the
--- page list, which scrolls inside its panel once it outgrows the window.
+-- search still reaches every tab, and each page remembers its tab. Pages merged
+-- in NAV (Interface with Stat Display, Items, Gameplay) show a tab per former
+-- page, each with its own switch. Also the page list, which scrolls inside its
+-- panel once it outgrows the window.
 local mock = dofile("tests/mock.lua")
 
 -- A scroll frame 300 px tall: its range follows its child's height, as the
@@ -40,7 +42,20 @@ local options = { args = {
                 swing = Toggle("swing", "Main Hand Only While Swinging"),
             }),
         }),
+        itemLevel = Group("Item Level", 2, { character = Toggle("character", "Character Window") }),
     } },
+    statDisplaySettings = { type = "group", name = "Stat Display", desc = "Panels listing your combat stats.", args = {
+        enabled = Toggle("statDisplay", "Stat Display"),
+        layout = Toggle("layout", "Layout"),
+    } },
+    -- Bags keeps its two cards as title bars inside its tab on Items.
+    bagModuleSettings = { type = "group", name = "Bags", desc = "Bag sorting and highlights.", args = {
+        sortSettings = Group("Sorting", 1, { sort = Toggle("sort", "Sort Bags") }),
+        highlightSettings = Group("Highlights", 2, { cheapest = Toggle("cheapest", "Highlight Cheapest Item") }),
+    } },
+    bankCacheSettings = Group("Characters", 4, { enabled = Toggle("bank", "Remember Characters") }),
+    -- The only Gameplay page this client has.
+    fishingSettings = Group("Fishing", 6, { enabled = Toggle("fishing", "Enable Fishing") }),
     -- One titled card: no tabs.
     chatModuleSettings = Group("Chat", 2, {
         enabled = Toggle("enabled", "Enable Chat"),
@@ -95,9 +110,11 @@ local function Search(text)
     search.scripts.OnTextChanged(search)
 end
 
--- 1. Interface: a tab per card, the first selected, its rows and the switch shown.
+-- 1. Interface: a tab per card, the first selected, its rows and the switch
+-- shown; Stat Display, merged in, is the last tab.
 local names, selected = Tabs()
-assert(names == "Experience Bar, Map and Tooltips, Mana Bar and Swing Timer", names)
+assert(names == "Experience Bar, Map and Tooltips, Mana Bar and Swing Timer, Stat Display", names)
+assert(not NavButton("statDisplaySettings"), "Stat Display left the page list")
 assert(selected == "Experience Bar")
 assert(Shown("Interface") == 2 and Shown("Enable Interface") == 1, "Title (and nav row), switch")
 assert(Shown("XP per Hour") == 1 and Shown("Zone Levels on World Map") == 0 and Shown("Five Second Rule") == 0)
@@ -167,7 +184,50 @@ for _ in pairs(rows) do count = count + 1 end
 assert(count > 1, "The tabs wrap")
 print("PASS: tabs that don't fit wrap to another row")
 
--- 8. The page list scrolls inside its panel: its bar shows once it outgrows
+-- 8. Merged pages: Stat Display's tab has its description and its own switch,
+-- not Interface's; only tabs with a switch of their own get a dot.
+assert(ScarletUI:OpenSettingsPage("statDisplaySettings"))
+names, selected = Tabs()
+assert(selected == "Stat Display" and Shown("Enable Interface") == 0)
+assert(Shown("Panels listing your combat stats.") == 1 and Shown("Layout") == 1)
+local statTab = TabButton("Stat Display")
+assert(statTab.status.shown and statTab.status.file:find("Gray"), "Its dot: off")
+assert(not TabButton("Experience Bar").status.shown, "Interface's sections share the page's switch: no dot")
+assert(ScarletUI:SettingsLinkName("statDisplaySettings") == "Stat Display")
+-- Items: one page in the list, a tab per former page in NAV's order (no
+-- Auction Prices on this client), each with its switch and its own cards.
+assert(NavButton("items") and not NavButton("bagModuleSettings") and not NavButton("bankCacheSettings"))
+assert(ScarletUI:OpenSettingsPage("bagModuleSettings.highlightSettings"))
+names, selected = Tabs()
+assert(names == "Item Level, Bags, Characters" and selected == "Bags", names)
+assert(Shown("Enable Bags") == 1 and Shown("Sorting") == 1 and Shown("Highlights") == 1 and Shown("Enable Item Level") == 0)
+assert(ScarletUI:SettingsLinkName("bagModuleSettings") == "Bags", "A link names the tab it opens")
+TabButton("Characters").scripts.OnClick(TabButton("Characters"))
+assert(Shown("Remember Characters") == 1 and Shown("Enable Bags") == 0)
+-- The list's dot is lit while any tab's feature is on.
+local function Dot(id) return NavButton(id).status.file end
+assert(Dot("items"):find("Green"), "Item Level and Bags are on")
+ScarletUI.db.global.settingsMasters = { ["generalSettings.itemLevel"] = {}, bagModuleSettings = {} }
+TabButton("Characters").scripts.OnClick(TabButton("Characters"))
+assert(Dot("items"):find("Gray"), "All three off")
+db.bank = true
+TabButton("Characters").scripts.OnClick(TabButton("Characters"))
+assert(Dot("items"):find("Green") and TabButton("Characters").status.file:find("Green"))
+ScarletUI.db.global.settingsMasters = nil
+-- A search reaches merged tabs too.
+Search("cheapest")
+assert(Tabs() == "" and Shown("Highlight Cheapest Item") == 1)
+Search("")
+-- Gameplay with one page left is that page, untabbed; with none, it's gone.
+assert(NavButton("gameplay") and NavButton("gameplay").label.text == "Fishing")
+assert(ScarletUI:OpenSettingsPage("fishingSettings"))
+assert(Tabs() == "" and Shown("Enable Fishing") == 1)
+options.args.fishingSettings.hidden = true
+assert(ScarletUI:OpenSettingsPage("bagModuleSettings"))
+assert(not NavButton("gameplay") and Shown("GAMEPLAY") == 0)
+print("PASS: merged pages show a tab per former page, each with its own switch")
+
+-- 9. The page list scrolls inside its panel: its bar shows once it outgrows
 -- it, and a page opened from elsewhere scrolls into view. The settings pane's
 -- bar hides while a page fits.
 navScroll.scripts.OnScrollRangeChanged(navScroll)
