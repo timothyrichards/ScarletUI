@@ -1668,8 +1668,12 @@ end
 do
 local hooks, onLoaded = {}, nil
 local savedCreateFrame, savedHook, savedCombat, savedClient = CreateFrame, hooksecurefunc, InCombatLockdown, ScarletUI.GetWoWVersion
-CreateFrame = function(kind, name)
-    local frame = { kind = kind, name = name, events = {}, scripts = {}, generated = 0 }
+CreateFrame = function(kind, name, parent)
+    local frame = { kind = kind, name = name, parent = parent, events = {}, scripts = {}, generated = 0, shown = true }
+    frame.SetFrameLevel = function(self, level) self.level = level end
+    frame.SetShown = function(self, shown) self.shown = shown end
+    frame.Hide = function(self) self.shown = false end
+    frame.IsShown = function(self) return self.shown end
     frame.SetScript = function(self, script, fn) self.scripts[script] = fn end
     frame.RegisterEvent = function(self, event) self.events[event] = true end
     frame.UnregisterEvent = function(self, event) self.events[event] = nil end
@@ -1691,7 +1695,9 @@ C_EquipmentSet = {
     UseEquipmentSet = function(id) used[#used + 1] = id end,
 }
 InCombatLockdown = function() return combat end
-PlayerSpellsFrame = { TalentsFrame = { ActiveSpec = {}, BackgroundBorder = {}, GetTab = function() return tab end } }
+local specVisible = true
+local activeSpec = { GetFrameLevel = function() return 1010 end, IsVisible = function() return specVisible end }
+PlayerSpellsFrame = { TalentsFrame = { ActiveSpec = activeSpec, BackgroundBorder = {}, GetTab = function() return tab end } }
 dofile("Modules/SpecGearSets.lua")
 -- Mists has dual specialization too, but another talent window.
 ScarletUI.GetWoWVersion = function() return "MOP", 50504 end
@@ -1705,6 +1711,15 @@ assert(events.events.ACTIVE_TALENT_GROUP_CHANGED and ScarletUI.specGearSetDropdo
 onLoaded()
 local dropdown = ScarletUI.specGearSetDropdown
 assert(dropdown.kind == "DropdownButton" and dropdown.name == "ScarletUISpecGearSet")
+-- Not a child of ActiveSpec (it holds the spec-switch button) or of any
+-- Blizzard frame but the window: our own holder on PlayerSpellsFrame, drawn
+-- at the level ActiveSpec's child had, shown exactly while ActiveSpec is.
+local holder = dropdown.parent
+assert(holder ~= activeSpec and holder ~= PlayerSpellsFrame.TalentsFrame and holder.parent == PlayerSpellsFrame)
+assert(dropdown.level == 1011 and not dropdown.shown)
+holder.scripts.OnUpdate(holder); assert(dropdown.shown)
+specVisible = false; holder.scripts.OnUpdate(holder); assert(not dropdown.shown)
+specVisible = true; holder.scripts.OnUpdate(holder); assert(dropdown.shown)
 local radios = {}
 dropdown.generator(dropdown, { CreateRadio = function(_, text, isSelected, setSelected, data)
     radios[#radios + 1] = { text = text, picked = function() return isSelected(data) end, pick = function() setSelected(data) end }

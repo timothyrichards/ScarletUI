@@ -6,7 +6,8 @@
 -- (it sets CharacterFrame.activeSubframe, which only the portrait, title and
 -- size read; nothing in the character panel is protected). The tab is our own
 -- LargeSideTabButtonTemplate (the template behind Forever's CharacterFrame mode
--- tabs) with our own click handler, kept out of CharacterFrame.ModeTabs.Tabs;
+-- tabs) with our own click handler, a child of CharacterFrame placed by hand
+-- under the mode tabs, kept out of CharacterFrame.ModeTabs and its Tabs list;
 -- Blizzard's tab switching is only watched through hooksecurefunc. The pane is
 -- our own frame laid over the right-hand area, so Blizzard's subframes and
 -- activeSubframe are never touched. It is HIGH (to cover Forever's HIGH side
@@ -262,7 +263,12 @@ end
 function ScarletUI:SetupTransmogTab()
     if tab or not (self.retail and api and api.GetOutfitsInfo and CharacterFrame) then return end
 
-    tab = CreateFrame("Frame", "ScarletUITransmogTab", CharacterFrame.ModeTabs or CharacterFrame, "LargeSideTabButtonTemplate")
+    -- A child of CharacterFrame, not of Forever's ModeTabs container: Blizzard
+    -- only walks ModeTabs.Tabs today, but nothing of ours belongs in its tab
+    -- container. ModeTabs is never hidden on its own, so CharacterFrame's
+    -- visibility is the same; the level is the one a ModeTabs child gets.
+    tab = CreateFrame("Frame", "ScarletUITransmogTab", CharacterFrame, "LargeSideTabButtonTemplate")
+    if CharacterFrame.ModeTabs then tab:SetFrameLevel(CharacterFrame.ModeTabs:GetFrameLevel() + 1) end
     tab.tooltipText = "Transmog Outfits"
     tab.Icon:SetTexture(ICON)
     if tab.SetFillToInterior then
