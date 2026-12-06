@@ -14,7 +14,7 @@
 -- leave out, level, group statuses) sits above the list, saved in
 -- db.global.betterLFG. It was the standalone "Better LFG" addon (HealersFirst
 -- 0.25): while that addon is loaded this module stays off for the session and
--- says so, and the first time it sees HealersFirstDB it copies its filters.
+-- says so, and copies that addon's filters (HealersFirstDB) into ours.
 --
 -- Taint: whatever an addon writes into Blizzard's list (its results, its
 -- sections' collapse, a redraw) taints its scroll box until a reload, and
@@ -43,7 +43,6 @@ ScarletUI.defaults.global.betterLFG = {
     -- false, not nil: AceDB would put the default's Carry Offered back.
     hiddenStatuses = { [4] = true },
     -- level: the ns.LEVELS key picked; nil, Any level, by default.
-    -- imported: HealersFirstDB has been copied in. No default, kept as written.
 }
 ScarletUI.originalUIDefaults.global.betterLFG = { enabled = false }
 
@@ -221,12 +220,13 @@ ns.LEVELS = {
 -- FunSerious and Expert, which GetGeneralPlaystyleString turns into words
 -- (Forever's LFGUtil.lua). None (0) has no text. value is what the listing
 -- carries (numbers, as Enum has no global names we can rely on); text is the
--- fallback when the client gives none; shown: ticked until the owner changes it.
+-- fallback when the client gives none. Which are ticked by default is in
+-- the defaults' hiddenStatuses, at the top.
 ns.STATUSES = {
-    { value = 1, text = "Learning", shown = true },
-    { value = 2, text = "Relaxed", shown = true },
-    { value = 3, text = "Competitive", shown = true },
-    { value = 4, text = "Carry Offered", shown = false },
+    { value = 1, text = "Learning" },
+    { value = 2, text = "Relaxed" },
+    { value = 3, text = "Competitive" },
+    { value = 4, text = "Carry Offered" },
 }
 
 -- The dropdowns' widths for a row of room pixels with gap between them: as
@@ -880,14 +880,15 @@ local function Setup()
     driver:SetScript("OnUpdate", Update)
 end
 
--- The standalone addon's filters (HealersFirstDB), copied into ours once.
--- Read as that addon reads them: 0.16's maxLevelOnly is Max level only, and
+-- The standalone addon's filters (HealersFirstDB), copied into ours in each
+-- session it is loaded, so the ones it last used carry over. In those
+-- sessions this module is off and its switch greyed out, so nothing chosen
+-- here is lost. Read as that addon reads them: 0.16's maxLevelOnly is Max level only, and
 -- without hiddenStatuses (saved by 0.24, or never) the defaults stand.
 -- 0.20's hidePlayers did nothing by 0.25 and is left behind.
 function ns.Import(old)
     local settings = Settings()
-    if settings.imported or type(old) ~= "table" then return end
-    settings.imported = true
+    if type(old) ~= "table" then return end
     local excluded = {}
     for file, on in pairs(type(old.excludedClasses) == "table" and old.excludedClasses or {}) do
         if on then excluded[file] = true end

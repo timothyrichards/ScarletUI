@@ -44,7 +44,7 @@ sorted, filtered list over Blizzard's Looking for Group browse list and writes
 nothing of Blizzard's but `SetAlpha` on four of its widgets; its filter dropdowns
 are its own frames, never Blizzard's shared menu (that taints LFG searches). While
 the standalone addon is loaded it stays off for the session and copies
-`HealersFirstDB` once.
+`HealersFirstDB` into its own filters.
 
 The actionbar, movers, unit-frame, and raid-frame modules have been removed.
 The exception is Forever's experimental `RaidFrames.lua` (saved key `raidFrames`,

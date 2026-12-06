@@ -452,7 +452,7 @@ rawset(_G, "LFGVANILLA_SETTING_BROWSE_SHOW_COLLAPSIBLE_CATEGORIES", true)
 local values, defaults = {}, {}
 for _, status in ipairs(ns.STATUSES) do
     values[#values + 1] = status.value .. status.text
-    defaults[#defaults + 1] = tostring(status.shown)
+    defaults[#defaults + 1] = tostring(not ScarletUI.defaults.global.betterLFG.hiddenStatuses[status.value])
 end
 assert(table.concat(values, ",") == "1Learning,2Relaxed,3Competitive,4Carry Offered")
 assert(table.concat(defaults, ",") == "true,true,true,false")
@@ -467,7 +467,7 @@ local narrow = ns.FitWidths({ 160, 120, 130 }, 312, 8)
 assert(sum(narrow) + 16 <= 312 and sum(narrow) + 16 >= 312 - 3 and narrow[1] > narrow[2])
 
 -------------------------------------------------------------------------------
--- The standalone addon's saved filters, copied once.
+-- The standalone addon's saved filters, copied in each session it is loaded.
 local function imported(old)
     ScarletUI.db.global.betterLFG = Defaults(ScarletUI.defaults.global.betterLFG)
     ns.Import(old)
@@ -475,7 +475,7 @@ local function imported(old)
 end
 -- 0.25: every choice comes over.
 local s = imported({ excludedClasses = { MAGE = true, ROGUE = false }, level = "max", hiddenStatuses = { [2] = true, [4] = true } })
-assert(s.imported and s.excludedClasses.MAGE and s.excludedClasses.ROGUE == nil and s.level == "max")
+assert(s.excludedClasses.MAGE and s.excludedClasses.ROGUE == nil and s.level == "max")
 assert(s.hiddenStatuses[2] and s.hiddenStatuses[4] and not s.hiddenStatuses[1] and not s.hiddenStatuses[3])
 -- Carry Offered ticked there stays ticked here, past our default.
 s = imported({ excludedClasses = {}, hiddenStatuses = {} })
@@ -485,11 +485,14 @@ assert(s.hiddenStatuses[4] == false and s.level == nil and next(s.excludedClasse
 s = imported({ excludedClasses = { SHAMAN = true }, maxLevelOnly = true, hidePlayers = true })
 assert(s.level == "max" and s.excludedClasses.SHAMAN and s.hiddenStatuses[4] == true and not s.hiddenStatuses[1])
 assert(rawget(s, "maxLevelOnly") == nil and rawget(s, "hidePlayers") == nil)
--- Once only: a later session's standalone settings change nothing.
-ns.Import({ excludedClasses = { WARRIOR = true } })
-assert(s.excludedClasses.SHAMAN and not s.excludedClasses.WARRIOR)
--- Nothing saved there: nothing copied, and the next one still counts.
-assert(not imported(nil).imported)
+-- A later session's choices there replace the earlier copy.
+ns.Import({ excludedClasses = { WARRIOR = true }, hiddenStatuses = { [1] = true } })
+s = S()
+assert(s.excludedClasses.WARRIOR and not s.excludedClasses.SHAMAN and s.level == nil)
+assert(s.hiddenStatuses[1] and s.hiddenStatuses[4] == false)
+-- Nothing saved there: ours stay as they are.
+ns.Import(nil)
+assert(S().excludedClasses.WARRIOR)
 
 -- A session with the standalone addon loaded: its filters come over, it keeps
 -- the frame, and chat says so once. Nothing of ours is made.
@@ -499,7 +502,7 @@ rawset(_G, "HealersFirstDB", { excludedClasses = { SHAMAN = true }, maxLevelOnly
 ScarletUI:SetupBetterLFG()
 assert(ScarletUI.betterLFGStandalone and #made == 0)
 assert(#printed == 1 and printed[1] == "Better LFG is now part of Scarlet UI: disable the standalone add-on")
-assert(S().imported and S().excludedClasses.SHAMAN and S().level == "max")
+assert(S().excludedClasses.SHAMAN and S().level == "max")
 ScarletUI:SetupBetterLFG() -- Restore Defaults reruns Setup
 ScarletUI:UpdateBetterLFG() -- the switch in /sui
 assert(#printed == 1 and #made == 0)
