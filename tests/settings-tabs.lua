@@ -190,8 +190,10 @@ assert(ScarletUI:OpenSettingsPage("statDisplaySettings"))
 names, selected = Tabs()
 assert(selected == "Stat Display" and Shown("Enable Interface") == 0)
 assert(Shown("Panels listing your combat stats.") == 1 and Shown("Layout") == 1)
+-- Full paths: a single backslash ("\C") is dropped by Lua, leaving a missing texture.
+local GREEN, GRAY = "Interface\\COMMON\\Indicator-Green", "Interface\\COMMON\\Indicator-Gray"
 local statTab = TabButton("Stat Display")
-assert(statTab.status.shown and statTab.status.file:find("Gray"), "Its dot: off")
+assert(statTab.status.shown and statTab.status.file == GRAY, "Its dot: off")
 assert(not TabButton("Experience Bar").status.shown, "Interface's sections share the page's switch: no dot")
 assert(ScarletUI:SettingsLinkName("statDisplaySettings") == "Stat Display")
 -- Items: one page in the list, a tab per former page in NAV's order (no
@@ -206,13 +208,13 @@ TabButton("Characters").scripts.OnClick(TabButton("Characters"))
 assert(Shown("Remember Characters") == 1 and Shown("Enable Bags") == 0)
 -- The list's dot is lit while any tab's feature is on.
 local function Dot(id) return NavButton(id).status.file end
-assert(Dot("items"):find("Green"), "Item Level and Bags are on")
+assert(Dot("items") == GREEN, "Item Level and Bags are on")
 ScarletUI.db.global.settingsMasters = { ["generalSettings.itemLevel"] = {}, bagModuleSettings = {} }
 TabButton("Characters").scripts.OnClick(TabButton("Characters"))
-assert(Dot("items"):find("Gray"), "All three off")
+assert(Dot("items") == GRAY, "All three off")
 db.bank = true
 TabButton("Characters").scripts.OnClick(TabButton("Characters"))
-assert(Dot("items"):find("Green") and TabButton("Characters").status.file:find("Green"))
+assert(Dot("items") == GREEN and TabButton("Characters").status.file == GREEN)
 ScarletUI.db.global.settingsMasters = nil
 -- A search reaches merged tabs too.
 Search("cheapest")

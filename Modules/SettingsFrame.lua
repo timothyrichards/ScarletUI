@@ -286,6 +286,15 @@ local function RowArt(button)
     end
 end
 
+-- A feature's dot on a nav row or tab: green while on, gray while off, none
+-- where there is no switch (`lit` nil).
+local function Dot(texture, lit)
+    texture:SetShown(lit ~= nil)
+    if lit ~= nil then
+        texture:SetTexture(lit and "Interface\\COMMON\\Indicator-Green" or "Interface\\COMMON\\Indicator-Gray")
+    end
+end
+
 -- Each constructor returns a frame with Apply(item) and a `height` the layout
 -- reads after Apply.
 local Widgets = {}
@@ -429,10 +438,7 @@ function Widgets.tabs(parent)
             label:SetFontObject(active and "GameFontHighlight" or "GameFontNormal")
             label:SetText(name)
             button.selected:SetShown(active)
-            button.status:SetShown(lit ~= nil)
-            if lit ~= nil then
-                button.status:SetTexture(lit and "Interface\COMMON\Indicator-Green" or "Interface\COMMON\Indicator-Gray")
-            end
+            Dot(button.status, lit)
             local dot = lit ~= nil and 16 or 0
             local text = label.GetUnboundedStringWidth and label:GetUnboundedStringWidth() or label:GetStringWidth()
             local width = math.min(math.ceil(text) + 24 + dot, WIDTH)
@@ -908,7 +914,7 @@ local function PartItems(part, text, items)
             option = {
                 type = "toggle",
                 name = "Enable " .. part.name,
-                desc = "Turn this off to switch off everything on this page. Turning it back on restores the settings you had.",
+                desc = "Turn this off to switch off everything in " .. part.name .. ". Turning it back on restores the settings you had.",
                 get = function() return not off end,
                 set = function(_, value) ScarletUI:SetSettingsPageEnabled(part, value) end,
             },
@@ -1077,10 +1083,7 @@ function Render()
                 local on = Lit(part)
                 if on ~= nil then lit = lit or on end
             end
-            button.status:SetShown(lit ~= nil)
-            if lit ~= nil then
-                button.status:SetTexture(lit and "Interface\\COMMON\\Indicator-Green" or "Interface\\COMMON\\Indicator-Gray")
-            end
+            Dot(button.status, lit)
             button:Show()
             y = y + 24
         end
