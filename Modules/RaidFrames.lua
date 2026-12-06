@@ -49,6 +49,9 @@
 -- them up from the bottom of Edit Mode's raid box, Group 1 lowest: the box is
 -- View Raid Size's groups tall at Blizzard's point, or hangs from our anchor
 -- with Blizzard's kept (PlaceGroups).
+-- Our Vertical Groups in Small Raids lays a raid of 10 or fewer players out
+-- as separate vertical groups, whatever Edit Mode's Groups says, on the same
+-- point; crossing 10 in combat waits for combat to end (GROUP_ROSTER_UPDATE).
 --
 -- WoW's settings that ours can't follow, checked against Forever's source
 -- (Gethe/wow-ui-source, forever branch):
@@ -117,10 +120,11 @@
 
 -- reverse: our "Grow Up / Left". groupRoles: our "Sort Groups by Role".
 -- stackFromBottom: our "Stack Groups From the Bottom" (PlaceGroups).
+-- smallRaidVertical: our "Vertical Groups in Small Raids" (ApplyRaidFrameLayout).
 ScarletUI.defaults.global.raidFrames = { enabled = false, keepBlizzard = true, reverse = false, groupRoles = false,
-    stackFromBottom = false }
+    stackFromBottom = false, smallRaidVertical = false }
 ScarletUI.originalUIDefaults.global.raidFrames = { enabled = false, keepBlizzard = true, reverse = false,
-    groupRoles = false, stackFromBottom = false }
+    groupRoles = false, stackFromBottom = false, smallRaidVertical = false }
 
 local AceConfigRegistry = LibStub("AceConfigRegistry-3.0")
 local TEMPLATE = "CompactRaidGroupUnitFrameTemplate"
@@ -1202,7 +1206,7 @@ end
 -- header grows from its bottom (its buttons hang from its top, SecureGroupHeaders.lua:202),
 -- so in combat a group that fills pushes the ones above it up; one that
 -- empties leaves its title's room until combat ends.
-local groups, fitPending -- groups: { layout, vertical, border, at, separate, boxed, bottom, boxGroups }, set by ApplyRaidFrameLayout
+local groups, fitPending -- groups: { layout, vertical, border, at, separate, boxed, bottom, boxGroups, small }, set by ApplyRaidFrameLayout
 local function PlaceGroups()
     fitPending = nil
     if not groups then return end
@@ -1419,6 +1423,14 @@ ScarletUI.SetupRaidFrames = Entry("SetupRaidFrames", function(self)
         self:RegisterEventHandler("ADDON_ACTION_BLOCKED", OnBlocked)
         self:RegisterEventHandler("ADDON_ACTION_FORBIDDEN", OnBlocked)
         self:RegisterEventHandler("EDIT_MODE_LAYOUTS_UPDATED", ScheduleFollow)
+        -- Vertical Groups in Small Raids: relayout only when the raid crosses 10
+        -- (in combat ApplyRaidFrameLayout waits for it to end, then recounts).
+        self:RegisterEventHandler("GROUP_ROSTER_UPDATE", Entry("roster change", function()
+            if groups and self.db.global.raidFrames.smallRaidVertical
+                and (GetNumGroupMembers() <= 10) ~= groups.small then
+                self:ApplyRaidFrameLayout()
+            end
+        end))
         self:RegisterEventHandler("PLAYER_SPECIALIZATION_CHANGED", function(_, unit)
             if unit == nil or unit == "player" then ScheduleFollow() end
         end)
@@ -1498,6 +1510,10 @@ function ScarletUI:ApplyRaidFrameLayout()
     local settings = self.db.global.raidFrames
     local read, wow = Call(nil, ReadWoW)
     if not read then wow = DEFAULT_WOW end
+    -- Our Vertical Groups in Small Raids: 10 or fewer players, separate
+    -- vertical groups whatever Edit Mode's Groups (DEFAULT_WOW already is).
+    local small = settings.smallRaidVertical and GetNumGroupMembers() <= 10 or false
+    if small and read then wow.separate, wow.raidVertical = true, true end
     local placed, raidAt, raidPoint = Call(nil, Place, raidHolder, CompactRaidFrameContainer)
     if not placed then raidAt = anchor end
     local partyAt, partyPoint
@@ -1560,7 +1576,8 @@ function ScarletUI:ApplyRaidFrameLayout()
         raidAt = raidHolder
     end
     groups = { layout = groupLayout, vertical = wow.raidVertical, border = wow.raidBorder, at = raidAt,
-        separate = wow.separate, boxed = raidPoint ~= nil or bottom, bottom = bottom, boxGroups = wow.viewGroups }
+        separate = wow.separate, boxed = raidPoint ~= nil or bottom, bottom = bottom, boxGroups = wow.viewGroups,
+        small = small }
     PlaceGroups()
 end
 
