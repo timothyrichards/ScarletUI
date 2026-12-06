@@ -92,8 +92,7 @@ item-level overlays and the independent CVar controls when changing related code
 - Never write fields into Blizzard frames or tables, or replace Blizzard
   functions. Watch them with `hooksecurefunc` or `HookScript` post-hooks and keep
   state in addon locals or weak tables. The one exception: with the experimental
-  raid frames switched on and "Keep Blizzard's party and raid frames" off,
-  `RaidFrames.lua` reparents `PartyFrame` and
+  raid frames switched on, `RaidFrames.lua` reparents `PartyFrame` and
   `CompactRaidFrameContainer` once, out of combat, to frames of its own on
   `EditModeManagerFrame.Border`, so they show only while Edit Mode is open.
 - Never call Blizzard's secure functions or write its globals (such as the threat
