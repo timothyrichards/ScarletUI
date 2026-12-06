@@ -1144,19 +1144,28 @@ local function AddOnVersion()
     end
 end
 
--- A scroll frame in `parent` and its scroll child. Its bar shows only while
--- the child overflows; `onBar(shown)` hears each time that is settled.
--- ScrollFrameTemplate has the thin modern bar; older clients lack it.
+-- A scroll frame in `parent` and its scroll child. Its bar, and the mouse
+-- wheel, work only while the child overflows; `onBar(shown, scroller, child)`
+-- hears each time that is settled. ScrollFrameTemplate has the thin modern
+-- bar; older clients lack it.
 local function Scroller(parent, onBar)
     local ok, scroller = pcall(CreateFrame, "ScrollFrame", nil, parent, "ScrollFrameTemplate")
     if not ok then scroller = CreateFrame("ScrollFrame", nil, parent, "UIPanelScrollFrameTemplate") end
     local child = CreateFrame("Frame", nil, scroller)
     scroller:SetScrollChild(child)
-    scroller:HookScript("OnScrollRangeChanged", function(self)
-        local bar = self:GetVerticalScrollRange() >= 1
-        if self.ScrollBar then self.ScrollBar:SetShown(bar) end
-        if onBar then onBar(bar) end
+    local function Settle(range)
+        local bar = range >= 1
+        if type(scroller.ScrollBar) == "table" then scroller.ScrollBar:SetShown(bar) end
+        scroller:EnableMouseWheel(bar)
+        if onBar then onBar(bar, scroller, child) end
+    end
+    scroller:HookScript("OnScrollRangeChanged", function(self, _, range)
+        Settle(range or self:GetVerticalScrollRange())
     end)
+    -- The template shows its bar on load, and OnScrollRangeChanged fires only
+    -- when the range changes: a child that fits from the start never fires it.
+    -- So start hidden, as for a range of 0; growing past the view fires it.
+    Settle(0)
     return scroller, child
 end
 
@@ -1210,13 +1219,12 @@ local function Build()
     nav:SetWidth(NAV_WIDTH)
     -- The page list scrolls inside its panel; its bar takes room at the right
     -- only while it shows.
-    navScroll, navList = Scroller(nav, function(bar)
-        navScroll:SetPoint("BOTTOMRIGHT", bar and -24 or 0, 4)
-        navList:SetWidth(NAV_WIDTH - (bar and 24 or 0))
+    navScroll, navList = Scroller(nav, function(bar, scroller, child)
+        scroller:SetPoint("BOTTOMRIGHT", bar and -24 or 0, 4)
+        child:SetWidth(NAV_WIDTH - (bar and 24 or 0))
     end)
     navScroll:SetPoint("TOPLEFT", 0, -6)
-    navScroll:SetPoint("BOTTOMRIGHT", 0, 4)
-    navList:SetSize(NAV_WIDTH, 1)
+    navList:SetHeight(1)
 
     local pane = CreateFrame("Frame", nil, frame, "InsetFrameTemplate")
     pane:SetPoint("TOPLEFT", nav, "TOPRIGHT", 4, 0)

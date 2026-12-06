@@ -8,15 +8,32 @@
 local mock = dofile("tests/mock.lua")
 
 -- A scroll frame 300 px tall: its range follows its child's height, as the
--- client's; the test fires OnScrollRangeChanged where the client would.
+-- client's. Its bar is shown on load, as the template's. Settle(f) fires
+-- OnScrollRangeChanged as the client does: only when the range has changed.
 local scrollers = {}
 mock.templates.ScrollFrameTemplate = function(f)
-    f.height, f.offset = 300, 0
+    f.height, f.offset, f.range = 300, 0, 0
     f.ScrollBar = mock.Frame("Slider", nil, f)
     function f:GetVerticalScroll() return self.offset end
     function f:SetVerticalScroll(offset) self.offset = offset end
     function f:GetVerticalScrollRange() return math.max(0, (self.scrollChild.height or 0) - self.height) end
+    function f:EnableMouseWheel(on) self.wheel = on end
     scrollers[#scrollers + 1] = f
+end
+-- The x offset of a frame's latest BOTTOMRIGHT anchor.
+local function Right(f)
+    local x
+    for _, point in ipairs(f.points) do
+        if point[1] == "BOTTOMRIGHT" then x = point[2] end
+    end
+    return x
+end
+local function Settle(f)
+    local range = f:GetVerticalScrollRange()
+    if range ~= f.range then
+        f.range = range
+        f.scripts.OnScrollRangeChanged(f, 0, range)
+    end
 end
 UISpecialFrames, SOUNDKIT = {}, {}
 PlaySound = function() end
@@ -66,9 +83,13 @@ local options = { args = {
 local wide = {}
 for i = 1, 8 do wide["s" .. i] = Group(("Section %d With Quite A Long Name"):format(i), i, { ["w" .. i] = Toggle("w" .. i, "Wide " .. i) }) end
 options.args.wideSettings = Group("Wide", 50, wide)
--- Enough pages to outgrow the page list.
+-- Enough pages to outgrow the page list, hidden until test 9: until then the
+-- list fits.
+local extras = {}
 for i = 1, 20 do
-    options.args[("extra%02dSettings"):format(i)] = Group(("Extra %02d"):format(i), 100 + i, { ["e" .. i] = Toggle("e" .. i, "Extra") })
+    extras[i] = Group(("Extra %02d"):format(i), 100 + i, { ["e" .. i] = Toggle("e" .. i, "Extra") })
+    extras[i].hidden = true
+    options.args[("extra%02dSettings"):format(i)] = extras[i]
 end
 
 ScarletUI = { db = { global = {} } }
@@ -77,6 +98,16 @@ function ScarletUI:InCombat() return false end
 dofile("Modules/SettingsFrame.lua")
 ScarletUI:ToggleSettingsFrame(true)
 local navScroll, pageScroll = scrollers[1], scrollers[2]
+
+-- 0. A page list that fits from the start never changes its scroll range, so
+-- the client never fires OnScrollRangeChanged: no bar, no wheel all the same.
+Settle(navScroll)
+assert(navScroll.scrollChild.height <= navScroll.height, "The list fits")
+assert(not navScroll.ScrollBar.shown, "No page list bar while the list fits")
+assert(not navScroll.wheel, "No wheel on the page list while it fits")
+local right = Right(navScroll)
+assert(right == 0, "The list keeps its full width")
+print("PASS: no page list scroll bar while the list fits")
 
 local function Shown(text)
     local n = 0
@@ -230,10 +261,15 @@ assert(not NavButton("gameplay") and Shown("GAMEPLAY") == 0)
 print("PASS: merged pages show a tab per former page, each with its own switch")
 
 -- 9. The page list scrolls inside its panel: its bar shows once it outgrows
--- it, and a page opened from elsewhere scrolls into view. The settings pane's
--- bar hides while a page fits.
-navScroll.scripts.OnScrollRangeChanged(navScroll)
-assert(navScroll.scrollChild.height > navScroll.height and navScroll.ScrollBar.shown)
+-- it, beside the rows rather than on them, and a page opened from elsewhere
+-- scrolls into view. The settings pane's bar hides while a page fits.
+for _, extra in ipairs(extras) do extra.hidden = nil end
+ScarletUI:RefreshSettings()
+mock.wait(0)
+Settle(navScroll)
+assert(navScroll.scrollChild.height > navScroll.height and navScroll.ScrollBar.shown and navScroll.wheel)
+right = Right(navScroll)
+assert(right == -24 and navScroll.scrollChild.width == 180 - 24, "The bar takes room beside the rows")
 for _, f in ipairs(mock.frames) do
     if f.id and f.id:find("^extra") then assert(f.parent == navScroll.scrollChild, "Rows live in the scrolled list") end
 end
@@ -245,6 +281,7 @@ assert(-y >= navScroll.offset and -y + 24 <= navScroll.offset + navScroll.height
 assert(ScarletUI:OpenSettingsPage("generalSettings.interface"))
 mock.wait(0)
 assert(navScroll.offset == 0, "Back to the top for the first page")
-pageScroll.scripts.OnScrollRangeChanged(pageScroll)
-assert(not pageScroll.ScrollBar.shown, "No bar while the page fits")
+Settle(pageScroll)
+assert(pageScroll.scrollChild.height <= pageScroll.height, "The page fits")
+assert(not pageScroll.ScrollBar.shown and not pageScroll.wheel, "No bar while the page fits")
 print("PASS: the page list scrolls, keeping the selected page in view")

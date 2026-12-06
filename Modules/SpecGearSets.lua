@@ -45,10 +45,22 @@ function ScarletUI:SetupSpecGearSets()
         local activeSpec = talents and talents.ActiveSpec
         if not (activeSpec and talents.GetTab and talents.BackgroundBorder) then return end
 
-        -- A child of the Active label / Activate button, which Blizzard shows
-        -- only with dual specialization unlocked and hides while inspecting.
+        -- Shown with the Active label / Activate button (ActiveSpec, which
+        -- Blizzard shows only with dual specialization unlocked and hides while
+        -- inspecting), but not its child: ActiveSpec holds the button that
+        -- switches specialization. Our holder on PlayerSpellsFrame follows it
+        -- from its own OnUpdate, which runs only while the window is open.
+        -- ponytail: polls one IsVisible per frame; ActiveSpec has no event for it.
+        local holder = CreateFrame("Frame", nil, PlayerSpellsFrame)
+        local dropdown = CreateFrame("DropdownButton", "ScarletUISpecGearSet", holder, "WowStyle1DropdownTemplate")
+        -- The level it had as ActiveSpec's child, over the talent tree.
+        dropdown:SetFrameLevel(activeSpec:GetFrameLevel() + 1)
+        dropdown:Hide()
+        holder:SetScript("OnUpdate", function()
+            local shown = activeSpec:IsVisible()
+            if dropdown:IsShown() ~= shown then dropdown:SetShown(shown) end
+        end)
         -- Left end of that header row, level with the button.
-        local dropdown = CreateFrame("DropdownButton", "ScarletUISpecGearSet", activeSpec, "WowStyle1DropdownTemplate")
         dropdown:SetWidth(150)
         dropdown:SetPoint("LEFT", talents.BackgroundBorder, "TOPLEFT", 28, -32)
         dropdown:SetDefaultText(NO_SET)
