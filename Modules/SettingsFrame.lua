@@ -7,6 +7,8 @@
 local ICON = "Interface\\Icons\\INV_Misc_Gear_01"
 local WIDTH = 580      -- scrolling content width
 local TEXT_WIDTH = 330 -- a row's name and description; the control takes the rest
+local NAV_WIDTH = 180
+local TAB_HEIGHT = 24
 
 -- Left-hand navigation. An entry lists the option groups (paths into
 -- ScarletUI:Options().args) shown on that page; with several, each becomes a
@@ -41,8 +43,10 @@ local NAV = {
     { "CVarModuleSettings" },
 }
 
-local frame, nav, scroll, content, search
+local frame, navScroll, navList, scroll, content, search
 local selected, query
+local tabOf = {} -- page id -> its selected tab's name, for the session
+local revealed   -- the page whose nav row was last scrolled into view
 local Render
 
 local function Value(option, key)
@@ -251,6 +255,24 @@ local function Hover(row)
     hover:SetColorTexture(1, 1, 1, 0.05)
 end
 
+-- A row's `selected` texture and hover: the recipe list's row art, quest log
+-- highlight where that is missing. Nav rows and tabs share it.
+local function RowArt(button)
+    button.selected = button:CreateTexture(nil, "BACKGROUND")
+    button.selected:SetAllPoints()
+    local highlight = button:CreateTexture(nil, "HIGHLIGHT")
+    highlight:SetAllPoints()
+    if not Atlas(button.selected, "Professions_Recipe_Active") then
+        button.selected:SetTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
+        button.selected:SetBlendMode("ADD")
+    end
+    if not Atlas(highlight, "Professions_Recipe_Hover") then
+        highlight:SetTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
+        highlight:SetBlendMode("ADD")
+        highlight:SetAlpha(0.5)
+    end
+end
+
 -- Each constructor returns a frame with Apply(item) and a `height` the layout
 -- reads after Apply.
 local Widgets = {}
@@ -350,6 +372,57 @@ function Widgets.header(parent)
             rule:SetPoint("LEFT", 12, 0)
             self.height = 12
         end
+    end
+    return w
+end
+
+-- The tab row under a page's title: { tabs = names, selected = name, select = fn }.
+-- Each tab is a nav row on the cards' dark panel, gold with the selected one
+-- white. Tabs that don't fit the row wrap to another; a name wider than the
+-- whole row is cut short.
+function Widgets.tabs(parent)
+    local w = CreateFrame("Frame", nil, parent)
+    local buttons = {}
+    local function Click(self)
+        PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+        w.select(self.tab)
+    end
+    function w:Apply(item)
+        self.select = item.select
+        local x, y = 0, 0
+        for i, name in ipairs(item.tabs) do
+            local button = buttons[i]
+            if not button then
+                button = CreateFrame("Button", nil, self)
+                button:SetHeight(TAB_HEIGHT)
+                local panel = button:CreateTexture(nil, "BACKGROUND", nil, -1)
+                panel:SetAllPoints()
+                panel:SetColorTexture(0, 0, 0, 0.3)
+                RowArt(button)
+                button.label = button:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+                button.label:SetPoint("LEFT", 12, 0)
+                button.label:SetPoint("RIGHT", -12, 0)
+                button.label:SetWordWrap(false)
+                button:SetScript("OnClick", Click)
+                buttons[i] = button
+            end
+            local active = name == item.selected
+            local label = button.label
+            button.tab = name
+            label:SetFontObject(active and "GameFontHighlight" or "GameFontNormal")
+            label:SetText(name)
+            button.selected:SetShown(active)
+            local text = label.GetUnboundedStringWidth and label:GetUnboundedStringWidth() or label:GetStringWidth()
+            local width = math.min(math.ceil(text) + 24, WIDTH)
+            if x > 0 and x + width > WIDTH then x, y = 0, y + TAB_HEIGHT + 4 end
+            button:SetWidth(width)
+            button:ClearAllPoints()
+            button:SetPoint("TOPLEFT", x, -y)
+            button:Show()
+            x = x + width + 4
+        end
+        for i = #item.tabs + 1, #buttons do buttons[i]:Hide() end
+        self.height = y + TAB_HEIGHT + 10
     end
     return w
 end
@@ -737,7 +810,7 @@ local function Layout(items)
     end
 
     for _, item in ipairs(items) do
-        local kind = item.title and "title" or item.card and "card" or item.header and "header"
+        local kind = item.title and "title" or item.tabs and "tabs" or item.card and "card" or item.header and "header"
             or item.cvar and "cvar" or item.option.type
         if item.title or item.card then CloseCard() end
         if item.card == "" then
@@ -770,6 +843,39 @@ local function Resolve(options, path)
         node = node and node.args and node.args[key]
     end
     return type(node) == "table" and node or nil
+end
+
+-- A page's tabs, each a name and the rows it shows, from the page's rows:
+-- every titled card is a tab, whose name stands in for the card's title bar.
+-- Rows ahead of the first (the page's switch) come back as `head`, shown above
+-- every tab. A tab's own sections and rules stay inside it, so a tab could as
+-- well be a whole page, with its own switch and cards.
+local function SplitTabs(items)
+    local head, tabs = {}, {}
+    for _, item in ipairs(items) do
+        if item.card and item.card ~= "" then
+            tabs[#tabs + 1] = { name = item.card, items = { { card = "" } } }
+        elseif #tabs > 0 then
+            local rows = tabs[#tabs].items
+            rows[#rows + 1] = item
+        else
+            head[#head + 1] = item
+        end
+    end
+    return head, tabs
+end
+
+local function SelectTab(name)
+    tabOf[selected] = name
+    scroll:SetVerticalScroll(0)
+    Render()
+end
+
+-- Scrolls the page list to show what lies `top` to `bottom` px down it.
+local function Reveal(top, bottom)
+    local view, offset = navScroll:GetHeight(), navScroll:GetVerticalScroll()
+    if top < offset then offset = top elseif bottom > offset + view then offset = bottom - view end
+    navScroll:SetVerticalScroll(math.max(0, math.min(offset, navScroll:GetVerticalScrollRange())))
 end
 
 -- NAV against the live options: section headers and the pages that have at
@@ -809,22 +915,9 @@ end
 local navButtons, navHeaders = {}, {}
 local function NavButton(i)
     if navButtons[i] then return navButtons[i] end
-    local button = CreateFrame("Button", nil, nav)
+    local button = CreateFrame("Button", nil, navList)
     button:SetHeight(24)
-    button.selected = button:CreateTexture(nil, "BACKGROUND")
-    button.selected:SetAllPoints()
-    local highlight = button:CreateTexture(nil, "HIGHLIGHT")
-    highlight:SetAllPoints()
-    -- The recipe list's row art; quest log highlight where that is missing.
-    if not Atlas(button.selected, "Professions_Recipe_Active") then
-        button.selected:SetTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
-        button.selected:SetBlendMode("ADD")
-    end
-    if not Atlas(highlight, "Professions_Recipe_Hover") then
-        highlight:SetTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
-        highlight:SetBlendMode("ADD")
-        highlight:SetAlpha(0.5)
-    end
+    RowArt(button)
     button.label = button:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     button.label:SetPoint("LEFT", 12, 0)
     -- Lit while the page's feature is switched on.
@@ -856,14 +949,15 @@ function Render()
     end
     selected = current.id
 
-    local y, buttons, headers = 6, 0, 0
+    -- `top` is where the selected row starts, or the header above it when it
+    -- is the first of its section; `under` is that header's top.
+    local y, buttons, headers, top, bottom, under = 0, 0, 0, 0, 0, nil
     for _, entry in ipairs(entries) do
         if entry.header then
+            under = y
             headers = headers + 1
-            local header = navHeaders[headers] or nav:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+            local header = navHeaders[headers] or navList:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
             navHeaders[headers] = header
-            -- Four sections and fifteen pages (Era) fill the 470 px list: another
-            -- page needs a merge with an existing one, or a scrolling list.
             y = y + (headers > 1 and 8 or 2)
             header:ClearAllPoints()
             header:SetPoint("TOPLEFT", 12, -y)
@@ -874,6 +968,8 @@ function Render()
             buttons = buttons + 1
             local button = NavButton(buttons)
             local active = not query and entry == current
+            if entry == current then top, bottom = under or y, y + 24 end
+            under = nil
             button.id = entry.id
             button:ClearAllPoints()
             button:SetPoint("TOPLEFT", 4, -y)
@@ -897,6 +993,13 @@ function Render()
     end
     for i = buttons + 1, #navButtons do navButtons[i]:Hide() end
     for i = headers + 1, #navHeaders do navHeaders[i]:Hide() end
+    navList:SetHeight(y + 4)
+    -- The list scrolls once it outgrows the window; a page opened from
+    -- elsewhere scrolls into view, next frame, once the list's range is known.
+    if revealed ~= current.id then
+        revealed = current.id
+        C_Timer.After(0, function() Reveal(top, bottom) end)
+    end
 
     local items = {}
     -- A search covers every page; otherwise only the selected one is drawn.
@@ -928,6 +1031,19 @@ function Render()
         end
         if query and #items == title then items[title] = nil end
     end
+    -- A search lists every match untabbed, as cards; otherwise a page with
+    -- two or more tabs shows the selected one under its tab row.
+    local head, tabs = SplitTabs(items)
+    if not query and #tabs > 1 then
+        local tab, names = tabs[1], {}
+        for i, t in ipairs(tabs) do
+            names[i] = t.name
+            if t.name == tabOf[current.id] then tab = t end
+        end
+        items = head
+        table.insert(items, 2, { tabs = names, selected = tab.name, select = SelectTab })
+        for _, row in ipairs(tab.items) do items[#items + 1] = row end
+    end
     if #items == 0 then
         items[1] = { option = { type = "description", fontSize = "medium", name = "No settings match \"" .. query .. "\"." } }
     end
@@ -948,6 +1064,22 @@ local function AddOnVersion()
             end
         end
     end
+end
+
+-- A scroll frame in `parent` and its scroll child. Its bar shows only while
+-- the child overflows; `onBar(shown)` hears each time that is settled.
+-- ScrollFrameTemplate has the thin modern bar; older clients lack it.
+local function Scroller(parent, onBar)
+    local ok, scroller = pcall(CreateFrame, "ScrollFrame", nil, parent, "ScrollFrameTemplate")
+    if not ok then scroller = CreateFrame("ScrollFrame", nil, parent, "UIPanelScrollFrameTemplate") end
+    local child = CreateFrame("Frame", nil, scroller)
+    scroller:SetScrollChild(child)
+    scroller:HookScript("OnScrollRangeChanged", function(self)
+        local bar = self:GetVerticalScrollRange() >= 1
+        if self.ScrollBar then self.ScrollBar:SetShown(bar) end
+        if onBar then onBar(bar) end
+    end)
+    return scroller, child
 end
 
 local function Build()
@@ -994,27 +1126,32 @@ local function Build()
         Render()
     end)
 
-    nav = CreateFrame("Frame", nil, frame, "InsetFrameTemplate")
+    local nav = CreateFrame("Frame", nil, frame, "InsetFrameTemplate")
     nav:SetPoint("TOPLEFT", 8, -62)
     nav:SetPoint("BOTTOMLEFT", 8, 8)
-    nav:SetWidth(180)
+    nav:SetWidth(NAV_WIDTH)
+    -- The page list scrolls inside its panel; its bar takes room at the right
+    -- only while it shows.
+    navScroll, navList = Scroller(nav, function(bar)
+        navScroll:SetPoint("BOTTOMRIGHT", bar and -24 or 0, 4)
+        navList:SetWidth(NAV_WIDTH - (bar and 24 or 0))
+    end)
+    navScroll:SetPoint("TOPLEFT", 0, -6)
+    navScroll:SetPoint("BOTTOMRIGHT", 0, 4)
+    navList:SetSize(NAV_WIDTH, 1)
 
     local pane = CreateFrame("Frame", nil, frame, "InsetFrameTemplate")
     pane:SetPoint("TOPLEFT", nav, "TOPRIGHT", 4, 0)
     pane:SetPoint("BOTTOMRIGHT", -8, 8)
 
-    -- ScrollFrameTemplate has the thin modern bar; older clients lack it.
-    local ok
-    ok, scroll = pcall(CreateFrame, "ScrollFrame", nil, pane, "ScrollFrameTemplate")
-    if not ok then scroll = CreateFrame("ScrollFrame", nil, pane, "UIPanelScrollFrameTemplate") end
+    scroll, content = Scroller(pane)
     scroll:SetPoint("TOPLEFT", 12, -8)
     scroll:SetPoint("BOTTOMRIGHT", -28, 8)
-    content = CreateFrame("Frame", nil, scroll)
     content:SetSize(WIDTH, 1)
-    scroll:SetScrollChild(content)
 
     frame:SetScript("OnShow", function()
         PlaySound(SOUNDKIT.IG_CHARACTER_INFO_OPEN)
+        revealed = nil
         Render()
     end)
     frame:SetScript("OnHide", function() PlaySound(SOUNDKIT.IG_CHARACTER_INFO_CLOSE) end)
@@ -1062,6 +1199,9 @@ function ScarletUI:OpenSettingsPage(path)
     if not page then return false end
     if not frame then Build() end
     selected = page.id
+    -- A group shown as a tab opens on that tab; any other path, on the first.
+    local group = Resolve(ScarletUI:Options(), path)
+    tabOf[page.id] = group and Value(group, "name")
     if search:GetText() ~= "" then search:SetText("") end
     scroll:SetVerticalScroll(0)
     if frame:IsShown() then Render() else frame:Show() end
