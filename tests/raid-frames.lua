@@ -23,6 +23,7 @@ for _, name in ipairs({ "Database", "Helpers", "Options", "EditModeLayouts", "Ed
 end
 ScarletUI.db = { global = ScarletUI.defaults.global, char = ScarletUI.defaults.char, defaults = ScarletUI.defaults }
 ScarletUI.knownCVars = {}
+ScarletUI.CVarExists, ScarletUI.BitfieldCVarWords = function() return false end, function() end
 GetCVar = function() return nil end
 
 -- Without the module (every client but Forever) there is no page and no command.

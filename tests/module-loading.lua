@@ -25,6 +25,7 @@ ScarletUI.db = {
     defaults = ScarletUI.defaults,
 }
 ScarletUI.knownCVars = {}
+ScarletUI.CVarExists, ScarletUI.BitfieldCVarWords = function() return false end, function() end
 GetCVar = function() return nil end
 -- Playtime: the /played total is saved per character and topped up at logout.
 do
