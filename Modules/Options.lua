@@ -600,6 +600,22 @@ function ScarletUI:GetRaidFramesSettingsPage(database, order)
                     self:ApplyRaidFrameLayout()
                 end,
             },
+            -- Edit Mode's name for Blizzard's own choice ("Sort Players By").
+            sort = {
+                name = "Sort Players By",
+                desc = "Group: as the raid window lists them; a group that isn't full lets the next one move up.\n\nGroup, then role: each raid group in its own column (or row), with tanks first, then healers, then damage, then players with no role.\n\nRole: the whole raid by role, ignoring groups.\n\nIn a party, both role choices sort by role. Roles are the group roles, and the order follows role changes in combat.",
+                type = "select",
+                width = 1,
+                order = 1.5,
+                disabled = function() return self:InCombat() or not settings.enabled end,
+                values = { GROUP = "Group", GROUP_ROLE = "Group, then role", ROLE = "Role" },
+                sorting = { "GROUP", "GROUP_ROLE", "ROLE" },
+                get = function(_) return settings.sort end,
+                set = function(_, val)
+                    settings.sort = val
+                    self:ApplyRaidFrameLayout()
+                end,
+            },
             move = {
                 name = function() return self:RaidFramesUnlocked() and "Lock" or "Move" end,
                 desc = "Show the anchor to drag the frames. Right-click it or press Lock when done; it locks when combat starts.",
