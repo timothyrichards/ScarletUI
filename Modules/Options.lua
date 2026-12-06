@@ -599,6 +599,13 @@ function ScarletUI:GetRaidFramesSettingsPage(database, order)
                 order = 1.2,
                 disabled = function() return self:InCombat() or not settings.enabled end,
             }, function() self:ApplyRaidFrameLayout() end),
+            smallRaidVertical = Toggle(settings, "smallRaidVertical", {
+                name = "Vertical Groups in Small Raids",
+                desc = "In a raid of 10 or fewer players, the raid groups stand side by side as columns, each under its title, as with Edit Mode's Raid Frames > Groups set to Separate Groups Vertical, whatever that setting says. With 11 or more, Edit Mode's Groups setting applies. Both layouts sit at Edit Mode's raid frame position (or the anchor, with Blizzard's party and raid frames kept), on the same corner.\n\nStack Groups From the Bottom doesn't apply to the small layout; Grow Up / Left, Sort Groups by Role and Edit Mode's Display Border, Frame Size and pets do. When the raid passes 10 players in combat, the layout changes when combat ends.",
+                width = 1,
+                order = 1.3,
+                disabled = function() return self:InCombat() or not settings.enabled end,
+            }, function() self:ApplyRaidFrameLayout() end),
             groupRoles = Toggle(settings, "groupRoles", {
                 name = "Sort Groups by Role",
                 desc = "With separate groups (Edit Mode's Raid Frames > Groups), each raid group lists tanks first, then healers, then damage, then players with no role. Off, as Blizzard's: the order of the raid window.\n\nEdit Mode's Sort Players By decides the order in a party and with combined groups. Roles are the group roles, and the order follows role changes in combat.",
