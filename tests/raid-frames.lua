@@ -1117,7 +1117,6 @@ mock.combat(false)
 Fire("PLAYER_REGEN_ENABLED")
 assert(StackedFromBottom("BOTTOMLEFT", "TOPLEFT") == 5 and groups[7].points[1][5] == TITLE)
 roster.raid[#roster.raid] = nil
-
 Tick()
 mock.wait(0)
 assert(StackedFromBottom("BOTTOMLEFT", "TOPLEFT") == 4)
@@ -1408,7 +1407,6 @@ assert(text:find("the center icons broke (in OnEvent UNIT_DISTANCE_CHECK_UPDATE,
 -- Redone: the one above, Group 6 filling with Stack Groups From the Bottom,
 -- and the player's button after Edit Mode closed in combat (FollowWoW).
 assert(text:find("Group changes in combat: 3, redone after combat: 3.", 1, true))
-
 assert(calls.onEvent == 1, "only the event no step list covers reached Blizzard's OnEvent")
 
 -- Blizzard's OnEvent answers the nameplate cast bar CVar with its full SetUnit
@@ -1572,7 +1570,6 @@ groupKind = nil
 Tick()
 ScarletUI:ApplyRaidFrameLayout()
 mock.wait(0)
-
 
 -- WoW's settings changed: ours follow a frame after Blizzard's, with no
 -- reload. Edit Mode's events, its EditMode.Exit callback, and a raid CVar

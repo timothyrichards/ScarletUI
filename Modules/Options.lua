@@ -600,7 +600,6 @@ function ScarletUI:GetRaidFramesSettingsPage(database, order)
                 disabled = function() return self:InCombat() or not settings.enabled end,
             }, function() self:ApplyRaidFrameLayout() end),
             groupRoles = Toggle(settings, "groupRoles", {
-
                 name = "Sort Groups by Role",
                 desc = "With separate groups (Edit Mode's Raid Frames > Groups), each raid group lists tanks first, then healers, then damage, then players with no role. Off, as Blizzard's: the order of the raid window.\n\nEdit Mode's Sort Players By decides the order in a party and with combined groups. Roles are the group roles, and the order follows role changes in combat.",
                 width = 1,

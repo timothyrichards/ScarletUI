@@ -1127,7 +1127,7 @@ local function ReadWoW()
     end
     local display, types = Get(I.Raid, E.RaidGroupDisplayType), Enum.RaidGroupDisplayType
     local rowSize = Get(I.Raid, E.RowSize)
-    local sizes, view = Enum.ViewRaidSize or {}, E.ViewRaidSize and Get(I.Raid, E.ViewRaidSize)
+    local sizes, view = Enum.ViewRaidSize, E.ViewRaidSize and Get(I.Raid, E.ViewRaidSize)
     return {
         separate = display == types.SeparateGroupsVertical or display == types.SeparateGroupsHorizontal,
         raidVertical = display == types.SeparateGroupsVertical or display == types.CombineGroupsVertical,
@@ -1142,7 +1142,7 @@ local function ReadWoW()
         pets = (GetCVar("raidOptionDisplayPets") or "0") ~= "0",
         -- View Raid Size: the groups Edit Mode's raid box shows (GetNumRaidGroupsForcedShown,
         -- EditModeManager.lua:508); 8 if the setting is missing.
-        viewGroups = view == sizes.Ten and 2 or view == sizes.TwentyFive and 5 or 8,
+        viewGroups = sizes and view ~= nil and (view == sizes.Ten and 2 or view == sizes.TwentyFive and 5) or 8,
     }
 end
 
@@ -1198,9 +1198,8 @@ end
 -- the border adds width only), on Blizzard's point, so a full raid fills it
 -- as without the option. Edit Mode's own box also counts used groups past
 -- those, and with ShowRaidFrames off shows only used groups; ours always
--- follows View Raid Size. A bigger raid, and the pets, go on above it. Each header grows
-
--- from its bottom (its buttons hang from its top, SecureGroupHeaders.lua:202),
+-- follows View Raid Size. A bigger raid, and the pets, go on above it. Each
+-- header grows from its bottom (its buttons hang from its top, SecureGroupHeaders.lua:202),
 -- so in combat a group that fills pushes the ones above it up; one that
 -- empties leaves its title's room until combat ends.
 local groups, fitPending -- groups: { layout, vertical, border, at, separate, boxed, bottom, boxGroups }, set by ApplyRaidFrameLayout
