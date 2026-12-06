@@ -55,6 +55,11 @@ end
 -- Only what the module calls: the buttons a header makes on its first update.
 SecureGroupHeader_Update = function(header)
     local start = header:GetAttribute("startingIndex") or 1
+    -- Blizzard's configureChildren indexes these with nothing to fall back on
+    -- (an empty roster counts 1 - start buttons): more than a column needs columnAnchorPoint.
+    local shown, perColumn = 1 - start, header:GetAttribute("unitsPerColumn")
+    assert(not (perColumn and shown > perColumn) or header:GetAttribute("columnAnchorPoint"),
+        "SecureGroupHeaders.lua:79: attempt to index local 'point' (a nil value)")
     for i = 1, 1 - start do
         if not header:GetAttribute("child" .. i) then
             header.attributes["child" .. i] = CreateFrame("Button", header.name .. "UnitButton" .. i, header,

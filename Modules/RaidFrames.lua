@@ -340,6 +340,9 @@ local function CreateHeader(name, groupType, count, attributes)
     local header = CreateFrame("Frame", name, UIParent, "SecureGroupHeaderTemplate")
     header:SetAttribute("template", TEMPLATE)
     for key, value in pairs(attributes) do header:SetAttribute(key, value) end
+    -- The layout first: with 40 buttons the update needs columnAnchorPoint (and point).
+    local layout = ScarletUI.RaidFrameLayout(ScarletUI.db.global.raidFrames.growDirection, SPACING)
+    for _, key in ipairs(LAYOUT_ATTRIBUTES) do header:SetAttribute(key, layout[key]) end
     -- Every button now, out of combat: one made in combat could not be set up.
     -- The header is still hidden, so none of them shows.
     header:SetAttribute("startingIndex", 1 - count)
