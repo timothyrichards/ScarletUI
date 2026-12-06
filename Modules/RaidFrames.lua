@@ -25,11 +25,20 @@
 --
 -- Nothing we do to our buttons reaches Blizzard's (checked against Forever
 -- 1.60.1's source): the buttons read our own copy of the option table, and
--- Blizzard's updates write only the button's own fields and children, apart
--- from GetIconAnchor's file-local anchor table, whose relativeTo every caller
--- sets just before reading it. Each private aura anchor has its own ID, and
--- Blizzard's private aura UI keeps one watcher per unit with any number of
--- anchors, so ours and Blizzard's for the same unit live side by side.
+-- Blizzard's updates write only the button's own fields and children. Each
+-- private aura anchor has its own ID, and Blizzard's private aura UI keeps one
+-- watcher per unit with any number of anchors, so ours and Blizzard's for the
+-- same unit live side by side. Ours use a child of the button as their
+-- container (see AddAuras), not the button.
+--
+-- The header makes, lays out and gives units to its buttons in its own secure
+-- update, which runs from its attribute changes and its state driver. Up to
+-- v1.21.3 our code called SecureGroupHeader_Update, which runs it tainted and
+-- made the buttons in that tainted run; the header's later updates in combat
+-- then ran tainted too (the client blocked SetPoint on the first button, from
+-- the state driver's tick). That the buttons made tainted are what taints the
+-- later run is the likely cause, not a proven one: the Lua source can't show
+-- how the client carries taint through a stored frame.
 --
 -- Our code writes the buttons' fields, so Blizzard's updates on them run
 -- tainted, and Forever hides some values from tainted code (secret values):
@@ -57,8 +66,10 @@
 -- our code skips by name, plus a false in our copy of Blizzard's option table)
 -- so it stops failing, and each distinct error reaches the error handler once,
 -- unless it is an expected one: a secret value in a display, or a DISPLAYS
--- entry marked expected. Blocked protected calls are printed too, and
--- /sui raidframes lists everything that happened this session.
+-- entry marked expected. The chat line and the report say which of our entry
+-- points was running and what it called. Blocked protected calls on our frames
+-- are printed too, and /sui raidframes lists everything that happened this
+-- session.
 
 ScarletUI.defaults.global.raidFrames = { enabled = false, keepBlizzard = true, growDirection = "DOWN" }
 ScarletUI.originalUIDefaults.global.raidFrames = { enabled = false, keepBlizzard = true, growDirection = "DOWN" }
@@ -174,10 +185,10 @@ local UPDATE_ALL = {
 -- Checked by name against Forever 1.60.1.71309's source; the live build may differ.
 local NEEDED = {
     "PartyFrame", "CompactRaidFrameContainer", "CompactRaidGroupTypeEnum", "DefaultCompactUnitFrameSetup",
-    "DefaultCompactUnitFrameOptions", "CompactUnitIndividualPrivateAuraAnchorMixin", "CompactUnitFrame_OnEvent",
+    "DefaultCompactUnitFrameOptions", "CompactUnitFrame_OnEvent",
     "CompactUnitFrame_OnUpdate", "CompactUnitFrame_UpdateUnitEvents", "CompactUnitFrame_RegisterEvents",
     "CompactUnitFrame_UnregisterEvents", "CompactUnitFrame_SetUpdateAllEvent", "CompactUnitFrame_UpdateInVehicle",
-    "CompactUnitFrame_UpdateVisible", "SecureGroupHeader_Update",
+    "CompactUnitFrame_UpdateVisible", "SecureGroupHeader_Update", "ContainerPrivateAuraBehaviorMixin", "C_UnitAuras",
     "RegisterAttributeDriver", "C_XMLUtil",
 }
 
@@ -189,6 +200,35 @@ local recolor = {} -- buttons whose health color waited for a secret: redrawn wh
 local seen = {}    -- error text -> times seen
 local report = { off = {}, other = {}, blocked = {}, blockedOrder = {}, combatChanges = 0, redone = 0 }
 local headers, anchor, unlocked, layoutPending, waiting, status, handlersRegistered, keptBlizzard
+local where        -- our entry point that is running: named in failure reports
+local names = {}   -- function -> name for failure reports (NameOf)
+local Run          -- Step's runner (below): Call names the update it runs instead
+
+-- A function's name for a failure report: ours from `names`, Blizzard's found in _G once.
+local function NameOf(fn)
+    local name = names[fn]
+    if name == nil then
+        name = false
+        for key, value in pairs(_G) do
+            if type(value) == "function" and value == fn then name = key break end
+        end
+        names[fn] = name
+    end
+    return name or "an unnamed function"
+end
+
+-- Our scripts, event handlers and commands, named while they run. The
+-- client's blocked-action reports carry no stack, so ours say this instead.
+-- An error that escapes is reported with its stack, as the client would, and
+-- `where` is restored before, so later blocked calls aren't blamed on it.
+local function Entry(name, fn)
+    return function(...)
+        local outer, detail = where, select(2, ...)
+        where = type(detail) == "string" and name .. " " .. detail or name
+        xpcall(fn, function(err) where = outer; geterrorhandler()(err) end, ...)
+        where = outer
+    end
+end
 
 -- The innermost update in the stack that DISPLAYS knows and that is still on.
 -- One that is off yet still fails (its option did not stop it) passes the
@@ -203,20 +243,22 @@ end
 -- since a display's update calls others (distance calls the center icons).
 -- Each display that goes off is printed; each distinct error reaches the
 -- error handler, or chat if no display owns it, once.
-local function Fail(key, err)
+-- what: the function Call ran, named after our entry point that was running.
+local function Fail(key, err, what)
     local text = tostring(err)
     local count = seen[text]
     seen[text] = (count or 0) + 1
+    local context = "(in " .. (where and where .. ", " or "") .. what .. ")"
     local name = Culprit(debugstack and debugstack(1, 40, 0) or "") or key and not off[key] and key
     if name then
         local display = DISPLAYS[name]
         off[name] = true
         for i = 2, #display do options[display[i]] = false end
-        report.off[#report.off + 1] = { display[1], text }
-        ScarletUI:Print("Raid frames: " .. display[1] .. " failed and is off until you reload. " .. text)
+        report.off[#report.off + 1] = { display[1], text, context = context }
+        ScarletUI:Print("Raid frames: " .. display[1] .. " failed and is off until you reload. " .. text .. " " .. context)
     elseif not count then
-        report.other[#report.other + 1] = text
-        ScarletUI:Print("Raid frames: " .. text)
+        report.other[#report.other + 1] = { text, context = context }
+        ScarletUI:Print("Raid frames: " .. text .. " " .. context)
     end
     -- Forever's "a secret number value" and the like in a display, now off:
     -- handled above, not a bug report. One no display owns still goes on.
@@ -230,7 +272,9 @@ end
 local function Call(key, fn, ...)
     if key and off[key] then return true end
     local args, n = { ... }, select("#", ...)
-    return xpcall(function() return fn(unpack(args, 1, n)) end, function(err) Fail(key, err) end)
+    return xpcall(function() return fn(unpack(args, 1, n)) end, function(err)
+        Fail(key, err, fn == Run and args[2] or NameOf(fn))
+    end)
 end
 
 -- Blizzard's range check meets a secret (UnitInRange) and the center icons
@@ -555,7 +599,7 @@ local OURS = {
     CompactUnitFrame_UpdateDistance = CenterIcons("CompactUnitFrame_UpdateDistance"),
 }
 
-local function Run(button, name, update)
+Run = function(button, name, update)
     local guard = GUARDS[name]
     if not (guard and guard(button)) then update(button) end
 end
@@ -605,18 +649,59 @@ local function FullUpdate(button)
     SafeUpdateAll(button)
 end
 
--- In combat: the private aura anchor without the container's aura settings
--- attributes, which are protected; they hold sizes and filters, not the unit.
--- The old unit's anchor comes off even once the move is off: no private auras
--- rather than another player's. The button is pending, so it is anchored
--- again when combat ends.
+-- Private auras. Blizzard's anchor for this template (CompactUnitFrame.lua's
+-- ContainerPrivateAuraBehaviorMixin) makes the button itself the aura
+-- container, and Blizzard_PrivateAurasUI puts its own OnAttributeChanged
+-- script on the container: it refuses one that already has a script ("Container
+-- frame already has an OnAttributeChanged script", ours, which follows the
+-- unit) and clears the script when the anchor goes, ours with it. Our anchor's
+-- container is a plain child covering the button, with Blizzard's settings
+-- attributes written to it through a stand-in for the button.
+local auraHolders = {} -- button -> { frame = the container, settings = the stand-in }
+
+local function RemoveAuras(button)
+    local id = button.anchorID
+    button.anchorID, button.privateAuraUnit = nil, nil
+    if id then C_UnitAuras.RemovePrivateAuraAnchor(id) end
+end
+
+-- Blizzard's anchor arguments, with our container.
+local function AddAuras(button, unit)
+    local container = auraHolders[button].frame
+    local size = button:GetDebuffAuraSize()
+    button.anchorID = C_UnitAuras.AddPrivateAuraAnchor({
+        unitToken = unit, auraIndex = 1, parent = container, isContainer = true, showCooldownFrame = true,
+        showCooldownEdge = false, showCountdownNumbers = false, showDispelIcon = false,
+        -- Unused for a container, but required.
+        iconInfo = {
+            iconAnchor = { point = "BOTTOMLEFT", relativeTo = container, relativePoint = "BOTTOMLEFT", offsetX = 0, offsetY = 0 },
+            iconWidth = size, iconHeight = size, borderScale = button:GetDebuffBorderScale(),
+        },
+    })
+    button.privateAuraUnit = unit -- only once anchored: a unit thought done is skipped
+end
+
+-- Our button's UpdatePrivateAuras, in place of the mixin's: Blizzard's setup,
+-- its aura refresh in OnUpdate and its aura count changes all call it. The
+-- settings change only out of combat (the container may be protected through
+-- its anchor to the button).
+local function UpdatePrivateAuras(button, force)
+    local holder, unit = auraHolders[button], button.displayedUnit
+    if not InCombatLockdown() then ContainerPrivateAuraBehaviorMixin.SetPrivateAuraAnchorSettings(holder.settings) end
+    if button.avoidPrivateAuraAnchorChange and button.anchorID then
+        if not InCombatLockdown() then holder.frame:SetAttribute("update-settings", true) end
+    elseif force or unit ~= button.privateAuraUnit then
+        RemoveAuras(button)
+        if unit then AddAuras(button, unit) end
+    end
+end
+
+-- In combat: the anchor moves with the settings it had. The old unit's anchor
+-- comes off even once the move is off: no private auras rather than another
+-- player's. The button is pending, so it is anchored again when combat ends.
 local function MoveAuras(button, unit)
-    local mixin = CompactUnitIndividualPrivateAuraAnchorMixin
-    Call(nil, mixin.RemovePrivateAuraAnchor, button)
-    Call("auras", function()
-        mixin.AddPrivateAuraAnchor(button, unit)
-        button.privateAuraUnit = unit -- only once anchored: Blizzard skips a unit it thinks is done
-    end)
+    Call(nil, RemoveAuras, button)
+    if unit then Call("auras", AddAuras, button, unit) end
 end
 
 -- CompactUnitFrame_SetUnit one step at a time: in Blizzard's, the first update
@@ -638,16 +723,16 @@ local function SetUnit(button, unit)
         MoveAuras(button, unit)
     else
         -- Forced, so it also anchors after a move that failed in combat.
-        Call(nil, function() button:UpdatePrivateAuras(true) end)
+        Call(nil, UpdatePrivateAuras, button, true)
     end
 end
 
-local function OnAttributeChanged(self, name, value)
+local OnAttributeChanged = Entry("OnAttributeChanged", function(self, name, value)
     -- Blizzard's vehicle swap sets a unit we already show.
     if name == "unit" and value ~= self.unit and value ~= self.displayedUnit then SetUnit(self, value) end
-end
+end)
 
-local function OnEvent(self, event, ...)
+local OnEvent = Entry("OnEvent", function(self, event, ...)
     if DROPPED[event] then return end
     local unit = ...
     local full = FULL_UPDATE[event]
@@ -666,12 +751,12 @@ local function OnEvent(self, event, ...)
         return
     end
     Call(nil, CompactUnitFrame_OnEvent, self, event, ...)
-end
+end)
 
 -- Blizzard keeps OnUpdate set while a frame has its own (button.OnUpdate).
 -- Health and heal prediction are ours; Blizzard's does the auras and the
 -- ready check decay.
-local function OnUpdate(self, elapsed)
+local OnUpdate = Entry("OnUpdate", function(self, elapsed)
     if self.healthDirty then
         self.healthDirty = false
         Call(nil, UpdateHealth, self)
@@ -683,17 +768,22 @@ local function OnUpdate(self, elapsed)
     if (self.aurasDirty or self.readyCheckDecay) and not Call(nil, CompactUnitFrame_OnUpdate, self, elapsed) then
         self.aurasDirty = false -- Blizzard clears it after its update succeeds; a failing one would rerun every frame.
     end
-end
+end)
 
 -- CompactUnitFrame_OnShow and OnHide, with our range and distance steps.
-local function OnShow(self)
+local OnShow = Entry("OnShow", function(self)
     Call(nil, CompactUnitFrame_UpdateUnitEvents, self)
     if self.displayedUnit then
         Step(self, "CompactUnitFrame_UpdateInRange")
         Step(self, "CompactUnitFrame_UpdateDistance")
     end
+end)
+local OnHide = Entry("OnHide", function(self) Call(nil, CompactUnitFrame_UpdateUnitEvents, self) end)
+
+for fn, name in pairs({ [LayoutPrediction] = "LayoutPrediction", [UpdateHealth] = "UpdateHealth",
+    [RemoveAuras] = "RemoveAuras", [AddAuras] = "AddAuras", [UpdatePrivateAuras] = "UpdatePrivateAuras" }) do
+    names[fn] = name
 end
-local function OnHide(self) Call(nil, CompactUnitFrame_UpdateUnitEvents, self) end
 
 local function SetupButton(button, groupType)
     button.groupType = groupType -- picks Edit Mode's Party or Raid Frames sizes
@@ -701,6 +791,14 @@ local function SetupButton(button, groupType)
     button:SetScript("OnShow", OnShow)
     button:SetScript("OnHide", OnHide)
     button:HookScript("OnAttributeChanged", OnAttributeChanged)
+    local container = CreateFrame("Frame", nil, button)
+    container:SetAllPoints(button)
+    auraHolders[button] = {
+        frame = container,
+        settings = setmetatable({ SetAttribute = function(_, key, value) container:SetAttribute(key, value) end },
+            { __index = button }),
+    }
+    button.UpdatePrivateAuras = UpdatePrivateAuras
     -- SecureUnitButton_OnLoad's clicks, once (Blizzard's SetUnit, which sets
     -- them, never runs on our buttons). Its "menu" would run Blizzard's menu
     -- code tainted; the secure "togglemenu" opens the same unit menu.
@@ -719,11 +817,16 @@ local function CreateHeader(name, groupType, count, attributes)
     local layout = ScarletUI.RaidFrameLayout(ScarletUI.db.global.raidFrames.growDirection, SPACING)
     for _, key in ipairs(LAYOUT_ATTRIBUTES) do header:SetAttribute(key, layout[key]) end
     -- Every button now, out of combat: one made in combat could not be set up.
-    -- The header is still hidden, so none of them shows.
+    -- The header makes them in its own update, run securely by a state driver
+    -- (our direct call would run it tainted); the real driver replaces this
+    -- one in the same execution, so nothing is drawn in between.
     header:SetAttribute("startingIndex", 1 - count)
-    SecureGroupHeader_Update(header)
+    RegisterAttributeDriver(header, "state-visibility", "show")
+    -- ponytail: with the UI hidden (Alt-Z) at setup the header is not visible and
+    -- makes nothing, so our call makes them, tainted as before v1.21.4.
+    if not header:GetAttribute("child" .. count) then SecureGroupHeader_Update(header) end
     for i = 1, count do SetupButton(header:GetAttribute("child" .. i), groupType) end
-    header:SetAttribute("startingIndex", 1)
+    header:SetAttribute("startingIndex", 1) -- the header's update lays the group out
     return header
 end
 
@@ -782,7 +885,7 @@ local function CreateAnchor()
     return frame
 end
 
-local function OnCombatEnd()
+local OnCombatEnd = Entry("combat end", function()
     if waiting then
         waiting = nil
         ScarletUI:SetupRaidFrames()
@@ -796,11 +899,15 @@ local function OnCombatEnd()
     for button in pairs(recolor) do redraw[button], recolor[button] = true, nil end
     for button in pairs(redraw) do Step(button, "CompactUnitFrame_UpdateHealthColor") end
     if layoutPending then ScarletUI:ApplyRaidFrameLayout() end
-end
+end)
 
+-- The client names the add-on whose code tainted the call, which for ours can
+-- be another's (Attune's AceAddon ran our setup at login): our frame names say
+-- it is ours.
 local function OnBlocked(_, addon, call)
-    if addon ~= "ScarletUI" then return end
     call = tostring(call)
+    if addon ~= "ScarletUI" and not call:find("^ScarletUI") then return end
+    if where then call = call .. " in " .. where end
     if not report.blocked[call] then
         report.blockedOrder[#report.blockedOrder + 1] = call
         ScarletUI:Print("Raid frames: Blizzard blocked " .. call .. " in combat. /sui raidframes lists every blocked call.")
@@ -819,7 +926,7 @@ local function Missing()
     return missing[1] and missing
 end
 
-function ScarletUI:SetupRaidFrames()
+ScarletUI.SetupRaidFrames = Entry("SetupRaidFrames", function(self)
     if headers or not self.db.global.raidFrames.enabled then return end
     local missing = Missing()
     if missing then
@@ -861,7 +968,7 @@ function ScarletUI:SetupRaidFrames()
         CompactRaidFrameContainer:SetParent(hidden)
     end
     status = nil
-end
+end)
 
 function ScarletUI:ApplyRaidFrameLayout()
     if not headers then return end
@@ -872,10 +979,6 @@ function ScarletUI:ApplyRaidFrameLayout()
     layoutPending = nil
     local layout = ScarletUI.RaidFrameLayout(self.db.global.raidFrames.growDirection, SPACING)
     for _, header in ipairs(headers) do
-        -- One relayout with every attribute, not one per attribute.
-        header:SetAttribute("_ignore", "attributeChanges")
-        for _, key in ipairs(LAYOUT_ATTRIBUTES) do header:SetAttribute(key, layout[key]) end
-        header:SetAttribute("_ignore", nil)
         -- The header never clears a shown button's points, so the old direction's would stay.
         local i, child = 1, header:GetAttribute("child1")
         while child do
@@ -885,7 +988,12 @@ function ScarletUI:ApplyRaidFrameLayout()
         end
         header:ClearAllPoints()
         header:SetPoint(layout.corner, anchor, layout.corner)
-        if header:IsVisible() then SecureGroupHeader_Update(header) end
+        -- One relayout with every attribute, by the header's own update (when
+        -- shown): the last change, after _ignore is cleared, starts it.
+        header:SetAttribute("_ignore", "attributeChanges")
+        for _, key in ipairs(LAYOUT_ATTRIBUTES) do header:SetAttribute(key, layout[key]) end
+        header:SetAttribute("_ignore", nil)
+        header:SetAttribute("scarletUILayout", (header:GetAttribute("scarletUILayout") or 0) + 1)
     end
 end
 
@@ -915,13 +1023,13 @@ function ScarletUI:PrintRaidFramesReport()
     if not report.off[1] then self:Print("- No display has been turned off this session.") end
     for _, entry in ipairs(report.off) do
         local why = entry.unsupported and "not supported" or "failed " .. seen[entry[2]] .. "x"
-        self:Print("- Off: " .. entry[1] .. " (" .. why .. "). " .. entry[2])
+        self:Print("- Off: " .. entry[1] .. " (" .. why .. "). " .. entry[2] .. (entry.context and " " .. entry.context or ""))
     end
     for _, call in ipairs(report.blockedOrder) do
         self:Print("- Blocked: " .. call .. " (" .. report.blocked[call] .. "x)")
     end
-    for _, text in ipairs(report.other) do
-        self:Print("- Other error (" .. seen[text] .. "x): " .. text)
+    for _, entry in ipairs(report.other) do
+        self:Print("- Other error (" .. seen[entry[1]] .. "x): " .. entry[1] .. " " .. entry.context)
     end
     self:Print("- Group changes in combat: " .. report.combatChanges .. ", redone after combat: " .. report.redone .. ".")
 end
