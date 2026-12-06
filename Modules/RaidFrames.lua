@@ -4,9 +4,10 @@
 -- lay the buttons out, so the layout follows group changes in combat. Each
 -- button is Blizzard's own raid unit frame (CompactRaidGroupUnitFrameTemplate,
 -- the one with the private aura container), set up by DefaultCompactUnitFrameSetup
--- and updated by Blizzard's CompactUnitFrame_* functions, so health, auras,
--- dispel highlights, range, heal prediction, role and ready check icons are
--- Blizzard's code. Sizes come from Edit Mode's Party Frames and Raid Frames
+-- and updated by Blizzard's CompactUnitFrame_* functions, so auras, dispel
+-- highlights, names, bar colors, role and ready check icons are Blizzard's
+-- code; range fading, heal prediction and status text are ours (see secret
+-- values below). Sizes come from Edit Mode's Party Frames and Raid Frames
 -- settings. Blizzard's SetUnit and UpdateAll never run on our buttons: our
 -- SetUnit and FullUpdate call their steps one at a time.
 --
@@ -31,11 +32,23 @@
 -- anchors, so ours and Blizzard's for the same unit live side by side.
 --
 -- Our code writes the buttons' fields, so Blizzard's updates on them run
--- tainted, and Forever hides some values from tainted code (secret values).
--- Every Blizzard update on our buttons runs through Call: an update that fails
+-- tainted, and Forever hides some values from tainted code (secret values):
+-- comparing, testing or doing arithmetic on one is an error. Checked against
+-- Forever's CompactUnitFrame.lua and generated API docs:
+-- * Range fading, heal prediction and status text always meet one (UnitInRange,
+--   UnitHealth, the health bar's own values), so ours replace them (OURS). They
+--   only hand secrets to calls that take them from tainted code: SetAlpha,
+--   SetValue, SetText, SetFormattedText, SetAlphaFromBoolean, curves and the
+--   heal prediction calculator. A client without those leaves the display off.
+-- * Some meet one only under a restriction C_Secrets reports (GUARDS); the
+--   update is skipped while it holds.
+-- * Every event that reaches one of those goes through our steps (EVENT_STEPS),
+--   never Blizzard's OnEvent, which would call Blizzard's.
+-- Every update on our buttons still runs through Call: an update that fails
 -- is named from the stack, printed and turned off until reload (`off`, which
 -- our code skips by name, plus a false in our copy of Blizzard's option table)
--- so it stops failing, and each distinct error reaches the error handler once. Blocked protected calls are printed too, and
+-- so it stops failing, and each distinct error reaches the error handler once,
+-- unless it is an expected one. Blocked protected calls are printed too, and
 -- /sui raidframes lists everything that happened this session.
 
 ScarletUI.defaults.global.raidFrames = { enabled = false, keepBlizzard = true, growDirection = "DOWN" }
@@ -69,10 +82,11 @@ function ScarletUI.RaidFrameLayout(direction, spacing)
     }
 end
 
--- Blizzard's updates that may fail on our buttons, by function name: the name
--- shown in chat, then the option keys that turn the display off. Our code also
--- skips each one by name once it is off: heal prediction fails before its
--- option check, and distance and the health color have no option.
+-- The updates that may fail on our buttons, by function name: the name shown
+-- in chat, then the option keys that turn the display off. Our code also skips
+-- each one by name once it is off: distance and the health color have no
+-- option. `expected`: a known failure, printed and listed but not sent to the
+-- error handler.
 local DISPLAYS = {
     CompactUnitFrame_UpdateHealPrediction = { "heal prediction and absorbs", "displayHealPrediction" },
     CompactUnitFrame_UpdateInRange = { "range fading", "fadeOutOfRange" },
@@ -84,7 +98,8 @@ local DISPLAYS = {
         "displayInOtherPhase", "displayIncomingSummon", "displayIncomingResurrect", "displayInOtherGroup" },
     CompactUnitFrame_UpdateName = { "name", "displayName" },
     CompactUnitFrame_UpdateHealthColor = { "health bar color" },
-    auras = { "moving auras to a new unit in combat" },
+    -- Known to fail on some unit changes in combat; MoveAuras handles it.
+    auras ={ "moving auras to a new unit in combat", expected = true },
 }
 -- Events Blizzard answers with CompactUnitFrame_UpdateAll; ours (FullUpdate)
 -- answers them instead. true: every button; "unit": the button showing arg1;
@@ -94,21 +109,47 @@ local FULL_UPDATE = {
     UNIT_ENTERED_VEHICLE = "vehicle", UNIT_EXITED_VEHICLE = "vehicle",
     PLAYER_GAINS_VEHICLE_DATA = "vehicle", PLAYER_LOSES_VEHICLE_DATA = "vehicle",
 }
--- CompactUnitFrame_OnEvent's branches that call distance or the health color,
--- run one update at a time so one that is off does not stop the rest.
+-- CompactUnitFrame_OnEvent's branches that call one of OURS or GUARDS (or
+-- distance, which calls the center icons), run one update at a time through
+-- our steps so one that is off does not stop the rest. `all`: not a unit
+-- event, every button with a unit.
+local CENTER_ICONS = { "CompactUnitFrame_UpdateCenterStatusIcon" }
+local POWER = { "CompactUnitFrame_UpdateMaxPower", "CompactUnitFrame_UpdatePower", "CompactUnitFrame_UpdatePowerColor" }
+local TARGET = { "CompactUnitFrame_UpdateSelectionHighlight", "CompactUnitFrame_UpdateName",
+    "CompactUnitFrame_UpdateHealthBorder", "CompactUnitFrame_UpdateWidgetSet", all = true }
+local GROUP = { "CompactUnitFrame_UpdateAggroHighlight", "CompactUnitFrame_UpdateHealthBorder",
+    "CompactUnitFrame_UpdateHealthColor", all = true }
 local EVENT_STEPS = {
     UNIT_IN_RANGE_UPDATE = { "CompactUnitFrame_UpdateInRange" },
     UNIT_DISTANCE_CHECK_UPDATE = { "CompactUnitFrame_UpdateDistance" },
+    UNIT_HEALTH = { "CompactUnitFrame_SetHealthDirty", "CompactUnitFrame_UpdateStatusText",
+        "CompactUnitFrame_SetHealPredictionDirty" },
+    PLAYER_FLAGS_CHANGED = { "CompactUnitFrame_UpdateStatusText" },
     UNIT_CONNECTION = { "CompactUnitFrame_UpdateHealthColor", "CompactUnitFrame_UpdatePowerColor",
         "CompactUnitFrame_UpdateStatusText" },
     UNIT_NAME_UPDATE = { "CompactUnitFrame_SetHealthDirty", "CompactUnitFrame_UpdateHealthColor" },
     UNIT_THREAT_SITUATION_UPDATE = { "CompactUnitFrame_UpdateAggroHighlight", "CompactUnitFrame_UpdateAggroFlash",
         "CompactUnitFrame_UpdateHealthBorder", "CompactUnitFrame_UpdateHealthColor" },
-    -- Not unit events: every button.
-    GROUP_JOINED = { "CompactUnitFrame_UpdateAggroHighlight", "CompactUnitFrame_UpdateHealthBorder",
-        "CompactUnitFrame_UpdateHealthColor" },
+    -- Blizzard's also redraws the name and color here only for nameplates (considerSelectionInCombatAsHostile).
+    UNIT_THREAT_LIST_UPDATE = { "CompactUnitFrame_UpdateAggroHighlight", "CompactUnitFrame_UpdateAggroFlash",
+        "CompactUnitFrame_UpdateHealthBorder" },
+    UNIT_MAXPOWER = { "CompactUnitFrame_UpdateMaxPower", "CompactUnitFrame_UpdatePower" },
+    UNIT_POWER_UPDATE = { "CompactUnitFrame_UpdatePower" },
+    UNIT_DISPLAYPOWER = POWER, UNIT_POWER_BAR_SHOW = POWER, UNIT_POWER_BAR_HIDE = POWER,
+    PARTY_MEMBER_DISABLE = { POWER[1], POWER[2], POWER[3], all = true },
+    INCOMING_RESURRECT_CHANGED = CENTER_ICONS, INCOMING_SUMMON_CHANGED = CENTER_ICONS,
+    UNIT_OTHER_PARTY_CHANGED = CENTER_ICONS, UNIT_PHASE = CENTER_ICONS, UNIT_FLAGS = CENTER_ICONS,
+    UNIT_CTR_OPTIONS = CENTER_ICONS,
+    PLAYER_TARGET_CHANGED = TARGET, PLAYER_SOFT_ENEMY_CHANGED = TARGET, PLAYER_SOFT_FRIEND_CHANGED = TARGET,
+    UPDATE_MOUSEOVER_UNIT = { TARGET[1], TARGET[2], all = true },
+    GROUP_JOINED = GROUP, GROUP_LEFT = GROUP,
 }
-EVENT_STEPS.GROUP_LEFT = EVENT_STEPS.GROUP_JOINED
+EVENT_STEPS.PARTY_MEMBER_ENABLE = EVENT_STEPS.PARTY_MEMBER_DISABLE
+-- Events ours drop. Blizzard's answers the nameplate cast bar CVar with its
+-- full SetUnit (raid frames have no cast bar), and max health modifiers with
+-- the temporary max health loss bar, which moves the health bar (protected in
+-- combat) by a value that can be secret: it stays off.
+local DROPPED = { CVAR_UPDATE = true, UNIT_MAX_HEALTH_MODIFIERS_CHANGED = true }
 -- CompactUnitFrame_UpdateAll's updates for a unit that exists, without the
 -- setup function (SetSize), UpdateInVehicle (SetAttribute), and UpdateVisible
 -- (Show and Hide), which FullUpdate runs out of combat only.
@@ -127,13 +168,15 @@ local NEEDED = {
     "DefaultCompactUnitFrameOptions", "CompactUnitIndividualPrivateAuraAnchorMixin", "CompactUnitFrame_OnEvent",
     "CompactUnitFrame_OnUpdate", "CompactUnitFrame_UpdateUnitEvents", "CompactUnitFrame_RegisterEvents",
     "CompactUnitFrame_UnregisterEvents", "CompactUnitFrame_SetUpdateAllEvent", "CompactUnitFrame_UpdateInVehicle",
-    "CompactUnitFrame_UpdateVisible", "CompactUnitFrame_UpdateHealth", "SecureGroupHeader_Update",
+    "CompactUnitFrame_UpdateVisible", "SecureGroupHeader_Update",
     "RegisterAttributeDriver", "C_XMLUtil",
 }
 
-local off = {}     -- DISPLAYS key -> true once its update failed
+local off = {}     -- DISPLAYS key -> true once its update failed, or the client can't run ours
 local options = {} -- our buttons' copy of DefaultCompactUnitFrameOptions
+local fadeRange, wantPhase -- the copied range fading and phase icon options (CopyOptions)
 local pending = {} -- buttons changed in combat: SetUnit again when it ends
+local recolor = {} -- buttons whose health color waited for a secret: redrawn when combat ends
 local seen = {}    -- error text -> times seen
 local report = { off = {}, other = {}, blocked = {}, blockedOrder = {}, combatChanges = 0, redone = 0 }
 local headers, anchor, unlocked, layoutPending, waiting, status, handlersRegistered, keptBlizzard
@@ -148,9 +191,9 @@ local function Culprit(stack)
 end
 
 -- The stack names the failing update; the caller's key is only the fallback,
--- since a display's update calls others (range calls the center icons). Each
--- display that goes off is printed; each distinct error reaches the error
--- handler, or chat if no display owns it, once.
+-- since a display's update calls others (distance calls the center icons).
+-- Each display that goes off is printed; each distinct error reaches the
+-- error handler, or chat if no display owns it, once.
 local function Fail(key, err)
     local text = tostring(err)
     local count = seen[text]
@@ -166,7 +209,7 @@ local function Fail(key, err)
         report.other[#report.other + 1] = text
         ScarletUI:Print("Raid frames: " .. text)
     end
-    if count then return end
+    if count or name and DISPLAYS[name].expected then return end
     local handler = geterrorhandler and geterrorhandler()
     if handler then handler(err) end
 end
@@ -179,12 +222,301 @@ local function Call(key, fn, ...)
     return xpcall(function() return fn(unpack(args, 1, n)) end, function(err) Fail(key, err) end)
 end
 
+-- Blizzard's range check meets a secret (UnitInRange) and the center icons
+-- call it through CompactUnitFrame_GetRangeAlpha, so it is off in the copy
+-- and ours (UpdateRange) reads fadeRange.
 local function CopyOptions()
     for key in pairs(options) do options[key] = nil end
     for key, value in pairs(DefaultCompactUnitFrameOptions) do options[key] = value end
     for name in pairs(off) do
         for i = 2, #DISPLAYS[name] do options[DISPLAYS[name][i]] = false end
     end
+    fadeRange, wantPhase = options.fadeOutOfRange, options.displayInOtherPhase
+    options.fadeOutOfRange = false
+end
+
+-- Forever's restrictions, from C_Secrets (false where the client has none).
+local Secrets = C_Secrets or {}
+local function Restricted(predicate, ...) return predicate ~= nil and predicate(...) end
+local function IdentitySecret(unit) return Restricted(Secrets.ShouldUnitIdentityBeSecret, unit) end
+-- UnitIsUnit errors on tokens that can't be compared and is secret while the comparison is.
+local function ComparisonSecret(unit, other)
+    return Restricted(Secrets.ShouldUnitComparisonBeSecret, unit, other)
+        or Secrets.CanCompareUnitTokens ~= nil and not Secrets.CanCompareUnitTokens(unit, other)
+end
+-- GetDisplayedPowerID tests UnitInRaid (secret with the unit's identity) for
+-- an alternate power bar shown on raid frames.
+local function AltPowerSecret(button)
+    local info = GetUnitPowerBarInfo(button.displayedUnit)
+    return info and info.showOnRaid and IdentitySecret(button.unit)
+end
+
+-- Blizzard's updates that test a value only secret under a restriction:
+-- true skips the update this time.
+local GUARDS = {
+    -- UnitClass, and UnitIsUnit(unit, "player") in an `or`. The color stays
+    -- until it is redrawn after combat.
+    CompactUnitFrame_UpdateHealthColor = function(button)
+        if IdentitySecret(button.unit) or ComparisonSecret(button.unit, "player")
+            or ComparisonSecret(button.displayedUnit, "player") then
+            recolor[button] = true
+            return true
+        end
+    end,
+    -- GetUnitName tests the surname UnitName returns. The name stays.
+    CompactUnitFrame_UpdateName = function(button) return IdentitySecret(button.unit) end,
+    -- UnitIsUnit with the target and mouseover, tested: the highlight hides.
+    CompactUnitFrame_UpdateSelectionHighlight = function(button)
+        if ComparisonSecret(button.displayedUnit, "target") or options.displaySelectionHighlightOnMouseover
+            and ComparisonSecret(button.displayedUnit, "mouseover") then
+            button.selectionHighlight:Hide()
+            return true
+        end
+    end,
+    -- UnitThreatSituation, tested and compared: the highlight hides.
+    CompactUnitFrame_UpdateAggroHighlight = function(button)
+        if Restricted(Secrets.ShouldUnitThreatStateBeSecret, button.displayedUnit) then
+            button.aggroHighlight:Hide()
+            return true
+        end
+    end,
+    CompactUnitFrame_UpdateMaxPower = AltPowerSecret,
+    CompactUnitFrame_UpdatePower = AltPowerSecret,
+}
+
+local Step, Choose, ceilPercent, lostAlpha, calculator
+local bars = {} -- button -> our heal prediction bars
+
+-- Range fading: half alpha when the range was checked and is out, as Blizzard's.
+local function UpdateRange(button)
+    if not fadeRange then return end -- the center icons keep it at 1
+    local inRange, checked = UnitInRange(button.displayedUnit)
+    button:SetAlpha(Choose(checked, Choose(inRange, 1, 0.5), 1))
+end
+
+-- Blizzard's center icons test UnitPhaseReason, secret with the unit's
+-- identity: the phase icon waits while it is. They also set the alpha from
+-- Blizzard's range option (off in the copy), so ours goes back on after. For
+-- the center icons, and distance, which redraws them.
+local function CenterIcons(name)
+    return function(button)
+        options.displayInOtherPhase = wantPhase and not off.CompactUnitFrame_UpdateCenterStatusIcon
+            and not IdentitySecret(button.unit)
+        _G[name](button)
+        Step(button, "CompactUnitFrame_UpdateInRange")
+    end
+end
+
+-- Blizzard's status text, without arithmetic on UnitHealth: the percent and
+-- lost health come from the game, and the lost health hides by alpha.
+local function UpdateStatusText(button)
+    local text, unit = button.statusText, button.displayedUnit
+    if not text then return end
+    if not options.displayStatusText then return text:Hide() end
+    local option = options.healthText -- raid frames are never PvP frames, which have their own
+    text:SetAlpha(1)
+    if not UnitIsConnected(button.unit) then
+        text:SetText(PLAYER_OFFLINE)
+    elseif UnitIsDeadOrGhost(unit) then
+        text:SetText(DEAD)
+    elseif option == "health" then
+        text:SetText(UnitHealth(unit))
+    elseif option == "losthealth" then
+        text:SetFormattedText(LOST_HEALTH, UnitHealthMissing(unit))
+        text:SetAlpha(UnitHealthPercent(unit, true, lostAlpha))
+    elseif option == "perc" then
+        if not Restricted(Secrets.ShouldUnitHealthMaxBeSecret, unit) and UnitHealthMax(unit) <= 0 then
+            return text:Hide()
+        end
+        text:SetFormattedText("%.0f%%", UnitHealthPercent(unit, true, ceilPercent))
+    else
+        return text:Hide()
+    end
+    text:Show()
+end
+
+-- Heal prediction: Blizzard's sizes textures by arithmetic on the health
+-- bar's values. Ours fill StatusBars from the game's calculator, set up as
+-- Blizzard's numbers: heals up to 5% past full, absorbs up to the health left
+-- after heals, heal absorbs up to current health, each side cancelling the
+-- other. Heals start at the health edge, so where Blizzard's would overlap a
+-- heal absorb they start after it.
+local function CreateCalculator()
+    local calc = CreateUnitHealPredictionCalculator()
+    calc:SetIncomingHealClampMode(Enum.UnitIncomingHealClampMode.MissingHealth)
+    calc:SetIncomingHealOverflowPercent(1.05) -- Blizzard's MAX_INCOMING_HEAL_OVERFLOW
+    calc:SetHealAbsorbMode(Enum.UnitHealAbsorbMode.ReducedByIncomingHeals)
+    calc:SetHealAbsorbClampMode(Enum.UnitHealAbsorbClampMode.CurrentHealth)
+    calc:SetDamageAbsorbClampMode(Enum.UnitDamageAbsorbClampMode.MissingHealth)
+    return calc
+end
+
+-- The template's prediction textures, drawn only by Blizzard's update.
+local BLIZZARD_PREDICTION = { "myHealPrediction", "otherHealPrediction", "totalAbsorb", "totalAbsorbOverlay",
+    "TotalAbsorbLeftShadow", "myHealAbsorb", "myHealAbsorbOverlay", "myHealAbsorbLeftShadow" }
+
+local function Tile(texture, atlas)
+    SetTextureWithAddressModeOptions(texture, atlas, TextureKitConstants.IgnoreAtlasSize,
+        TextureKitConstants.AddressModeWrap, TextureKitConstants.AddressModeWrap)
+end
+
+-- A bar drawn in the layer of Blizzard's texture, with an optional tiled overlay on its fill.
+local function Bar(button, layer, sublevel, atlas, overlay, overlayAlpha)
+    local bar = CreateFrame("StatusBar", nil, button)
+    bar:SetUsingParentLevel(true)
+    bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+    local fill = bar:GetStatusBarTexture()
+    fill:SetDrawLayer(layer, sublevel)
+    if atlas then Tile(fill, atlas) end
+    if overlay then
+        local texture = bar:CreateTexture(nil, layer, nil, sublevel + 1)
+        texture:SetAllPoints(fill)
+        texture:SetAlpha(overlayAlpha)
+        Tile(texture, overlay)
+    end
+    return bar
+end
+
+local function After(bar, texture)
+    bar:SetPoint("TOPLEFT", texture, "TOPRIGHT")
+    bar:SetPoint("BOTTOMLEFT", texture, "BOTTOMRIGHT")
+end
+
+local function CreateBars(button)
+    local health = button.healthBar:GetStatusBarTexture()
+    local set = {
+        mine = Bar(button, "BORDER", 5),
+        others = Bar(button, "BORDER", 5),
+        absorb = Bar(button, "BORDER", 5, "raidframe-shield-fill", "RaidFrame-Shield-Overlay", 1),
+        healAbsorb = Bar(button, "ARTWORK", 1, "raidframe-absorb-fill", "RaidFrame-Absorb-Overlay", 0.2),
+    }
+    set.mine:SetStatusBarColor(CUF_MY_HEAL_PREDICTION_COLOR:GetRGBA())
+    set.others:SetStatusBarColor(CUF_OTHER_HEAL_PREDICTION_COLOR:GetRGBA())
+    After(set.mine, health)
+    After(set.others, set.mine:GetStatusBarTexture())
+    After(set.absorb, set.others:GetStatusBarTexture())
+    -- Heal absorbs eat into health from its edge.
+    set.healAbsorb:SetPoint("TOPRIGHT", health, "TOPRIGHT")
+    set.healAbsorb:SetPoint("BOTTOMRIGHT", health, "BOTTOMRIGHT")
+    set.healAbsorb:SetReverseFill(true)
+    bars[button] = set
+end
+
+-- Out of combat: the bars are anchored to the button's health bar, which
+-- makes their size and visibility protected in combat. A bar is as wide as
+-- the health bar, so its values map to the same scale: the button's width
+-- from DefaultCompactUnitFrameSetup's SetSize, less the health bar's 1px
+-- insets (the button may not be anchored yet, so its rect may not resolve).
+local function LayoutPrediction(button)
+    for _, key in ipairs(BLIZZARD_PREDICTION) do button[key]:Hide() end
+    local shown = options.displayHealPrediction and calculator ~= nil
+    button.overAbsorbGlow:SetShown(shown)
+    button.overHealAbsorbGlow:SetShown(shown)
+    if not calculator then return end
+    if not bars[button] then CreateBars(button) end
+    local width = button:GetWidth() - 2
+    for _, bar in pairs(bars[button]) do
+        bar:SetWidth(width)
+        bar:SetShown(shown)
+    end
+end
+
+local function Fill(bar, maxHealth, value)
+    bar:SetMinMaxValues(0, maxHealth)
+    bar:SetValue(value)
+end
+
+local function UpdateHealPrediction(button)
+    local set = bars[button]
+    if not set or not options.displayHealPrediction then return end
+    local unit = button.displayedUnit
+    UnitGetDetailedHealPrediction(unit, "player", calculator)
+    local maxHealth = UnitHealthMax(unit) -- as the health bar's
+    local _, mine, others = calculator:GetIncomingHeals()
+    local absorb, overAbsorb = calculator:GetDamageAbsorbs()
+    local healAbsorb, overHealAbsorb = calculator:GetHealAbsorbs()
+    Fill(set.mine, maxHealth, mine)
+    Fill(set.others, maxHealth, others)
+    Fill(set.absorb, maxHealth, absorb)
+    Fill(set.healAbsorb, maxHealth, healAbsorb)
+    -- Clamped: more absorb than health left, or more heal absorb than health.
+    button.overAbsorbGlow:SetAlphaFromBoolean(overAbsorb, 1, 0)
+    button.overHealAbsorbGlow:SetAlphaFromBoolean(overHealAbsorb, 1, 0)
+end
+
+-- What each of OURS needs from Forever, set up once. A client without it
+-- leaves that display off, with one chat line for all of them.
+local SUPPORT = {
+    { "CompactUnitFrame_UpdateInRange", function()
+        Choose = C_CurveUtil.EvaluateColorValueFromBoolean
+        return Choose
+    end },
+    { "CompactUnitFrame_UpdateStatusText", function()
+        -- 100 times the health fraction, plus just under a half, so "%.0f"
+        -- rounds up as Blizzard's math.ceil (off only within 0.0001%).
+        ceilPercent = C_CurveUtil.CreateCurve()
+        ceilPercent:AddPoint(0, 0.4999)
+        ceilPercent:AddPoint(1, 100.4999)
+        -- No alpha at full health, where Blizzard's hides the lost health.
+        lostAlpha = C_CurveUtil.CreateCurve()
+        lostAlpha:AddPoint(0, 1)
+        lostAlpha:AddPoint(0.999999, 1)
+        lostAlpha:AddPoint(1, 0)
+        return UnitHealthPercent and UnitHealthMissing
+    end },
+    { "CompactUnitFrame_UpdateHealPrediction", function()
+        calculator = CreateCalculator()
+        return UnitGetDetailedHealPrediction and UIParent.SetAlphaFromBoolean and SetTextureWithAddressModeOptions
+            and TextureKitConstants
+    end },
+}
+
+local function CheckSupport()
+    local lacking = {}
+    for _, entry in ipairs(SUPPORT) do
+        local supported, has = pcall(entry[2])
+        if not (supported and has) then
+            local name = entry[1]
+            off[name] = true
+            if name == "CompactUnitFrame_UpdateHealPrediction" then calculator = nil end
+            report.off[#report.off + 1] = { DISPLAYS[name][1], "This client lacks the API.", unsupported = true }
+            lacking[#lacking + 1] = DISPLAYS[name][1]
+        end
+    end
+    if lacking[1] then
+        ScarletUI:Print("Raid frames: this client lacks what " .. table.concat(lacking, ", ") .. " need; off.")
+    end
+end
+
+local UpdateHealth
+-- Ours in place of Blizzard's, by Blizzard's name.
+local OURS = {
+    CompactUnitFrame_UpdateHealth = function(button) UpdateHealth(button) end,
+    CompactUnitFrame_UpdateInRange = UpdateRange,
+    CompactUnitFrame_UpdateStatusText = UpdateStatusText,
+    CompactUnitFrame_UpdateHealPrediction = UpdateHealPrediction,
+    CompactUnitFrame_UpdateCenterStatusIcon = CenterIcons("CompactUnitFrame_UpdateCenterStatusIcon"),
+    CompactUnitFrame_UpdateDistance = CenterIcons("CompactUnitFrame_UpdateDistance"),
+}
+
+local function Run(button, name, update)
+    local guard = GUARDS[name]
+    if not (guard and guard(button)) then update(button) end
+end
+
+-- One update on our button: ours or Blizzard's, skipped once its display is
+-- off or while its guard says so.
+Step = function(button, name)
+    local update = OURS[name] or _G[name]
+    if update then Call(DISPLAYS[name] and name, Run, button, name, update) end
+end
+
+-- Blizzard's health update without its smoothing (off for raid frames); it
+-- also redraws the name and the bar color.
+UpdateHealth = function(button)
+    button.healthBar:SetValue(UnitHealth(button.displayedUnit))
+    Step(button, "CompactUnitFrame_UpdateName")
+    Step(button, "CompactUnitFrame_UpdateHealthColor")
 end
 
 -- Blizzard's setup (size from Edit Mode, bars, icon and aura sizes), out of
@@ -195,22 +527,7 @@ local function Layout(button)
     button.updateAllSetupFunc = Layout -- for any Blizzard UpdateAll that still reaches it
     CopyOptions()
     button.optionTable = options
-end
-
-local UpdateHealth
-
--- One of Blizzard's updates on our button, skipped once its display is off.
-local function Step(button, name)
-    local update = name == "CompactUnitFrame_UpdateHealth" and UpdateHealth or _G[name]
-    if update then Call(DISPLAYS[name] and name, update, button) end
-end
-
--- Blizzard's health update also redraws the name and the bar color; once the
--- color is off, move the bar and redraw the name only.
-UpdateHealth = function(button)
-    if not off.CompactUnitFrame_UpdateHealthColor then return CompactUnitFrame_UpdateHealth(button) end
-    button.healthBar:SetValue(UnitHealth(button.displayedUnit))
-    Step(button, "CompactUnitFrame_UpdateName")
+    Call(nil, LayoutPrediction, button)
 end
 
 local function SafeUpdateAll(button)
@@ -275,8 +592,7 @@ local function OnAttributeChanged(self, name, value)
 end
 
 local function OnEvent(self, event, ...)
-    -- Blizzard's answers the nameplate cast bar CVar with its full SetUnit; raid frames have no cast bar.
-    if event == "CVAR_UPDATE" then return end
+    if DROPPED[event] then return end
     local unit = ...
     local full = FULL_UPDATE[event]
     if full then
@@ -288,7 +604,7 @@ local function OnEvent(self, event, ...)
     end
     local steps = EVENT_STEPS[event]
     if steps then
-        if event == "GROUP_JOINED" or event == "GROUP_LEFT" or unit == self.unit or unit == self.displayedUnit then
+        if self.displayedUnit and (steps.all or unit == self.unit or unit == self.displayedUnit) then
             for _, name in ipairs(steps) do Step(self, name) end
         end
         return
@@ -297,20 +613,23 @@ local function OnEvent(self, event, ...)
 end
 
 -- Blizzard keeps OnUpdate set while a frame has its own (button.OnUpdate).
+-- Health and heal prediction are ours; Blizzard's does the auras and the
+-- ready check decay.
 local function OnUpdate(self, elapsed)
-    if not (self.healthDirty or self.healPredictionDirty or self.aurasDirty or self.readyCheckDecay) then return end
-    if off.CompactUnitFrame_UpdateHealPrediction then self.healPredictionDirty = false end
-    if self.healthDirty and off.CompactUnitFrame_UpdateHealthColor then
+    if self.healthDirty then
         self.healthDirty = false
         Call(nil, UpdateHealth, self)
     end
-    if not Call(nil, CompactUnitFrame_OnUpdate, self, elapsed) then
-        -- Blizzard clears each flag after its update succeeds; a failing one would rerun every frame.
-        self.healthDirty, self.healPredictionDirty, self.aurasDirty = false, false, false
+    if self.healPredictionDirty then
+        self.healPredictionDirty = false
+        Step(self, "CompactUnitFrame_UpdateHealPrediction")
+    end
+    if (self.aurasDirty or self.readyCheckDecay) and not Call(nil, CompactUnitFrame_OnUpdate, self, elapsed) then
+        self.aurasDirty = false -- Blizzard clears it after its update succeeds; a failing one would rerun every frame.
     end
 end
 
--- CompactUnitFrame_OnShow and OnHide, with range and distance skipped once off.
+-- CompactUnitFrame_OnShow and OnHide, with our range and distance steps.
 local function OnShow(self)
     Call(nil, CompactUnitFrame_UpdateUnitEvents, self)
     if self.displayedUnit then
@@ -417,6 +736,9 @@ local function OnCombatEnd()
         report.redone = report.redone + 1
         SetUnit(button, button.unit)
     end
+    local redraw = {} -- the guard may mark its button again
+    for button in pairs(recolor) do redraw[button], recolor[button] = true, nil end
+    for button in pairs(redraw) do Step(button, "CompactUnitFrame_UpdateHealthColor") end
     if layoutPending then ScarletUI:ApplyRaidFrameLayout() end
 end
 
@@ -460,6 +782,7 @@ function ScarletUI:SetupRaidFrames()
         waiting, status = true, "waiting for combat to end"
         return
     end
+    CheckSupport()
     anchor = CreateAnchor()
     PlaceAnchor()
     SetLocked(true)
@@ -535,7 +858,8 @@ function ScarletUI:PrintRaidFramesReport()
     end
     if not report.off[1] then self:Print("- No display has been turned off this session.") end
     for _, entry in ipairs(report.off) do
-        self:Print("- Off: " .. entry[1] .. " (failed " .. seen[entry[2]] .. "x). " .. entry[2])
+        local why = entry.unsupported and "not supported" or "failed " .. seen[entry[2]] .. "x"
+        self:Print("- Off: " .. entry[1] .. " (" .. why .. "). " .. entry[2])
     end
     for _, call in ipairs(report.blockedOrder) do
         self:Print("- Blocked: " .. call .. " (" .. report.blocked[call] .. "x)")
