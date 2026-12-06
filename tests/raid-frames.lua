@@ -663,7 +663,7 @@ dofile("Modules/RaidFrames.lua")
 local settings = ScarletUI.db.global.raidFrames
 local ORIGINAL = ScarletUI.originalUIDefaults.global.raidFrames
 assert(settings.enabled == false and settings.groupRoles == false and settings.smallRaidVertical == false)
-assert(settings.anchorCorner == "TOPLEFT" and ORIGINAL.anchorCorner == "TOPLEFT")
+assert(settings.anchorCorner == "BOTTOMRIGHT" and ORIGINAL.anchorCorner == "BOTTOMRIGHT")
 assert(ORIGINAL.enabled == false and ORIGINAL.smallRaidVertical == false and ORIGINAL.groupRoles == false)
 for _, key in ipairs({ "reverse", "stackFromBottom", "smallRaidCorner", "keepBlizzard" }) do
     assert(settings[key] == nil and ORIGINAL[key] == nil, key)
@@ -881,6 +881,7 @@ groupKind, roster.party = nil, {}
 Tick()
 for name in pairs(calls) do calls[name] = editCalls[name] end
 local page = ScarletUI:Options().args.raidFramesSettings
+settings.anchorCorner = "TOPLEFT" -- these checks expect Top Left; the default is Bottom Right
 
 -- Edit Mode picks vertical or horizontal. Combined groups: the raid header;
 -- the party: Horizontal Groups.

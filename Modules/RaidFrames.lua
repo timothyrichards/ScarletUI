@@ -117,9 +117,9 @@
 -- anchorCorner: our "Anchor Corner" (PlaceGroups). smallRaidVertical: our
 -- "Vertical Groups in Small Raids" (ApplyRaidFrameLayout). groupRoles: our
 -- "Sort Groups by Role". ScarletUI.lua migrates the options these replaced.
-ScarletUI.defaults.global.raidFrames = { enabled = false, anchorCorner = "TOPLEFT", smallRaidVertical = false,
+ScarletUI.defaults.global.raidFrames = { enabled = false, anchorCorner = "BOTTOMRIGHT", smallRaidVertical = false,
     groupRoles = false }
-ScarletUI.originalUIDefaults.global.raidFrames = { enabled = false, anchorCorner = "TOPLEFT",
+ScarletUI.originalUIDefaults.global.raidFrames = { enabled = false, anchorCorner = "BOTTOMRIGHT",
     smallRaidVertical = false, groupRoles = false }
 
 local TEMPLATE = "CompactRaidGroupUnitFrameTemplate"

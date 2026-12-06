@@ -120,7 +120,7 @@ assert(ScarletUI.db.global.autoShotClip == false and saved.global.autoShotDeadzo
 local raidFrames = saved.global.raidFrames
 assert(raidFrames.groupRoles and raidFrames.growDirection == nil and raidFrames.sort == nil)
 -- Small Raid Corner's corner, else Bottom Left for Stack Groups From the
--- Bottom, else the default (Top Left, not saved); the old keys go.
+-- Bottom, else the default (Bottom Right, not saved); the old keys go.
 local function Migrated(old)
     saved.global.raidFrames = old
     ScarletUI:OnInitialize()
