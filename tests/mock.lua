@@ -43,7 +43,8 @@
 --   name, kind, template, parent, shown, points (each SetPoint's arguments, in
 --   order), allPoints (SetAllPoints' target), width, height, attributes, scripts,
 --   events, unitEvents (event = first unit), text, file (SetTexture), atlas,
---   font (SetFontObject), layer, strata, level, scrollFrame (for a scroll child),
+--   font (SetFontObject), color (SetColorTexture: r, g, b, a), layer, strata,
+--   level, scrollFrame (for a scroll child),
 --   isRegion (textures and font strings), secure (made from a Secure* template).
 -- Show fires OnShow and Hide fires OnHide when the shown state changes.
 -- SetAttribute fires OnAttributeChanged(frame, key, value), as the client does.
@@ -402,6 +403,7 @@ function methods:IsVisible()
     return true
 end
 
+function methods:SetColorTexture(r, g, b, a) self.color = { r, g, b, a or 1 } end
 function methods:SetPoint(...)
     Guard(self, "SetPoint")
     if self.secure then

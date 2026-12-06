@@ -3,9 +3,9 @@
 -- its title, the rows ahead of them (the page's switch) show on every tab, a
 -- search still reaches every tab, and each page remembers its tab. Pages merged
 -- in NAV (Interface with Stat Display, Items, Gameplay) show a tab per former
--- page, each with its own switch. The tabs are Blizzard's top tabs on a panel
--- holding the selected tab's settings. Also the page list, which scrolls inside
--- its panel once it outgrows the window.
+-- page, each with its own switch. The tabs are Blizzard's top tabs standing on
+-- a header's rule, the selected tab's settings under it. Also the page list,
+-- which scrolls inside its panel once it outgrows the window.
 local mock = dofile("tests/mock.lua")
 
 -- A scroll frame 300 px tall: its range follows its child's height, as the
@@ -159,7 +159,7 @@ local function Rows(list)
     table.sort(tops, function(a, b) return a > b end)
     return of, tops
 end
--- The tab panel's edges: textures on the page, under the tab row.
+-- The edge under the tab row: textures on the page, under the row.
 local function Edges()
     local list = {}
     for _, f in ipairs(mock.frames) do
@@ -191,7 +191,7 @@ print("PASS: a page's cards become tabs under its title; the switch shows above 
 
 -- 1b. They are Blizzard's top tabs: the selected one's gold art, standing 1 px
 -- lower, white small text; the others' plain art, gold text, a hover glow; all
--- on one row, sized by their text, over a panel holding the switch and settings.
+-- on one row, sized by their text, on a rule over the switch and settings.
 local _, _, list = Tabs()
 local _, tops = Rows(list)
 assert(#tops == 1, "One row")
@@ -205,18 +205,22 @@ assert(xp.label.font == "GameFontHighlightSmall" and map.label.font == "GameFont
 assert(xp.height == 32 and xp.width == #"Experience Bar" * 6 + 20, "Blizzard's height and padding")
 assert(select(3, unpack(xp.points[1])) == select(3, unpack(map.points[1])) - 1, "The selected tab stands 1 px lower")
 local tabRow = xp.parent
+-- The edge under the row is a section header's rule, alone: no box around the tab.
 local edges = Edges()
-assert(#edges == 4, "The panel's four edges")
-local panelTop = -select(3, unpack(edges[1].points[1]))
+assert(#edges == 1, "One edge under the tabs, no sides or bottom")
+local edge = edges[1]
+local edgeX, edgeTop = select(2, unpack(edge.points[1])), -select(3, unpack(edge.points[1]))
 local rowTop = -select(5, unpack(tabRow.points[1]))
-assert(panelTop == rowTop + tabRow.height - 1, "The panel's top edge is the tab row's last pixel, under the selected tab")
+assert(edgeTop == rowTop + tabRow.height - 1, "The edge is the tab row's last pixel, under the selected tab")
+assert(edgeX == 0 and edge.width == 580 - 12 and edge.height == 1, "It spans the content, short of the scroll bar")
 local inside = TabButton("Experience Bar")
 for _, f in ipairs(mock.frames) do
     if f.kind == "FontString" and f.text == "Enable Interface" and f:IsVisible() then inside = f.parent end
 end
 local _, _, _, x, y = unpack(inside.points[1])
-assert(x == 6 and -y > panelTop and inside.width == 580 - 12, "The switch is inside the panel")
-print("PASS: tabs are Blizzard's top tabs, on one row, over their panel")
+assert(x == 0 and inside.width == 580, "The switch lines up with the title, no inset")
+assert(-y >= edgeTop + 8, "A gap between the tabs and the first row")
+print("PASS: tabs are Blizzard's top tabs, on one row, on a header's rule")
 
 -- 2. Another tab: its rows, its own section, the switch again; scrolled to the top.
 pageScroll.offset = 120
@@ -226,6 +230,14 @@ assert(selected == "Mana Bar and Swing Timer")
 assert(Shown("Five Second Rule") == 1 and Shown("Main Hand Only While Swinging") == 1 and Shown("Swing Timer") == 1)
 assert(Shown("XP per Hour") == 0 and Shown("Enable Interface") == 1)
 assert(pageScroll.offset == 0, "A new tab starts at the top")
+-- The edge under the tabs is drawn as the Swing Timer header's rule.
+local rule
+for _, f in ipairs(mock.frames) do
+    if f.kind == "Texture" and f.shown and f.layer == "ARTWORK" and f.height == 1 and f.color
+        and f.parent.parent == pageScroll.scrollChild then rule = f end
+end
+assert(rule and #Edges() == 1, "A section header's rule, and the edge")
+for i = 1, 4 do assert(Edges()[1].color[i] == rule.color[i], "The edge is drawn as a header's rule") end
 print("PASS: clicking a tab shows only its settings, with the page's switch, from the top")
 
 -- 3. One titled card: drawn as before, with its title bar and no tab row.
@@ -264,7 +276,7 @@ print("PASS: links land on the tab that shows them")
 
 -- 7. Tabs a little too wide for one row narrow to fit it; tabs much too wide
 -- wrap, never past the row's end nor over each other, the selected tab's row
--- in front, against the panel.
+-- in front, on the edge, which runs under the front row only.
 assert(ScarletUI:OpenSettingsPage("snugSettings"))
 _, _, list = Tabs()
 _, tops = Rows(list)
@@ -290,6 +302,11 @@ local function CheckRows()
     local found
     for _, name in ipairs(front) do found = found or name == selected end
     assert(found, "The selected tab's row is in front")
+    local edges = Edges()
+    local button = TabButton(front[1])
+    local bottom = -select(5, unpack(button.parent.points[1])) - button.points[1][3]
+        + (button.active[1].shown and -1 or 0) + button.height
+    assert(#edges == 1 and -edges[1].points[1][3] == bottom, "The edge is under the front row")
     return of, tops
 end
 local of, tops = CheckRows()
