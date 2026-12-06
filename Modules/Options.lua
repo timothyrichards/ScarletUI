@@ -580,7 +580,7 @@ function ScarletUI:GetRaidFramesSettingsPage(database, order)
             }, function() self:ShowReloadDialog() end),
             keepBlizzard = Toggle(settings, "keepBlizzard", {
                 name = "Keep Blizzard's party and raid frames",
-                desc = "Leaves Blizzard's party and raid frames on screen, where Edit Mode puts them, and shows these beside them at their own anchor (Move), so you can compare the two. On while the raid frames are experimental; turn it off to hide Blizzard's and put these where Edit Mode has Blizzard's.\n\nNeeds a reload.",
+                desc = "Leaves Blizzard's party and raid frames on screen, where Edit Mode puts them, and shows these beside them at their own anchor (Move), so you can compare the two. On while the raid frames are experimental; turn it off to hide Blizzard's and put these where Edit Mode has Blizzard's (in Edit Mode, Blizzard's show in their place, to move and set up there).\n\nNeeds a reload.",
                 width = 1,
                 order = 0.5,
                 disabled = function() return self:InCombat() or not settings.enabled end,

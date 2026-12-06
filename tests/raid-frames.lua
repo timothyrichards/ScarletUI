@@ -270,8 +270,9 @@ C_XMLUtil = { GetTemplateInfo = function(name) return { name = name } end }
 local blizzardCalls = {}
 local manager = { GetRect = function() return 0, 400, 20, 200 end, GetEffectiveScale = function() return 1 end }
 local looks = {
-    PartyFrame = { GetScale = 1, GetAlpha = 1, GetPoint = { "TOPLEFT", manager, "TOPRIGHT", 30, -170 } },
-    CompactRaidFrameContainer = { GetScale = 1, GetAlpha = 1, GetPoint = { "TOPLEFT", manager, "TOPRIGHT", 30, -150 } },
+    PartyFrame = { GetScale = 1, GetAlpha = 1, GetPoint = { "TOPLEFT", manager, "TOPRIGHT", 30, -170 }, GetFrameStrata = "LOW" },
+    CompactRaidFrameContainer = { GetScale = 1, GetAlpha = 1, GetPoint = { "TOPLEFT", manager, "TOPRIGHT", 30, -150 },
+        GetFrameStrata = "HIGH" },
 }
 local function Blizzard(name)
     return setmetatable({}, {
@@ -302,19 +303,32 @@ local editMode = { [4] = {}, [5] = {} }
 local function SetEditMode(system, setting, value)
     editMode[Enum.EditModeUnitFrameSystemIndices[system]][Enum.EditModeUnitFrameSetting[setting]] = value
 end
-EditModeManagerFrame = {
-    GetSettingValue = function(_, system, index, setting)
-        assert(system == Enum.EditModeSystem.UnitFrame)
-        return editMode[index][setting] or 0
-    end,
-    IsEditModeActive = function(self) return self.editModeActive end,
-}
--- Edit Mode's EditMode.Exit callback, through EventRegistry.
-local exitCallbacks = {}
-EventRegistry = { RegisterCallback = function(_, event, fn, owner) exitCallbacks[#exitCallbacks + 1] = { event, fn, owner } end }
+-- Edit Mode's window: shown exactly while Edit Mode is open (ShowUIPanel and
+-- HideUIPanel from Blizzard's code), hidden at login.
+EditModeManagerFrame = mock.Frame("Frame", "EditModeManagerFrame", UIParent)
+EditModeManagerFrame.shown = false
+EditModeManagerFrame.Border = mock.Frame("Frame", nil, EditModeManagerFrame) -- out of the window's layout
+EditModeManagerFrame.GetSettingValue = function(_, system, index, setting)
+    assert(system == Enum.EditModeSystem.UnitFrame)
+    return editMode[index][setting] or 0
+end
+EditModeManagerFrame.IsEditModeActive = function(self) return self.editModeActive end
+-- Edit Mode's EditMode.Enter and EditMode.Exit callbacks, through EventRegistry.
+local editModeCallbacks = {}
+EventRegistry = { RegisterCallback = function(_, event, fn, owner) editModeCallbacks[#editModeCallbacks + 1] = { event, fn, owner } end }
+local function EditModeCallbacks(event)
+    for _, entry in ipairs(editModeCallbacks) do if entry[1] == event then entry[2](entry[3]) end end
+end
+-- As Blizzard's: the window's OnShow enters Edit Mode and fires the callback last; its OnHide exits.
+local function EnterEditMode()
+    EditModeManagerFrame:Show()
+    EditModeManagerFrame.editModeActive = true
+    EditModeCallbacks("EditMode.Enter")
+end
 local function ExitEditMode()
+    EditModeManagerFrame:Hide()
     EditModeManagerFrame.editModeActive = false -- as Blizzard's ExitEditMode, before the callback
-    for _, entry in ipairs(exitCallbacks) do if entry[1] == "EditMode.Exit" then entry[2](entry[3]) end end
+    EditModeCallbacks("EditMode.Exit")
 end
 
 -- Blizzard's compact unit frame code, as far as the module uses it, and
@@ -647,8 +661,9 @@ SetEditMode("Raid", "RowSize", 5)
 SetEditMode("Party", "SortPlayersBy", SORT.Group)
 
 -- Switch on, Blizzard's frames hidden: two headers and every button made out
--- of combat, then only the two reparents to a hidden frame. (Kept, the
--- default, is checked at the end: the setup runs once per session.)
+-- of combat, then only the two reparents, each to a frame of ours on Edit
+-- Mode's window. (Kept, the default, is checked at the end: the setup runs
+-- once per session.)
 printed, settings.keepBlizzard = {}, false
 ScarletUI:SetupRaidFrames()
 assert(ScarletUI:RaidFramesReady() and #printed == 0)
@@ -679,10 +694,18 @@ for k = 1, 8 do
 end
 assert(button.optionTable ~= DefaultCompactUnitFrameOptions and button.optionTable.displayHealPrediction == true)
 assert(#blizzardCalls == 2, "only the two reparents touch Blizzard's frames")
+-- The holders stay shown, on Edit Mode's window's Border (out of the window's
+-- layout, which reads every child's fields), each in its frame's own strata
+-- and with no field set: Blizzard's frames show only while Edit Mode is open,
+-- shown and hidden by Blizzard's code.
+local holders = {}
 for i, name in ipairs({ "PartyFrame:SetParent", "CompactRaidFrameContainer:SetParent" }) do
-    local hidden = blizzardCalls[i][2]
-    assert(blizzardCalls[i][1] == name and hidden.shown == false and hidden.parent == UIParent, name)
+    local holder = blizzardCalls[i][2]
+    holders[i] = holder
+    assert(blizzardCalls[i][1] == name and holder.shown and holder.parent == EditModeManagerFrame.Border, name)
+    assert(holder.ignoreInLayout == nil and not holder:IsVisible(), name)
 end
+assert(holders[1] ~= holders[2] and holders[1].strata == "LOW" and holders[2].strata == "HIGH")
 ScarletUI:SetupRaidFrames() -- once per session
 assert(#blizzardCalls == 2 and calls.setup == 85)
 
@@ -717,6 +740,75 @@ looks.PartyFrame.GetPoint = { "TOPLEFT", nil, "TOPLEFT", 0, 0 }
 ScarletUI:ApplyRaidFrameLayout()
 assert(party.points[1][2] == ScarletUIRaidFramesAnchor)
 looks.PartyFrame.GetPoint = { "TOPLEFT", manager, "TOPRIGHT", 30, -170 }
+
+-- Edit Mode open: Blizzard's party and raid frames show as in the base UI,
+-- their Edit Mode selection (a child of each) with them, so they can be
+-- selected, dragged and set up there; ours hide by their drivers. Closed:
+-- Blizzard's hide with Edit Mode's window, ours show again, placed from the
+-- point Edit Mode saved. Nothing calls Blizzard's frames but reads.
+local PARTY_SHOWN, RAID_SHOWN = "[group:raid] hide; [group:party] show; hide", "[group:raid] show; hide"
+local function Ours(drivers)
+    for _, header in ipairs({ party, raid, unpack(groups) }) do
+        local expected = drivers == "hide" and "hide" or header == party and PARTY_SHOWN or RAID_SHOWN
+        if header.drivers["state-visibility"] ~= expected then return false end
+    end
+    return true
+end
+local editCalls = {} -- this party's updates don't count in the checks below
+for name, count in pairs(calls) do editCalls[name] = count end
+-- One unit only: the checks below use the party's second button.
+groupKind, roster.party = "party", { "player" }
+Tick()
+local calledBefore, errors = #blizzardCalls, #mock.errors
+assert(party.shown and not holders[1]:IsVisible() and not holders[2]:IsVisible())
+EnterEditMode()
+assert(holders[1]:IsVisible() and holders[2]:IsVisible(), "Blizzard's party and raid systems can be selected")
+assert(Ours("hide") and not party.shown and not raid.shown and not groups[1].shown, "ours out of the way")
+Tick()
+assert(not party.shown, "the drivers keep ours hidden")
+-- A drag of Blizzard's party frame, saved: Edit Mode stays open.
+looks.PartyFrame.GetPoint = { "TOPLEFT", manager, "TOPRIGHT", 130, -70 }
+Fire("EDIT_MODE_LAYOUTS_UPDATED")
+mock.wait(0)
+assert(not party.shown and holders[1]:IsVisible())
+ExitEditMode()
+assert(not holders[1]:IsVisible() and not holders[2]:IsVisible(), "Blizzard's hidden again")
+assert(Ours("group") and party.shown and not raid.shown)
+mock.wait(0)
+HolderAt(party, 150, 530)
+-- Combat starting with Edit Mode open: ours show before the lockdown and stay
+-- through it; when Edit Mode closes in combat Blizzard's hide (Blizzard's
+-- code), and the layout waits for combat to end.
+EnterEditMode()
+looks.PartyFrame.GetPoint = { "TOPLEFT", manager, "TOPRIGHT", 30, -170 }
+Fire("PLAYER_REGEN_DISABLED")
+assert(Ours("group") and party.shown, "ours back before the lockdown")
+mock.combat(true)
+Tick()
+assert(party.shown and holders[1]:IsVisible())
+ExitEditMode()
+mock.wait(0)
+assert(party.shown and not holders[1]:IsVisible())
+HolderAt(party, 150, 530) -- not in combat
+mock.combat(false)
+Fire("PLAYER_REGEN_ENABLED")
+assert(Ours("group") and party.shown)
+HolderAt(party, 50, 430)
+-- Combat that ends with Edit Mode still open: ours hide again.
+EnterEditMode()
+Fire("PLAYER_REGEN_DISABLED")
+mock.combat(true)
+mock.combat(false)
+Fire("PLAYER_REGEN_ENABLED")
+assert(Ours("hide") and not party.shown)
+ExitEditMode()
+mock.wait(0)
+assert(Ours("group") and party.shown)
+assert(#blizzardCalls == calledBefore, "nothing calls Blizzard's frames but reads")
+assert(#mock.errors == errors, tostring(mock.errors[#mock.errors]))
+groupKind, roster.party = nil, {}
+Tick()
+for name in pairs(calls) do calls[name] = editCalls[name] end
 -- Move and Reset Position are for the side-by-side mode only.
 local page = ScarletUI:Options().args.raidFramesSettings
 assert(page.args.move.disabled() and page.args.resetPosition.disabled() and not ScarletUI:RaidFramesMovable())
@@ -1120,7 +1212,8 @@ end
 assert(text:find("Blocked: Show() (2x)", 1, true) and not text:find("Hide()", 1, true))
 assert(text:find("Other error (2x):", 1, true) and text:find("something else (in OnEvent UNIT_AURA, CompactUnitFrame_OnEvent)", 1, true))
 assert(text:find("the center icons broke (in OnEvent UNIT_DISTANCE_CHECK_UPDATE, CompactUnitFrame_UpdateDistance)", 1, true))
-assert(text:find("Group changes in combat: 2, redone after combat: 1.", 1, true))
+-- Redone: the one above, and the player's button after Edit Mode closed in combat (FollowWoW).
+assert(text:find("Group changes in combat: 2, redone after combat: 2.", 1, true))
 assert(calls.onEvent == 1, "only the event no step list covers reached Blizzard's OnEvent")
 
 -- Blizzard's OnEvent answers the nameplate cast bar CVar with its full SetUnit
@@ -1232,6 +1325,13 @@ assert(#blizzardCalls == calledBefore, "with Blizzard's frames kept, nothing cal
 local start = ScarletUIRaidFramesAnchor.points[1]
 assert(start[1] == "TOPLEFT" and start[2] == UIParent and start[3] == "TOPLEFT" and start[4] >= 720, "ours start right of Blizzard's")
 assert(ScarletUIPartyHeader.points[1][2] == ScarletUIRaidFramesAnchor and ScarletUIRaidGroup1.points[1][2] == ScarletUIRaidFramesAnchor)
+-- Kept: in Edit Mode ours stay beside Blizzard's, which Edit Mode handles itself.
+EnterEditMode()
+assert(ScarletUIPartyHeader.drivers["state-visibility"] == PARTY_SHOWN)
+assert(ScarletUIRaidGroup1.drivers["state-visibility"] == RAID_SHOWN)
+ExitEditMode()
+mock.wait(0)
+assert(#blizzardCalls == calledBefore, "kept: Edit Mode changes nothing on Blizzard's frames")
 ScarletUI:PrintRaidFramesReport()
 assert(printed[1] == "Raid frames: on.")
 assert(printed[2] == "- Mode: side by side, Blizzard's party and raid frames are kept.")

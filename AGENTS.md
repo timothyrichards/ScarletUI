@@ -92,11 +92,15 @@ item-level overlays and the independent CVar controls when changing related code
   state in addon locals or weak tables. The one exception: with the experimental
   raid frames switched on and "Keep Blizzard's party and raid frames" off,
   `RaidFrames.lua` reparents `PartyFrame` and
-  `CompactRaidFrameContainer` to a hidden frame once, out of combat.
+  `CompactRaidFrameContainer` once, out of combat, to frames of its own on
+  `EditModeManagerFrame.Border`, so they show only while Edit Mode is open.
 - Never call Blizzard's secure functions or write its globals (such as the threat
   color objects) from addon code: they then run tainted and error on secret values.
 - Don't add buttons to Blizzard menus (`AddButton`) or parent frames into their
-  layouts; use our own `UIParent` frames shown through `HookScript`. Extend unit
+  layouts (a layout frame reads fields on every child, and a field our code set
+  taints its layout); use our own `UIParent` frames shown through `HookScript`.
+  The raid frames' holders above sit on the Edit Mode window's `Border`, which
+  its layout skips (Blizzard's own `ignoreInLayout`) and which lays out nothing. Extend unit
   menus only through `Menu.ModifyMenu`, never `UIDropDownMenu`/`UnitPopup` hooks.
 - Don't add rows to `PAPERDOLL_STATCATEGORIES` (taints `CharacterFrame:OnShow`).
   Don't call dock, tab, or edit-box functions from `UPDATE_FLOATING_CHAT_WINDOWS`
