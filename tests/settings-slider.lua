@@ -42,7 +42,8 @@ Frame.__index = function(_, key)
     if key == "Hide" then return function(self) self.shown = false; self.hides = (self.hides or 0) + 1 end end
     if key == "SetShown" then return function(self, shown) self.shown = shown end end
     if key == "IsShown" then return function(self) return self.shown end end
-    if key == "GetStringHeight" or key == "GetFrameLevel" or key == "GetWidth" or key == "GetHeight" then
+    if key == "GetStringHeight" or key == "GetFrameLevel" or key == "GetWidth" or key == "GetHeight"
+        or key == "GetStringWidth" or key == "GetVerticalScroll" or key == "GetVerticalScrollRange" then
         return function() return 10 end
     end
     if key == "GetText" then return function() return "" end end
@@ -104,6 +105,8 @@ ScarletUI.Options = function(self) return { args = { bagModuleSettings = self:Ge
 dofile("Modules/SettingsFrame.lua")
 ScarletUI:ToggleSettingsFrame(true)
 ScarletUISettings.scripts.OnShow()
+-- The slider is on the page's Highlights tab; a link to its group opens that tab.
+ScarletUI:OpenSettingsPage("bagModuleSettings.highlightSettings")
 ScarletUI:UpdateCheapestItem()
 assert(Highlighted() == 1)
 

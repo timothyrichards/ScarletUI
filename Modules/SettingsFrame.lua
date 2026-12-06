@@ -1,12 +1,15 @@
 -- The settings window (/sui). The settings themselves still come from
 -- ScarletUI:Options(), so each is defined once, but the window has its own
--- navigation and layout: pages grouped by NAV, a card per option group, and
--- one setting per row with its control at the right. It is built from
+-- navigation and layout: pages grouped by NAV, tabs on a page that holds
+-- several features or sections, a card per option group, and one setting per
+-- row with its control at the right. It is built from
 -- Blizzard's frame templates, which carry each client's skin.
 
 local ICON = "Interface\\Icons\\INV_Misc_Gear_01"
 local WIDTH = 580      -- scrolling content width
 local TEXT_WIDTH = 330 -- a row's name and description; the control takes the rest
+local NAV_WIDTH = 180
+local TAB_HEIGHT = 24
 
 -- Left-hand navigation. An entry lists the option groups (paths into
 -- ScarletUI:Options().args) shown on that page; with several, each becomes a
@@ -15,34 +18,48 @@ local TEXT_WIDTH = 330 -- a row's name and description; the control takes the re
 -- a page whose groups have no switch of their own; it gets one made of its
 -- settings (see SetSettingsPageEnabled). AceConfig rejects unknown option
 -- keys, so layout hints like these belong here, not in the options table.
+--
+-- An entry with `tabs` merges such entries into one page, a tab each (`id`,
+-- `name` and `desc` are the merged page's), keeping each one's switch,
+-- description and cards; `split` makes an entry's cards tabs of their own
+-- instead. A page left with one entry on a client is just that entry; one
+-- left with none is gone. A page of one entry has its cards as tabs.
 local NAV = {
     { header = "Display" },
-    { "generalSettings.interface", master = true,
-        desc = "Additions to the experience bar, mana bar, swing timer, map, tooltips, and loot frames." },
+    { name = "Interface", tabs = {
+        { "generalSettings.interface", master = true, split = true,
+            desc = "Additions to the experience bar, mana bar, swing timer, map, tooltips, and loot frames." },
+        { "statDisplaySettings" },
+    }, desc = "Additions to the experience bar, mana bar, swing timer, map, tooltips, and loot frames, and your stats on screen." },
     { "actionBarTogglesSettings", master = true },
     { "chatModuleSettings" },
     { "nameplatesModuleSettings" },
     { "raidFramesSettings" },
-    { "statDisplaySettings" },
     { header = "Items" },
-    { "generalSettings.itemLevel", master = true, desc = "Show item levels and enchants on equipment and in bags." },
-    { "bagModuleSettings", master = true },
-    { "bankCacheSettings" },
-    { "auctionSettings", master = true },
+    { id = "items", name = "Items", tabs = {
+        { "generalSettings.itemLevel", master = true, desc = "Show item levels and enchants on equipment and in bags." },
+        { "bagModuleSettings", master = true },
+        { "bankCacheSettings" },
+        { "auctionSettings", master = true },
+    }, desc = "Item levels, bags, your characters' items, and auction prices." },
     { header = "Gameplay" },
-    { "generalSettings.tracking", master = true, desc = "Keep gathering tracking on and share minimap tracking across characters." },
-    { "fishingSettings" },
+    { id = "gameplay", name = "Gameplay", tabs = {
+        { "generalSettings.tracking", master = true, desc = "Keep gathering tracking on and share minimap tracking across characters." },
+        { "fishingSettings" },
+        { "remindersSettings", master = true },
+        { "gimmicksSettings", master = true },
+    }, desc = "Minimap tracking, fishing, reminders, and a few things just for fun." },
     { "betterLFGSettings" },
-    { "remindersSettings", master = true },
-    { "gimmicksSettings", master = true },
     { header = "Setup" },
     { "editModeSettings", "generalSettings.shortcuts", "generalSettings.reset", name = "General",
         desc = "Scarlet UI's Edit Mode layout, ways to open these settings, and restoring defaults." },
     { "CVarModuleSettings" },
 }
 
-local frame, nav, scroll, content, search
+local frame, navScroll, navList, scroll, content, search
 local selected, query
+local tabOf = {} -- page id -> its selected tab's name, for the session
+local revealed   -- the page whose nav row was last scrolled into view
 local Render
 
 local function Value(option, key)
@@ -251,6 +268,33 @@ local function Hover(row)
     hover:SetColorTexture(1, 1, 1, 0.05)
 end
 
+-- A row's `selected` texture and hover: the recipe list's row art, quest log
+-- highlight where that is missing. Nav rows and tabs share it.
+local function RowArt(button)
+    button.selected = button:CreateTexture(nil, "BACKGROUND")
+    button.selected:SetAllPoints()
+    local highlight = button:CreateTexture(nil, "HIGHLIGHT")
+    highlight:SetAllPoints()
+    if not Atlas(button.selected, "Professions_Recipe_Active") then
+        button.selected:SetTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
+        button.selected:SetBlendMode("ADD")
+    end
+    if not Atlas(highlight, "Professions_Recipe_Hover") then
+        highlight:SetTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
+        highlight:SetBlendMode("ADD")
+        highlight:SetAlpha(0.5)
+    end
+end
+
+-- A feature's dot on a nav row or tab: green while on, gray while off, none
+-- where there is no switch (`lit` nil).
+local function Dot(texture, lit)
+    texture:SetShown(lit ~= nil)
+    if lit ~= nil then
+        texture:SetTexture(lit and "Interface\\COMMON\\Indicator-Green" or "Interface\\COMMON\\Indicator-Gray")
+    end
+end
+
 -- Each constructor returns a frame with Apply(item) and a `height` the layout
 -- reads after Apply.
 local Widgets = {}
@@ -350,6 +394,64 @@ function Widgets.header(parent)
             rule:SetPoint("LEFT", 12, 0)
             self.height = 12
         end
+    end
+    return w
+end
+
+-- The tab row under a page's title: { tabs = { { name, lit }... }, selected =
+-- name, select = fn }. Each tab is a nav row on the cards' dark panel, gold
+-- with the selected one white, and the nav's dot where `lit` isn't nil. Tabs
+-- that don't fit the row wrap to another; a name wider than the whole row is
+-- cut short.
+function Widgets.tabs(parent)
+    local w = CreateFrame("Frame", nil, parent)
+    local buttons = {}
+    local function Click(self)
+        PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+        w.select(self.tab)
+    end
+    function w:Apply(item)
+        self.select = item.select
+        local x, y = 0, 0
+        for i, tab in ipairs(item.tabs) do
+            local name, lit = tab.name, tab.lit
+            local button = buttons[i]
+            if not button then
+                button = CreateFrame("Button", nil, self)
+                button:SetHeight(TAB_HEIGHT)
+                local panel = button:CreateTexture(nil, "BACKGROUND", nil, -1)
+                panel:SetAllPoints()
+                panel:SetColorTexture(0, 0, 0, 0.3)
+                RowArt(button)
+                button.label = button:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+                button.label:SetPoint("LEFT", 12, 0)
+                button.label:SetWordWrap(false)
+                button.status = button:CreateTexture(nil, "ARTWORK")
+                button.status:SetSize(12, 12)
+                button.status:SetPoint("RIGHT", -8, 0)
+                button:SetScript("OnClick", Click)
+                buttons[i] = button
+            end
+            local active = name == item.selected
+            local label = button.label
+            button.tab = name
+            label:SetFontObject(active and "GameFontHighlight" or "GameFontNormal")
+            label:SetText(name)
+            button.selected:SetShown(active)
+            Dot(button.status, lit)
+            local dot = lit ~= nil and 16 or 0
+            local text = label.GetUnboundedStringWidth and label:GetUnboundedStringWidth() or label:GetStringWidth()
+            local width = math.min(math.ceil(text) + 24 + dot, WIDTH)
+            label:SetPoint("RIGHT", -12 - dot, 0)
+            if x > 0 and x + width > WIDTH then x, y = 0, y + TAB_HEIGHT + 4 end
+            button:SetWidth(width)
+            button:ClearAllPoints()
+            button:SetPoint("TOPLEFT", x, -y)
+            button:Show()
+            x = x + width + 4
+        end
+        for i = #item.tabs + 1, #buttons do buttons[i]:Hide() end
+        self.height = y + TAB_HEIGHT + 10
     end
     return w
 end
@@ -737,7 +839,7 @@ local function Layout(items)
     end
 
     for _, item in ipairs(items) do
-        local kind = item.title and "title" or item.card and "card" or item.header and "header"
+        local kind = item.title and "title" or item.tabs and "tabs" or item.card and "card" or item.header and "header"
             or item.cvar and "cvar" or item.option.type
         if item.title or item.card then CloseCard() end
         if item.card == "" then
@@ -772,25 +874,129 @@ local function Resolve(options, path)
     return type(node) == "table" and node or nil
 end
 
+-- A page's tabs, each a name and the rows it shows, from the page's rows:
+-- every titled card is a tab, whose name stands in for the card's title bar.
+-- Rows ahead of the first (the page's switch) come back as `head`, shown above
+-- every tab. A tab's own sections and rules stay inside it, so a tab could as
+-- well be a whole page, with its own switch and cards.
+local function SplitTabs(items)
+    local head, tabs = {}, {}
+    for _, item in ipairs(items) do
+        if item.card and item.card ~= "" then
+            tabs[#tabs + 1] = { name = item.card, items = { { card = "" } } }
+        elseif #tabs > 0 then
+            local rows = tabs[#tabs].items
+            rows[#rows + 1] = item
+        else
+            head[#head + 1] = item
+        end
+    end
+    return head, tabs
+end
+
+-- A part's feature state by its switch (true or false), nil without one.
+local function Lit(part)
+    if part.master then return ScarletUI:IsSettingsPageEnabled(part.id) end
+    local switch = part.groups[1].args.enabled
+    if switch then return switch.get() and true or false end
+end
+
+-- A part's rows: its switch (made for a `master` part), then its settings,
+-- `text` keeping those that match.
+local function PartItems(part, text, items)
+    local off = part.master and not ScarletUI:IsSettingsPageEnabled(part.id)
+    if part.master and not text then
+        items[#items + 1] = { card = "" }
+        items[#items + 1] = {
+            master = true,
+            -- A page whose group is disabled (Auction Prices without Auctionator) has no switch to flip.
+            disabled = ScarletUI:InCombat() or Value(part.groups[1], "disabled") or false,
+            option = {
+                type = "toggle",
+                name = "Enable " .. part.name,
+                desc = "Turn this off to switch off everything in " .. part.name .. ". Turning it back on restores the settings you had.",
+                get = function() return not off end,
+                set = function(_, value) ScarletUI:SetSettingsPageEnabled(part, value) end,
+            },
+        }
+    end
+    local first = #items + 1
+    PageItems(part, text, off, items)
+    -- Other parts have their own switch among their settings.
+    local switch = not part.master and part.groups[1].args.enabled
+    for i = first, #items do
+        if switch and items[i].option == switch then items[i].master = true end
+    end
+    return items
+end
+
+-- A page's tabs: { name, items, lit }. A merged page has a tab per part,
+-- led by its description, with a dot for its switch; a part of its own, or
+-- one marked `split`, has a tab per card, with its switch on each.
+local function Tabs(page)
+    local tabs, merged = {}, #page.parts > 1
+    for _, part in ipairs(page.parts) do
+        local rows = PartItems(part, nil, {})
+        local head, sections = SplitTabs(rows)
+        if (part.split or not merged) and #sections > 1 then
+            for _, section in ipairs(sections) do
+                local items = { unpack(head) }
+                for _, row in ipairs(section.items) do items[#items + 1] = row end
+                tabs[#tabs + 1] = { name = section.name, items = items }
+            end
+        elseif merged then
+            if part.desc then table.insert(rows, 1, { option = { type = "description", name = part.desc } }) end
+            tabs[#tabs + 1] = { name = part.name, items = rows, lit = Lit(part) }
+        else
+            tabs[#tabs + 1] = { name = part.name, items = rows }
+        end
+    end
+    return tabs
+end
+
+local function SelectTab(name)
+    tabOf[selected] = name
+    scroll:SetVerticalScroll(0)
+    Render()
+end
+
+-- Scrolls the page list to show what lies `top` to `bottom` px down it.
+local function Reveal(top, bottom)
+    local view, offset = navScroll:GetHeight(), navScroll:GetVerticalScroll()
+    if top < offset then offset = top elseif bottom > offset + view then offset = bottom - view end
+    navScroll:SetVerticalScroll(math.max(0, math.min(offset, navScroll:GetVerticalScrollRange())))
+end
+
 -- NAV against the live options: section headers and the pages that have at
 -- least one group this client and character can see.
 local function Entries()
     local options = ScarletUI:Options()
     local entries, listed, header = {}, {}, nil
-    local function Add(spec)
-        local page = { id = spec[1], master = spec.master, groups = {}, paths = {} }
+    -- A page's `parts`: one per NAV entry it shows (see NAV), each with the
+    -- groups and paths this client has.
+    local function Part(spec)
+        local part = { id = spec[1], master = spec.master, split = spec.split, groups = {}, paths = {} }
         for _, path in ipairs(spec) do
             listed[path:match("^[^.]+")] = true
             local group = Resolve(options, path)
             if group and not Value(group, "hidden") then
-                page.groups[#page.groups + 1] = group
-                page.paths[#page.paths + 1] = path
+                part.groups[#part.groups + 1] = group
+                part.paths[#part.paths + 1] = path
             end
         end
-        local first = page.groups[1]
+        local first = part.groups[1]
         if not first then return end
-        page.name = spec.name or Value(first, "name")
-        page.desc = spec.desc or Value(first, "desc")
+        part.name = spec.name or Value(first, "name")
+        part.desc = spec.desc or Value(first, "desc")
+        return part
+    end
+    local function Add(spec)
+        local parts = {}
+        for _, tab in ipairs(spec.tabs or { spec }) do parts[#parts + 1] = Part(tab) end
+        if #parts == 0 then return end
+        local merged = #parts > 1
+        local page = { id = spec.id or parts[1].id, parts = parts,
+            name = merged and spec.name or parts[1].name, desc = merged and spec.desc or parts[1].desc }
         if header then
             entries[#entries + 1] = { header = header }
             header = nil
@@ -809,22 +1015,9 @@ end
 local navButtons, navHeaders = {}, {}
 local function NavButton(i)
     if navButtons[i] then return navButtons[i] end
-    local button = CreateFrame("Button", nil, nav)
+    local button = CreateFrame("Button", nil, navList)
     button:SetHeight(24)
-    button.selected = button:CreateTexture(nil, "BACKGROUND")
-    button.selected:SetAllPoints()
-    local highlight = button:CreateTexture(nil, "HIGHLIGHT")
-    highlight:SetAllPoints()
-    -- The recipe list's row art; quest log highlight where that is missing.
-    if not Atlas(button.selected, "Professions_Recipe_Active") then
-        button.selected:SetTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
-        button.selected:SetBlendMode("ADD")
-    end
-    if not Atlas(highlight, "Professions_Recipe_Hover") then
-        highlight:SetTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
-        highlight:SetBlendMode("ADD")
-        highlight:SetAlpha(0.5)
-    end
+    RowArt(button)
     button.label = button:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     button.label:SetPoint("LEFT", 12, 0)
     -- Lit while the page's feature is switched on.
@@ -856,14 +1049,15 @@ function Render()
     end
     selected = current.id
 
-    local y, buttons, headers = 6, 0, 0
+    -- `top` is where the selected row starts, or the header above it when it
+    -- is the first of its section; `under` is that header's top.
+    local y, buttons, headers, top, bottom, under = 0, 0, 0, 0, 0, nil
     for _, entry in ipairs(entries) do
         if entry.header then
+            under = y
             headers = headers + 1
-            local header = navHeaders[headers] or nav:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+            local header = navHeaders[headers] or navList:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
             navHeaders[headers] = header
-            -- Four sections and fifteen pages (Era) fill the 470 px list: another
-            -- page needs a merge with an existing one, or a scrolling list.
             y = y + (headers > 1 and 8 or 2)
             header:ClearAllPoints()
             header:SetPoint("TOPLEFT", 12, -y)
@@ -874,6 +1068,8 @@ function Render()
             buttons = buttons + 1
             local button = NavButton(buttons)
             local active = not query and entry == current
+            if entry == current then top, bottom = under or y, y + 24 end
+            under = nil
             button.id = entry.id
             button:ClearAllPoints()
             button:SetPoint("TOPLEFT", 4, -y)
@@ -881,52 +1077,50 @@ function Render()
             button.label:SetText(entry.name)
             button.label:SetFontObject(active and "GameFontHighlight" or "GameFontNormal")
             button.selected:SetShown(active)
-            local switch, lit = entry.groups[1].args.enabled, nil
-            if entry.master then
-                lit = ScarletUI:IsSettingsPageEnabled(entry.id)
-            elseif switch then
-                lit = switch.get() and true or false
+            -- Lit while any of the page's features is on.
+            local lit
+            for _, part in ipairs(entry.parts) do
+                local on = Lit(part)
+                if on ~= nil then lit = lit or on end
             end
-            button.status:SetShown(lit ~= nil)
-            if lit ~= nil then
-                button.status:SetTexture(lit and "Interface\\COMMON\\Indicator-Green" or "Interface\\COMMON\\Indicator-Gray")
-            end
+            Dot(button.status, lit)
             button:Show()
             y = y + 24
         end
     end
     for i = buttons + 1, #navButtons do navButtons[i]:Hide() end
     for i = headers + 1, #navHeaders do navHeaders[i]:Hide() end
+    navList:SetHeight(y + 4)
+    -- The list scrolls once it outgrows the window; a page opened from
+    -- elsewhere scrolls into view, next frame, once the list's range is known.
+    if revealed ~= current.id then
+        revealed = current.id
+        C_Timer.After(0, function() Reveal(top, bottom) end)
+    end
 
     local items = {}
-    -- A search covers every page; otherwise only the selected one is drawn.
-    for _, page in ipairs(query and pages or { current }) do
-        local title = #items + 1
-        items[title] = { title = page.name, desc = page.desc }
-        local off = page.master and not ScarletUI:IsSettingsPageEnabled(page.id)
-        if page.master and not query then
-            items[#items + 1] = { card = "" }
-            items[#items + 1] = {
-                master = true,
-                -- A page whose group is disabled (Auction Prices without Auctionator) has no switch to flip.
-                disabled = ScarletUI:InCombat() or Value(page.groups[1], "disabled") or false,
-                option = {
-                    type = "toggle",
-                    name = "Enable " .. page.name,
-                    desc = "Turn this off to switch off everything on this page. Turning it back on restores the settings you had.",
-                    get = function() return not off end,
-                    set = function(_, value) ScarletUI:SetSettingsPageEnabled(page, value) end,
-                },
-            }
+    if query then
+        -- A search lists every match on every page, untabbed: a block per
+        -- page, or per tab of a merged page.
+        for _, page in ipairs(pages) do
+            for _, part in ipairs(page.parts) do
+                local title = #items + 1
+                items[title] = { title = part.name, desc = part.desc }
+                PartItems(part, query, items)
+                if #items == title then items[title] = nil end
+            end
         end
-        local first = #items + 1
-        PageItems(page, query, off, items)
-        -- Other pages have their own switch among their settings.
-        local switch = not page.master and page.groups[1].args.enabled
-        for i = first, #items do
-            if switch and items[i].option == switch then items[i].master = true end
+    else
+        -- The selected page: its title, the tab row when it has two or more
+        -- tabs, and the selected tab.
+        local tabs = Tabs(current)
+        local tab = tabs[1]
+        for _, t in ipairs(tabs) do
+            if t.name == tabOf[current.id] then tab = t end
         end
-        if query and #items == title then items[title] = nil end
+        items[1] = { title = current.name, desc = current.desc }
+        if #tabs > 1 then items[2] = { tabs = tabs, selected = tab.name, select = SelectTab } end
+        for _, row in ipairs(tab.items) do items[#items + 1] = row end
     end
     if #items == 0 then
         items[1] = { option = { type = "description", fontSize = "medium", name = "No settings match \"" .. query .. "\"." } }
@@ -948,6 +1142,22 @@ local function AddOnVersion()
             end
         end
     end
+end
+
+-- A scroll frame in `parent` and its scroll child. Its bar shows only while
+-- the child overflows; `onBar(shown)` hears each time that is settled.
+-- ScrollFrameTemplate has the thin modern bar; older clients lack it.
+local function Scroller(parent, onBar)
+    local ok, scroller = pcall(CreateFrame, "ScrollFrame", nil, parent, "ScrollFrameTemplate")
+    if not ok then scroller = CreateFrame("ScrollFrame", nil, parent, "UIPanelScrollFrameTemplate") end
+    local child = CreateFrame("Frame", nil, scroller)
+    scroller:SetScrollChild(child)
+    scroller:HookScript("OnScrollRangeChanged", function(self)
+        local bar = self:GetVerticalScrollRange() >= 1
+        if self.ScrollBar then self.ScrollBar:SetShown(bar) end
+        if onBar then onBar(bar) end
+    end)
+    return scroller, child
 end
 
 local function Build()
@@ -994,27 +1204,32 @@ local function Build()
         Render()
     end)
 
-    nav = CreateFrame("Frame", nil, frame, "InsetFrameTemplate")
+    local nav = CreateFrame("Frame", nil, frame, "InsetFrameTemplate")
     nav:SetPoint("TOPLEFT", 8, -62)
     nav:SetPoint("BOTTOMLEFT", 8, 8)
-    nav:SetWidth(180)
+    nav:SetWidth(NAV_WIDTH)
+    -- The page list scrolls inside its panel; its bar takes room at the right
+    -- only while it shows.
+    navScroll, navList = Scroller(nav, function(bar)
+        navScroll:SetPoint("BOTTOMRIGHT", bar and -24 or 0, 4)
+        navList:SetWidth(NAV_WIDTH - (bar and 24 or 0))
+    end)
+    navScroll:SetPoint("TOPLEFT", 0, -6)
+    navScroll:SetPoint("BOTTOMRIGHT", 0, 4)
+    navList:SetSize(NAV_WIDTH, 1)
 
     local pane = CreateFrame("Frame", nil, frame, "InsetFrameTemplate")
     pane:SetPoint("TOPLEFT", nav, "TOPRIGHT", 4, 0)
     pane:SetPoint("BOTTOMRIGHT", -8, 8)
 
-    -- ScrollFrameTemplate has the thin modern bar; older clients lack it.
-    local ok
-    ok, scroll = pcall(CreateFrame, "ScrollFrame", nil, pane, "ScrollFrameTemplate")
-    if not ok then scroll = CreateFrame("ScrollFrame", nil, pane, "UIPanelScrollFrameTemplate") end
+    scroll, content = Scroller(pane)
     scroll:SetPoint("TOPLEFT", 12, -8)
     scroll:SetPoint("BOTTOMRIGHT", -28, 8)
-    content = CreateFrame("Frame", nil, scroll)
     content:SetSize(WIDTH, 1)
-    scroll:SetScrollChild(content)
 
     frame:SetScript("OnShow", function()
         PlaySound(SOUNDKIT.IG_CHARACTER_INFO_OPEN)
+        revealed = nil
         Render()
     end)
     frame:SetScript("OnHide", function() PlaySound(SOUNDKIT.IG_CHARACTER_INFO_CLOSE) end)
@@ -1039,29 +1254,40 @@ end
 -- in Options().args, never a NAV position, so they survive pages being
 -- regrouped: the page is whichever one shows that group, a group inside it,
 -- or the group holding it. Nil (and false) when no page shows it on this client.
--- Also returns the group when the page shows exactly that one, among others.
+-- Also returns the part (tab) of the page showing it, the group when the
+-- part shows exactly that one, and the path the part shows it under.
 local function FindPage(path)
     for _, entry in ipairs(Entries()) do
-        for i, shown in ipairs(entry.paths or {}) do
-            if shown == path or shown:sub(1, #path + 1) == path .. "." or path:sub(1, #shown + 1) == shown .. "." then
-                return entry, shown == path and entry.groups[i] or nil
+        for _, part in ipairs(entry.parts or {}) do
+            for i, shown in ipairs(part.paths) do
+                if shown == path or shown:sub(1, #path + 1) == path .. "." or path:sub(1, #shown + 1) == shown .. "." then
+                    return entry, part, shown == path and part.groups[i] or nil, shown
+                end
             end
         end
     end
 end
 
--- A link's label: the group's own name where its page shows it as one card of
--- several ("Edit Mode Profile" on General), else the page's name.
+-- A link's label: the group's own name where it is one card of several
+-- ("Edit Mode Profile" on General), the tab's on a merged page ("Bags" on
+-- Items), else the page's name.
 function ScarletUI:SettingsLinkName(path)
-    local page, group = FindPage(path)
-    return page and (group and #page.groups > 1 and Value(group, "name") or page.name)
+    local page, part, group = FindPage(path)
+    if not page then return page end
+    return group and #part.groups > 1 and Value(group, "name") or #page.parts > 1 and part.name or page.name
 end
 
 function ScarletUI:OpenSettingsPage(path)
-    local page = FindPage(path)
+    local page, part, _, shown = FindPage(path)
     if not page then return false end
     if not frame then Build() end
     selected = page.id
+    -- It opens on the tab showing the path: on a merged page, its part's; where
+    -- cards are tabs, the card holding it (one of the part's groups, or a group
+    -- in its only one), or else the first.
+    local options, key = ScarletUI:Options(), #path > #shown and path:sub(#shown + 2):match("^[^.]+")
+    local card = #part.groups > 1 and #path >= #shown and Resolve(options, shown) or key and Resolve(options, shown .. "." .. key)
+    tabOf[page.id] = (part.split or #page.parts == 1) and card and Value(card, "name") or part.name
     if search:GetText() ~= "" then search:SetText("") end
     scroll:SetVerticalScroll(0)
     if frame:IsShown() then Render() else frame:Show() end

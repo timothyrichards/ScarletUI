@@ -69,6 +69,17 @@ item-level overlays and the independent CVar controls when changing related code
   group's condition too.
 - AceConfig rejects unknown option keys: layout hints go in `NAV` in
   `SettingsFrame.lua`, not in the options table.
+- The settings window's pages and tabs come from `NAV`, not the options table.
+  A page whose option group has two or more titled cards (child groups, or
+  several groups) shows them as tabs under its title, its switch above every
+  tab. A `NAV` entry with `tabs` merges former pages into one page with a tab
+  each, keeping each one's switch, description and cards: Interface (its cards,
+  plus Stat Display), Items (Item Level, Bags, Characters, Auction Prices) and
+  Gameplay (Minimap Tracking, Fishing, Reminders, Gimmicks). Saved variables
+  and option paths don't change: `settingsMasters` still keys by the former
+  page's id, and links still use option paths. A search lists matches untabbed.
+  `tests/settings-tabs.lua` covers the layout; `tests/option-toggles.lua` opens
+  every toggle's group on every client and checks it shows.
 - Option keys on a `master` page must differ across the page, hidden ones too
   (`settingsMasters` saves by key; `tests/module-loading.lua` checks).
 - Link to settings with `OpenSettingsPage(path)` / `SettingsLinkName(path)`, using

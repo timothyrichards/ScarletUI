@@ -2,7 +2,9 @@
 -- Every on/off switch in the settings, on every client: the whole addon is
 -- loaded from its TOC (with the Ace libraries) on tests/mock.lua, set up as at
 -- login, and each toggle in Options() is set on and off. Each must save the
--- value it was given and run its on-change code without an error.
+-- value it was given and run its on-change code without an error. Each must
+-- also show in the settings window when its group is opened by path (as
+-- links do): on the right page, and the right tab of a page with tabs.
 local mock = dofile("tests/mock.lua")
 local function noop() end
 
@@ -293,6 +295,31 @@ for _, client in ipairs(mock.CLIENTS) do
                 failures[#failures + 1] = toggle.path .. " set(" .. tostring(value) .. ") read back " .. tostring(option.get(info))
                 break
             end
+        end
+    end
+    -- Opened by its group's path, the window shows the toggle.
+    MinimalSliderWithSteppersMixin = { Label = { Right = 2 }, Event = { OnValueChanged = "OnValueChanged" } }
+    mock.templates.MinimalSliderWithSteppersTemplate = function(f)
+        f.Slider = CreateFrame("Slider", nil, f)
+        f.Slider.GetValue = function() return 0 end
+        f.Init = noop
+    end
+    mock.templates.WowStyle1DropdownTemplate = function(f) f.SetupMenu = noop end
+    ScarletUI:ToggleSettingsFrame(true)
+    for _, toggle in ipairs(toggles) do
+        local group = toggle.path:match("^[^.]+%.(.+)%.[^.]+$")
+        local name = toggle.option.name
+        if type(name) == "function" then name = name({}) end
+        if name == "" then name = toggle.option.desc end
+        local ok, opened = xpcall(function() return ScarletUI:OpenSettingsPage(group) end, debug.traceback)
+        if not (ok and opened) then
+            failures[#failures + 1] = toggle.path .. ": no page opens " .. group .. " " .. tostring(opened)
+        else
+            local shown
+            for _, f in ipairs(mock.frames) do
+                if f.kind == "FontString" and f.text == name and f:IsVisible() then shown = true end
+            end
+            if not shown then failures[#failures + 1] = toggle.path .. ": not shown when " .. group .. " opens" end
         end
     end
 end
