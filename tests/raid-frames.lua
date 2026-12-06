@@ -137,12 +137,37 @@ mock.templates.CompactRaidGroupUnitFrameTemplate = function(frame)
     -- ContainerPrivateAuraBehaviorMixin's, as Blizzard's: the button itself is the container.
     for key, value in pairs(ContainerPrivateAuraBehaviorMixin) do frame[key] = value end
 end
--- The group: which header lists whom ("raid", "party" or nil).
-local groupKind, roster = nil, { raid = {}, party = {} }
+-- The group: which header lists whom ("raid", "party" or nil). roles: each
+-- unit's group role (nil: none). A raid unit's group is its number's, 5 a group.
+local groupKind, roster, roles = nil, { raid = {}, party = {} }, {}
+local function Number(unit) return tonumber(unit:match("%d+")) or -1 end
+-- As Blizzard's: groupFilter keeps a raid group's members; groupBy
+-- ASSIGNEDROLE orders them by groupingOrder, unknown roles last, then by unit
+-- number, the player (no number) first (sortOnGroupWithIDs). GROUP keeps the
+-- roster's order, so a test can swap two units.
 local function HeaderUnits(header)
-    if groupKind == "raid" and header:GetAttribute("showRaid") then return roster.raid end
-    if groupKind and groupKind ~= "raid" and header:GetAttribute("showParty") then return roster.party end
-    return {}
+    local units
+    if groupKind == "raid" and header:GetAttribute("showRaid") then
+        units = roster.raid
+    elseif groupKind and groupKind ~= "raid" and header:GetAttribute("showParty") then
+        units = roster.party
+    else
+        return {}
+    end
+    local filter, list = header:GetAttribute("groupFilter"), {}
+    for _, unit in ipairs(units) do
+        if not filter or groupKind ~= "raid" or tostring(math.ceil(Number(unit) / 5)) == filter then list[#list + 1] = unit end
+    end
+    if header:GetAttribute("groupBy") == "ASSIGNEDROLE" then
+        local rank, n = {}, 0
+        for role in header:GetAttribute("groupingOrder"):gmatch("[^,]+") do n = n + 1; rank[role] = n end
+        table.sort(list, function(a, b)
+            local ra, rb = rank[roles[a]] or n + 1, rank[roles[b]] or n + 1
+            if ra ~= rb then return ra < rb end
+            return Number(a) < Number(b)
+        end)
+    end
+    return list
 end
 -- As Blizzard's configureChildren: makes the buttons it needs, then anchors,
 -- gives a unit to and shows each listed one, and hides the rest. The likely
@@ -506,22 +531,23 @@ end
 
 dofile("Modules/RaidFrames.lua")
 local settings = ScarletUI.db.global.raidFrames
-assert(settings.enabled == false and settings.growDirection == "DOWN")
+assert(settings.enabled == false and settings.growDirection == "DOWN" and settings.sort == "GROUP")
 assert(settings.keepBlizzard == true, "Blizzard's frames are kept by default while the feature is experimental")
 assert(ScarletUI.originalUIDefaults.global.raidFrames.enabled == false)
 
 -- The header attributes per grow direction. The header uses the offset's sign
 -- for the side, so Up and Left need the negative and positive the other way.
 local EXPECTED = {
-    DOWN = { "TOP", 0, -2, "LEFT", "TOPLEFT" },
-    UP = { "BOTTOM", 0, 2, "LEFT", "BOTTOMLEFT" },
-    RIGHT = { "LEFT", 2, 0, "TOP", "TOPLEFT" },
-    LEFT = { "RIGHT", -2, 0, "TOP", "TOPRIGHT" },
+    DOWN = { "TOP", 0, -2, "LEFT", "TOPLEFT", "TOPRIGHT", 2, 0 },
+    UP = { "BOTTOM", 0, 2, "LEFT", "BOTTOMLEFT", "BOTTOMRIGHT", 2, 0 },
+    RIGHT = { "LEFT", 2, 0, "TOP", "TOPLEFT", "BOTTOMLEFT", 0, -2 },
+    LEFT = { "RIGHT", -2, 0, "TOP", "TOPRIGHT", "BOTTOMRIGHT", 0, -2 },
 }
 for direction, e in pairs(EXPECTED) do
     local layout = ScarletUI.RaidFrameLayout(direction, 2)
     assert(layout.point == e[1] and layout.xOffset == e[2] and layout.yOffset == e[3], direction .. " offsets")
     assert(layout.columnAnchorPoint == e[4] and layout.columnSpacing == 2 and layout.corner == e[5], direction .. " columns")
+    assert(layout.follow == e[6] and layout.followX == e[7] and layout.followY == e[8], direction .. " groups")
 end
 assert(ScarletUI.RaidFrameLayout("SIDEWAYS", 2).point == "TOP", "an unknown direction falls back to Down")
 
@@ -562,7 +588,19 @@ assert(raid.drivers["state-visibility"] == "[group:raid] show; hide")
 local button = party:GetAttribute("child2")
 assert(button.groupType == CompactRaidGroupTypeEnum.Party and raid:GetAttribute("child1").groupType == CompactRaidGroupTypeEnum.Raid)
 assert(button.clicks[1] == "AnyUp" and button:GetAttribute("*type1") == "target" and button:GetAttribute("*type2") == "togglemenu")
-assert(button.updateAllEvent == "GROUP_ROSTER_UPDATE" and calls.setup == 45)
+assert(button.updateAllEvent == "GROUP_ROSTER_UPDATE" and calls.setup == 85, "5 party, 40 raid, 5 for each raid group")
+-- The raid groups for "Group, then role": five buttons each, listing nobody until that sort is picked.
+assert(raid:GetAttribute("groupingOrder") == "1,2,3,4,5,6,7,8" and party:GetAttribute("groupBy") == nil)
+local groups = {}
+for k = 1, 8 do
+    local group = _G["ScarletUIRaidGroup" .. k]
+    groups[k] = group
+    assert(group:GetAttribute("groupFilter") == tostring(k) and group:GetAttribute("groupBy") == "ASSIGNEDROLE", k)
+    assert(group:GetAttribute("groupingOrder") == "TANK,HEALER,DAMAGER,NONE" and group:GetAttribute("maxColumns") == 1)
+    assert(group:GetAttribute("child5") and not group:GetAttribute("child6") and group:GetAttribute("startingIndex") == 1)
+    assert(group:GetAttribute("child1").groupType == CompactRaidGroupTypeEnum.Raid and not group:GetAttribute("showRaid"))
+    assert(group.drivers["state-visibility"] == "[group:raid] show; hide")
+end
 assert(button.optionTable ~= DefaultCompactUnitFrameOptions and button.optionTable.displayHealPrediction == true)
 assert(#blizzardCalls == 2, "only the two reparents touch Blizzard's frames")
 for i, name in ipairs({ "PartyFrame:SetParent", "CompactRaidFrameContainer:SetParent" }) do
@@ -570,7 +608,7 @@ for i, name in ipairs({ "PartyFrame:SetParent", "CompactRaidFrameContainer:SetPa
     assert(blizzardCalls[i][1] == name and hidden.shown == false and hidden.parent == UIParent, name)
 end
 ScarletUI:SetupRaidFrames() -- once per session
-assert(#blizzardCalls == 2 and calls.setup == 45)
+assert(#blizzardCalls == 2 and calls.setup == 85)
 
 -- The settings apply to both headers, and the anchor keeps the header's first corner.
 for direction, e in pairs(EXPECTED) do
@@ -583,6 +621,19 @@ for direction, e in pairs(EXPECTED) do
         assert(header:GetAttribute("columnSpacing") == 2 and header:GetAttribute("_ignore") == nil)
         local point = header.points[1]
         assert(#header.points == 1 and point[1] == e[5] and point[2] == ScarletUIRaidFramesAnchor and point[3] == e[5])
+    end
+    -- Group 1 sits on the anchor, each later group beside the one before.
+    local layout = ScarletUI.RaidFrameLayout(direction, 2)
+    for k, group in ipairs(groups) do
+        assert(group:GetAttribute("point") == e[1] and group:GetAttribute("columnAnchorPoint") == e[4], direction)
+        local point = group.points[1]
+        assert(#group.points == 1 and point[1] == e[5], direction)
+        if k == 1 then
+            assert(point[2] == ScarletUIRaidFramesAnchor and point[3] == e[5])
+        else
+            assert(point[2] == groups[k - 1] and point[3] == layout.follow, direction .. k)
+            assert(point[4] == layout.followX and point[5] == layout.followY, direction .. k)
+        end
     end
     assert(not button.points, "the old direction's points are cleared")
 end
@@ -914,6 +965,20 @@ settings.enabled = false
 assert(grow.disabled())
 settings.enabled = true
 
+-- Sort Players By, beside Grow Direction: applies at once, locked while the switch is off.
+local sort = page.args.sort
+assert(sort.type == "select" and sort.name == "Sort Players By" and sort.order > grow.order and sort.order < page.args.move.order)
+assert(sort.sorting[1] == "GROUP" and sort.sorting[2] == "GROUP_ROLE" and sort.sorting[3] == "ROLE" and #sort.sorting == 3)
+assert(sort.values.GROUP == "Group" and sort.values.GROUP_ROLE == "Group, then role" and sort.values.ROLE == "Role")
+sort.set(nil, "ROLE")
+assert(sort.get() == "ROLE" and party:GetAttribute("groupBy") == "ASSIGNEDROLE")
+sort.set(nil, "GROUP")
+assert(settings.sort == "GROUP" and party:GetAttribute("groupBy") == nil and raid:GetAttribute("groupBy") == "GROUP")
+assert(not sort.disabled())
+settings.enabled = false
+assert(sort.disabled())
+settings.enabled = true
+
 -- The second switch, right under the first: it needs a reload, and is locked while the first is off.
 local keep = page.args.keepBlizzard
 assert(keep.type == "toggle" and keep.name == "Keep Blizzard's party and raid frames")
@@ -1011,6 +1076,90 @@ ScarletUI:ApplyRaidFrameLayout()
 assert(ScarletUIRaidHeader.updates == updates + 1 and RaidButton(1).points[1][1] == "BOTTOM")
 ScarletUI.db.global.raidFrames.growDirection = "DOWN"
 ScarletUI:ApplyRaidFrameLayout()
+
+-- Sort Players By, picked in the options. The header sorts, by its own
+-- attributes. Shows: the units a header's buttons show in order; each one's
+-- private auras follow it, and a button without a unit has none.
+local function Shows(name, count)
+    local list = {}
+    for i = 1, count do
+        local b = _G[name .. "UnitButton" .. i]
+        if b.unit then
+            assert(b.shown and b:GetAttribute("unit") == b.unit and AuraUnit(b) == b.unit, name .. i)
+            list[#list + 1] = b.unit
+        else
+            assert(AuraUnit(b) == nil, name .. i)
+        end
+    end
+    return table.concat(list, ",")
+end
+local function GroupsShow(from, expected)
+    for k = from, 8 do assert(Shows("ScarletUIRaidGroup" .. k, 5) == (expected[k] or ""), "group " .. k) end
+end
+local sortOption = ScarletUI:Options().args.raidFramesSettings.args.sort
+settings = ScarletUI.db.global.raidFrames
+for unit, role in pairs({ raid1 = "DAMAGER", raid2 = "HEALER", raid3 = "TANK", raid4 = "NONE", raid5 = "DAMAGER",
+    raid6 = "HEALER", raid7 = "DAMAGER", raid8 = "TANK", raid9 = "DAMAGER", raid10 = "HEALER" }) do
+    roles[unit] = role
+end
+errors = #mock.errors
+-- Group, the default: today's raid header, the groups list nobody.
+assert(settings.sort == "GROUP")
+assert(Shows("ScarletUIRaidHeader", 40) == "raid1,raid2,raid3,raid4,raid5,raid6,raid7,raid8,raid9,raid10")
+GroupsShow(1, {})
+-- Group, then role: the raid header lists nobody, each group by role.
+sortOption.set(nil, "GROUP_ROLE")
+assert(settings.sort == "GROUP_ROLE" and not ScarletUIRaidHeader:GetAttribute("showRaid"))
+for k = 1, 8 do assert(_G["ScarletUIRaidGroup" .. k]:GetAttribute("showRaid") == true) end
+assert(Shows("ScarletUIRaidHeader", 40) == "")
+GroupsShow(1, { "raid3,raid2,raid1,raid5,raid4", "raid8,raid6,raid10,raid7,raid9" })
+-- Role: the whole raid by role, in the raid header; the groups list nobody.
+sortOption.set(nil, "ROLE")
+assert(ScarletUIRaidHeader:GetAttribute("showRaid") and ScarletUIRaidHeader:GetAttribute("groupBy") == "ASSIGNEDROLE")
+assert(ScarletUIRaidHeader:GetAttribute("groupingOrder") == "TANK,HEALER,DAMAGER,NONE")
+assert(Shows("ScarletUIRaidHeader", 40) == "raid3,raid8,raid2,raid6,raid10,raid1,raid5,raid7,raid9,raid4")
+GroupsShow(1, {})
+-- A party sorts by role with either role choice; the player, who has no unit number, first in its role.
+groupKind, roster.party = "party", { "player", "party1", "party2" }
+roles.player, roles.party1, roles.party2 = "DAMAGER", "HEALER", "TANK"
+Tick()
+assert(ScarletUIPartyHeader.shown and not ScarletUIRaidHeader.shown)
+assert(ScarletUIPartyHeader:GetAttribute("groupBy") == "ASSIGNEDROLE" and Shows("ScarletUIPartyHeader", 5) == "party2,party1,player")
+sortOption.set(nil, "GROUP_ROLE")
+assert(Shows("ScarletUIPartyHeader", 5) == "party2,party1,player")
+sortOption.set(nil, "GROUP")
+assert(ScarletUIPartyHeader:GetAttribute("groupBy") == nil and ScarletUIPartyHeader:GetAttribute("groupingOrder") == nil)
+assert(Shows("ScarletUIPartyHeader", 5) == "player,party1,party2")
+-- A role change in combat: the group's header sorts again in its own update,
+-- and our code on the buttons makes no protected call.
+sortOption.set(nil, "GROUP_ROLE")
+groupKind = "raid"
+Tick()
+GroupsShow(1, { "raid3,raid2,raid1,raid5,raid4", "raid8,raid6,raid10,raid7,raid9" })
+Fire("PLAYER_REGEN_DISABLED")
+mock.combat(true)
+roles.raid1 = "TANK"
+Tick()
+GroupsShow(1, { "raid1,raid3,raid2,raid5,raid4", "raid8,raid6,raid10,raid7,raid9" })
+-- A sort picked in combat waits for combat to end, then one update for each shown header.
+sortOption.set(nil, "ROLE")
+assert(settings.sort == "ROLE" and not ScarletUIRaidHeader:GetAttribute("showRaid") and ScarletUIRaidGroup1:GetAttribute("showRaid"))
+local before = {}
+for _, name in ipairs({ "ScarletUIPartyHeader", "ScarletUIRaidHeader" }) do before[name] = _G[name].updates or 0 end
+for k = 1, 8 do before["ScarletUIRaidGroup" .. k] = _G["ScarletUIRaidGroup" .. k].updates end
+mock.combat(false)
+Fire("PLAYER_REGEN_ENABLED")
+assert(ScarletUIRaidHeader:GetAttribute("groupBy") == "ASSIGNEDROLE" and not ScarletUIRaidGroup1:GetAttribute("showRaid"))
+for name, count in pairs(before) do
+    assert(_G[name].updates == count + (name == "ScarletUIPartyHeader" and 0 or 1), name)
+end
+assert(Shows("ScarletUIRaidHeader", 40) == "raid1,raid3,raid8,raid2,raid6,raid10,raid5,raid7,raid9,raid4")
+GroupsShow(1, {})
+for name in pairs(calls) do assert(not name:find("protected in combat"), name) end
+assert(#mock.errors == errors)
+sortOption.set(nil, "GROUP")
+assert(Shows("ScarletUIRaidHeader", 40) == "raid1,raid2,raid3,raid4,raid5,raid6,raid7,raid8,raid9,raid10")
+roles = {}
 
 -- The client names the add-on whose code tainted a blocked call (Attune, whose
 -- AceAddon ran our setup at login): a call on our frame counts as ours.

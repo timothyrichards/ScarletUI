@@ -1,7 +1,10 @@
 -- Listed only in the Forever manifest (ScarletUI-Camelot.toc). Experimental.
 -- Party and raid frames that grow up, down, left, or right; Edit Mode's always
--- fill from the top left. Two secure group headers (SecureGroupHeaderTemplate)
--- lay the buttons out, so the layout follows group changes in combat. Each
+-- fill from the top left. Secure group headers (SecureGroupHeaderTemplate)
+-- lay the buttons out and sort them, so the layout follows group and role
+-- changes in combat: one for the party, one for the whole raid, and one per
+-- raid group for "Group, then role" (a header sorts by one key only, see
+-- ApplyRaidFrameLayout). Each
 -- button is Blizzard's own raid unit frame (CompactRaidGroupUnitFrameTemplate,
 -- the one with the private aura container), set up by DefaultCompactUnitFrameSetup
 -- and updated by Blizzard's CompactUnitFrame_* functions, so auras, dispel
@@ -71,8 +74,8 @@
 -- are printed too, and /sui raidframes lists everything that happened this
 -- session.
 
-ScarletUI.defaults.global.raidFrames = { enabled = false, keepBlizzard = true, growDirection = "DOWN" }
-ScarletUI.originalUIDefaults.global.raidFrames = { enabled = false, keepBlizzard = true, growDirection = "DOWN" }
+ScarletUI.defaults.global.raidFrames = { enabled = false, keepBlizzard = true, growDirection = "DOWN", sort = "GROUP" }
+ScarletUI.originalUIDefaults.global.raidFrames = { enabled = false, keepBlizzard = true, growDirection = "DOWN", sort = "GROUP" }
 
 local AceConfigRegistry = LibStub("AceConfigRegistry-3.0")
 local TEMPLATE = "CompactRaidGroupUnitFrameTemplate"
@@ -81,12 +84,13 @@ local SPACING = 2
 -- The header's attributes per direction. It takes the absolute value of the
 -- point's direction, so the offset's sign alone picks the side. Up and Down
 -- add raid columns to the right; Left and Right add rows below. `corner` is
--- the header corner that stays on the anchor.
+-- the header corner that stays on the anchor; a raid group's header puts it
+-- on the previous group's `follow` corner, `fx`, `fy` spacings away.
 local LAYOUTS = {
-    DOWN = { point = "TOP", x = 0, y = -1, column = "LEFT", corner = "TOPLEFT" },
-    UP = { point = "BOTTOM", x = 0, y = 1, column = "LEFT", corner = "BOTTOMLEFT" },
-    RIGHT = { point = "LEFT", x = 1, y = 0, column = "TOP", corner = "TOPLEFT" },
-    LEFT = { point = "RIGHT", x = -1, y = 0, column = "TOP", corner = "TOPRIGHT" },
+    DOWN = { point = "TOP", x = 0, y = -1, column = "LEFT", corner = "TOPLEFT", follow = "TOPRIGHT", fx = 1, fy = 0 },
+    UP = { point = "BOTTOM", x = 0, y = 1, column = "LEFT", corner = "BOTTOMLEFT", follow = "BOTTOMRIGHT", fx = 1, fy = 0 },
+    RIGHT = { point = "LEFT", x = 1, y = 0, column = "TOP", corner = "TOPLEFT", follow = "BOTTOMLEFT", fx = 0, fy = -1 },
+    LEFT = { point = "RIGHT", x = -1, y = 0, column = "TOP", corner = "TOPRIGHT", follow = "BOTTOMRIGHT", fx = 0, fy = -1 },
 }
 local LAYOUT_ATTRIBUTES = { "point", "xOffset", "yOffset", "columnAnchorPoint", "columnSpacing" }
 
@@ -99,7 +103,34 @@ function ScarletUI.RaidFrameLayout(direction, spacing)
         columnAnchorPoint = layout.column,
         columnSpacing = spacing,
         corner = layout.corner,
+        follow = layout.follow,
+        followX = layout.fx * spacing,
+        followY = layout.fy * spacing,
     }
+end
+
+-- Sort Players By. A header sorts by one key (groupBy), then by raid index,
+-- so "Group, then role" takes one header per raid group, each by role. Roles
+-- are the group roles (ASSIGNEDROLE: UnitGroupRolesAssigned in a party,
+-- GetRaidRosterInfo's assigned role in a raid); none sorts last. Unlike
+-- Blizzard's role sort (CRFSort_Role), main tank and main assist don't come
+-- first and ties go by raid index, not name: the header can't do either.
+local ROLE_ORDER = "TANK,HEALER,DAMAGER,NONE"
+local GROUP_ORDER = "1,2,3,4,5,6,7,8"
+-- Headers 1 party, 2 raid, 3 to 10 raid groups 1 to 8. A raid header without
+-- showRaid lists nobody: its buttons lose their units, events and aura anchors.
+local function SetSort(header, index, sort)
+    local byRole = sort == "GROUP_ROLE" or sort == "ROLE"
+    if index == 1 then
+        header:SetAttribute("groupingOrder", byRole and ROLE_ORDER or nil)
+        header:SetAttribute("groupBy", byRole and "ASSIGNEDROLE" or nil)
+    elseif index == 2 then
+        header:SetAttribute("showRaid", sort ~= "GROUP_ROLE" or nil)
+        header:SetAttribute("groupingOrder", sort == "ROLE" and ROLE_ORDER or GROUP_ORDER)
+        header:SetAttribute("groupBy", sort == "ROLE" and "ASSIGNEDROLE" or "GROUP")
+    else
+        header:SetAttribute("showRaid", sort == "GROUP_ROLE" or nil)
+    end
 end
 
 -- The updates that may fail on our buttons, by function name: the name shown
@@ -953,12 +984,19 @@ ScarletUI.SetupRaidFrames = Entry("SetupRaidFrames", function(self)
         CreateHeader("ScarletUIPartyHeader", CompactRaidGroupTypeEnum.Party, 5,
             { showParty = true, showPlayer = true, unitsPerColumn = 5, maxColumns = 1 }),
         CreateHeader("ScarletUIRaidHeader", CompactRaidGroupTypeEnum.Raid, 40,
-            { showRaid = true, groupBy = "GROUP", groupingOrder = "1,2,3,4,5,6,7,8", unitsPerColumn = 5, maxColumns = 8 }),
+            { showRaid = true, groupBy = "GROUP", groupingOrder = GROUP_ORDER, unitsPerColumn = 5, maxColumns = 8 }),
     }
+    -- Raid groups for "Group, then role": shown only when SetSort gives them
+    -- showRaid. An empty one shrinks to nothing, as an empty column does.
+    for k = 1, 8 do
+        headers[2 + k] = CreateHeader("ScarletUIRaidGroup" .. k, CompactRaidGroupTypeEnum.Raid, 5,
+            { groupFilter = tostring(k), groupBy = "ASSIGNEDROLE", groupingOrder = ROLE_ORDER, unitsPerColumn = 5,
+              maxColumns = 1, minWidth = 0.1, minHeight = 0.1 })
+    end
     self:ApplyRaidFrameLayout()
     -- The party header would also show your subgroup in a raid.
     RegisterAttributeDriver(headers[1], "state-visibility", "[group:raid] hide; [group:party] show; hide")
-    RegisterAttributeDriver(headers[2], "state-visibility", "[group:raid] show; hide")
+    for i = 2, #headers do RegisterAttributeDriver(headers[i], "state-visibility", "[group:raid] show; hide") end
     -- Last, so a failure above leaves Blizzard's frames alone.
     keptBlizzard = self.db.global.raidFrames.keepBlizzard
     if not keptBlizzard then
@@ -977,8 +1015,9 @@ function ScarletUI:ApplyRaidFrameLayout()
         return
     end
     layoutPending = nil
-    local layout = ScarletUI.RaidFrameLayout(self.db.global.raidFrames.growDirection, SPACING)
-    for _, header in ipairs(headers) do
+    local settings = self.db.global.raidFrames
+    local layout = ScarletUI.RaidFrameLayout(settings.growDirection, SPACING)
+    for index, header in ipairs(headers) do
         -- The header never clears a shown button's points, so the old direction's would stay.
         local i, child = 1, header:GetAttribute("child1")
         while child do
@@ -987,11 +1026,17 @@ function ScarletUI:ApplyRaidFrameLayout()
             child = header:GetAttribute("child" .. i)
         end
         header:ClearAllPoints()
-        header:SetPoint(layout.corner, anchor, layout.corner)
+        if index > 3 then -- raid groups 2 to 8 follow the previous group
+            header:SetPoint(layout.corner, headers[index - 1], layout.follow, layout.followX, layout.followY)
+        else
+            header:SetPoint(layout.corner, anchor, layout.corner)
+        end
         -- One relayout with every attribute, by the header's own update (when
-        -- shown): the last change, after _ignore is cleared, starts it.
+        -- shown): the last change, after _ignore is cleared, starts it. The
+        -- sort's groupBy needs its groupingOrder in the same run.
         header:SetAttribute("_ignore", "attributeChanges")
         for _, key in ipairs(LAYOUT_ATTRIBUTES) do header:SetAttribute(key, layout[key]) end
+        SetSort(header, index, settings.sort)
         header:SetAttribute("_ignore", nil)
         header:SetAttribute("scarletUILayout", (header:GetAttribute("scarletUILayout") or 0) + 1)
     end
