@@ -100,14 +100,17 @@ local TEMPLATE = "CompactRaidGroupUnitFrameTemplate"
 -- The header's attributes per fill direction, flush as Blizzard's flow
 -- container (no spacing): `point` picks the side each button joins the last
 -- one on. Up and Down add columns to the right, Left and Right rows below, as
--- Blizzard's. `corner` is the header corner on the anchor; with separate
--- groups each group sits on the previous one's `next` corner, and the sixth
--- starts a new line a group's breadth along `wrapX`, `wrapY`.
+-- Blizzard's. `corner` is where the layout starts: the header's corner on our
+-- anchor, or the first group's in the groups' box. Blizzard's group frames
+-- are flow groups (isFlowGroup, CompactRaidGroup.xml), and its flow container
+-- starts a new line for each (FlowContainer_DoLayout), whatever the line's
+-- length: vertical groups stand side by side, horizontal ones stack down.
+-- Each group sits on the previous one's `next` corner.
 local LAYOUTS = {
-    DOWN = { point = "TOP", columnAnchorPoint = "LEFT", corner = "TOPLEFT", next = "BOTTOMLEFT", wrapX = 1, wrapY = 0 },
-    UP = { point = "BOTTOM", columnAnchorPoint = "LEFT", corner = "BOTTOMLEFT", next = "TOPLEFT", wrapX = 1, wrapY = 0 },
-    RIGHT = { point = "LEFT", columnAnchorPoint = "TOP", corner = "TOPLEFT", next = "TOPRIGHT", wrapX = 0, wrapY = -1 },
-    LEFT = { point = "RIGHT", columnAnchorPoint = "TOP", corner = "TOPRIGHT", next = "TOPLEFT", wrapX = 0, wrapY = -1 },
+    DOWN = { point = "TOP", columnAnchorPoint = "LEFT", corner = "TOPLEFT", next = "TOPRIGHT" },
+    UP = { point = "BOTTOM", columnAnchorPoint = "LEFT", corner = "BOTTOMLEFT", next = "BOTTOMRIGHT" },
+    RIGHT = { point = "LEFT", columnAnchorPoint = "TOP", corner = "TOPLEFT", next = "BOTTOMLEFT" },
+    LEFT = { point = "RIGHT", columnAnchorPoint = "TOP", corner = "TOPRIGHT", next = "BOTTOMRIGHT" },
 }
 ScarletUI.RAID_FRAME_LAYOUTS = LAYOUTS -- for the tests
 
@@ -964,8 +967,8 @@ end
 -- settingMap), as DefaultCompactUnitFrameSetup already does from our code:
 -- * Raid Frames, Groups (RaidGroupDisplayType): separate groups get one header
 --   each, combined ones the raid header; vertical or horizontal picks Down or
---   Right (Up or Left with our Grow Up / Left). Separate groups flow the same
---   way, five a line (EditModeManager's UpdateRaidContainerFlow).
+--   Right (Up or Left with our Grow Up / Left). Separate groups each take a
+--   line of their own (see LAYOUTS).
 -- * Raid Frames, Row Size (combined groups) and Sort Players By (combined
 --   groups; separate ones list by raid index): SetAttributes.
 -- * Party Frames, Horizontal Groups and Sort Players By: the party header.
@@ -1006,17 +1009,19 @@ end
 
 -- Where Edit Mode puts Blizzard's frame (PartyFrame or CompactRaidFrameContainer):
 -- its first point, worked out in screen coordinates from the relative frame's
--- rect (read-only calls), for our holder, a plain frame on UIParent. Our
--- secure headers never anchor to a Blizzard frame: the anchor would protect
--- it in combat, and a hidden container's size is nonsense (its RefreshSize
+-- rect (read-only calls), for our holder, a plain frame on UIParent, which
+-- takes the same point there. Returns the holder and that point. Our secure
+-- headers never anchor to a Blizzard frame: the anchor would protect it in
+-- combat, and a hidden container's size is nonsense (its RefreshSize
 -- measures visible frames only). Edit Mode keeps setting the points of
--- Blizzard's frames while we hide them. With Blizzard's frames kept, our anchor (Move).
--- ponytail: our frames' corner goes on Blizzard's point, exact for Edit Mode's
--- TOPLEFT (Blizzard's presets and ours); another point puts it there too, and
--- ours don't follow a relative frame that moves until the next FollowWoW.
+-- Blizzard's frames while we hide them. A drag in Edit Mode saves whichever
+-- point the frame got (the nearest screen region's, or a snap target's), so
+-- ours keep Blizzard's point: they grow from the spot Blizzard's would, Up
+-- and Left too. With Blizzard's frames kept, our anchor (Move).
+-- ponytail: ours don't follow a relative frame that moves until the next FollowWoW.
 local function Place(holder, frame)
     if keptBlizzard then return anchor end
-    local _, relativeTo, relativePoint, x, y = frame:GetPoint(1)
+    local point, relativeTo, relativePoint, x, y = frame:GetPoint(1)
     local left, bottom, width, height
     if relativeTo then left, bottom, width, height = relativeTo:GetRect() end
     if not left then return anchor end
@@ -1024,10 +1029,37 @@ local function Place(holder, frame)
     local ry = relativePoint:find("BOTTOM") and 0 or relativePoint:find("TOP") and 1 or 0.5
     local scale, own, ui = relativeTo:GetEffectiveScale(), frame:GetEffectiveScale(), UIParent:GetEffectiveScale()
     holder:ClearAllPoints()
-    holder:SetPoint("CENTER", UIParent, "BOTTOMLEFT", ((left + rx * width) * scale + x * own) / ui,
+    holder:SetPoint(point, UIParent, "BOTTOMLEFT", ((left + rx * width) * scale + x * own) / ui,
         ((bottom + ry * height) * scale + y * own) / ui)
-    return holder
+    return holder, point
 end
+
+-- Separate groups with Blizzard's frames hidden: the raid holder is the
+-- groups' box, sized to them as Blizzard's container is to its groups (a
+-- ResizeLayoutFrame), on Blizzard's point; the groups start in its corner.
+-- Our headers size themselves; the box follows a frame after a roster change,
+-- out of combat only (our headers are anchored to it): in combat a group
+-- that fills grows from the first group's corner until combat ends.
+local fitGroups, fitPending -- "vertical" or "horizontal" while the box is fitted
+local function FitGroups()
+    fitPending = nil
+    if not fitGroups then return end
+    if InCombatLockdown() then
+        layoutPending = true
+        return
+    end
+    local along, across = 0, 0
+    for k = 3, 10 do
+        local header = headers[k]
+        local scale = header:GetScale()
+        local width, height = header:GetWidth() * scale, header:GetHeight() * scale
+        if fitGroups == "horizontal" then width, height = height, width end
+        along, across = along + width, math.max(across, height)
+    end
+    if fitGroups == "horizontal" then along, across = across, along end
+    raidHolder:SetSize(along, across)
+end
+local FitNextFrame = Entry("FitGroups", FitGroups)
 
 local OnCombatEnd = Entry("combat end", function()
     if waiting then
@@ -1115,6 +1147,13 @@ ScarletUI.SetupRaidFrames = Entry("SetupRaidFrames", function(self)
         self:RegisterEventHandler("ADDON_ACTION_BLOCKED", OnBlocked)
         self:RegisterEventHandler("ADDON_ACTION_FORBIDDEN", OnBlocked)
         self:RegisterEventHandler("EDIT_MODE_LAYOUTS_UPDATED", ScheduleFollow)
+        -- Our headers update on the roster change themselves; the box follows a frame later.
+        self:RegisterEventHandler("GROUP_ROSTER_UPDATE", function()
+            if fitGroups and not fitPending then
+                fitPending = true
+                C_Timer.After(0, FitNextFrame)
+            end
+        end)
         self:RegisterEventHandler("PLAYER_SPECIALIZATION_CHANGED", function(_, unit)
             if unit == nil or unit == "player" then ScheduleFollow() end
         end)
@@ -1176,10 +1215,10 @@ function ScarletUI:ApplyRaidFrameLayout()
     local settings = self.db.global.raidFrames
     local read, wow = Call(nil, ReadWoW)
     if not read then wow = DEFAULT_WOW end
-    local placed, raidAt = Call(nil, Place, raidHolder, CompactRaidFrameContainer)
+    local placed, raidAt, raidPoint = Call(nil, Place, raidHolder, CompactRaidFrameContainer)
     if not placed then raidAt = anchor end
-    local partyAt
-    placed, partyAt = Call(nil, Place, partyHolder, PartyFrame)
+    local partyAt, partyPoint
+    placed, partyAt, partyPoint = Call(nil, Place, partyHolder, PartyFrame)
     if not placed then partyAt = anchor end
     for index, header in ipairs(headers) do
         -- The header never clears a shown button's points, so the old direction's would stay.
@@ -1189,7 +1228,8 @@ function ScarletUI:ApplyRaidFrameLayout()
             i = i + 1
             child = header:GetAttribute("child" .. i)
         end
-        local holder = index == 1 and partyAt or raidAt
+        local holder, point = partyAt, partyPoint
+        if index > 1 then holder, point = raidAt, raidPoint end
         header:SetScale(index == 1 and wow.partyScale or wow.raidScale)
         header:SetAlpha(index == 1 and wow.partyAlpha or wow.raidAlpha)
         -- One relayout with every attribute, by the header's own update (when
@@ -1198,20 +1238,19 @@ function ScarletUI:ApplyRaidFrameLayout()
         header:SetAttribute("_ignore", "attributeChanges")
         local layout = SetAttributes(header, index, wow, settings)
         header:ClearAllPoints()
-        -- ponytail: group 6 always starts the second line; Blizzard's leaves
-        -- empty groups out of the count. Ours line up with it while groups 1 to 5 have players.
-        if index == 8 then -- raid group 6 starts a new line, a group's breadth on
-            local button = header:GetAttribute("child1")
-            header:SetPoint(layout.corner, holder, layout.corner,
-                layout.wrapX * button:GetWidth(), layout.wrapY * button:GetHeight())
-        elseif index > 3 then -- other raid groups follow the previous group
+        if index > 3 then -- a raid group follows the previous one
             header:SetPoint(layout.corner, headers[index - 1], layout.next)
-        else
+        elseif index == 3 or not point then -- the first group in the box, or on our anchor
             header:SetPoint(layout.corner, holder, layout.corner)
+        else -- a header that sizes itself, on Blizzard's point
+            header:SetPoint(point, holder, point)
         end
         header:SetAttribute("_ignore", nil)
         header:SetAttribute("scarletUILayout", (header:GetAttribute("scarletUILayout") or 0) + 1)
     end
+    -- The headers have laid out (each in its own update, run by the last attribute).
+    fitGroups = raidPoint and wow.separate and (wow.raidVertical and "vertical" or "horizontal") or nil
+    FitGroups()
 end
 
 function ScarletUI:RaidFramesReady() return headers ~= nil end

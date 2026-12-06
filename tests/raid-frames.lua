@@ -217,6 +217,19 @@ SecureGroupHeader_Update = function(header)
         child:SetAttribute("unit", nil)
         i = i + 1
     end
+    -- It fits its buttons: a line of unitsPerColumn along point, more lines
+    -- along columnAnchorPoint; 0.1 (minWidth, minHeight) showing none.
+    local width, height = 0.1, 0.1
+    if shown > 0 then
+        local child, line = header:GetAttribute("child1"), math.min(shown, perColumn or shown)
+        local lines = math.ceil(shown / line)
+        if (header:GetAttribute("point") or "TOP"):find("LEFT") or (header:GetAttribute("point") or ""):find("RIGHT") then
+            width, height = line * child:GetWidth(), lines * child:GetHeight()
+        else
+            width, height = lines * child:GetWidth(), line * child:GetHeight()
+        end
+    end
+    header:SetSize(width, height)
 end
 -- The header's secure code gives a button its unit, in combat too.
 local function Assign(button, unit)
@@ -591,14 +604,16 @@ assert(settings.keepBlizzard == true, "Blizzard's frames are kept by default whi
 assert(ScarletUI.originalUIDefaults.global.raidFrames.enabled == false)
 
 -- The header attributes per fill direction, flush as Blizzard's: the side a
--- button joins the last one on, the side columns (or rows) go, the header's
--- corner on the anchor, a raid group's corner on the one before, and where
--- the sixth group's line starts, in a group's widths and heights.
+-- button joins the last one on, the side columns (or rows) go, where the
+-- layout starts (the header's corner on our anchor, the first group's in the
+-- groups' box), and a raid group's corner on the one before. Blizzard's flow
+-- container starts a new line for each group: vertical groups stand side by
+-- side, horizontal ones stack down.
 local EXPECTED = {
-    DOWN = { "TOP", "LEFT", "TOPLEFT", "BOTTOMLEFT", 1, 0 },
-    UP = { "BOTTOM", "LEFT", "BOTTOMLEFT", "TOPLEFT", 1, 0 },
-    RIGHT = { "LEFT", "TOP", "TOPLEFT", "TOPRIGHT", 0, -1 },
-    LEFT = { "RIGHT", "TOP", "TOPRIGHT", "TOPLEFT", 0, -1 },
+    DOWN = { "TOP", "LEFT", "TOPLEFT", "TOPRIGHT" },
+    UP = { "BOTTOM", "LEFT", "BOTTOMLEFT", "BOTTOMRIGHT" },
+    RIGHT = { "LEFT", "TOP", "TOPLEFT", "BOTTOMLEFT" },
+    LEFT = { "RIGHT", "TOP", "TOPRIGHT", "BOTTOMRIGHT" },
 }
 
 -- Switch off: nothing is made and Blizzard's frames are untouched.
@@ -672,18 +687,23 @@ assert(#blizzardCalls == 2 and calls.setup == 85)
 -- Blizzard's frames hidden: ours sit where Edit Mode puts Blizzard's, from
 -- each frame's point, worked out on UIParent (Edit Mode's default: 30 right
 -- of CompactRaidFrameManager's top right, which is at 20, 600), never
--- anchored to a Blizzard frame. Edit Mode's Frame Size and Opacity are the
--- scale and alpha of Blizzard's frames: ours copy them.
-local function HolderAt(header, x, y)
-    local point = header.points[1]
-    local holder = point[2]
+-- anchored to a Blizzard frame. A header that sizes itself (the party, the
+-- raid with combined groups) takes Blizzard's point on the holder, which
+-- takes it on UIParent. Edit Mode's Frame Size and Opacity are the scale and
+-- alpha of Blizzard's frames: ours copy them.
+local function HolderAt(header, x, y, point)
+    point = point or "TOPLEFT"
+    local on = header.points[1]
+    local holder = on[2]
     assert(#header.points == 1 and holder ~= ScarletUIRaidFramesAnchor and holder.parent == UIParent)
+    assert(on[1] == point and on[3] == point, header.name .. " on " .. on[1])
     local at = holder.points[1]
-    assert(at[1] == "CENTER" and at[2] == UIParent and at[3] == "BOTTOMLEFT", header.name)
+    assert(at[1] == point and at[2] == UIParent and at[3] == "BOTTOMLEFT", header.name)
     assert(math.abs(at[4] - x) < 1e-9 and math.abs(at[5] - y) < 1e-9, header.name .. " at " .. at[4] .. ", " .. at[5])
-    return point
+    return holder
 end
-assert(HolderAt(party, 50, 430)[1] == "TOPLEFT" and HolderAt(raid, 50, 450)[3] == "TOPLEFT")
+HolderAt(party, 50, 430)
+HolderAt(raid, 50, 450)
 assert(party.scale == 1 and party.alpha == 1)
 looks.CompactRaidFrameContainer.GetScale, looks.CompactRaidFrameContainer.GetAlpha = 1.2, 0.6
 ScarletUI:ApplyRaidFrameLayout()
@@ -702,11 +722,11 @@ assert(page.args.keepBlizzard.desc:find("put these where Edit Mode has Blizzard'
 
 -- Edit Mode picks vertical or horizontal, our Grow Up / Left reverses it.
 -- Combined groups: the raid header; the party: Horizontal Groups.
-local function Check(header, e, at, what)
+local function Check(header, e, corner, at, what)
     assert(header:GetAttribute("point") == e[1] and header:GetAttribute("columnAnchorPoint") == e[2], what)
     assert(header:GetAttribute("xOffset") == nil and header:GetAttribute("columnSpacing") == nil, "flush, as Blizzard's")
     local point = header.points[1]
-    assert(#header.points == 1 and point[1] == e[3] and point[3] == (at or e[3]) and header:GetAttribute("_ignore") == nil, what)
+    assert(#header.points == 1 and point[1] == corner and point[3] == at and header:GetAttribute("_ignore") == nil, what)
     return point
 end
 for _, case in ipairs({ { false, false, "DOWN" }, { false, true, "UP" }, { true, false, "RIGHT" }, { true, true, "LEFT" } }) do
@@ -716,23 +736,22 @@ for _, case in ipairs({ { false, false, "DOWN" }, { false, true, "UP" }, { true,
     settings.reverse = reverse
     button.points = { { "TOP" } }
     ScarletUI:ApplyRaidFrameLayout()
-    Check(party, EXPECTED[direction], nil, "party " .. direction)
-    Check(raid, EXPECTED[direction], nil, "raid " .. direction)
+    -- Up or Left too, on Blizzard's point: the header grows from the spot Blizzard's would.
+    Check(party, EXPECTED[direction], "TOPLEFT", "TOPLEFT", "party " .. direction)
+    Check(raid, EXPECTED[direction], "TOPLEFT", "TOPLEFT", "raid " .. direction)
     assert(raid:GetAttribute("showRaid") and not groups[1]:GetAttribute("showRaid"))
     assert(not button.points, "the old direction's points are cleared")
-    -- Separate groups: one header each, flowing the same way, five a line;
-    -- group 6 starts the next line a group's breadth (102 by 40) from the first.
+    -- Separate groups: one header each, each on a line of its own, the
+    -- first in the corner of the groups' box (the raid holder).
     SetEditMode("Raid", "RaidGroupDisplayType", horizontal and DISPLAY.SeparateGroupsHorizontal or DISPLAY.SeparateGroupsVertical)
     ScarletUI:ApplyRaidFrameLayout()
     local e = EXPECTED[direction]
     assert(not raid:GetAttribute("showRaid"))
     for k, group in ipairs(groups) do
         assert(group:GetAttribute("showRaid") == true, k)
-        local point = Check(group, e, (k == 1 or k == 6) and e[3] or e[4], direction .. k)
+        local point = Check(group, e, e[3], k == 1 and e[3] or e[4], direction .. k)
         if k == 1 then
             assert(point[2] == raid.points[1][2], "on the raid holder")
-        elseif k == 6 then
-            assert(point[2] == groups[1].points[1][2] and point[4] == e[5] * 102 and point[5] == e[6] * 40, direction)
         else
             assert(point[2] == groups[k - 1] and point[4] == nil, direction .. k)
         end
@@ -761,6 +780,78 @@ assert(party:GetAttribute("point") == "BOTTOM" and party.updates == 1, "one upda
 assert(raid.updates == raidUpdates, "a hidden header updates when it shows")
 party.shown, settings.reverse = false, false
 ScarletUI:ApplyRaidFrameLayout()
+
+-- Edit Mode saves whatever point a drag gave Blizzard's frame (the nearest
+-- screen region's, or a snap target's); ours keep it. A party on BOTTOMLEFT
+-- grows up from there, as Blizzard's. Separate groups: the raid holder is the
+-- groups' box, sized to them as Blizzard's container is, on Blizzard's point
+-- (here CENTER on the manager's center, 10, 500); the groups start in its corner.
+local callsBefore = {} -- the checks below count from here; this raid's updates don't count
+for name, count in pairs(calls) do callsBefore[name] = count end
+looks.PartyFrame.GetPoint = { "BOTTOMLEFT", manager, "BOTTOMRIGHT", 30, 0 }
+looks.CompactRaidFrameContainer.GetPoint = { "CENTER", manager, "CENTER", 0, 0 }
+SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.SeparateGroupsVertical)
+groupKind = "raid"
+for i = 1, 10 do roster.raid[i] = "raid" .. i end
+Tick()
+ScarletUI:ApplyRaidFrameLayout()
+HolderAt(party, 50, 400, "BOTTOMLEFT")
+local box = HolderAt(raid, 10, 500, "CENTER")
+assert(groups[1].points[1][1] == "TOPLEFT" and groups[1].points[1][2] == box and groups[1].points[1][3] == "TOPLEFT")
+local function BoxIs(width, height)
+    assert(math.abs(box.width - width) < 1e-9 and math.abs(box.height - height) < 1e-9, box.width .. " by " .. box.height)
+end
+BoxIs(2 * 102 + 6 * 0.1, 5 * 40) -- two full groups side by side; empty ones are 0.1 wide
+-- In Edit Mode's Frame Size.
+looks.CompactRaidFrameContainer.GetScale = 1.2
+ScarletUI:ApplyRaidFrameLayout()
+BoxIs((2 * 102 + 6 * 0.1) * 1.2, 5 * 40 * 1.2)
+looks.CompactRaidFrameContainer.GetScale = 1
+ScarletUI:ApplyRaidFrameLayout()
+-- A roster change: our headers update themselves, the box follows a frame later.
+roster.raid[11] = "raid11"
+Tick()
+Fire("GROUP_ROSTER_UPDATE")
+Fire("GROUP_ROSTER_UPDATE")
+BoxIs(2 * 102 + 6 * 0.1, 5 * 40)
+mock.wait(0)
+BoxIs(3 * 102 + 5 * 0.1, 5 * 40)
+-- In combat the box waits for combat to end (our headers are anchored to it).
+for i = 12, 16 do roster.raid[i] = "raid" .. i end
+Tick() -- the headers' own update; the event comes in combat
+Fire("PLAYER_REGEN_DISABLED")
+mock.combat(true)
+Fire("GROUP_ROSTER_UPDATE")
+mock.wait(0)
+BoxIs(3 * 102 + 5 * 0.1, 5 * 40)
+mock.combat(false)
+Fire("PLAYER_REGEN_ENABLED")
+BoxIs(4 * 102 + 4 * 0.1, 5 * 40)
+-- Horizontal groups stack down; Grow Up / Left starts them in the box's other corner.
+SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.SeparateGroupsHorizontal)
+ScarletUI:ApplyRaidFrameLayout()
+BoxIs(5 * 102, 3 * 40 + 40 + 4 * 0.1)
+settings.reverse = true
+ScarletUI:ApplyRaidFrameLayout()
+assert(groups[1].points[1][1] == "TOPRIGHT" and groups[1].points[1][2] == box and groups[1].points[1][3] == "TOPRIGHT")
+assert(groups[2].points[1][1] == "TOPRIGHT" and groups[2].points[1][3] == "BOTTOMRIGHT")
+HolderAt(party, 50, 400, "BOTTOMLEFT")
+-- Combined groups: the raid header sizes itself, on Blizzard's point; the box isn't fitted.
+SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.CombineGroupsVertical)
+ScarletUI:ApplyRaidFrameLayout()
+HolderAt(raid, 10, 500, "CENTER")
+local width = box.width
+roster.raid[17] = "raid17"
+Tick()
+Fire("GROUP_ROSTER_UPDATE")
+assert(mock.pending() == 0 and box.width == width)
+settings.reverse = false
+looks.PartyFrame.GetPoint = { "TOPLEFT", manager, "TOPRIGHT", 30, -170 }
+looks.CompactRaidFrameContainer.GetPoint = { "TOPLEFT", manager, "TOPRIGHT", 30, -150 }
+groupKind, roster.raid = nil, {}
+Tick()
+ScarletUI:ApplyRaidFrameLayout()
+for name in pairs(calls) do calls[name] = callsBefore[name] end
 
 -- Our heal prediction bars, made with the button: mine, others, absorb, heal absorb.
 local function BarsOf(frame)
