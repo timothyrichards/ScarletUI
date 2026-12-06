@@ -229,7 +229,9 @@ SecureGroupHeader_Update = function(header)
             width, height = lines * child:GetWidth(), line * child:GetHeight()
         end
     end
+    local changed = width ~= header:GetWidth() or height ~= header:GetHeight()
     header:SetSize(width, height)
+    if changed and header.scripts.OnSizeChanged then header.scripts.OnSizeChanged(header, width, height) end
 end
 -- The header's secure code gives a button its unit, in combat too.
 local function Assign(button, unit)
@@ -808,20 +810,41 @@ ScarletUI:ApplyRaidFrameLayout()
 BoxIs((2 * 102 + 6 * 0.1) * 1.2, 5 * 40 * 1.2)
 looks.CompactRaidFrameContainer.GetScale = 1
 ScarletUI:ApplyRaidFrameLayout()
--- A roster change: our headers update themselves, the box follows a frame later.
+-- A roster change: our headers update themselves, the box follows a frame
+-- after they change size, once for the burst.
 roster.raid[11] = "raid11"
+for i = 21, 25 do roster.raid[#roster.raid + 1] = "raid" .. i end
 Tick()
-Fire("GROUP_ROSTER_UPDATE")
-Fire("GROUP_ROSTER_UPDATE")
 BoxIs(2 * 102 + 6 * 0.1, 5 * 40)
+assert(mock.pending() == 1, "one fit for two groups that changed size")
+mock.wait(0)
+BoxIs(4 * 102 + 4 * 0.1, 5 * 40)
+for i = 12, 16 do roster.raid[i] = nil end
+Tick()
+mock.wait(0)
+BoxIs(3 * 102 + 5 * 0.1, 5 * 40)
+-- A party becomes a raid: the state driver shows the raid groups a frame
+-- after the roster event, and only then do they update and change size.
+groupKind = "party"
+Tick()
+ScarletUI:ApplyRaidFrameLayout()
+mock.wait(0)
+for i = 1, 16 do roster.raid[i] = "raid" .. i end
+groupKind = "raid"
+Fire("GROUP_ROSTER_UPDATE")
+mock.wait(0)
+Tick()
+mock.wait(0)
+BoxIs(4 * 102 + 4 * 0.1, 5 * 40)
+for i = 12, 16 do roster.raid[i] = nil end
+Tick()
 mock.wait(0)
 BoxIs(3 * 102 + 5 * 0.1, 5 * 40)
 -- In combat the box waits for combat to end (our headers are anchored to it).
 for i = 12, 16 do roster.raid[i] = "raid" .. i end
-Tick() -- the headers' own update; the event comes in combat
+Tick() -- the headers' own update; the fit it schedules runs in combat
 Fire("PLAYER_REGEN_DISABLED")
 mock.combat(true)
-Fire("GROUP_ROSTER_UPDATE")
 mock.wait(0)
 BoxIs(3 * 102 + 5 * 0.1, 5 * 40)
 mock.combat(false)
@@ -840,6 +863,7 @@ HolderAt(party, 50, 400, "BOTTOMLEFT")
 SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.CombineGroupsVertical)
 ScarletUI:ApplyRaidFrameLayout()
 HolderAt(raid, 10, 500, "CENTER")
+mock.wait(0) -- the fit the layout's own size changes scheduled, which finds nothing to fit
 local width = box.width
 roster.raid[17] = "raid17"
 Tick()
