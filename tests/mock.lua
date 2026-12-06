@@ -14,7 +14,8 @@
 --   mock.Frame(...)    the same as CreateFrame(kind, name, parent, template)
 --   mock.templates[name] = function(frame) ... end  builds a Blizzard
 --                      template's parts (children, mixin methods) on each frame
---                      made from it; mock.reset() clears them
+--                      made from it; mock.reset() clears them, keeping the
+--                      built-in InsetFrameTemplate (every client has it)
 --   mock.fire(event, ...)  calls OnEvent on every frame registered for it
 --                      (unit events: only frames registered for that unit)
 --   mock.combat(on)    switches InCombatLockdown. It sends no events: send
@@ -44,8 +45,10 @@
 --   order), allPoints (SetAllPoints' target), width, height, attributes, scripts,
 --   events, unitEvents (event = first unit), text, file (SetTexture), atlas,
 --   font (SetFontObject), color (SetColorTexture: r, g, b, a), textColor
---   (SetTextColor: r, g, b), layer, strata,
---   level, scrollFrame (for a scroll child),
+--   (SetTextColor: r, g, b), layer (CreateTexture's or SetDrawLayer's), strata,
+--   level (SetFrameLevel; GetFrameLevel derives an unset one from the parent,
+--   or takes the parent's if a template sets useParentLevel), scrollFrame (for
+--   a scroll child),
 --   isRegion (textures and font strings), secure (made from a Secure* template).
 -- Show fires OnShow and Hide fires OnHide when the shown state changes.
 -- SetAttribute fires OnAttributeChanged(frame, key, value), as the client does.
@@ -503,13 +506,21 @@ function methods:SetAtlas(atlas, useSize)
     if info then self.width, self.height = info.width, info.height end
 end
 function methods:GetAtlas() return self.atlas end
+function methods:SetDrawLayer(layer, subLevel) self.layer, self.subLevel = layer, subLevel end
 function methods:SetFontObject(font) self.font = font end
 function methods:SetTextColor(r, g, b) self.textColor = { r, g, b } end
 function methods:GetFontObject() return self.font end
 function methods:SetFrameStrata(strata) self.strata = strata end
 function methods:GetFrameStrata() return self.strata or "MEDIUM" end
 function methods:SetFrameLevel(level) self.level = level end
-function methods:GetFrameLevel() return self.level or 10 end
+-- Unless set, a frame's level is its parent's plus one (its parent's if it
+-- has useParentLevel, as some templates do); a region draws at its frame's.
+function methods:GetFrameLevel()
+    if self.level then return self.level end
+    local parent = self.parent
+    if type(parent) ~= "table" or not parent.GetFrameLevel then return 10 end
+    return parent:GetFrameLevel() + ((self.isRegion or self.useParentLevel) and 0 or 1)
+end
 function methods:IsMouseOver() return false end
 function methods:EnableMouse(on) self.mouse = on end
 function methods:IsMouseEnabled() return self.mouse end
@@ -579,9 +590,41 @@ function mock.OnError(message)
     return message
 end
 
+-- InsetFrameTemplate as every client builds it (SharedUIPanelTemplates.xml,
+-- NineSliceLayouts.lua, NineSlice.lua on each branch of wow-ui-source): at its
+-- parent's level, a Bg filling it on BACKGROUND, and a NineSlice frame, also at
+-- that level, whose eight pieces get SetAtlas(name, true) on BORDER: each
+-- corner in its corner, each edge between its two corners.
+local function InsetFrameTemplate(f)
+    f.useParentLevel = true
+    f.Bg = f:CreateTexture(nil, "BACKGROUND")
+    f.Bg:SetAllPoints()
+    local nine = mock.Frame("Frame", nil, f)
+    nine.useParentLevel = true
+    nine:SetAllPoints()
+    f.NineSlice = nine
+    local function Piece(atlas, ...)
+        local piece = nine:CreateTexture(nil, "BORDER")
+        piece:SetAtlas(atlas, true)
+        for i = 1, select("#", ...), 3 do
+            local point, relative, relativePoint = select(i, ...)
+            piece:SetPoint(point, relative, relativePoint)
+        end
+        return piece
+    end
+    local tl = Piece("UI-Frame-InnerTopLeft", "TOPLEFT", nine, "TOPLEFT")
+    local tr = Piece("UI-Frame-InnerTopRight", "TOPRIGHT", nine, "TOPRIGHT")
+    local bl = Piece("UI-Frame-InnerBotLeftCorner", "BOTTOMLEFT", nine, "BOTTOMLEFT")
+    local br = Piece("UI-Frame-InnerBotRight", "BOTTOMRIGHT", nine, "BOTTOMRIGHT")
+    Piece("_UI-Frame-InnerTopTile", "TOPLEFT", tl, "TOPRIGHT", "TOPRIGHT", tr, "TOPLEFT")
+    Piece("_UI-Frame-InnerBotTile", "BOTTOMLEFT", bl, "BOTTOMRIGHT", "BOTTOMRIGHT", br, "BOTTOMLEFT")
+    Piece("!UI-Frame-InnerLeftTile", "TOPLEFT", tl, "BOTTOMLEFT", "BOTTOMLEFT", bl, "TOPLEFT")
+    Piece("!UI-Frame-InnerRightTile", "TOPRIGHT", tr, "BOTTOMRIGHT", "BOTTOMRIGHT", br, "TOPRIGHT")
+end
+
 local function Install()
     combat, clock, timers, stripped = false, 0, {}, {}
-    mock.frames, mock.templates = {}, {}
+    mock.frames, mock.templates = {}, { InsetFrameTemplate = InsetFrameTemplate }
     CreateFrame = function(kind, name, parent, template) return mock.Frame(kind, name, parent, template) end
     UIParent = mock.Frame("Frame", "UIParent")
     InCombatLockdown = function() return combat end

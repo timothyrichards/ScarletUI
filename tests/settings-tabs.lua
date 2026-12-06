@@ -42,10 +42,13 @@ PlaySound = function() end
 GameTooltip = mock.Frame("GameTooltip")
 LibStub = function() return { RegisterCallback = function() end } end
 MinimalSliderWithSteppersMixin = { Label = {}, Event = {} }
--- The tab atlases, at their sizes on every client; the window's other atlases
--- are missing, as on a client without them.
+-- The tab atlases, at their sizes on every client, and the inset border's, at
+-- Forever's; the window's other atlases are missing, as on a client without them.
 local ATLASES = { ["uiframe-tab-left"] = { 35, 36 }, ["_uiframe-tab-center"] = { 1, 36 }, ["uiframe-tab-right"] = { 37, 36 },
-    ["uiframe-activetab-left"] = { 35, 42 }, ["_uiframe-activetab-center"] = { 1, 42 }, ["uiframe-activetab-right"] = { 37, 42 } }
+    ["uiframe-activetab-left"] = { 35, 42 }, ["_uiframe-activetab-center"] = { 1, 42 }, ["uiframe-activetab-right"] = { 37, 42 },
+    ["UI-Frame-InnerTopLeft"] = { 6, 6 }, ["UI-Frame-InnerTopRight"] = { 6, 6 }, ["UI-Frame-InnerBotLeftCorner"] = { 6, 6 },
+    ["UI-Frame-InnerBotRight"] = { 6, 6 }, ["_UI-Frame-InnerTopTile"] = { 256, 3 }, ["_UI-Frame-InnerBotTile"] = { 256, 3 },
+    ["!UI-Frame-InnerLeftTile"] = { 3, 256 }, ["!UI-Frame-InnerRightTile"] = { 3, 256 } }
 C_Texture = { GetAtlasInfo = function(name)
     local size = ATLASES[name]
     return size and { width = size[1], height = size[2] }
@@ -160,20 +163,60 @@ local function Rows(list)
     table.sort(tops, function(a, b) return a > b end)
     return of, tops
 end
--- The tab's panel: the frame holding InsetFrameTemplate's eight border
--- pieces (texture templates), and those pieces by template; nil while hidden.
-local PIECES = { "UI-Frame-InnerTopLeft", "UI-Frame-InnerTopRight", "UI-Frame-InnerBotLeftCorner", "UI-Frame-InnerBotRight",
-    "_UI-Frame-InnerTopTile", "_UI-Frame-InnerBotTile", "!UI-Frame-InnerLeftTile", "!UI-Frame-InnerRightTile" }
+-- The tab's panel, the visible InsetFrameTemplate on the page; nil while hidden.
 local function Panel()
     for _, f in ipairs(mock.frames) do
-        if f.kind == "Texture" and f.template == PIECES[1] and f.parent:IsVisible() then
-            local pieces = {}
-            for _, g in ipairs(mock.frames) do
-                if g.parent == f.parent and g.template then pieces[g.template] = g end
-            end
-            return f.parent, pieces
+        if f.template == "InsetFrameTemplate" and f.parent == pageScroll.scrollChild and f:IsVisible() then return f end
+    end
+end
+-- Every texture the panel draws, whoever made it, is its fill or a border
+-- piece, and none can cover a row: all sit on BACKGROUND or BORDER, at a frame
+-- level under every row's. The fill is the one texture spanning the panel.
+-- A corner has one anchor and its own size; an edge has its two anchors on one
+-- side and its own thickness across it. Both measure at most 8 px across
+-- their short side. A piece with no anchors fills its frame, one anchored at
+-- opposite corners spans the panel, and one with no size of its own stretches
+-- or vanishes: each fails here.
+local SIDE = { TOP = "height", BOTTOM = "height", LEFT = "width", RIGHT = "width" }
+local function CheckBorder(panel)
+    local rowLevel = math.huge
+    for _, f in ipairs(mock.frames) do
+        if f.parent == pageScroll.scrollChild and not f.isRegion and f ~= panel and f:IsVisible() then
+            rowLevel = math.min(rowLevel, f:GetFrameLevel())
         end
     end
+    local function InPanel(f)
+        while f do
+            if f == panel then return true end
+            f = f.parent
+        end
+    end
+    local pieces, fills = 0, 0
+    for _, t in ipairs(mock.frames) do
+        if t.isRegion and t.shown and InPanel(t.parent) then
+            local name = tostring(t.atlas or t.template or t.file or "a texture")
+            assert(t.layer == "BACKGROUND" or t.layer == "BORDER", name .. " draws on " .. tostring(t.layer) .. ", over the rows' text")
+            assert(t:GetFrameLevel() < rowLevel, name .. " sits on a frame level no lower than a row's")
+            local points = t.points or {}
+            if t.allPoints == panel or t.allPoints == nil and #points == 0 then
+                assert(t.layer == "BACKGROUND" and t.allPoints == panel, name .. " fills the panel")
+                fills = fills + 1
+            elseif #points == 1 then
+                assert(t.width and t.height and t.width > 0 and t.height > 0 and t.width <= 8 and t.height <= 8,
+                    name .. ": a corner at its own small size")
+                pieces = pieces + 1
+            else
+                assert(#points == 2 and not t.allPoints, name .. ": an edge anchored at its two ends")
+                local thickness
+                for side, axis in pairs(SIDE) do
+                    if points[1][1]:find(side) and points[2][1]:find(side) then thickness = t[axis] end
+                end
+                assert(thickness and thickness > 0 and thickness <= 8, name .. ": an edge along one side, at its own thickness")
+                pieces = pieces + 1
+            end
+        end
+    end
+    assert(pieces == 8 and fills == 1, ("8 border pieces and a fill, not %d and %d"):format(pieces, fills))
 end
 -- Flat 1 px rules on the page itself (a section header's rule is on its row).
 local function FlatRules()
@@ -238,22 +281,10 @@ assert(select(3, unpack(xp.points[1])) == select(3, unpack(map.points[1])) - 3, 
 local tabRow = xp.parent
 -- The tab's settings sit in a panel framed as the window's panes are, not on a rule.
 assert(FlatRules() == 0, "No flat rule under the tabs")
-local panel, pieces = Panel()
+local panel = Panel()
 assert(panel, "A panel under the tabs")
-for _, name in ipairs(PIECES) do
-    assert(pieces[name] and pieces[name].layer == "BORDER" and pieces[name].shown, name)
-end
-assert(pieces["UI-Frame-InnerTopLeft"].points[1][1] == "TOPLEFT" and pieces["UI-Frame-InnerTopRight"].points[1][1] == "TOPRIGHT")
-assert(pieces["UI-Frame-InnerBotLeftCorner"].points[1][1] == "BOTTOMLEFT" and pieces["UI-Frame-InnerBotLeftCorner"].points[1][3] == -1)
-assert(pieces["UI-Frame-InnerBotRight"].points[1][1] == "BOTTOMRIGHT" and pieces["UI-Frame-InnerBotRight"].points[1][3] == -1)
-local top = pieces["_UI-Frame-InnerTopTile"]
-assert(top.points[1][2] == pieces["UI-Frame-InnerTopLeft"] and top.points[2][2] == pieces["UI-Frame-InnerTopRight"], "Top edge between the corners")
-local leftEdge = pieces["!UI-Frame-InnerLeftTile"]
-assert(leftEdge.points[1][2] == pieces["UI-Frame-InnerTopLeft"] and leftEdge.points[2][2] == pieces["UI-Frame-InnerBotLeftCorner"])
-local fill
-for _, f in ipairs(mock.frames) do if f.allPoints == panel then fill = f end end
-assert(fill and fill.layer == "BACKGROUND" and fill.parent == pageScroll.scrollChild and fill.color[4] == 0.3 and fill.shown,
-    "A card's dark fill under the rows")
+CheckBorder(panel)
+assert(panel.Bg.color and panel.Bg.color[4] == 0.3, "A card's dark fill")
 local panelTop, panelBottom = Span(panel)
 local rowTop = -select(5, unpack(tabRow.points[1]))
 assert(panel.points[1][2] == pageScroll.scrollChild and panel.points[1][4] == 0 and panel.width == 580,
@@ -261,8 +292,8 @@ assert(panel.points[1][2] == pageScroll.scrollChild and panel.points[1][4] == 0 
 local function Bottom(button) return rowTop - button.points[1][3] + button.height end
 assert(Bottom(map) == panelTop, "The unselected tabs sit on the panel's top edge")
 assert(Bottom(xp) == panelTop + 3, "The selected tab's foot covers the 3 px top edge")
-assert(xp.level > panel.level and map.level > panel.level and panel.level > tabRow:GetFrameLevel(),
-    "The tabs over the panel's edge, the edge over the rows")
+assert(xp:GetFrameLevel() > panel:GetFrameLevel() and map:GetFrameLevel() > panel:GetFrameLevel()
+    and panel:GetFrameLevel() < tabRow:GetFrameLevel(), "The tabs over the panel's edge, the panel under the rows")
 assert(panelBottom == LastRow(panel) + 8, "The panel ends under its tab's last row")
 assert(pageScroll.scrollChild.height >= panelBottom, "The page scrolls to the panel's end")
 local shortPanel = panel.height
@@ -310,6 +341,7 @@ for _, f in ipairs(mock.frames) do
 end
 assert(rule and FlatRules() == 0, "A section header's rule, no flat rule under the tabs")
 panel = Panel()
+CheckBorder(panel)
 assert(panel.height > shortPanel, "A longer tab, a taller panel")
 assert(select(2, Span(panel)) == LastRow(panel) + 8 and pageScroll.scrollChild.height >= select(2, Span(panel)))
 print("PASS: clicking a tab shows only its settings, with the page's switch, from the top")

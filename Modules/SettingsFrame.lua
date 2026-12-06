@@ -534,10 +534,10 @@ function Widgets.tabs(parent)
                 button:SetWidth(button.width)
                 button:ClearAllPoints()
                 -- The selected tab reaches lower, over the panel's top edge;
-                -- the others sit on it. All stand above the panel (one level
-                -- over the row), the front row in front.
+                -- the others sit on it. All stand above the panel (which
+                -- takes the page's level), the front row in front.
                 button:SetPoint("TOPLEFT", x, -((r - 1) * TAB_PITCH + (active and TAB_DROP or 0)))
-                button:SetFrameLevel(self:GetFrameLevel() + r + 1)
+                button:SetFrameLevel(self:GetFrameLevel() + r)
                 button.label:SetWidth(math.min(button.text, button.width - TAB_SIDES - padding))
                 button.label:ClearAllPoints()
                 button.label:SetPoint("CENTER", 0, active and -4 or -8)
@@ -912,41 +912,18 @@ end
 
 local backgrounds = {}
 
--- The panel a tab's settings sit in, from the tab row down past its last row,
--- framed as the page list and this pane are (InsetFrameTemplate): its
--- NineSlice layout's eight pieces, taken from the texture templates of the
--- same names that every client's SharedUIPanelTemplates.xml defines (atlases
--- on Retail and Forever, UI-Frame files on Classic). They hold no scripts.
--- The pieces sit on a frame one level over the rows, so a card's title bar
--- runs under the sides; the fill, a card's, sits under the rows. A client
--- missing a piece shows the fill alone.
-local panel, panelFill
+-- The panel a tab's settings sit in, from the tab row down past its last row:
+-- an InsetFrameTemplate, the page list's and this pane's frame. Blizzard's
+-- NineSlice lays its border out (each piece at its atlas size, the edges
+-- tiling between the corners) on every client. The template takes its
+-- parent's frame level, so the panel and its border draw under the rows,
+-- which sit a level above it. Its fill is a card's dark background.
+local panel
 local function Panel()
-    if panel then return panel end
-    panel = CreateFrame("Frame", nil, content)
-    local function Piece(template)
-        local ok, texture = pcall(panel.CreateTexture, panel, nil, "BORDER", template)
-        return ok and texture or panel:CreateTexture(nil, "BORDER")
+    if not panel then
+        panel = CreateFrame("Frame", nil, content, "InsetFrameTemplate")
+        panel.Bg:SetColorTexture(0, 0, 0, 0.3)
     end
-    local tl, tr = Piece("UI-Frame-InnerTopLeft"), Piece("UI-Frame-InnerTopRight")
-    local bl, br = Piece("UI-Frame-InnerBotLeftCorner"), Piece("UI-Frame-InnerBotRight")
-    tl:SetPoint("TOPLEFT")
-    tr:SetPoint("TOPRIGHT")
-    bl:SetPoint("BOTTOMLEFT", 0, -1)  -- the layout's own offsets
-    br:SetPoint("BOTTOMRIGHT", 0, -1)
-    local top, bottom = Piece("_UI-Frame-InnerTopTile"), Piece("_UI-Frame-InnerBotTile")
-    top:SetPoint("TOPLEFT", tl, "TOPRIGHT")
-    top:SetPoint("TOPRIGHT", tr, "TOPLEFT")
-    bottom:SetPoint("BOTTOMLEFT", bl, "BOTTOMRIGHT")
-    bottom:SetPoint("BOTTOMRIGHT", br, "BOTTOMLEFT")
-    local left, right = Piece("!UI-Frame-InnerLeftTile"), Piece("!UI-Frame-InnerRightTile")
-    left:SetPoint("TOPLEFT", tl, "BOTTOMLEFT")
-    left:SetPoint("BOTTOMLEFT", bl, "TOPLEFT")
-    right:SetPoint("TOPRIGHT", tr, "BOTTOMRIGHT")
-    right:SetPoint("BOTTOMRIGHT", br, "TOPRIGHT")
-    panelFill = content:CreateTexture(nil, "BACKGROUND")
-    panelFill:SetColorTexture(0, 0, 0, 0.3)
-    panelFill:SetAllPoints(panel)
     return panel
 end
 
@@ -955,10 +932,7 @@ end
 local function Layout(items)
     for kind in pairs(pools) do used[kind] = 0 end
     for _, background in ipairs(backgrounds) do background:Hide() end
-    if panel then
-        panel:Hide()
-        panelFill:Hide()
-    end
+    if panel then panel:Hide() end
 
     -- A darker panel behind each card's rows sets it apart from the next;
     -- under the tab row, the tab's panel is that.
@@ -1009,7 +983,6 @@ local function Layout(items)
             -- stand; the selected tab's foot covers its top edge.
             if item.tabs then
                 panelTop = y - TAB_DROP
-                Panel():SetFrameLevel(widget:GetFrameLevel() + 1)
                 y = y + TAB_GAP
             end
         end
@@ -1021,11 +994,10 @@ local function Layout(items)
     CloseCard()
     if panelTop then
         local bottom = last + PANEL_PAD
-        panel:ClearAllPoints()
+        Panel():ClearAllPoints()
         panel:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -panelTop)
         panel:SetSize(WIDTH, bottom - panelTop)
         panel:Show()
-        panelFill:Show()
         y = math.max(y, bottom + 6)
     end
     content:SetHeight(math.max(y, 1))
