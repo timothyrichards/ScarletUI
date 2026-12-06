@@ -121,10 +121,11 @@
 -- reverse: our "Grow Up / Left". groupRoles: our "Sort Groups by Role".
 -- stackFromBottom: our "Stack Groups From the Bottom" (PlaceGroups).
 -- smallRaidVertical: our "Vertical Groups in Small Raids" (ApplyRaidFrameLayout).
+-- smallRaidCorner: our "Small Raid Corner", "POINT" (Edit Mode's) or a corner (PlaceGroups).
 ScarletUI.defaults.global.raidFrames = { enabled = false, keepBlizzard = true, reverse = false, groupRoles = false,
-    stackFromBottom = false, smallRaidVertical = false }
+    stackFromBottom = false, smallRaidVertical = false, smallRaidCorner = "POINT" }
 ScarletUI.originalUIDefaults.global.raidFrames = { enabled = false, keepBlizzard = true, reverse = false,
-    groupRoles = false, stackFromBottom = false, smallRaidVertical = false }
+    groupRoles = false, stackFromBottom = false, smallRaidVertical = false, smallRaidCorner = "POINT" }
 
 local AceConfigRegistry = LibStub("AceConfigRegistry-3.0")
 local TEMPLATE = "CompactRaidGroupUnitFrameTemplate"
@@ -1206,7 +1207,23 @@ end
 -- header grows from its bottom (its buttons hang from its top, SecureGroupHeaders.lua:202),
 -- so in combat a group that fills pushes the ones above it up; one that
 -- empties leaves its title's room until combat ends.
-local groups, fitPending -- groups: { layout, vertical, border, at, separate, boxed, bottom, boxGroups, small }, set by ApplyRaidFrameLayout
+-- With our Small Raid Corner (`corner`, the small layout only) the columns
+-- sit in that corner of Edit Mode's raid box for its Groups (`box`, below),
+-- Group 1 still on the left: from a right-hand corner the chain runs from
+-- Group 8 to Group 1, each on the left of the one after it, and an empty
+-- group overlaps its neighbour by its own width, so it takes no room, as
+-- after the content. Each column hangs from the corner's edge, so in combat
+-- a group that fills grows away from the corner and pushes the earlier ones
+-- left (a right-hand corner) or up (a bottom one); columns line up on that
+-- edge. The pets follow the last group in the chain: left of Group 1 from a
+-- right-hand corner.
+-- The box (`box`, Edit Mode's separate groups, with View Raid Size's groups):
+-- horizontal, five frames and the border's 4 wide, a title and a row a
+-- group; vertical, a column a group, each its border's 8 wider, a title and
+-- five frames high (and the border's 2). Combined groups have none
+-- (ApplyRaidFrameLayout): their box isn't worked out, so the corner isn't used.
+local ACROSS = { TOPLEFT = "TOPRIGHT", TOPRIGHT = "TOPLEFT", BOTTOMLEFT = "BOTTOMRIGHT", BOTTOMRIGHT = "BOTTOMLEFT" }
+local groups, fitPending -- groups: { layout, vertical, border, at, separate, boxed, bottom, box, boxGroups, corner, small }, set by ApplyRaidFrameLayout
 local function PlaceGroups()
     fitPending = nil
     if not groups then return end
@@ -1215,27 +1232,31 @@ local function PlaceGroups()
         return
     end
     local layout, vertical, border, separate = groups.layout, groups.vertical, groups.border, groups.separate
-    local flip, atTop = layout.corner:find("RIGHT") and -1 or 1, layout.corner:find("TOP") ~= nil
     local bottom, corner, nextCorner = groups.bottom, layout.corner, layout.next
     if bottom then corner, nextCorner = (corner:gsub("TOP", "BOTTOM")), (nextCorner:gsub("BOTTOM", "TOP")) end
+    if groups.corner then corner, nextCorner = groups.corner, ACROSS[groups.corner] end
+    local flip, atTop = corner:find("RIGHT") and -1 or 1, corner:find("TOP") ~= nil
+    local first, last, step = 3, 10, 1
+    if groups.corner and flip < 0 then first, last, step = 10, 3, -1 end
     local along, across, before, previous = 0, 0, false, false
-    for k = 3, 10 do
+    for k = first, last, step do
         local header = headers[k]
         local used = separate and header:GetAttribute("child1"):IsShown()
         local dx, dy = 0, 0
         if vertical then
             if used and border then dx = before and 8 or 4 end
-            if separate and k == 3 and atTop then dy = -TITLE end
+            if groups.corner and not used then dx = -header:GetWidth() end
+            if separate and k == first and atTop then dy = -TITLE end
         elseif bottom then
             if previous then dy = TITLE end -- the title of the group below
         elseif used then
             dy = -TITLE
         end
         header:ClearAllPoints()
-        if k == 3 then
+        if k == first then
             header:SetPoint(corner, groups.at, corner, dx * flip, dy)
         else
-            header:SetPoint(corner, headers[k - 1], nextCorner, dx * flip, dy)
+            header:SetPoint(corner, headers[k - step], nextCorner, dx * flip, dy)
         end
         before, previous = before or used, used
         local width, height = header:GetSize()
@@ -1261,7 +1282,7 @@ local function PlaceGroups()
         local dx, dy = vertical and margin or 0, vertical and atTop and TITLE or 0
         if bottom then dy = previous and TITLE or 0 end
         pets:ClearAllPoints()
-        pets:SetPoint(corner, headers[10], nextCorner, dx * flip, dy)
+        pets:SetPoint(corner, headers[last], nextCorner, dx * flip, dy)
         if pets:GetAttribute("child1"):IsShown() then
             if vertical then
                 width, height = width + pets:GetWidth(), math.max(height, pets:GetHeight())
@@ -1271,7 +1292,16 @@ local function PlaceGroups()
         end
     end
     if groups.boxed then
-        if bottom then height = groups.boxGroups * (TITLE + headers[3]:GetAttribute("child1"):GetHeight()) end
+        if groups.box then -- Edit Mode's box: its height for the bottom stack, all of it for a corner
+            local frameWidth, frameHeight = headers[3]:GetAttribute("child1"):GetSize()
+            local n, boxWidth = groups.boxGroups, nil
+            if groups.box == "vertical" then
+                boxWidth, height = n * (frameWidth + (border and 8 or 0)), TITLE + 5 * frameHeight + (border and 2 or 0)
+            else
+                boxWidth, height = 5 * frameWidth + (border and 4 or 0), n * (TITLE + frameHeight)
+            end
+            if groups.corner then width = boxWidth end
+        end
         local scale = headers[3]:GetScale()
         raidHolder:SetSize(width * scale, height * scale)
     end
@@ -1510,6 +1540,10 @@ function ScarletUI:ApplyRaidFrameLayout()
     local settings = self.db.global.raidFrames
     local read, wow = Call(nil, ReadWoW)
     if not read then wow = DEFAULT_WOW end
+    -- Edit Mode's raid box (PlaceGroups) and its starting corner, for the
+    -- bottom stack and Small Raid Corner, before the small layout's override.
+    local box = wow.separate and (wow.raidVertical and "vertical" or "horizontal") or nil
+    local boxCorner = LAYOUTS[Direction(wow.raidVertical, settings.reverse)].corner
     -- Our Vertical Groups in Small Raids: 10 or fewer players, separate
     -- vertical groups whatever Edit Mode's Groups (DEFAULT_WOW already is).
     local small = settings.smallRaidVertical and GetNumGroupMembers() <= 10 or false
@@ -1570,14 +1604,15 @@ function ScarletUI:ApplyRaidFrameLayout()
     end
     -- The headers have laid out (each in its own update, run by the last attribute).
     local bottom = settings.stackFromBottom and wow.separate and not wow.raidVertical or nil
-    if bottom and not raidPoint then -- Blizzard's kept: our box hangs from the anchor's corner
+    local corner = small and box and settings.smallRaidCorner ~= "POINT" and settings.smallRaidCorner or nil
+    if (bottom or corner) and not raidPoint then -- Blizzard's kept: our box hangs from the anchor's corner
         raidHolder:ClearAllPoints()
-        raidHolder:SetPoint(groupLayout.corner, anchor, groupLayout.corner)
+        raidHolder:SetPoint(boxCorner, anchor, boxCorner)
         raidAt = raidHolder
     end
     groups = { layout = groupLayout, vertical = wow.raidVertical, border = wow.raidBorder, at = raidAt,
-        separate = wow.separate, boxed = raidPoint ~= nil or bottom, bottom = bottom, boxGroups = wow.viewGroups,
-        small = small }
+        separate = wow.separate, boxed = raidPoint ~= nil or bottom or corner ~= nil, bottom = bottom,
+        box = (bottom or corner) and box, boxGroups = wow.viewGroups, corner = corner, small = small }
     PlaceGroups()
 end
 
