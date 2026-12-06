@@ -1037,9 +1037,11 @@ end
 -- Separate groups with Blizzard's frames hidden: the raid holder is the
 -- groups' box, sized to them as Blizzard's container is to its groups (a
 -- ResizeLayoutFrame), on Blizzard's point; the groups start in its corner.
--- Our headers size themselves; the box follows a frame after a roster change,
--- out of combat only (our headers are anchored to it): in combat a group
--- that fills grows from the first group's corner until combat ends.
+-- Our headers size themselves; the box follows a frame after one of them
+-- changes size (OnSizeChanged: a roster change, or the state driver showing
+-- them when a party becomes a raid, a frame after the roster event), out of
+-- combat only (our headers are anchored to it): in combat a group that fills
+-- grows from the first group's corner until combat ends.
 local fitGroups, fitPending -- "vertical" or "horizontal" while the box is fitted
 local function FitGroups()
     fitPending = nil
@@ -1060,6 +1062,12 @@ local function FitGroups()
     raidHolder:SetSize(along, across)
 end
 local FitNextFrame = Entry("FitGroups", FitGroups)
+local function ScheduleFit() -- one fit for a burst of size changes
+    if fitGroups and not fitPending then
+        fitPending = true
+        C_Timer.After(0, FitNextFrame)
+    end
+end
 
 local OnCombatEnd = Entry("combat end", function()
     if waiting then
@@ -1147,13 +1155,6 @@ ScarletUI.SetupRaidFrames = Entry("SetupRaidFrames", function(self)
         self:RegisterEventHandler("ADDON_ACTION_BLOCKED", OnBlocked)
         self:RegisterEventHandler("ADDON_ACTION_FORBIDDEN", OnBlocked)
         self:RegisterEventHandler("EDIT_MODE_LAYOUTS_UPDATED", ScheduleFollow)
-        -- Our headers update on the roster change themselves; the box follows a frame later.
-        self:RegisterEventHandler("GROUP_ROSTER_UPDATE", function()
-            if fitGroups and not fitPending then
-                fitPending = true
-                C_Timer.After(0, FitNextFrame)
-            end
-        end)
         self:RegisterEventHandler("PLAYER_SPECIALIZATION_CHANGED", function(_, unit)
             if unit == nil or unit == "player" then ScheduleFollow() end
         end)
@@ -1190,6 +1191,7 @@ ScarletUI.SetupRaidFrames = Entry("SetupRaidFrames", function(self)
     for k = 1, 8 do
         headers[2 + k] = CreateHeader("ScarletUIRaidGroup" .. k, CompactRaidGroupTypeEnum.Raid, 5,
             { groupFilter = tostring(k), unitsPerColumn = 5, maxColumns = 1, minWidth = 0.1, minHeight = 0.1 })
+        headers[2 + k]:HookScript("OnSizeChanged", ScheduleFit) -- our own frame; see FitGroups
     end
     self:ApplyRaidFrameLayout()
     -- The party header would also show your subgroup in a raid.
