@@ -50,6 +50,10 @@ The actionbar, movers, unit-frame, and raid-frame modules have been removed.
 The exception is Forever's experimental `RaidFrames.lua` (saved key `raidFrames`,
 page `raidFramesSettings`; the old `raidFramesModule` names stay gone): off by
 default, it lays Blizzard's own raid unit frames out with secure group headers.
+They follow WoW's settings: Edit Mode's Party Frames and Raid Frames (layout,
+sort, row size, size, opacity, and position when Blizzard's are hidden) and the
+raid CVars, read again on Edit Mode's events and its `EditMode.Exit` callback.
+Scarlet UI keeps options only for what WoW lacks.
 Blizzard handles those frames, bags on Retail and Forever, and nameplates on Retail
 (and on Forever apart from the threat numbers and threat colors). Keep native bag/bank
 item-level overlays and the independent CVar controls when changing related code.

@@ -1,30 +1,46 @@
 -- Listed only in the Forever manifest (ScarletUI-Camelot.toc). Experimental.
--- Party and raid frames that grow up, down, left, or right; Edit Mode's always
--- fill from the top left. Secure group headers (SecureGroupHeaderTemplate)
--- lay the buttons out and sort them, so the layout follows group and role
--- changes in combat: one for the party, one for the whole raid, and one per
--- raid group for "Group, then role" (a header sorts by one key only, see
--- ApplyRaidFrameLayout). Each
+-- Party and raid frames that follow WoW's own settings for Blizzard's, so they
+-- behave as Blizzard's would, with Scarlet UI's features on top: Edit Mode's
+-- Party Frames and Raid Frames settings and the Raid Frames CVars of the
+-- Interface options (see FollowWoW for what each one becomes and when a change
+-- arrives). Secure group headers (SecureGroupHeaderTemplate) lay the buttons
+-- out and sort them, so the layout follows group and role changes in combat:
+-- one for the party, one for the raid with combined groups, and one per raid
+-- group with separate groups (see SetAttributes). Each
 -- button is Blizzard's own raid unit frame (CompactRaidGroupUnitFrameTemplate,
 -- the one with the private aura container), set up by DefaultCompactUnitFrameSetup
 -- and updated by Blizzard's CompactUnitFrame_* functions, so auras, dispel
 -- highlights, names, power bar color, role and ready check icons are
 -- Blizzard's code; range fading, heal prediction, status text and the health
--- bar color are ours (see secret values below). Sizes come from Edit Mode's Party Frames and Raid Frames
--- settings. Blizzard's SetUnit and UpdateAll never run on our buttons: our
--- SetUnit and FullUpdate call their steps one at a time.
+-- bar color are ours (see secret values below). Blizzard's SetUnit and
+-- UpdateAll never run on our buttons: our SetUnit and FullUpdate call their
+-- steps one at a time.
 --
 -- Off by default, and the switch needs a reload: with it off nothing here runs.
 -- A second switch, keepBlizzard (on by default while this is experimental),
 -- leaves Blizzard's party and raid frames as they are, managed by Edit Mode,
--- and ours show beside them at our own anchor: nothing here writes to a
--- Blizzard frame then. With it off, PartyFrame (which holds CompactPartyFrame)
+-- and ours show beside them at our own anchor (Move): nothing here writes to a
+-- Blizzard frame then. With it off, ours sit where Edit Mode puts Blizzard's,
+-- and PartyFrame (which holds CompactPartyFrame)
 -- and CompactRaidFrameContainer are reparented once, out of combat, to a
 -- hidden frame. That is the only write to Blizzard frames (allowed by name in
 -- tests/taint-rules.lua): Blizzard's manager re-shows its containers on every
 -- group change, so a Hide() would not last. Changing either switch reloads
 -- rather than reparenting back, which would run Blizzard's party frame setup
 -- from our code.
+--
+-- WoW's settings that ours can't follow, checked against Forever 1.60.1's source:
+-- * The raid manager's role and group filter buttons: kept in a local table
+--   of Blizzard_CompactRaidFrameManager.lua with no event; reading them needs a hook.
+-- * Display Main Tank and Assist (raidOptionDisplayMainTankAndAssist): a
+--   header can't leave those players out of their groups, so they would show twice.
+-- * Role sort's main tanks and assists first: a header sorts by one key.
+-- * Edit Mode's previews (View Raid Size, Show Party/Raid Frames) and its
+--   live preview: ours change when Edit Mode closes.
+-- * A protected change in combat (sizes, layout, position) waits for it to end.
+-- * Use Raid-Style Party Frames: ours are raid-style in a party too.
+-- * Not yet: pets (raidOptionDisplayPets), the "Group N" titles and group
+--   border art, and the raid manager's hide switch (raidOptionIsShown).
 --
 -- Nothing we do to our buttons reaches Blizzard's (checked against Forever
 -- 1.60.1's source): the buttons read our own copy of the option table, and
@@ -74,63 +90,82 @@
 -- are printed too, and /sui raidframes lists everything that happened this
 -- session.
 
-ScarletUI.defaults.global.raidFrames = { enabled = false, keepBlizzard = true, growDirection = "DOWN", sort = "GROUP" }
-ScarletUI.originalUIDefaults.global.raidFrames = { enabled = false, keepBlizzard = true, growDirection = "DOWN", sort = "GROUP" }
+-- reverse: our "Grow Up / Left". groupRoles: our "Sort Groups by Role".
+ScarletUI.defaults.global.raidFrames = { enabled = false, keepBlizzard = true, reverse = false, groupRoles = false }
+ScarletUI.originalUIDefaults.global.raidFrames = { enabled = false, keepBlizzard = true, reverse = false, groupRoles = false }
 
 local AceConfigRegistry = LibStub("AceConfigRegistry-3.0")
 local TEMPLATE = "CompactRaidGroupUnitFrameTemplate"
-local SPACING = 2
 
--- The header's attributes per direction. It takes the absolute value of the
--- point's direction, so the offset's sign alone picks the side. Up and Down
--- add raid columns to the right; Left and Right add rows below. `corner` is
--- the header corner that stays on the anchor; a raid group's header puts it
--- on the previous group's `follow` corner, `fx`, `fy` spacings away.
+-- The header's attributes per fill direction, flush as Blizzard's flow
+-- container (no spacing): `point` picks the side each button joins the last
+-- one on. Up and Down add columns to the right, Left and Right rows below, as
+-- Blizzard's. `corner` is where the layout starts: the header's corner on our
+-- anchor, or the first group's in the groups' box. Blizzard's group frames
+-- are flow groups (isFlowGroup, CompactRaidGroup.xml), and its flow container
+-- starts a new line for each (FlowContainer_DoLayout), whatever the line's
+-- length: vertical groups stand side by side, horizontal ones stack down.
+-- Each group sits on the previous one's `next` corner.
 local LAYOUTS = {
-    DOWN = { point = "TOP", x = 0, y = -1, column = "LEFT", corner = "TOPLEFT", follow = "TOPRIGHT", fx = 1, fy = 0 },
-    UP = { point = "BOTTOM", x = 0, y = 1, column = "LEFT", corner = "BOTTOMLEFT", follow = "BOTTOMRIGHT", fx = 1, fy = 0 },
-    RIGHT = { point = "LEFT", x = 1, y = 0, column = "TOP", corner = "TOPLEFT", follow = "BOTTOMLEFT", fx = 0, fy = -1 },
-    LEFT = { point = "RIGHT", x = -1, y = 0, column = "TOP", corner = "TOPRIGHT", follow = "BOTTOMRIGHT", fx = 0, fy = -1 },
+    DOWN = { point = "TOP", columnAnchorPoint = "LEFT", corner = "TOPLEFT", next = "TOPRIGHT" },
+    UP = { point = "BOTTOM", columnAnchorPoint = "LEFT", corner = "BOTTOMLEFT", next = "BOTTOMRIGHT" },
+    RIGHT = { point = "LEFT", columnAnchorPoint = "TOP", corner = "TOPLEFT", next = "BOTTOMLEFT" },
+    LEFT = { point = "RIGHT", columnAnchorPoint = "TOP", corner = "TOPRIGHT", next = "BOTTOMRIGHT" },
 }
-local LAYOUT_ATTRIBUTES = { "point", "xOffset", "yOffset", "columnAnchorPoint", "columnSpacing" }
+ScarletUI.RAID_FRAME_LAYOUTS = LAYOUTS -- for the tests
 
-function ScarletUI.RaidFrameLayout(direction, spacing)
-    local layout = LAYOUTS[direction] or LAYOUTS.DOWN
-    return {
-        point = layout.point,
-        xOffset = layout.x * spacing,
-        yOffset = layout.y * spacing,
-        columnAnchorPoint = layout.column,
-        columnSpacing = spacing,
-        corner = layout.corner,
-        follow = layout.follow,
-        followX = layout.fx * spacing,
-        followY = layout.fy * spacing,
-    }
+-- Edit Mode picks vertical or horizontal; ours reverses it.
+local function Direction(vertical, reverse)
+    if vertical then return reverse and "UP" or "DOWN" end
+    return reverse and "LEFT" or "RIGHT"
 end
 
--- Sort Players By. A header sorts by one key (groupBy), then by raid index,
--- so "Group, then role" takes one header per raid group, each by role. Roles
--- are the group roles (ASSIGNEDROLE: UnitGroupRolesAssigned in a party,
+-- Sort Players By, as the header's attributes. A header sorts by one key
+-- (groupBy), then by name (sortMethod NAME) or raid index. Blizzard's sorts
+-- (Blizzard_CompactRaidFrameContainer.lua): Group (CRFSort_Group) by raid
+-- group, then raid index, the player first in a party; Role (CRFSort_Role) by
+-- role, then name; Alphabetical (CRFSort_Alphabetical) by name. Roles are the
+-- group roles (ASSIGNEDROLE: UnitGroupRolesAssigned in a party,
 -- GetRaidRosterInfo's assigned role in a raid); none sorts last. Unlike
--- Blizzard's role sort (CRFSort_Role), main tank and main assist don't come
--- first and ties go by raid index, not name: the header can't do either.
+-- Blizzard's role sort, main tank and main assist don't come first: the
+-- header can't do it.
 local ROLE_ORDER = "TANK,HEALER,DAMAGER,NONE"
 local GROUP_ORDER = "1,2,3,4,5,6,7,8"
--- Headers 1 party, 2 raid, 3 to 10 raid groups 1 to 8. A raid header without
--- showRaid lists nobody: its buttons lose their units, events and aura anchors.
-local function SetSort(header, index, sort)
-    local byRole = sort == "GROUP_ROLE" or sort == "ROLE"
-    if index == 1 then
-        header:SetAttribute("groupingOrder", byRole and ROLE_ORDER or nil)
-        header:SetAttribute("groupBy", byRole and "ASSIGNEDROLE" or nil)
-    elseif index == 2 then
-        header:SetAttribute("showRaid", sort ~= "GROUP_ROLE" or nil)
-        header:SetAttribute("groupingOrder", sort == "ROLE" and ROLE_ORDER or GROUP_ORDER)
-        header:SetAttribute("groupBy", sort == "ROLE" and "ASSIGNEDROLE" or "GROUP")
+
+-- Headers 1 party, 2 raid with combined groups, 3 to 10 raid groups 1 to 8
+-- with separate groups (in raid index order, as Blizzard's group frames, or
+-- by role with our Sort Groups by Role). A raid header without showRaid lists
+-- nobody: its buttons lose their units, events and aura anchors. Returns the
+-- header's LAYOUTS entry.
+local function SetAttributes(header, index, wow, settings)
+    local vertical, sort = wow.raidVertical, wow.raidSort
+    if index == 1 then vertical, sort = wow.partyVertical, wow.partySort end
+    local layout = LAYOUTS[Direction(vertical, settings.reverse)]
+    header:SetAttribute("point", layout.point)
+    header:SetAttribute("columnAnchorPoint", layout.columnAnchorPoint)
+    local groupBy, order, method
+    if index > 2 then
+        header:SetAttribute("showRaid", wow.separate or nil)
+        if settings.groupRoles then groupBy, order = "ASSIGNEDROLE", ROLE_ORDER end
     else
-        header:SetAttribute("showRaid", sort == "GROUP_ROLE" or nil)
+        if index == 2 then
+            -- Combined groups: Row Size frames a line, as many lines as 40 need.
+            header:SetAttribute("showRaid", not wow.separate or nil)
+            header:SetAttribute("unitsPerColumn", wow.rowSize)
+            header:SetAttribute("maxColumns", math.ceil(40 / wow.rowSize))
+        end
+        if sort == "ROLE" then
+            groupBy, order, method = "ASSIGNEDROLE", ROLE_ORDER, "NAME"
+        elseif sort == "NAME" then
+            method = "NAME"
+        elseif index == 2 then
+            groupBy, order = "GROUP", GROUP_ORDER
+        end
     end
+    header:SetAttribute("groupBy", groupBy)
+    header:SetAttribute("groupingOrder", order)
+    header:SetAttribute("sortMethod", method)
+    return layout
 end
 
 -- The updates that may fail on our buttons, by function name: the name shown
@@ -220,7 +255,7 @@ local NEEDED = {
     "CompactUnitFrame_OnUpdate", "CompactUnitFrame_UpdateUnitEvents", "CompactUnitFrame_RegisterEvents",
     "CompactUnitFrame_UnregisterEvents", "CompactUnitFrame_SetUpdateAllEvent", "CompactUnitFrame_UpdateInVehicle",
     "CompactUnitFrame_UpdateVisible", "SecureGroupHeader_Update", "ContainerPrivateAuraBehaviorMixin", "C_UnitAuras",
-    "RegisterAttributeDriver", "C_XMLUtil",
+    "RegisterAttributeDriver", "C_XMLUtil", "EditModeManagerFrame",
 }
 
 local off = {}     -- DISPLAYS key -> true once its update failed, or the client can't run ours
@@ -231,6 +266,7 @@ local recolor = {} -- buttons whose health color waited for a secret: redrawn wh
 local seen = {}    -- error text -> times seen
 local report = { off = {}, other = {}, blocked = {}, blockedOrder = {}, combatChanges = 0, redone = 0 }
 local headers, anchor, unlocked, layoutPending, waiting, status, handlersRegistered, keptBlizzard
+local partyHolder, raidHolder, followPending -- see Place and FollowWoW
 local where        -- our entry point that is running: named in failure reports
 local names = {}   -- function -> name for failure reports (NameOf)
 local Run          -- Step's runner (below): Call names the update it runs instead
@@ -386,11 +422,19 @@ end
 -- identity: the phase icon waits while it is. They also set the alpha from
 -- Blizzard's range option (off in the copy), so ours goes back on after. For
 -- the center icons, and distance, which redraws them.
+-- While Edit Mode is open, Blizzard's center icons show every compact unit
+-- frame a random sample (CompactUnitFrame_GetCenterStatusIconState's
+-- editModeStatus: phasing, other group, resurrect or summon art), ours too.
+-- Ours show real units, so theirs stays hidden then; FollowWoW redraws it on exit.
 local function CenterIcons(name)
     return function(button)
-        options.displayInOtherPhase = wantPhase and not off.CompactUnitFrame_UpdateCenterStatusIcon
-            and not IdentitySecret(button.unit)
-        _G[name](button)
+        if EditModeManagerFrame:IsEditModeActive() then
+            if button.centerStatusIcon then button.centerStatusIcon:Hide() end
+        else
+            options.displayInOtherPhase = wantPhase and not off.CompactUnitFrame_UpdateCenterStatusIcon
+                and not IdentitySecret(button.unit)
+            _G[name](button)
+        end
         Step(button, "CompactUnitFrame_UpdateInRange")
     end
 end
@@ -845,8 +889,8 @@ local function CreateHeader(name, groupType, count, attributes)
     header:SetAttribute("template", TEMPLATE)
     for key, value in pairs(attributes) do header:SetAttribute(key, value) end
     -- The layout first: with 40 buttons the update needs columnAnchorPoint (and point).
-    local layout = ScarletUI.RaidFrameLayout(ScarletUI.db.global.raidFrames.growDirection, SPACING)
-    for _, key in ipairs(LAYOUT_ATTRIBUTES) do header:SetAttribute(key, layout[key]) end
+    header:SetAttribute("point", LAYOUTS.DOWN.point)
+    header:SetAttribute("columnAnchorPoint", LAYOUTS.DOWN.columnAnchorPoint)
     -- Every button now, out of combat: one made in combat could not be set up.
     -- The header makes them in its own update, run securely by a state driver
     -- (our direct call would run it tainted); the real driver replaces this
@@ -916,6 +960,107 @@ local function CreateAnchor()
     return frame
 end
 
+-- WoW's settings for Blizzard's party and raid frames, as ours follow them.
+-- Edit Mode's (Blizzard_EditMode/Shared/EditModeSystemTemplates.lua and
+-- EditModeManager.lua), read through EditModeManagerFrame's getters, which
+-- only look the value up (GetRegisteredSystemFrame, then the system frame's
+-- settingMap), as DefaultCompactUnitFrameSetup already does from our code:
+-- * Raid Frames, Groups (RaidGroupDisplayType): separate groups get one header
+--   each, combined ones the raid header; vertical or horizontal picks Down or
+--   Right (Up or Left with our Grow Up / Left). Separate groups each take a
+--   line of their own (see LAYOUTS).
+-- * Raid Frames, Row Size (combined groups) and Sort Players By (combined
+--   groups; separate ones list by raid index): SetAttributes.
+-- * Party Frames, Horizontal Groups and Sort Players By: the party header.
+-- * Frame Width and Height, Display Border, aura organization and icon sizes:
+--   DefaultCompactUnitFrameSetup reads them for each button (Layout).
+-- * Frame Size and Opacity: Edit Mode sets them as the scale and alpha of
+--   PartyFrame and CompactRaidFrameContainer; ours copy them (GetScale, GetAlpha).
+-- * Position: Place.
+-- The Raid Frames CVars (Blizzard_CUFProfiles: incoming heals, power bars,
+-- healer power bars only, aggro highlight, class colors, health bar colors,
+-- buffs, debuffs, dispellable and larger role debuffs, dispel indicators,
+-- health text, big defensives) reach DefaultCompactUnitFrameOptions and
+-- DefaultCompactUnitFrameSetupOptions, which our copy and the setup read.
+-- Before Edit Mode has loaded its layouts every setting reads 0;
+-- EDIT_MODE_LAYOUTS_UPDATED then follows (FollowWoW).
+local DEFAULT_WOW = { separate = true, raidVertical = true, rowSize = 5, raidSort = "GROUP", partyVertical = true,
+    partySort = "GROUP", partyScale = 1, partyAlpha = 1, raidScale = 1, raidAlpha = 1 }
+local function ReadWoW()
+    local E, I, S = Enum.EditModeUnitFrameSetting, Enum.EditModeUnitFrameSystemIndices, Enum.EditModeSystem.UnitFrame
+    local function Get(index, setting) return EditModeManagerFrame:GetSettingValue(S, index, setting) end
+    local function Sort(value)
+        local by = Enum.SortPlayersBy
+        return value == by.Role and "ROLE" or value == by.Alphabetical and "NAME" or "GROUP"
+    end
+    local display, types = Get(I.Raid, E.RaidGroupDisplayType), Enum.RaidGroupDisplayType
+    local rowSize = Get(I.Raid, E.RowSize)
+    return {
+        separate = display == types.SeparateGroupsVertical or display == types.SeparateGroupsHorizontal,
+        raidVertical = display == types.SeparateGroupsVertical or display == types.CombineGroupsVertical,
+        rowSize = (rowSize or 0) >= 1 and rowSize or 5,
+        raidSort = Sort(Get(I.Raid, E.SortPlayersBy)),
+        partyVertical = Get(I.Party, E.UseHorizontalGroups) ~= 1,
+        partySort = Sort(Get(I.Party, E.SortPlayersBy)),
+        partyScale = PartyFrame:GetScale(), partyAlpha = PartyFrame:GetAlpha(),
+        raidScale = CompactRaidFrameContainer:GetScale(), raidAlpha = CompactRaidFrameContainer:GetAlpha(),
+    }
+end
+
+-- Where Edit Mode puts Blizzard's frame (PartyFrame or CompactRaidFrameContainer):
+-- its first point, worked out in screen coordinates from the relative frame's
+-- rect (read-only calls), for our holder, a plain frame on UIParent, which
+-- takes the same point there. Returns the holder and that point. Our secure
+-- headers never anchor to a Blizzard frame: the anchor would protect it in
+-- combat, and a hidden container's size is nonsense (its RefreshSize
+-- measures visible frames only). Edit Mode keeps setting the points of
+-- Blizzard's frames while we hide them. A drag in Edit Mode saves whichever
+-- point the frame got (the nearest screen region's, or a snap target's), so
+-- ours keep Blizzard's point: they grow from the spot Blizzard's would, Up
+-- and Left too. With Blizzard's frames kept, our anchor (Move).
+-- ponytail: ours don't follow a relative frame that moves until the next FollowWoW.
+local function Place(holder, frame)
+    if keptBlizzard then return anchor end
+    local point, relativeTo, relativePoint, x, y = frame:GetPoint(1)
+    local left, bottom, width, height
+    if relativeTo then left, bottom, width, height = relativeTo:GetRect() end
+    if not left then return anchor end
+    local rx = relativePoint:find("LEFT") and 0 or relativePoint:find("RIGHT") and 1 or 0.5
+    local ry = relativePoint:find("BOTTOM") and 0 or relativePoint:find("TOP") and 1 or 0.5
+    local scale, own, ui = relativeTo:GetEffectiveScale(), frame:GetEffectiveScale(), UIParent:GetEffectiveScale()
+    holder:ClearAllPoints()
+    holder:SetPoint(point, UIParent, "BOTTOMLEFT", ((left + rx * width) * scale + x * own) / ui,
+        ((bottom + ry * height) * scale + y * own) / ui)
+    return holder, point
+end
+
+-- Separate groups with Blizzard's frames hidden: the raid holder is the
+-- groups' box, sized to them as Blizzard's container is to its groups (a
+-- ResizeLayoutFrame), on Blizzard's point; the groups start in its corner.
+-- Our headers size themselves; the box follows a frame after a roster change,
+-- out of combat only (our headers are anchored to it): in combat a group
+-- that fills grows from the first group's corner until combat ends.
+local fitGroups, fitPending -- "vertical" or "horizontal" while the box is fitted
+local function FitGroups()
+    fitPending = nil
+    if not fitGroups then return end
+    if InCombatLockdown() then
+        layoutPending = true
+        return
+    end
+    local along, across = 0, 0
+    for k = 3, 10 do
+        local header = headers[k]
+        local scale = header:GetScale()
+        local width, height = header:GetWidth() * scale, header:GetHeight() * scale
+        if fitGroups == "horizontal" then width, height = height, width end
+        along, across = along + width, math.max(across, height)
+    end
+    if fitGroups == "horizontal" then along, across = across, along end
+    raidHolder:SetSize(along, across)
+end
+local FitNextFrame = Entry("FitGroups", FitGroups)
+
 local OnCombatEnd = Entry("combat end", function()
     if waiting then
         waiting = nil
@@ -946,6 +1091,36 @@ local function OnBlocked(_, addon, call)
     report.blocked[call] = (report.blocked[call] or 0) + 1
 end
 
+-- A change to WoW's settings reaches Blizzard's frames first (Edit Mode's
+-- manager on its events, Blizzard_CUFProfiles on CVAR_UPDATE through
+-- CVarCallbackRegistry); ours follow a frame later, so they read the new
+-- values, as Blizzard's apply them with no reload. The triggers: Edit Mode's
+-- EDIT_MODE_LAYOUTS_UPDATED and PLAYER_SPECIALIZATION_CHANGED (a spec can
+-- switch layouts), its EditMode.Exit callback, and CVAR_UPDATE for raid*.
+-- In combat the display options (CVars) apply at once; the sizes, layout,
+-- scale, opacity and position, which are protected, wait for combat to end.
+local function FollowWoW()
+    followPending = nil
+    if not headers then return end
+    CopyOptions()
+    for _, header in ipairs(headers) do
+        local i, child = 1, header:GetAttribute("child1")
+        while child do
+            if child.unit then FullUpdate(child) else Layout(child) end
+            i = i + 1
+            child = header:GetAttribute("child" .. i)
+        end
+    end
+    ScarletUI:ApplyRaidFrameLayout()
+end
+local FollowNextFrame = Entry("FollowWoW", FollowWoW)
+local function ScheduleFollow()
+    if headers and not followPending then
+        followPending = true
+        C_Timer.After(0, FollowNextFrame)
+    end
+end
+
 local function Missing()
     local missing = {}
     for _, name in ipairs(NEEDED) do
@@ -971,34 +1146,56 @@ ScarletUI.SetupRaidFrames = Entry("SetupRaidFrames", function(self)
         self:RegisterEventHandler("PLAYER_REGEN_ENABLED", OnCombatEnd)
         self:RegisterEventHandler("ADDON_ACTION_BLOCKED", OnBlocked)
         self:RegisterEventHandler("ADDON_ACTION_FORBIDDEN", OnBlocked)
+        self:RegisterEventHandler("EDIT_MODE_LAYOUTS_UPDATED", ScheduleFollow)
+        -- Our headers update on the roster change themselves; the box follows a frame later.
+        self:RegisterEventHandler("GROUP_ROSTER_UPDATE", function()
+            if fitGroups and not fitPending then
+                fitPending = true
+                C_Timer.After(0, FitNextFrame)
+            end
+        end)
+        self:RegisterEventHandler("PLAYER_SPECIALIZATION_CHANGED", function(_, unit)
+            if unit == nil or unit == "player" then ScheduleFollow() end
+        end)
+        self:RegisterEventHandler("CVAR_UPDATE", function(_, name)
+            if type(name) == "string" and name:find("^raid") then ScheduleFollow() end
+        end)
+        -- A public callback registry, not a hook: its TriggerEvent runs each
+        -- callback through securecallfunction or secureexecuterange
+        -- (Blizzard_SharedXMLBase/CallbackRegistry.lua), so ours can't taint
+        -- Edit Mode's exit, which fires it last (EditModeManager.lua's ExitEditMode).
+        if EventRegistry then EventRegistry:RegisterCallback("EditMode.Exit", ScheduleFollow, {}) end
     end
     if InCombatLockdown() then -- a reload in combat
         waiting, status = true, "waiting for combat to end"
         return
     end
     CheckSupport()
+    keptBlizzard = self.db.global.raidFrames.keepBlizzard
     anchor = CreateAnchor()
     PlaceAnchor()
     SetLocked(true)
+    partyHolder, raidHolder = CreateFrame("Frame", nil, UIParent), CreateFrame("Frame", nil, UIParent)
+    partyHolder:SetSize(1, 1)
+    raidHolder:SetSize(1, 1)
     headers = {
         CreateHeader("ScarletUIPartyHeader", CompactRaidGroupTypeEnum.Party, 5,
             { showParty = true, showPlayer = true, unitsPerColumn = 5, maxColumns = 1 }),
         CreateHeader("ScarletUIRaidHeader", CompactRaidGroupTypeEnum.Raid, 40,
             { showRaid = true, groupBy = "GROUP", groupingOrder = GROUP_ORDER, unitsPerColumn = 5, maxColumns = 8 }),
     }
-    -- Raid groups for "Group, then role": shown only when SetSort gives them
-    -- showRaid. An empty one shrinks to nothing, as an empty column does.
+    -- Raid groups for separate groups: shown only when SetAttributes gives
+    -- them showRaid. An empty one shrinks to nothing, as Blizzard leaves out
+    -- an empty group.
     for k = 1, 8 do
         headers[2 + k] = CreateHeader("ScarletUIRaidGroup" .. k, CompactRaidGroupTypeEnum.Raid, 5,
-            { groupFilter = tostring(k), groupBy = "ASSIGNEDROLE", groupingOrder = ROLE_ORDER, unitsPerColumn = 5,
-              maxColumns = 1, minWidth = 0.1, minHeight = 0.1 })
+            { groupFilter = tostring(k), unitsPerColumn = 5, maxColumns = 1, minWidth = 0.1, minHeight = 0.1 })
     end
     self:ApplyRaidFrameLayout()
     -- The party header would also show your subgroup in a raid.
     RegisterAttributeDriver(headers[1], "state-visibility", "[group:raid] hide; [group:party] show; hide")
     for i = 2, #headers do RegisterAttributeDriver(headers[i], "state-visibility", "[group:raid] show; hide") end
     -- Last, so a failure above leaves Blizzard's frames alone.
-    keptBlizzard = self.db.global.raidFrames.keepBlizzard
     if not keptBlizzard then
         local hidden = CreateFrame("Frame", nil, UIParent)
         hidden:Hide()
@@ -1016,7 +1213,13 @@ function ScarletUI:ApplyRaidFrameLayout()
     end
     layoutPending = nil
     local settings = self.db.global.raidFrames
-    local layout = ScarletUI.RaidFrameLayout(settings.growDirection, SPACING)
+    local read, wow = Call(nil, ReadWoW)
+    if not read then wow = DEFAULT_WOW end
+    local placed, raidAt, raidPoint = Call(nil, Place, raidHolder, CompactRaidFrameContainer)
+    if not placed then raidAt = anchor end
+    local partyAt, partyPoint
+    placed, partyAt, partyPoint = Call(nil, Place, partyHolder, PartyFrame)
+    if not placed then partyAt = anchor end
     for index, header in ipairs(headers) do
         -- The header never clears a shown button's points, so the old direction's would stay.
         local i, child = 1, header:GetAttribute("child1")
@@ -1025,25 +1228,35 @@ function ScarletUI:ApplyRaidFrameLayout()
             i = i + 1
             child = header:GetAttribute("child" .. i)
         end
-        header:ClearAllPoints()
-        if index > 3 then -- raid groups 2 to 8 follow the previous group
-            header:SetPoint(layout.corner, headers[index - 1], layout.follow, layout.followX, layout.followY)
-        else
-            header:SetPoint(layout.corner, anchor, layout.corner)
-        end
+        local holder, point = partyAt, partyPoint
+        if index > 1 then holder, point = raidAt, raidPoint end
+        header:SetScale(index == 1 and wow.partyScale or wow.raidScale)
+        header:SetAlpha(index == 1 and wow.partyAlpha or wow.raidAlpha)
         -- One relayout with every attribute, by the header's own update (when
         -- shown): the last change, after _ignore is cleared, starts it. The
         -- sort's groupBy needs its groupingOrder in the same run.
         header:SetAttribute("_ignore", "attributeChanges")
-        for _, key in ipairs(LAYOUT_ATTRIBUTES) do header:SetAttribute(key, layout[key]) end
-        SetSort(header, index, settings.sort)
+        local layout = SetAttributes(header, index, wow, settings)
+        header:ClearAllPoints()
+        if index > 3 then -- a raid group follows the previous one
+            header:SetPoint(layout.corner, headers[index - 1], layout.next)
+        elseif index == 3 or not point then -- the first group in the box, or on our anchor
+            header:SetPoint(layout.corner, holder, layout.corner)
+        else -- a header that sizes itself, on Blizzard's point
+            header:SetPoint(point, holder, point)
+        end
         header:SetAttribute("_ignore", nil)
         header:SetAttribute("scarletUILayout", (header:GetAttribute("scarletUILayout") or 0) + 1)
     end
+    -- The headers have laid out (each in its own update, run by the last attribute).
+    fitGroups = raidPoint and wow.separate and (wow.raidVertical and "vertical" or "horizontal") or nil
+    FitGroups()
 end
 
 function ScarletUI:RaidFramesReady() return headers ~= nil end
 function ScarletUI:RaidFramesUnlocked() return unlocked end
+-- Move and Reset Position: only beside Blizzard's frames; hidden, ours sit where Edit Mode puts Blizzard's.
+function ScarletUI:RaidFramesMovable() return headers ~= nil and keptBlizzard end
 
 function ScarletUI:ToggleRaidFrameMover()
     if anchor then SetLocked(unlocked) end -- locks when unlocked, and the reverse
@@ -1063,7 +1276,7 @@ function ScarletUI:PrintRaidFramesReport()
     self:Print("Raid frames: " .. state .. ".")
     if headers then
         self:Print(keptBlizzard and "- Mode: side by side, Blizzard's party and raid frames are kept."
-            or "- Mode: Blizzard's party and raid frames are hidden.")
+            or "- Mode: Blizzard's party and raid frames are hidden; ours sit where Edit Mode puts them.")
     end
     if not report.off[1] then self:Print("- No display has been turned off this session.") end
     for _, entry in ipairs(report.off) do

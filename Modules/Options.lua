@@ -564,65 +564,48 @@ end
 -- reload, so the rest waits until the frames exist.
 function ScarletUI:GetRaidFramesSettingsPage(database, order)
     local settings = database.raidFrames
-    local function Off() return self:InCombat() or not self:RaidFramesReady() end
+    local function Movable() return self:InCombat() or not self:RaidFramesMovable() end
     return {
         name = "Raid Frames",
-        desc = "Party and raid frames that grow up, down, left, or right.",
+        desc = "Party and raid frames that follow WoW's own settings for Blizzard's, with Scarlet UI's features on top.",
         type = "group",
         disabled = function() return self:InCombat() end,
         order = order,
         args = {
             enabled = Toggle(settings, "enabled", {
                 name = "Raid Frames (experimental)",
-                desc = "Replaces Blizzard's party and raid frames with Blizzard's own raid frames in a layout that can grow up, down, left, or right. Their size and auras follow Edit Mode's Party Frames and Raid Frames settings.\n\nNeeds a reload. Some displays may not work in combat yet: one that fails is turned off until the next reload, and /sui raidframes lists what failed.",
+                desc = "Replaces Blizzard's party and raid frames with Blizzard's own raid frames, laid out by Edit Mode's Party Frames and Raid Frames settings and the Raid Frames options of the Interface settings, as Blizzard's, with Scarlet UI's features on top. A change to those settings applies when Edit Mode closes; in combat, layout and size changes wait for it to end.\n\nNeeds a reload. Some displays may not work in combat yet: one that fails is turned off until the next reload, and /sui raidframes lists what failed.",
                 width = 1,
                 order = 0,
             }, function() self:ShowReloadDialog() end),
             keepBlizzard = Toggle(settings, "keepBlizzard", {
                 name = "Keep Blizzard's party and raid frames",
-                desc = "Leaves Blizzard's party and raid frames on screen, where Edit Mode puts them, and shows these beside them at their own anchor, so you can compare the two. On while the raid frames are experimental; turn it off to hide Blizzard's.\n\nNeeds a reload.",
+                desc = "Leaves Blizzard's party and raid frames on screen, where Edit Mode puts them, and shows these beside them at their own anchor (Move), so you can compare the two. On while the raid frames are experimental; turn it off to hide Blizzard's and put these where Edit Mode has Blizzard's.\n\nNeeds a reload.",
                 width = 1,
                 order = 0.5,
                 disabled = function() return self:InCombat() or not settings.enabled end,
             }, function() self:ShowReloadDialog() end),
-            growDirection = {
-                name = "Grow Direction",
-                desc = "Which way the frames fill from the anchor. In a raid, Up and Down add columns to the right; Left and Right add rows below.",
-                type = "select",
+            reverse = Toggle(settings, "reverse", {
+                name = "Grow Up / Left",
+                desc = "Edit Mode's Party Frames and Raid Frames settings pick whether the frames run down or right (Horizontal Groups, and Groups for the raid). This makes them run up instead of down, or left instead of right, from the same spot.",
                 width = 1,
                 order = 1,
                 disabled = function() return self:InCombat() or not settings.enabled end,
-                values = { DOWN = "Down", UP = "Up", RIGHT = "Right", LEFT = "Left" },
-                sorting = { "DOWN", "UP", "RIGHT", "LEFT" },
-                get = function(_) return settings.growDirection end,
-                set = function(_, val)
-                    settings.growDirection = val
-                    self:ApplyRaidFrameLayout()
-                end,
-            },
-            -- Edit Mode's name for Blizzard's own choice ("Sort Players By").
-            sort = {
-                name = "Sort Players By",
-                desc = "Group: as the raid window lists them; a group that isn't full lets the next one move up.\n\nGroup, then role: each raid group in its own column (or row), with tanks first, then healers, then damage, then players with no role.\n\nRole: the whole raid by role, ignoring groups.\n\nIn a party, both role choices sort by role. Roles are the group roles, and the order follows role changes in combat.",
-                type = "select",
+            }, function() self:ApplyRaidFrameLayout() end),
+            groupRoles = Toggle(settings, "groupRoles", {
+                name = "Sort Groups by Role",
+                desc = "With separate groups (Edit Mode's Raid Frames > Groups), each raid group lists tanks first, then healers, then damage, then players with no role. Off, as Blizzard's: the order of the raid window.\n\nEdit Mode's Sort Players By decides the order in a party and with combined groups. Roles are the group roles, and the order follows role changes in combat.",
                 width = 1,
                 order = 1.5,
                 disabled = function() return self:InCombat() or not settings.enabled end,
-                values = { GROUP = "Group", GROUP_ROLE = "Group, then role", ROLE = "Role" },
-                sorting = { "GROUP", "GROUP_ROLE", "ROLE" },
-                get = function(_) return settings.sort end,
-                set = function(_, val)
-                    settings.sort = val
-                    self:ApplyRaidFrameLayout()
-                end,
-            },
+            }, function() self:ApplyRaidFrameLayout() end),
             move = {
                 name = function() return self:RaidFramesUnlocked() and "Lock" or "Move" end,
-                desc = "Show the anchor to drag the frames. Right-click it or press Lock when done; it locks when combat starts.",
+                desc = "Show the anchor to drag the frames. Right-click it or press Lock when done; it locks when combat starts.\n\nOnly while Blizzard's party and raid frames are kept: hidden, these sit where Edit Mode puts Blizzard's.",
                 type = "execute",
                 width = 1,
                 order = 2,
-                disabled = Off,
+                disabled = Movable,
                 func = function() self:ToggleRaidFrameMover() end,
             },
             resetPosition = {
@@ -631,7 +614,7 @@ function ScarletUI:GetRaidFramesSettingsPage(database, order)
                 type = "execute",
                 width = 1,
                 order = 3,
-                disabled = Off,
+                disabled = Movable,
                 func = function() self:ResetRaidFramePosition() end,
             },
         },
