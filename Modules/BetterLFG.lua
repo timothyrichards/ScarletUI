@@ -25,7 +25,7 @@
 -- from a sorted copy of Blizzard's results, with its own rows, sections,
 -- selection, tooltip and Whisper and Invite buttons. Blizzard's list keeps
 -- running, clean, under it, made invisible with SetAlpha (a widget call that
--- runs no Lua and fires no script) on four of its widgets. Nothing here is
+-- runs no Lua and fires no script) on five of its widgets. Nothing here is
 -- secure or anchored to anything secure, and nothing touches the raid frames.
 -- The filter dropdowns are ours too: Blizzard's shared menu (MenuUtil,
 -- DropdownButton, UIDropDownMenu) would carry our taint into its own
@@ -246,11 +246,12 @@ end
 -- out any listing with a member below its level; hiddenStatuses (ns.STATUSES
 -- values as keys) leaves out listings with one of those statuses. Your own
 -- listing always shows, and members whose class or level is unknown pass, as
--- do listings with no status or one we don't list.
+-- do listings with no status or one we don't list. Says which filter left it
+-- out: "statuses", "classes" or "level" (the first that did).
 local function FilteredOut(id, info, filter)
     if not filter or info.hasSelf then return false end
     local classes, statuses = filter.excludedClasses, filter.hiddenStatuses
-    if statuses and info.generalPlaystyle and statuses[info.generalPlaystyle] then return true end
+    if statuses and info.generalPlaystyle and statuses[info.generalPlaystyle] then return "statuses" end
     local maxLevel
     for _, option in ipairs(ns.LEVELS) do
         if option.key and option.key == filter.level then maxLevel = option.minLevel() end
@@ -259,8 +260,8 @@ local function FilteredOut(id, info, filter)
     for i = 1, math.max(info.numMembers, 1) do -- a solo player can show 0 members
         local member = C_LFGList.GetSearchResultPlayerInfo(id, i)
         if member then
-            if classes and member.classFilename and classes[member.classFilename] then return true end
-            if maxLevel and member.level and member.level < maxLevel then return true end
+            if classes and member.classFilename and classes[member.classFilename] then return "classes" end
+            if maxLevel and member.level and member.level < maxLevel then return "level" end
         end
     end
     return false
@@ -271,14 +272,18 @@ end
 -- more than once (Blizzard puts your own activity first), so each kind is
 -- gathered into its one section, keeping its order. Collapsed sections keep
 -- their header only. Without sections: the order as is, flat. What the
--- filters leave out is left out, sections or not.
+-- filters leave out is left out, sections or not; the second value names the
+-- filters that left any out (FilteredOut's words as keys).
 function ns.Entries(results, collapsed, filter)
     local sections = LFGVANILLA_SETTING_BROWSE_SHOW_COLLAPSIBLE_CATEGORIES
     local types = LFGVanillaBrowseDividerType
     local own, byCategory, entries = {}, { [types.CategorySolo] = {}, [types.CategoryGroup] = {} }, {}
+    local by = {}
     for _, id in ipairs(ns.Order(results)) do
         local info = C_LFGList.GetSearchResultInfo(id)
-        if info and not FilteredOut(id, info, filter) then
+        local out = info and FilteredOut(id, info, filter)
+        if out then by[out] = true end
+        if info and not out then
             if not sections or info.hasSelf then
                 own[#own + 1] = id
             else
@@ -297,13 +302,28 @@ function ns.Entries(results, collapsed, filter)
             end
         end
     end
-    return entries
+    return entries, by
+end
+
+-- What our list says when it has no rows: Blizzard's words when the search
+-- failed or found nothing, ours when our filters left every listing out.
+-- nil while searching (Blizzard's spinner shows) or with rows to show.
+-- b is Blizzard's browse frame, only read.
+function ns.EmptyText(b, entries, by)
+    if b.searching or #entries > 0 then return nil end
+    if b.searchFailed then return LFG_LIST_SEARCH_FAILED end
+    if b.totalResults == 0 or not next(by) then return LFG_LIST_NO_RESULTS_FOUND end
+    local names = {}
+    for _, key in ipairs({ "classes", "level", "statuses" }) do
+        if by[key] then names[#names + 1] = key end
+    end
+    return ("Your filters hide all %d results (%s)."):format(#b.results, table.concat(names, ", "))
 end
 
 -------------------------------------------------------------------------------
 -- The list. Everything below writes only to frames and tables this module made.
 
-local holder, box, tooltip, whisper, invite, noCategory
+local holder, box, tooltip, whisper, invite, noCategory, empty
 local collapsed, selected, seen, dirty, covered = {}, nil, nil, false, nil
 local syncFilters -- redraws the dropdowns' labels and ticks from the settings
 local rowID, headerType = {}, {} -- our own records of what each of our rows shows
@@ -482,11 +502,14 @@ end
 
 local function Refresh()
     local b = LFGBrowseFrame
-    local entries = {}
+    local entries, by = {}, {}
     -- What Blizzard's UpdateResults shows a list for: no search running or failed.
     if not b.searching and not b.searchFailed and b.totalResults ~= 0 then
-        entries = ns.Entries(b.results, collapsed, Settings())
+        entries, by = ns.Entries(b.results, collapsed, Settings())
     end
+    local text = ns.EmptyText(b, entries, by)
+    empty:SetText(text or "")
+    empty:SetShown(text ~= nil)
     local kept
     for _, e in ipairs(entries) do
         if e.id and e.id == selected then kept = true end
@@ -545,12 +568,13 @@ local function InitRow(row, e)
 end
 
 -- Ours over Blizzard's, or Blizzard's alone while listing data is secret or
--- the switch in /sui is off.
+-- the switch in /sui is off. Blizzard's empty-list text (NoResultsFound) sits
+-- where our filter row is: ours says it below the row instead.
 local function Cover(own)
     if own == covered then return end
     covered = own
     local b = LFGBrowseFrame
-    for _, frame in ipairs({ b.ScrollBox, b.ScrollBar, b.SendMessageButton, b.GroupInviteButton }) do
+    for _, frame in ipairs({ b.ScrollBox, b.ScrollBar, b.SendMessageButton, b.GroupInviteButton, b.NoResultsFound }) do
         frame:SetAlpha(own and 0 or 1)
     end
     holder:SetShown(own)
@@ -858,6 +882,11 @@ local function Setup()
     }
     local withoutBar = { withBar[1], Bottom(src.AnchorOffsetRight) }
     ScrollUtil.AddManagedScrollBarVisibilityBehavior(box, bar, withBar, withoutBar)
+
+    -- In the empty list, under the filter row, as wide as Blizzard's (240).
+    empty = holder:CreateFontString(nil, "ARTWORK", "GameFontDisable")
+    empty:SetPoint("TOP", box, "TOP", 0, -24)
+    empty:SetWidth(240)
 
     tooltip = CreateFrame("GameTooltip", "ScarletUIBetterLFGTooltip", UIParent, "GameTooltipTemplate")
     local function Button(over, text, onClick)

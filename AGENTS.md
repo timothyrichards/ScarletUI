@@ -41,7 +41,7 @@ and the `Get*SettingsPage` methods before using them.
 Forever's `BetterLFG.lua` (saved key `betterLFG`, page `betterLFGSettings`, on by
 default) was the standalone Better LFG addon (`HealersFirst`). It draws its own
 sorted, filtered list over Blizzard's Looking for Group browse list and writes
-nothing of Blizzard's but `SetAlpha` on four of its widgets; its filter dropdowns
+nothing of Blizzard's but `SetAlpha` on five of its widgets; its filter dropdowns
 are its own frames, never Blizzard's shared menu (that taints LFG searches). While
 the standalone addon is loaded it stays off for the session and copies
 `HealersFirstDB` into its own filters.

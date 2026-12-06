@@ -213,6 +213,7 @@ NORMAL_FONT_COLOR, GRAY_FONT_COLOR, LIGHTGREEN_FONT_COLOR, BRIGHTBLUE_FONT_COLOR
 LEVEL_ABBR, LFG_SELF_LISTING, SEND_MESSAGE, GROUP_INVITE = "Lvl", "Your listing", "Send Message", "Invite"
 LFGBROWSE_ACTIVITY_COUNT, LFGBROWSE_ACTIVITY_MATCHING_COUNT = "%d activities", "%d matching"
 LFG_LIST_CATEGORY_SOLO_PLAYERS, LFG_LIST_CATEGORY_GROUPS = "Players", "Groups"
+LFG_LIST_NO_RESULTS_FOUND, LFG_LIST_SEARCH_FAILED = "No results found.", "Search failed."
 LFG_LIST_COMMENT_FORMAT, LFG_LIST_TOOLTIP_MEMBERS_SIMPLE, LFG_LIST_TOOLTIP_MEMBERS = "%s", "%d", "%d %d %d %d"
 SOUNDKIT = { IG_MAINMENU_OPTION_CHECKBOX_ON = 1 }
 Enum = { LFGEntryVoiceMode = { Discord = 2 } }
@@ -541,6 +542,7 @@ local blizz = { -- Blizzard's own fields, which only Blizzard (this test) writes
         GetHeight = function() return 28 end,
     }),
     GroupInviteButton = BlizzFrame("GroupInviteButton", 6),
+    NoResultsFound = BlizzFrame("NoResultsFound", 2), -- Blizzard's empty-list text, where our filter row sits
     ActivityDropdown = Strict("ActivityDropdown", { selectedValues = Frozen({}) }),
     -- The category picked, read as Blizzard's Refresh reads it; 0 for none.
     CategoryDropdown = Strict("CategoryDropdown", { GetValue = function() return blizzCategory end }),
@@ -618,6 +620,7 @@ local function frameFor(label)
 end
 local function hidden() -- Blizzard's list under ours
     return alpha.ScrollBox == 0 and alpha.ScrollBar == 0 and alpha.SendMessageButton == 0 and alpha.GroupInviteButton == 0
+        and alpha.NoResultsFound == 0
 end
 
 -- Not listed: ours shows over Blizzard's, sorted, nothing collapsed.
@@ -775,6 +778,35 @@ blizz.results = Frozen({ 6, 1, 3, 15, 11 })
 Update()
 assert(list() == "6 [P] 3 1 [G] 15 11")
 
+-- An empty list says so in our own text, in the list under the filter row:
+-- Blizzard's sits behind the row and is kept invisible (hidden() checks it).
+local empty
+for _, f in ipairs(fonts) do if f._state.parent == holder then empty = f end end
+assert(empty and not empty:IsShown())
+-- Our filters leave every listing out: which ones say so. 24 and 25 are
+-- Carry Offered; 23 is a mage.
+blizz.results = Frozen({ 24, 25 })
+Update()
+assert(list() == "" and empty:IsShown() and empty:GetText() == "Your filters hide all 2 results (statuses).")
+click(option(classFilter, "Mage"))
+blizz.results = Frozen({ 23, 24 })
+Update()
+assert(empty:GetText() == "Your filters hide all 2 results (classes, statuses).")
+click(option(classFilter, "Mage"))
+-- The search found nothing, or failed: Blizzard's words. Searching: the spinner alone.
+blizz.results, blizz.totalResults = Frozen({}), 0
+Update()
+assert(empty:IsShown() and empty:GetText() == LFG_LIST_NO_RESULTS_FOUND)
+blizz.searchFailed = true
+Update()
+assert(empty:IsShown() and empty:GetText() == LFG_LIST_SEARCH_FAILED)
+blizz.searchFailed, blizz.searching = false, true
+Update()
+assert(not empty:IsShown())
+blizz.searching, blizz.results, blizz.totalResults = false, Frozen({ 6, 1, 3, 15, 11 }), 5
+Update()
+assert(list() == "6 [P] 3 1 [G] 15 11" and not empty:IsShown() and hidden())
+
 -- The three dropdowns sit left to right in the row and never overlap, at the
 -- widest window (458) and the narrowest (384, Classic's): the row is the
 -- window less Blizzard's offsets (7 and -6; 22 and -38).
@@ -888,7 +920,7 @@ assert(hidden() and holder:IsShown() and list() == "[P] 4 1")
 S().enabled = false
 ScarletUI:UpdateBetterLFG()
 Update()
-assert(alpha.ScrollBox == 1 and alpha.SendMessageButton == 1 and not holder:IsShown())
+assert(alpha.ScrollBox == 1 and alpha.SendMessageButton == 1 and alpha.NoResultsFound == 1 and not holder:IsShown())
 S().enabled = true
 ScarletUI:UpdateBetterLFG()
 Update()
