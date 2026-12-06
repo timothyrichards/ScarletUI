@@ -601,7 +601,7 @@ function ScarletUI:GetRaidFramesSettingsPage(database, order)
             }, function() self:ApplyRaidFrameLayout() end),
             smallRaidVertical = Toggle(settings, "smallRaidVertical", {
                 name = "Vertical Groups in Small Raids",
-                desc = "In a raid of 10 or fewer players, the raid groups stand side by side as columns, each under its title, as with Edit Mode's Raid Frames > Groups set to Separate Groups Vertical, whatever that setting says. With 11 or more, Edit Mode's Groups setting applies. Both layouts sit at Edit Mode's raid frame position (or the anchor, with Blizzard's party and raid frames kept), on the same corner.\n\nStack Groups From the Bottom doesn't apply to the small layout; Grow Up / Left, Sort Groups by Role and Edit Mode's Display Border, Frame Size and pets do. When the raid passes 10 players in combat, the layout changes when combat ends.",
+                desc = "In a raid of 10 or fewer players, the raid groups stand side by side as columns, each under its title, as with Edit Mode's Raid Frames > Groups set to Separate Groups Vertical, whatever that setting says. With 11 or more, Edit Mode's Groups setting applies. With Blizzard's party and raid frames hidden, both layouts keep Edit Mode's raid frame position, on its point; kept, both start at the anchor (Move).\n\nStack Groups From the Bottom doesn't apply to the small layout; Grow Up / Left, Sort Groups by Role and Edit Mode's Display Border, Frame Size and pets do. When the raid passes 10 players in combat, the layout changes when combat ends.",
                 width = 1,
                 order = 1.3,
                 disabled = function() return self:InCombat() or not settings.enabled end,
