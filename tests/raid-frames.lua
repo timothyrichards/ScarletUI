@@ -1850,9 +1850,17 @@ settings.anchorCorner, settings.smallRaidVertical = "BOTTOMRIGHT", true
 looks.CompactRaidFrameContainer.GetPoint = { "TOPLEFT", manager, "BOTTOMRIGHT", 300, 200 }
 SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.SeparateGroupsHorizontal)
 SetEditMode("Raid", "ViewRaidSize", Enum.ViewRaidSize.Forty)
+-- A party point Edit Mode can't give (none here): Place fails, reported, and
+-- the party stays on screen at its holder's starting spot.
+looks.PartyFrame.GetPoint = {}
 printed = {}
 ScarletUI:SetupRaidFrames()
-assert(ScarletUI:RaidFramesReady() and #printed == 0 and ScarletUIRaidFramesAnchor == nil)
+assert(ScarletUI:RaidFramesReady() and ScarletUIRaidFramesAnchor == nil)
+assert(#printed == 1 and printed[1]:find("relativePoint", 1, true), #printed .. " " .. tostring(printed[1]))
+local start = ScarletUIPartyHeader.points[1][2].points[1]
+assert(start[1] == "TOPLEFT" and start[2] == UIParent and start[3] == "TOPLEFT" and start[4] == 40 and start[5] == -200)
+looks.PartyFrame.GetPoint = { "TOPLEFT", manager, "TOPRIGHT", 30, -170 }
+mock.errors = {}
 assert(#blizzardCalls == calledBefore + 2 and blizzardCalls[calledBefore + 1][1] == "PartyFrame:SetParent")
 assert(blizzardCalls[calledBefore + 2][1] == "CompactRaidFrameContainer:SetParent")
 calledBefore = #blizzardCalls

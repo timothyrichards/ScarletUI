@@ -1395,8 +1395,11 @@ ScarletUI.SetupRaidFrames = Entry("SetupRaidFrames", function(self)
     local started = debugprofilestop()
     CheckSupport()
     partyHolder, raidHolder = CreateFrame("Frame", nil, UIParent), CreateFrame("Frame", nil, UIParent)
-    partyHolder:SetSize(1, 1)
-    raidHolder:SetSize(1, 1)
+    -- Placed by Place; a point it can't read (it fails) keeps them here, on screen.
+    for _, holder in ipairs({ partyHolder, raidHolder }) do
+        holder:SetSize(1, 1)
+        holder:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 40, -200)
+    end
     headers = {
         CreateHeader("ScarletUIPartyHeader", CompactRaidGroupTypeEnum.Party, 5,
             { showParty = true, showPlayer = true, unitsPerColumn = 5, maxColumns = 1 }),
