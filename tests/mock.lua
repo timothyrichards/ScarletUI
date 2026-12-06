@@ -43,7 +43,8 @@
 --   name, kind, template, parent, shown, points (each SetPoint's arguments, in
 --   order), allPoints (SetAllPoints' target), width, height, attributes, scripts,
 --   events, unitEvents (event = first unit), text, file (SetTexture), atlas,
---   font (SetFontObject), color (SetColorTexture: r, g, b, a), layer, strata,
+--   font (SetFontObject), color (SetColorTexture: r, g, b, a), textColor
+--   (SetTextColor: r, g, b), layer, strata,
 --   level, scrollFrame (for a scroll child),
 --   isRegion (textures and font strings), secure (made from a Secure* template).
 -- Show fires OnShow and Hide fires OnHide when the shown state changes.
@@ -503,6 +504,7 @@ function methods:SetAtlas(atlas, useSize)
 end
 function methods:GetAtlas() return self.atlas end
 function methods:SetFontObject(font) self.font = font end
+function methods:SetTextColor(r, g, b) self.textColor = { r, g, b } end
 function methods:GetFontObject() return self.font end
 function methods:SetFrameStrata(strata) self.strata = strata end
 function methods:GetFrameStrata() return self.strata or "MEDIUM" end

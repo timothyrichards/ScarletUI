@@ -317,16 +317,34 @@ assert(select(2, Tabs()) == back)
 print("PASS: tabs narrow to fit one row, else wrap with the selected row in front")
 
 -- 8. Merged pages: Stat Display's tab has its description and its own switch,
--- not Interface's; only tabs with a switch of their own get a dot.
+-- not Interface's. A tab's name shows its own switch, as Blizzard's lists
+-- do: gold or white while on, grey while off; no dot textures anywhere.
 assert(ScarletUI:OpenSettingsPage("statDisplaySettings"))
 names, selected = Tabs()
 assert(selected == "Stat Display" and Shown("Enable Interface") == 0)
 assert(Shown("Panels listing your combat stats.") == 1 and Shown("Layout") == 1)
--- Full paths: a single backslash ("\C") is dropped by Lua, leaving a missing texture.
-local GREEN, GRAY = "Interface\\COMMON\\Indicator-Green", "Interface\\COMMON\\Indicator-Gray"
+local GOLD, WHITE, GREY, PALE = "1,0.82,0", "1,1,1", "0.5,0.5,0.5", "0.78,0.78,0.78"
+local function Color(button) return table.concat(button.label.textColor, ",") end
+-- The tooltip a hover shows: its one line, or nil when it shows none.
+local function Hover(button)
+    GameTooltip.text = nil
+    button.scripts.OnEnter(button)
+    return GameTooltip.text
+end
+local function NoDots()
+    for _, f in ipairs(mock.frames) do
+        assert(not (f.file and f.file:find("Indicator")), "A status dot is left")
+    end
+end
 local statTab = TabButton("Stat Display")
-assert(statTab.status.shown and statTab.status.file == GRAY, "Its dot: off")
-assert(not TabButton("Experience Bar").status.shown, "Interface's sections share the page's switch: no dot")
+assert(Color(statTab) == PALE, "Selected and off: a light grey, under the selected art")
+assert(statTab.active[1].shown and statTab.label.font == "GameFontHighlightSmall")
+assert(Hover(statTab) == "Stat Display is disabled")
+assert(Color(TabButton("Experience Bar")) == GOLD and Hover(TabButton("Experience Bar")) == nil,
+    "Interface's sections share the page's switch: gold, no tooltip")
+assert(Color(NavButton("generalSettings.interface")) == WHITE, "Interface itself is on")
+assert(statTab.width == #"Stat Display" * 6 + 20, "No room kept for a dot")
+NoDots()
 assert(ScarletUI:SettingsLinkName("statDisplaySettings") == "Stat Display")
 -- Items: one page in the list, a tab per former page in NAV's order (no
 -- Auction Prices on this client), each with its switch and its own cards.
@@ -338,15 +356,26 @@ assert(Shown("Enable Bags") == 1 and Shown("Sorting") == 1 and Shown("Highlights
 assert(ScarletUI:SettingsLinkName("bagModuleSettings") == "Bags", "A link names the tab it opens")
 TabButton("Characters").scripts.OnClick(TabButton("Characters"))
 assert(Shown("Remember Characters") == 1 and Shown("Enable Bags") == 0)
--- The list's dot is lit while any tab's feature is on.
-local function Dot(id) return NavButton(id).status.file end
-assert(Dot("items") == GREEN, "Item Level and Bags are on")
+-- The list's row is grey only while every tab's feature is off.
+assert(Color(NavButton("items")) == WHITE and Hover(NavButton("items")) == nil, "Item Level and Bags are on")
+assert(Color(TabButton("Item Level")) == GOLD and Color(TabButton("Characters")) == PALE)
+assert(Hover(TabButton("Characters")) == "Characters is disabled")
 ScarletUI.db.global.settingsMasters = { ["generalSettings.itemLevel"] = {}, bagModuleSettings = {} }
-TabButton("Characters").scripts.OnClick(TabButton("Characters"))
-assert(Dot("items") == GRAY, "All three off")
+ScarletUI:RefreshSettings()
+mock.wait(0)
+assert(Color(NavButton("items")) == PALE, "All three off, the selected row")
+assert(Color(TabButton("Bags")) == GREY and Hover(TabButton("Bags")) == "Bags is disabled")
+assert(ScarletUI:OpenSettingsPage("chatModuleSettings"))
+assert(Color(NavButton("items")) == GREY and Hover(NavButton("items")) == "Items is disabled")
+assert(Color(NavButton("chatModuleSettings")) == PALE, "Chat's own switch is off too")
+assert(Color(NavButton("generalSettings.interface")) == GOLD, "Interface is on")
+assert(ScarletUI:OpenSettingsPage("bankCacheSettings"))
 db.bank = true
-TabButton("Characters").scripts.OnClick(TabButton("Characters"))
-assert(Dot("items") == GREEN and TabButton("Characters").status.file == GREEN)
+ScarletUI:RefreshSettings()
+mock.wait(0)
+assert(Color(NavButton("items")) == WHITE and Color(TabButton("Characters")) == WHITE, "One back on: no longer grey")
+assert(Color(TabButton("Bags")) == GREY)
+NoDots()
 ScarletUI.db.global.settingsMasters = nil
 -- A search reaches merged tabs too.
 Search("cheapest")
