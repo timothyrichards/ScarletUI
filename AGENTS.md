@@ -92,7 +92,8 @@ item-level overlays and the independent CVar controls when changing related code
   state in addon locals or weak tables. The one exception: with the experimental
   raid frames switched on and "Keep Blizzard's party and raid frames" off,
   `RaidFrames.lua` reparents `PartyFrame` and
-  `CompactRaidFrameContainer` to a hidden frame once, out of combat.
+  `CompactRaidFrameContainer` once, out of combat, to frames of its own on
+  `EditModeManagerFrame`, so they show only while Edit Mode is open.
 - Never call Blizzard's secure functions or write its globals (such as the threat
   color objects) from addon code: they then run tainted and error on secret values.
 - Don't add buttons to Blizzard menus (`AddButton`) or parent frames into their

@@ -22,12 +22,17 @@
 -- and ours show beside them at our own anchor (Move): nothing here writes to a
 -- Blizzard frame then. With it off, ours sit where Edit Mode puts Blizzard's,
 -- and PartyFrame (which holds CompactPartyFrame)
--- and CompactRaidFrameContainer are reparented once, out of combat, to a
--- hidden frame. That is the only write to Blizzard frames (allowed by name in
--- tests/taint-rules.lua): Blizzard's manager re-shows its containers on every
--- group change, so a Hide() would not last. Changing either switch reloads
--- rather than reparenting back, which would run Blizzard's party frame setup
--- from our code.
+-- and CompactRaidFrameContainer are reparented once, out of combat, each to a
+-- frame of ours on EditModeManagerFrame (HideBlizzard). That is the only write
+-- to Blizzard frames (allowed by name in tests/taint-rules.lua): Blizzard's
+-- manager re-shows its containers on every group change, so a Hide() would
+-- not last. The holders stay shown, so Blizzard's frames are visible exactly
+-- while Edit Mode's window is, shown and hidden by Blizzard's own code, never
+-- ours: in Edit Mode they show as in the base UI, with their selection (a
+-- child of each frame, so hidden with it up to v1.25.0), previews and
+-- settings, and ours hide by their state drivers (SetVisibility). Changing
+-- either switch reloads rather than reparenting back, which would run
+-- Blizzard's party frame setup from our code.
 --
 -- WoW's settings that ours can't follow, checked against Forever 1.60.1's source:
 -- * The raid manager's role and group filter buttons: kept in a local table
@@ -36,7 +41,8 @@
 --   header can't leave those players out of their groups, so they would show twice.
 -- * Role sort's main tanks and assists first: a header sorts by one key.
 -- * Edit Mode's previews (View Raid Size, Show Party/Raid Frames) and its
---   live preview: ours change when Edit Mode closes.
+--   live preview: Blizzard's frames show those (with Blizzard's kept, beside
+--   ours); ours change when Edit Mode closes.
 -- * A protected change in combat (sizes, layout, position) waits for it to end.
 -- * Use Raid-Style Party Frames: ours are raid-style in a party too.
 -- * Not yet: pets (raidOptionDisplayPets), the "Group N" titles and group
@@ -1069,11 +1075,32 @@ local function ScheduleFit() -- one fit for a burst of size changes
     end
 end
 
+-- Ours show by group, by their state drivers. With Blizzard's frames hidden,
+-- Edit Mode shows Blizzard's in their place (HideBlizzard), so ours hide while
+-- it is open: Edit Mode's EditMode.Enter and EditMode.Exit callbacks. Drivers
+-- change only out of combat: combat starting with Edit Mode open shows ours
+-- (PLAYER_REGEN_DISABLED fires before the lockdown), and its end hides them
+-- again if Edit Mode is still open.
+-- The party header would also show your subgroup in a raid.
+local VISIBILITY = { "[group:raid] hide; [group:party] show; hide", "[group:raid] show; hide" }
+local driven -- "group" or "hide": what our drivers do now
+local function SetVisibility(combatStarting)
+    if not headers or InCombatLockdown() then return end
+    local want = not keptBlizzard and not combatStarting and EditModeManagerFrame:IsEditModeActive() and "hide" or "group"
+    if want == driven then return end
+    driven = want
+    for i, header in ipairs(headers) do
+        RegisterAttributeDriver(header, "state-visibility", want == "hide" and "hide" or VISIBILITY[math.min(i, 2)])
+    end
+end
+local OnEditMode = Entry("Edit Mode", function() SetVisibility() end)
+
 local OnCombatEnd = Entry("combat end", function()
     if waiting then
         waiting = nil
         ScarletUI:SetupRaidFrames()
     end
+    SetVisibility()
     for button in pairs(pending) do
         pending[button] = nil
         report.redone = report.redone + 1
@@ -1129,6 +1156,21 @@ local function ScheduleFollow()
     end
 end
 
+-- The holder that hides Blizzard's frame outside Edit Mode: shown, on
+-- EditModeManagerFrame, which Blizzard's code shows exactly while Edit Mode's
+-- window is open (EditModeManager.lua's OnShow and OnHide enter and exit it),
+-- so Blizzard's OnShow and OnHide for the frame run from Blizzard's code. The
+-- manager is a ResizeLayoutFrame: ignoreInLayout keeps the holder out of its
+-- size. The frame keeps its own strata (LOW for the party, HIGH for the raid),
+-- not the manager's DIALOG. Its effective scale stays UIParent's: the manager
+-- has scale 1 and its panel entry no checkFit.
+local function HideBlizzard(frame)
+    local holder = CreateFrame("Frame", nil, EditModeManagerFrame)
+    holder.ignoreInLayout = true
+    holder:SetFrameStrata(frame:GetFrameStrata())
+    return holder
+end
+
 local function Missing()
     local missing = {}
     for _, name in ipairs(NEEDED) do
@@ -1150,7 +1192,10 @@ ScarletUI.SetupRaidFrames = Entry("SetupRaidFrames", function(self)
     end
     if not handlersRegistered then
         handlersRegistered = true
-        self:RegisterEventHandler("PLAYER_REGEN_DISABLED", function() if unlocked then SetLocked(true) end end)
+        self:RegisterEventHandler("PLAYER_REGEN_DISABLED", function()
+            if unlocked then SetLocked(true) end
+            SetVisibility(true)
+        end)
         self:RegisterEventHandler("PLAYER_REGEN_ENABLED", OnCombatEnd)
         self:RegisterEventHandler("ADDON_ACTION_BLOCKED", OnBlocked)
         self:RegisterEventHandler("ADDON_ACTION_FORBIDDEN", OnBlocked)
@@ -1164,8 +1209,14 @@ ScarletUI.SetupRaidFrames = Entry("SetupRaidFrames", function(self)
         -- A public callback registry, not a hook: its TriggerEvent runs each
         -- callback through securecallfunction or secureexecuterange
         -- (Blizzard_SharedXMLBase/CallbackRegistry.lua), so ours can't taint
-        -- Edit Mode's exit, which fires it last (EditModeManager.lua's ExitEditMode).
-        if EventRegistry then EventRegistry:RegisterCallback("EditMode.Exit", ScheduleFollow, {}) end
+        -- Edit Mode's enter and exit, which fire it last (EditModeManager.lua).
+        if EventRegistry then
+            EventRegistry:RegisterCallback("EditMode.Enter", OnEditMode, {})
+            EventRegistry:RegisterCallback("EditMode.Exit", function()
+                OnEditMode()
+                ScheduleFollow()
+            end, {})
+        end
     end
     if InCombatLockdown() then -- a reload in combat
         waiting, status = true, "waiting for combat to end"
@@ -1194,15 +1245,12 @@ ScarletUI.SetupRaidFrames = Entry("SetupRaidFrames", function(self)
         headers[2 + k]:HookScript("OnSizeChanged", ScheduleFit) -- our own frame; see FitGroups
     end
     self:ApplyRaidFrameLayout()
-    -- The party header would also show your subgroup in a raid.
-    RegisterAttributeDriver(headers[1], "state-visibility", "[group:raid] hide; [group:party] show; hide")
-    for i = 2, #headers do RegisterAttributeDriver(headers[i], "state-visibility", "[group:raid] show; hide") end
+    driven = nil
+    SetVisibility()
     -- Last, so a failure above leaves Blizzard's frames alone.
     if not keptBlizzard then
-        local hidden = CreateFrame("Frame", nil, UIParent)
-        hidden:Hide()
-        PartyFrame:SetParent(hidden)
-        CompactRaidFrameContainer:SetParent(hidden)
+        PartyFrame:SetParent(HideBlizzard(PartyFrame))
+        CompactRaidFrameContainer:SetParent(HideBlizzard(CompactRaidFrameContainer))
     end
     status = nil
 end)
