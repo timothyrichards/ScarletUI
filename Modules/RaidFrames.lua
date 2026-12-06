@@ -842,6 +842,16 @@ local function MoveAuras(button, unit)
     if unit then Call("auras", AddAuras, button, unit) end
 end
 
+-- A pet token's owner: "raidpet3" is raid3's, "pet" the player's.
+local function Owner(unit) return unit == "pet" and "player" or (unit:gsub("pet", "")) end
+-- Blizzard's CompactUnitFrame_UpdateUnitEvents registers UNIT_PET for the
+-- button's own unit (CompactUnitFrame.lua:347), but its arg1 is the owner:
+-- a pet button takes its owner's instead, so a new pet under the same token
+-- (another demon) updates it. After every call to Blizzard's.
+local function PetEvents(button)
+    if mini[button] and button.unit then button:RegisterUnitEvent("UNIT_PET", Owner(button.unit)) end
+end
+
 -- CompactUnitFrame_SetUnit one step at a time: in Blizzard's, the first update
 -- that fails stops the rest, private auras included. The header has set the
 -- unit attribute and SetupButton the clicks. A button changed in combat is
@@ -855,6 +865,7 @@ local function SetUnit(button, unit)
     button.healthBar.healthBackground = nil
     button.aurasDirty, button.healthDirty, button.healPredictionDirty, button.needsUpdate = nil, nil, nil, nil
     Call(nil, unit and CompactUnitFrame_RegisterEvents or CompactUnitFrame_UnregisterEvents, button)
+    PetEvents(button)
     FullUpdate(button)
     if InCombatLockdown() then
         report.combatChanges = report.combatChanges + 1
@@ -869,9 +880,6 @@ local OnAttributeChanged = Entry("OnAttributeChanged", function(self, name, valu
     -- Blizzard's vehicle swap sets a unit we already show.
     if name == "unit" and value ~= self.unit and value ~= self.displayedUnit then SetUnit(self, value) end
 end)
-
--- A pet token's owner: "raidpet3" is raid3's, "pet" the player's.
-local function Owner(unit) return unit == "pet" and "player" or (unit:gsub("pet", "")) end
 
 local OnEvent = Entry("OnEvent", function(self, event, ...)
     if DROPPED[event] then return end
@@ -914,12 +922,16 @@ end)
 -- CompactUnitFrame_OnShow and OnHide, with our range and distance steps.
 local OnShow = Entry("OnShow", function(self)
     Call(nil, CompactUnitFrame_UpdateUnitEvents, self)
+    PetEvents(self)
     if self.displayedUnit then
         Step(self, "CompactUnitFrame_UpdateInRange")
         Step(self, "CompactUnitFrame_UpdateDistance")
     end
 end)
-local OnHide = Entry("OnHide", function(self) Call(nil, CompactUnitFrame_UpdateUnitEvents, self) end)
+local OnHide = Entry("OnHide", function(self)
+    Call(nil, CompactUnitFrame_UpdateUnitEvents, self)
+    PetEvents(self)
+end)
 
 for fn, name in pairs({ [LayoutPrediction] = "LayoutPrediction", [UpdateHealth] = "UpdateHealth",
     [RemoveAuras] = "RemoveAuras", [AddAuras] = "AddAuras", [UpdatePrivateAuras] = "UpdatePrivateAuras" }) do
@@ -1202,7 +1214,10 @@ local function PlaceGroups()
         end
     end
     if not separate then return end
-    local margin = border and before and 4 or 0 -- the last group's own side
+    -- The border's room past the content, as Blizzard's group frame has it:
+    -- vertical, the last group's right inset; horizontal, the 4 its width
+    -- gains on the right only, its frames not inset (CompactRaidGroup.lua:104, :122).
+    local margin = border and before and 4 or 0
     local width, height
     if vertical then
         width, height = along + margin, TITLE + across + (border and before and 2 or 0)

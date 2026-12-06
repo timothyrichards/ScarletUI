@@ -553,9 +553,15 @@ ContainerPrivateAuraBehaviorMixin = {
 }
 CompactUnitFrame_SetUnit = function() Count("blizzardSetUnit"); error("Blizzard's SetUnit ran on our button") end
 CompactUnitFrame_SetUpdateAllEvent = function(frame, event) frame.updateAllEvent = event end
-CompactUnitFrame_RegisterEvents = function() Count("registerEvents") end
+-- As Blizzard's (CompactUnitFrame.lua:323, :332): its OnEvent, and UNIT_PET
+-- for the button's own unit among its unit events.
+CompactUnitFrame_UpdateUnitEvents = function(frame) frame:RegisterUnitEvent("UNIT_PET", frame.unit) end
+CompactUnitFrame_RegisterEvents = function(frame)
+    Count("registerEvents")
+    frame:SetScript("OnEvent", frame.OnEvent)
+    CompactUnitFrame_UpdateUnitEvents(frame)
+end
 CompactUnitFrame_UnregisterEvents = function() Count("unregisterEvents") end
-CompactUnitFrame_UpdateUnitEvents = noop
 -- As Blizzard's: a unit in a vehicle shows the vehicle, by its pet token.
 local vehicles = {}
 CompactUnitFrame_UpdateInVehicle = function(frame)
@@ -1747,12 +1753,17 @@ EditModeChange("Party", "SortPlayersBy", SORT.Alphabetical)
 assert(partyPets:GetAttribute("sortMethod") == "NAME" and partyPets:GetAttribute("filterOnPet"))
 assert(Shows("ScarletUIPartyPetHeader", 5) == "partypet2,pet")
 EditModeChange("Party", "SortPlayersBy", SORT.Group)
--- A pet button updates on its owner's UNIT_PET (a new pet under the same token).
+-- A pet button updates on its owner's UNIT_PET (a new pet under the same
+-- token), registered for the owner, as the event names the owner.
 pet = partyPets:GetAttribute("child2")
+assert(pet.unit == "partypet2" and pet.unitEvents.UNIT_PET == "party2")
+pet:Hide()
+pet:Show()
+assert(pet.unitEvents.UNIT_PET == "party2", "kept after Blizzard's OnShow and OnHide registration")
 local setups = calls.miniSetup
-pet.OnEvent(pet, "UNIT_PET", "party1")
+mock.fire("UNIT_PET", "party1")
 assert(calls.miniSetup == setups, "another's pet")
-pet.OnEvent(pet, "UNIT_PET", "party2")
+mock.fire("UNIT_PET", "party2")
 assert(calls.miniSetup == setups + 1)
 -- In combat the option waits for combat to end (the header's attributes are protected).
 Fire("PLAYER_REGEN_DISABLED")
