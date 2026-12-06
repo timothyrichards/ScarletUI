@@ -1023,6 +1023,21 @@ assert(Printed("Blizzard blocked ScarletUIRaidHeaderUnitButton1:SetPoint() in co
 printed = {}
 ScarletUI:PrintRaidFramesReport()
 assert(Printed("- Blocked: ScarletUIRaidHeaderUnitButton1:SetPoint() (1x)"))
+
+-- An error that escapes one of our entry points (here OnAttributeChanged, on a
+-- button without its health bar) is reported, and later blocked calls are not
+-- named as in it.
+local button, errors = RaidButton(1), #mock.errors
+local healthBar, unit = button.healthBar, button:GetAttribute("unit")
+button.healthBar = nil
+button:SetAttribute("unit", "raid9")
+button.healthBar = healthBar
+button:SetAttribute("unit", unit)
+assert(#mock.errors == errors + 1 and mock.errors[#mock.errors]:find("RaidFrames.lua:%d+: attempt to index field .healthBar."))
+printed = {}
+Fire("ADDON_ACTION_BLOCKED", "ScarletUI", "ScarletUIRaidHeaderUnitButton2:SetPoint()")
+assert(Printed("Blizzard blocked ScarletUIRaidHeaderUnitButton2:SetPoint() in combat"))
+mock.errors = {}
 groupKind, roster.raid = nil, {}
 
 -- A client without the curve and heal calculator APIs: one line, those

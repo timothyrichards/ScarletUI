@@ -219,11 +219,13 @@ end
 
 -- Our scripts, event handlers and commands, named while they run. The
 -- client's blocked-action reports carry no stack, so ours say this instead.
+-- An error that escapes is reported with its stack, as the client would, and
+-- `where` is restored before, so later blocked calls aren't blamed on it.
 local function Entry(name, fn)
     return function(...)
         local outer, detail = where, select(2, ...)
         where = type(detail) == "string" and name .. " " .. detail or name
-        fn(...)
+        xpcall(fn, function(err) where = outer; geterrorhandler()(err) end, ...)
         where = outer
     end
 end
