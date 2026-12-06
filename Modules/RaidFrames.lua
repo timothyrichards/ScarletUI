@@ -23,14 +23,17 @@
 -- Blizzard frame then. With it off, ours sit where Edit Mode puts Blizzard's,
 -- and PartyFrame (which holds CompactPartyFrame)
 -- and CompactRaidFrameContainer are reparented once, out of combat, each to a
--- frame of ours on EditModeManagerFrame (HideBlizzard). That is the only write
+-- frame of ours on Edit Mode's window (HideBlizzard). That is the only write
 -- to Blizzard frames (allowed by name in tests/taint-rules.lua): Blizzard's
 -- manager re-shows its containers on every group change, so a Hide() would
 -- not last. The holders stay shown, so Blizzard's frames are visible exactly
 -- while Edit Mode's window is, shown and hidden by Blizzard's own code, never
 -- ours: in Edit Mode they show as in the base UI, with their selection (a
 -- child of each frame, so hidden with it up to v1.25.0), previews and
--- settings, and ours hide by their state drivers (SetVisibility). Changing
+-- settings, and ours hide by their state drivers (SetVisibility). A gap: a
+-- button in Edit Mode that hides its window but keeps Edit Mode active (Raid
+-- Frame Settings, Quick Keybind: CheckHideAndLockEditMode) fires no callback,
+-- so until it comes back neither Blizzard's frames nor ours show. Changing
 -- either switch reloads rather than reparenting back, which would run
 -- Blizzard's party frame setup from our code.
 --
@@ -1156,17 +1159,20 @@ local function ScheduleFollow()
     end
 end
 
--- The holder that hides Blizzard's frame outside Edit Mode: shown, on
--- EditModeManagerFrame, which Blizzard's code shows exactly while Edit Mode's
--- window is open (EditModeManager.lua's OnShow and OnHide enter and exit it),
--- so Blizzard's OnShow and OnHide for the frame run from Blizzard's code. The
--- manager is a ResizeLayoutFrame: ignoreInLayout keeps the holder out of its
--- size. The frame keeps its own strata (LOW for the party, HIGH for the raid),
--- not the manager's DIALOG. Its effective scale stays UIParent's: the manager
--- has scale 1 and its panel entry no checkFit.
+-- The holder that hides Blizzard's frame outside Edit Mode: shown, on Edit
+-- Mode's window (EditModeManagerFrame), which Blizzard's code shows exactly
+-- while it is open (EditModeManager.lua's OnShow and OnHide enter and exit
+-- Edit Mode), so Blizzard's OnShow and OnHide for the frame run from
+-- Blizzard's code. On the window's Border, not the window: the window is a
+-- ResizeLayoutFrame whose Layout (on every show) reads fields on each child,
+-- and one our code set would taint it. The Border (a NineSlice panel, never
+-- hidden) is out of that layout by Blizzard's own ignoreInLayout and lays out
+-- nothing itself, so nothing of Blizzard's reads the holder. The frame keeps
+-- its own strata (LOW for the party, HIGH for the raid), not the window's
+-- DIALOG. Its effective scale stays UIParent's: the window and its Border
+-- have scale 1 and its panel entry no checkFit.
 local function HideBlizzard(frame)
-    local holder = CreateFrame("Frame", nil, EditModeManagerFrame)
-    holder.ignoreInLayout = true
+    local holder = CreateFrame("Frame", nil, EditModeManagerFrame.Border)
     holder:SetFrameStrata(frame:GetFrameStrata())
     return holder
 end
@@ -1176,6 +1182,7 @@ local function Missing()
     for _, name in ipairs(NEEDED) do
         if _G[name] == nil then missing[#missing + 1] = name end
     end
+    if EditModeManagerFrame and not EditModeManagerFrame.Border then missing[#missing + 1] = "EditModeManagerFrame.Border" end
     for _, template in ipairs({ "SecureGroupHeaderTemplate", TEMPLATE }) do
         if C_XMLUtil and not C_XMLUtil.GetTemplateInfo(template) then missing[#missing + 1] = template end
     end

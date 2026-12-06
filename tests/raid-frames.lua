@@ -307,6 +307,7 @@ end
 -- HideUIPanel from Blizzard's code), hidden at login.
 EditModeManagerFrame = mock.Frame("Frame", "EditModeManagerFrame", UIParent)
 EditModeManagerFrame.shown = false
+EditModeManagerFrame.Border = mock.Frame("Frame", nil, EditModeManagerFrame) -- out of the window's layout
 EditModeManagerFrame.GetSettingValue = function(_, system, index, setting)
     assert(system == Enum.EditModeSystem.UnitFrame)
     return editMode[index][setting] or 0
@@ -693,15 +694,16 @@ for k = 1, 8 do
 end
 assert(button.optionTable ~= DefaultCompactUnitFrameOptions and button.optionTable.displayHealPrediction == true)
 assert(#blizzardCalls == 2, "only the two reparents touch Blizzard's frames")
--- The holders stay shown, on Edit Mode's window, out of its layout (a
--- ResizeLayoutFrame), each in its frame's own strata: Blizzard's frames show
--- only while Edit Mode is open, shown and hidden by Blizzard's code.
+-- The holders stay shown, on Edit Mode's window's Border (out of the window's
+-- layout, which reads every child's fields), each in its frame's own strata
+-- and with no field set: Blizzard's frames show only while Edit Mode is open,
+-- shown and hidden by Blizzard's code.
 local holders = {}
 for i, name in ipairs({ "PartyFrame:SetParent", "CompactRaidFrameContainer:SetParent" }) do
     local holder = blizzardCalls[i][2]
     holders[i] = holder
-    assert(blizzardCalls[i][1] == name and holder.shown and holder.parent == EditModeManagerFrame, name)
-    assert(holder.ignoreInLayout and not holder:IsVisible(), name)
+    assert(blizzardCalls[i][1] == name and holder.shown and holder.parent == EditModeManagerFrame.Border, name)
+    assert(holder.ignoreInLayout == nil and not holder:IsVisible(), name)
 end
 assert(holders[1] ~= holders[2] and holders[1].strata == "LOW" and holders[2].strata == "HIGH")
 ScarletUI:SetupRaidFrames() -- once per session
