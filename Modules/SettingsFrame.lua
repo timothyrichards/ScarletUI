@@ -16,6 +16,7 @@ local TAB_MIN = 72    -- the narrowest tab: its two side pieces
 local TAB_PITCH = 28  -- from one row of tabs to the next when they wrap
 local TAB_X = 4       -- the first tab's indent
 local TAB_GAP = 8     -- from the tab row's edge to the first row under it
+local TAB_LEAD = 10   -- beyond a card's gap, from the page's switch above the tab row to the row
 -- The thin gold-brown rule of a section header, and of the edge under the tabs.
 local RULE = { 0.6, 0.48, 0.28, 0.4 }
 local RULE_END = 12   -- a rule stops this far short of the content's right edge
@@ -930,6 +931,12 @@ local function Layout(items)
     for _, item in ipairs(items) do
         local kind = item.title and "title" or item.tabs and "tabs" or item.card and "card" or item.header and "header"
             or item.cvar and "cvar" or item.option.type
+        -- The page's switch above the tab row stands apart from it, so the
+        -- tabs read as the top of the settings under them.
+        if item.tabs and cardTop then
+            CloseCard()
+            y = y + TAB_LEAD
+        end
         if item.title or item.card then CloseCard() end
         if item.card == "" then
             cardTop, y = y, y + 4
@@ -978,8 +985,8 @@ end
 
 -- A page's tabs, each a name and the rows it shows, from the page's rows:
 -- every titled card is a tab, whose name stands in for the card's title bar.
--- Rows ahead of the first (the page's switch) come back as `head`, shown above
--- every tab. A tab's own sections and rules stay inside it, so a tab could as
+-- Rows ahead of the first (the page's switch) come back as `head`, shown once
+-- above the tab row. A tab's own sections and rules stay inside it, so a tab could as
 -- well be a whole page, with its own switch and cards.
 local function SplitTabs(items)
     local head, tabs = {}, {}
@@ -1032,19 +1039,32 @@ local function PartItems(part, text, items)
     return items
 end
 
--- A page's tabs: { name, items, lit }. A merged page has a tab per part,
--- led by its description, its name showing its switch; a part of its own, or
--- one marked `split`, has a tab per card, with its switch on each.
+-- A page's tabs: { name, items, lit }, and the rows shown once above them. A
+-- merged page has a tab per part, led by its description, its name showing
+-- its switch; a part of its own, or one marked `split`, has a tab per card,
+-- its switch above the tab row. On a merged page that switch's description
+-- names the other parts, which it doesn't govern.
 local function Tabs(page)
-    local tabs, merged = {}, #page.parts > 1
+    local tabs, top, merged = {}, {}, #page.parts > 1
     for _, part in ipairs(page.parts) do
         local rows = PartItems(part, nil, {})
         local head, sections = SplitTabs(rows)
         if (part.split or not merged) and #sections > 1 then
+            for _, row in ipairs(head) do
+                if merged and part.master and row.master then
+                    local others = {}
+                    for _, other in ipairs(page.parts) do
+                        if other ~= part then others[#others + 1] = other.name end
+                    end
+                    local last = table.remove(others)
+                    others = #others > 0 and table.concat(others, ", ") .. " and " .. last or last
+                    row.option.desc = "Turn this off to switch off everything in " .. part.name .. " except " .. others
+                        .. ". Turning it back on restores the settings you had."
+                end
+                top[#top + 1] = row
+            end
             for _, section in ipairs(sections) do
-                local items = { unpack(head) }
-                for _, row in ipairs(section.items) do items[#items + 1] = row end
-                tabs[#tabs + 1] = { name = section.name, items = items }
+                tabs[#tabs + 1] = { name = section.name, items = section.items }
             end
         elseif merged then
             if part.desc then table.insert(rows, 1, { option = { type = "description", name = part.desc } }) end
@@ -1053,7 +1073,7 @@ local function Tabs(page)
             tabs[#tabs + 1] = { name = part.name, items = rows }
         end
     end
-    return tabs
+    return tabs, top
 end
 
 local function SelectTab(name)
@@ -1213,15 +1233,16 @@ function Render()
             end
         end
     else
-        -- The selected page: its title, the tab row when it has two or more
-        -- tabs, and the selected tab.
-        local tabs = Tabs(current)
+        -- The selected page: its title, its own switch, the tab row when it
+        -- has two or more tabs, and the selected tab.
+        local tabs, top = Tabs(current)
         local tab = tabs[1]
         for _, t in ipairs(tabs) do
             if t.name == tabOf[current.id] then tab = t end
         end
         items[1] = { title = current.name, desc = current.desc }
-        if #tabs > 1 then items[2] = { tabs = tabs, selected = tab.name, select = SelectTab } end
+        for _, row in ipairs(top) do items[#items + 1] = row end
+        if #tabs > 1 then items[#items + 1] = { tabs = tabs, selected = tab.name, select = SelectTab } end
         for _, row in ipairs(tab.items) do items[#items + 1] = row end
     end
     if #items == 0 then
