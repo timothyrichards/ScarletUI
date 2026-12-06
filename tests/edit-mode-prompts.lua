@@ -103,6 +103,8 @@ local dialog = LibStub:NewLibrary("AceConfigDialog-3.0", 1)
 dialog.AddToBlizOptions = noop
 C_AddOns = { IsAddOnLoaded = function() return false end }
 saved.global.autoShotDeadzone = false -- the clipping band's first saved name
+-- The raid frames' Grow Direction and Sort Players By, before Edit Mode decided them.
+saved.global.raidFrames = { enabled = true, growDirection = "LEFT", sort = "GROUP_ROLE" }
 -- The Interface page was switched off when Bigger Icons was still on it.
 saved.global.tidyIconsEnabled = false
 saved.global.settingsMasters = { ["generalSettings.interface"] = { ["/tidyIcons"] = true, ["/zoneLevels"] = true } }
@@ -113,7 +115,9 @@ ScarletUI:OnInitialize()
 assert(ScarletUI.db.sv == saved)
 assert(ScarletUI.db.global.editMode.suppressPrompts, "Startup must retain the restored opt-out")
 assert(ScarletUI.db.global.autoShotClip == false and saved.global.autoShotDeadzone == nil)
+local raidFrames = saved.global.raidFrames
+assert(raidFrames.reverse and raidFrames.groupRoles and raidFrames.growDirection == nil and raidFrames.sort == nil)
 -- Its new Action Bars page is on, so Bigger Icons comes back on; the rest stays remembered.
 local interfaceMaster = saved.global.settingsMasters["generalSettings.interface"]
 assert(ScarletUI.db.global.tidyIconsEnabled and interfaceMaster["/tidyIcons"] == nil and interfaceMaster["/zoneLevels"])
-print("PASS: Keep Current persists through AceDB logout/reload, suppresses all automatic prompts, and allows manual switching; autoShotDeadzone moves to autoShotClip; Bigger Icons leaves the Interface page's switch")
+print("PASS: Keep Current persists through AceDB logout/reload, suppresses all automatic prompts, and allows manual switching; autoShotDeadzone moves to autoShotClip; the raid frames' direction and sort move; Bigger Icons leaves the Interface page's switch")

@@ -120,6 +120,7 @@ mock.templates.CompactRaidGroupUnitFrameTemplate = function(frame)
     frame.healthBar = Secretive(StatusBar(mock.Frame("StatusBar", nil, frame)))
     -- Not anchored yet: its rect does not resolve.
     frame.statusText = mock.Frame("FontString", nil, frame)
+    frame.centerStatusIcon = mock.Frame("Button", nil, frame)
     frame.statusText.SetFormattedText = FormattedText
     Secretive(frame.statusText)
     for _, key in ipairs(PREDICTION) do frame[key] = Secretive(mock.Frame("Texture", nil, frame)) end
@@ -143,8 +144,10 @@ local groupKind, roster, roles = nil, { raid = {}, party = {} }, {}
 local function Number(unit) return tonumber(unit:match("%d+")) or -1 end
 -- As Blizzard's: groupFilter keeps a raid group's members; groupBy
 -- ASSIGNEDROLE orders them by groupingOrder, unknown roles last, then by unit
--- number, the player (no number) first (sortOnGroupWithIDs). GROUP keeps the
--- roster's order, so a test can swap two units.
+-- number, the player (no number) first (sortOnGroupWithIDs), or by name with
+-- sortMethod NAME (sortOnGroupWithNames, sortOnNames). GROUP keeps the
+-- roster's order, so a test can swap two units. names: each unit's name.
+local names = setmetatable({}, { __index = function(_, unit) return unit end })
 local function HeaderUnits(header)
     local units
     if groupKind == "raid" and header:GetAttribute("showRaid") then
@@ -158,14 +161,21 @@ local function HeaderUnits(header)
     for _, unit in ipairs(units) do
         if not filter or groupKind ~= "raid" or tostring(math.ceil(Number(unit) / 5)) == filter then list[#list + 1] = unit end
     end
+    local byName = header:GetAttribute("sortMethod") == "NAME"
+    local function Tie(a, b)
+        if byName then return names[a] < names[b] end
+        return Number(a) < Number(b)
+    end
     if header:GetAttribute("groupBy") == "ASSIGNEDROLE" then
         local rank, n = {}, 0
         for role in header:GetAttribute("groupingOrder"):gmatch("[^,]+") do n = n + 1; rank[role] = n end
         table.sort(list, function(a, b)
             local ra, rb = rank[roles[a]] or n + 1, rank[roles[b]] or n + 1
             if ra ~= rb then return ra < rb end
-            return Number(a) < Number(b)
+            return Tie(a, b)
         end)
+    elseif byName then
+        table.sort(list, Tie)
     end
     return list
 end
@@ -207,6 +217,19 @@ SecureGroupHeader_Update = function(header)
         child:SetAttribute("unit", nil)
         i = i + 1
     end
+    -- It fits its buttons: a line of unitsPerColumn along point, more lines
+    -- along columnAnchorPoint; 0.1 (minWidth, minHeight) showing none.
+    local width, height = 0.1, 0.1
+    if shown > 0 then
+        local child, line = header:GetAttribute("child1"), math.min(shown, perColumn or shown)
+        local lines = math.ceil(shown / line)
+        if (header:GetAttribute("point") or "TOP"):find("LEFT") or (header:GetAttribute("point") or ""):find("RIGHT") then
+            width, height = line * child:GetWidth(), lines * child:GetHeight()
+        else
+            width, height = lines * child:GetWidth(), line * child:GetHeight()
+        end
+    end
+    header:SetSize(width, height)
 end
 -- The header's secure code gives a button its unit, in combat too.
 local function Assign(button, unit)
@@ -238,17 +261,59 @@ local function Tick()
 end
 C_XMLUtil = { GetTemplateInfo = function(name) return { name = name } end }
 
--- Blizzard's frames record every method call; nothing may write their fields.
+-- Blizzard's frames record every method call but reads (Get*), which return
+-- what Edit Mode set on them (looks); nothing may write their fields.
+-- CompactRaidFrameManager, the relative frame of Edit Mode's default points,
+-- is 20 by 200 with its bottom left at 0, 400.
 local blizzardCalls = {}
+local manager = { GetRect = function() return 0, 400, 20, 200 end, GetEffectiveScale = function() return 1 end }
+local looks = {
+    PartyFrame = { GetScale = 1, GetAlpha = 1, GetPoint = { "TOPLEFT", manager, "TOPRIGHT", 30, -170 } },
+    CompactRaidFrameContainer = { GetScale = 1, GetAlpha = 1, GetPoint = { "TOPLEFT", manager, "TOPRIGHT", 30, -150 } },
+}
 local function Blizzard(name)
     return setmetatable({}, {
         __index = function(_, method)
+            if method == "GetEffectiveScale" then return function() return looks[name].GetScale end end
+            if method:find("^Get") then
+                return function()
+                    local value = looks[name][method]
+                    if type(value) == "table" then return unpack(value) end
+                    return value
+                end
+            end
             return function(_, ...) blizzardCalls[#blizzardCalls + 1] = { name .. ":" .. method, ... } end
         end,
         __newindex = function(_, key) error("wrote " .. name .. "." .. key) end,
     })
 end
 PartyFrame, CompactRaidFrameContainer = Blizzard("PartyFrame"), Blizzard("CompactRaidFrameContainer")
+-- Edit Mode's settings, by Forever's enum values. A setting not in editMode
+-- reads 0, as every one does before Edit Mode has loaded its layouts.
+Enum.EditModeSystem = { UnitFrame = 3 }
+Enum.EditModeUnitFrameSystemIndices = { Party = 4, Raid = 5 }
+Enum.EditModeUnitFrameSetting = { UseHorizontalGroups = 6, RaidGroupDisplayType = 13, SortPlayersBy = 14, RowSize = 15 }
+Enum.RaidGroupDisplayType = { SeparateGroupsVertical = 0, SeparateGroupsHorizontal = 1, CombineGroupsVertical = 2,
+    CombineGroupsHorizontal = 3 }
+Enum.SortPlayersBy = { Role = 0, Group = 1, Alphabetical = 2 }
+local editMode = { [4] = {}, [5] = {} }
+local function SetEditMode(system, setting, value)
+    editMode[Enum.EditModeUnitFrameSystemIndices[system]][Enum.EditModeUnitFrameSetting[setting]] = value
+end
+EditModeManagerFrame = {
+    GetSettingValue = function(_, system, index, setting)
+        assert(system == Enum.EditModeSystem.UnitFrame)
+        return editMode[index][setting] or 0
+    end,
+    IsEditModeActive = function(self) return self.editModeActive end,
+}
+-- Edit Mode's EditMode.Exit callback, through EventRegistry.
+local exitCallbacks = {}
+EventRegistry = { RegisterCallback = function(_, event, fn, owner) exitCallbacks[#exitCallbacks + 1] = { event, fn, owner } end }
+local function ExitEditMode()
+    EditModeManagerFrame.editModeActive = false -- as Blizzard's ExitEditMode, before the callback
+    for _, entry in ipairs(exitCallbacks) do if entry[1] == "EditMode.Exit" then entry[2](entry[3]) end end
+end
 
 -- Blizzard's compact unit frame code, as far as the module uses it, and
 -- Forever's APIs. Forever's secret values make comparing, testing or doing
@@ -506,6 +571,9 @@ local phaseOption
 CompactUnitFrame_UpdateCenterStatusIcon = function(frame)
     Count("centerIcons")
     if broken.centerIcons then error("the center icons broke") end
+    -- Edit Mode's sample icon, on any frame, whatever the unit's real state.
+    if EditModeManagerFrame.editModeActive then frame.editModeStatus = "InOtherPhase" return frame.centerStatusIcon:Show() end
+    frame.centerStatusIcon:Hide()
     phaseOption = frame.optionTable.displayInOtherPhase
     if phaseOption then Test(UnitPhaseReason(frame.unit), "phase reason") end
     if frame.optionTable.fadeOutOfRange then Test(select(2, UnitInRange(frame.displayedUnit)), "range") end
@@ -531,25 +599,22 @@ end
 
 dofile("Modules/RaidFrames.lua")
 local settings = ScarletUI.db.global.raidFrames
-assert(settings.enabled == false and settings.growDirection == "DOWN" and settings.sort == "GROUP")
+assert(settings.enabled == false and settings.reverse == false and settings.groupRoles == false)
 assert(settings.keepBlizzard == true, "Blizzard's frames are kept by default while the feature is experimental")
 assert(ScarletUI.originalUIDefaults.global.raidFrames.enabled == false)
 
--- The header attributes per grow direction. The header uses the offset's sign
--- for the side, so Up and Left need the negative and positive the other way.
+-- The header attributes per fill direction, flush as Blizzard's: the side a
+-- button joins the last one on, the side columns (or rows) go, where the
+-- layout starts (the header's corner on our anchor, the first group's in the
+-- groups' box), and a raid group's corner on the one before. Blizzard's flow
+-- container starts a new line for each group: vertical groups stand side by
+-- side, horizontal ones stack down.
 local EXPECTED = {
-    DOWN = { "TOP", 0, -2, "LEFT", "TOPLEFT", "TOPRIGHT", 2, 0 },
-    UP = { "BOTTOM", 0, 2, "LEFT", "BOTTOMLEFT", "BOTTOMRIGHT", 2, 0 },
-    RIGHT = { "LEFT", 2, 0, "TOP", "TOPLEFT", "BOTTOMLEFT", 0, -2 },
-    LEFT = { "RIGHT", -2, 0, "TOP", "TOPRIGHT", "BOTTOMRIGHT", 0, -2 },
+    DOWN = { "TOP", "LEFT", "TOPLEFT", "TOPRIGHT" },
+    UP = { "BOTTOM", "LEFT", "BOTTOMLEFT", "BOTTOMRIGHT" },
+    RIGHT = { "LEFT", "TOP", "TOPLEFT", "BOTTOMLEFT" },
+    LEFT = { "RIGHT", "TOP", "TOPRIGHT", "BOTTOMRIGHT" },
 }
-for direction, e in pairs(EXPECTED) do
-    local layout = ScarletUI.RaidFrameLayout(direction, 2)
-    assert(layout.point == e[1] and layout.xOffset == e[2] and layout.yOffset == e[3], direction .. " offsets")
-    assert(layout.columnAnchorPoint == e[4] and layout.columnSpacing == 2 and layout.corner == e[5], direction .. " columns")
-    assert(layout.follow == e[6] and layout.followX == e[7] and layout.followY == e[8], direction .. " groups")
-end
-assert(ScarletUI.RaidFrameLayout("SIDEWAYS", 2).point == "TOP", "an unknown direction falls back to Down")
 
 -- Switch off: nothing is made and Blizzard's frames are untouched.
 ScarletUI:SetupRaidFrames()
@@ -571,6 +636,14 @@ assert(printed[2]:find("lacks CompactUnitFrame_UpdateVisible"))
 CompactUnitFrame_UpdateVisible = updateVisible
 C_XMLUtil.GetTemplateInfo = function(name) return { name = name } end
 
+-- Edit Mode as loaded: combined groups, vertical, five a column, by group;
+-- the party vertical, by group.
+local DISPLAY, SORT = Enum.RaidGroupDisplayType, Enum.SortPlayersBy
+SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.CombineGroupsVertical)
+SetEditMode("Raid", "SortPlayersBy", SORT.Group)
+SetEditMode("Raid", "RowSize", 5)
+SetEditMode("Party", "SortPlayersBy", SORT.Group)
+
 -- Switch on, Blizzard's frames hidden: two headers and every button made out
 -- of combat, then only the two reparents to a hidden frame. (Kept, the
 -- default, is checked at the end: the setup runs once per session.)
@@ -581,6 +654,7 @@ local party, raid = ScarletUIPartyHeader, ScarletUIRaidHeader
 assert(party.template == "SecureGroupHeaderTemplate" and party:GetAttribute("template") == "CompactRaidGroupUnitFrameTemplate")
 assert(party:GetAttribute("showParty") and party:GetAttribute("showPlayer") and not party:GetAttribute("showRaid"))
 assert(raid:GetAttribute("showRaid") and raid:GetAttribute("groupBy") == "GROUP" and raid:GetAttribute("maxColumns") == 8)
+assert(raid:GetAttribute("unitsPerColumn") == 5 and raid:GetAttribute("sortMethod") == nil)
 assert(party:GetAttribute("child5") and not party:GetAttribute("child6") and raid:GetAttribute("child40"))
 assert(party:GetAttribute("startingIndex") == 1 and raid:GetAttribute("startingIndex") == 1)
 assert(party.drivers["state-visibility"] == "[group:raid] hide; [group:party] show; hide")
@@ -589,14 +663,14 @@ local button = party:GetAttribute("child2")
 assert(button.groupType == CompactRaidGroupTypeEnum.Party and raid:GetAttribute("child1").groupType == CompactRaidGroupTypeEnum.Raid)
 assert(button.clicks[1] == "AnyUp" and button:GetAttribute("*type1") == "target" and button:GetAttribute("*type2") == "togglemenu")
 assert(button.updateAllEvent == "GROUP_ROSTER_UPDATE" and calls.setup == 85, "5 party, 40 raid, 5 for each raid group")
--- The raid groups for "Group, then role": five buttons each, listing nobody until that sort is picked.
+-- The raid groups for separate groups: five buttons each, listing nobody with combined groups.
 assert(raid:GetAttribute("groupingOrder") == "1,2,3,4,5,6,7,8" and party:GetAttribute("groupBy") == nil)
 local groups = {}
 for k = 1, 8 do
     local group = _G["ScarletUIRaidGroup" .. k]
     groups[k] = group
-    assert(group:GetAttribute("groupFilter") == tostring(k) and group:GetAttribute("groupBy") == "ASSIGNEDROLE", k)
-    assert(group:GetAttribute("groupingOrder") == "TANK,HEALER,DAMAGER,NONE" and group:GetAttribute("maxColumns") == 1)
+    assert(group:GetAttribute("groupFilter") == tostring(k) and group:GetAttribute("groupBy") == nil, k)
+    assert(group:GetAttribute("sortMethod") == nil and group:GetAttribute("maxColumns") == 1)
     assert(group:GetAttribute("child5") and not group:GetAttribute("child6") and group:GetAttribute("startingIndex") == 1)
     assert(group:GetAttribute("child1").groupType == CompactRaidGroupTypeEnum.Raid and not group:GetAttribute("showRaid"))
     assert(group.drivers["state-visibility"] == "[group:raid] show; hide")
@@ -610,40 +684,93 @@ end
 ScarletUI:SetupRaidFrames() -- once per session
 assert(#blizzardCalls == 2 and calls.setup == 85)
 
--- The settings apply to both headers, and the anchor keeps the header's first corner.
-for direction, e in pairs(EXPECTED) do
-    settings.growDirection = direction
+-- Blizzard's frames hidden: ours sit where Edit Mode puts Blizzard's, from
+-- each frame's point, worked out on UIParent (Edit Mode's default: 30 right
+-- of CompactRaidFrameManager's top right, which is at 20, 600), never
+-- anchored to a Blizzard frame. A header that sizes itself (the party, the
+-- raid with combined groups) takes Blizzard's point on the holder, which
+-- takes it on UIParent. Edit Mode's Frame Size and Opacity are the scale and
+-- alpha of Blizzard's frames: ours copy them.
+local function HolderAt(header, x, y, point)
+    point = point or "TOPLEFT"
+    local on = header.points[1]
+    local holder = on[2]
+    assert(#header.points == 1 and holder ~= ScarletUIRaidFramesAnchor and holder.parent == UIParent)
+    assert(on[1] == point and on[3] == point, header.name .. " on " .. on[1])
+    local at = holder.points[1]
+    assert(at[1] == point and at[2] == UIParent and at[3] == "BOTTOMLEFT", header.name)
+    assert(math.abs(at[4] - x) < 1e-9 and math.abs(at[5] - y) < 1e-9, header.name .. " at " .. at[4] .. ", " .. at[5])
+    return holder
+end
+HolderAt(party, 50, 430)
+HolderAt(raid, 50, 450)
+assert(party.scale == 1 and party.alpha == 1)
+looks.CompactRaidFrameContainer.GetScale, looks.CompactRaidFrameContainer.GetAlpha = 1.2, 0.6
+ScarletUI:ApplyRaidFrameLayout()
+HolderAt(raid, 20 + 30 * 1.2, 600 - 150 * 1.2) -- the offsets are in the frame's scale, as Edit Mode sets them
+assert(raid.scale == 1.2 and raid.alpha == 0.6 and groups[3].scale == 1.2 and party.scale == 1)
+looks.CompactRaidFrameContainer.GetScale, looks.CompactRaidFrameContainer.GetAlpha = 1, 1
+-- A point we can't work out (no relative frame): our anchor.
+looks.PartyFrame.GetPoint = { "TOPLEFT", nil, "TOPLEFT", 0, 0 }
+ScarletUI:ApplyRaidFrameLayout()
+assert(party.points[1][2] == ScarletUIRaidFramesAnchor)
+looks.PartyFrame.GetPoint = { "TOPLEFT", manager, "TOPRIGHT", 30, -170 }
+-- Move and Reset Position are for the side-by-side mode only.
+local page = ScarletUI:Options().args.raidFramesSettings
+assert(page.args.move.disabled() and page.args.resetPosition.disabled() and not ScarletUI:RaidFramesMovable())
+assert(page.args.keepBlizzard.desc:find("put these where Edit Mode has Blizzard's", 1, true))
+
+-- Edit Mode picks vertical or horizontal, our Grow Up / Left reverses it.
+-- Combined groups: the raid header; the party: Horizontal Groups.
+local function Check(header, e, corner, at, what)
+    assert(header:GetAttribute("point") == e[1] and header:GetAttribute("columnAnchorPoint") == e[2], what)
+    assert(header:GetAttribute("xOffset") == nil and header:GetAttribute("columnSpacing") == nil, "flush, as Blizzard's")
+    local point = header.points[1]
+    assert(#header.points == 1 and point[1] == corner and point[3] == at and header:GetAttribute("_ignore") == nil, what)
+    return point
+end
+for _, case in ipairs({ { false, false, "DOWN" }, { false, true, "UP" }, { true, false, "RIGHT" }, { true, true, "LEFT" } }) do
+    local horizontal, reverse, direction = case[1], case[2], case[3]
+    SetEditMode("Raid", "RaidGroupDisplayType", horizontal and DISPLAY.CombineGroupsHorizontal or DISPLAY.CombineGroupsVertical)
+    SetEditMode("Party", "UseHorizontalGroups", horizontal and 1 or 0)
+    settings.reverse = reverse
     button.points = { { "TOP" } }
     ScarletUI:ApplyRaidFrameLayout()
-    for _, header in ipairs({ party, raid }) do
-        assert(header:GetAttribute("point") == e[1] and header:GetAttribute("xOffset") == e[2], direction)
-        assert(header:GetAttribute("yOffset") == e[3] and header:GetAttribute("columnAnchorPoint") == e[4], direction)
-        assert(header:GetAttribute("columnSpacing") == 2 and header:GetAttribute("_ignore") == nil)
-        local point = header.points[1]
-        assert(#header.points == 1 and point[1] == e[5] and point[2] == ScarletUIRaidFramesAnchor and point[3] == e[5])
-    end
-    -- Group 1 sits on the anchor, each later group beside the one before.
-    local layout = ScarletUI.RaidFrameLayout(direction, 2)
+    -- Up or Left too, on Blizzard's point: the header grows from the spot Blizzard's would.
+    Check(party, EXPECTED[direction], "TOPLEFT", "TOPLEFT", "party " .. direction)
+    Check(raid, EXPECTED[direction], "TOPLEFT", "TOPLEFT", "raid " .. direction)
+    assert(raid:GetAttribute("showRaid") and not groups[1]:GetAttribute("showRaid"))
+    assert(not button.points, "the old direction's points are cleared")
+    -- Separate groups: one header each, each on a line of its own, the
+    -- first in the corner of the groups' box (the raid holder).
+    SetEditMode("Raid", "RaidGroupDisplayType", horizontal and DISPLAY.SeparateGroupsHorizontal or DISPLAY.SeparateGroupsVertical)
+    ScarletUI:ApplyRaidFrameLayout()
+    local e = EXPECTED[direction]
+    assert(not raid:GetAttribute("showRaid"))
     for k, group in ipairs(groups) do
-        assert(group:GetAttribute("point") == e[1] and group:GetAttribute("columnAnchorPoint") == e[4], direction)
-        local point = group.points[1]
-        assert(#group.points == 1 and point[1] == e[5], direction)
+        assert(group:GetAttribute("showRaid") == true, k)
+        local point = Check(group, e, e[3], k == 1 and e[3] or e[4], direction .. k)
         if k == 1 then
-            assert(point[2] == ScarletUIRaidFramesAnchor and point[3] == e[5])
+            assert(point[2] == raid.points[1][2], "on the raid holder")
         else
-            assert(point[2] == groups[k - 1] and point[3] == layout.follow, direction .. k)
-            assert(point[4] == layout.followX and point[5] == layout.followY, direction .. k)
+            assert(point[2] == groups[k - 1] and point[4] == nil, direction .. k)
         end
     end
-    assert(not button.points, "the old direction's points are cleared")
 end
+settings.reverse = false
+SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.CombineGroupsVertical)
+SetEditMode("Party", "UseHorizontalGroups", 0)
+-- Row Size: frames a line with combined groups, as many lines as 40 need.
+SetEditMode("Raid", "RowSize", 8)
+ScarletUI:ApplyRaidFrameLayout()
+assert(raid:GetAttribute("unitsPerColumn") == 8 and raid:GetAttribute("maxColumns") == 5)
+SetEditMode("Raid", "RowSize", 5)
+ScarletUI:ApplyRaidFrameLayout()
 
 -- In combat the change waits for combat to end.
-settings.growDirection = "DOWN"
-ScarletUI:ApplyRaidFrameLayout()
 party.shown, party.updates = true, 0
 mock.combat(true)
-settings.growDirection = "UP"
+settings.reverse = true
 ScarletUI:ApplyRaidFrameLayout()
 assert(party:GetAttribute("point") == "TOP")
 local raidUpdates = raid.updates
@@ -651,7 +778,80 @@ mock.combat(false)
 Fire("PLAYER_REGEN_ENABLED")
 assert(party:GetAttribute("point") == "BOTTOM" and party.updates == 1, "one update by the header, as it is shown")
 assert(raid.updates == raidUpdates, "a hidden header updates when it shows")
-party.shown = false
+party.shown, settings.reverse = false, false
+ScarletUI:ApplyRaidFrameLayout()
+
+-- Edit Mode saves whatever point a drag gave Blizzard's frame (the nearest
+-- screen region's, or a snap target's); ours keep it. A party on BOTTOMLEFT
+-- grows up from there, as Blizzard's. Separate groups: the raid holder is the
+-- groups' box, sized to them as Blizzard's container is, on Blizzard's point
+-- (here CENTER on the manager's center, 10, 500); the groups start in its corner.
+local callsBefore = {} -- the checks below count from here; this raid's updates don't count
+for name, count in pairs(calls) do callsBefore[name] = count end
+looks.PartyFrame.GetPoint = { "BOTTOMLEFT", manager, "BOTTOMRIGHT", 30, 0 }
+looks.CompactRaidFrameContainer.GetPoint = { "CENTER", manager, "CENTER", 0, 0 }
+SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.SeparateGroupsVertical)
+groupKind = "raid"
+for i = 1, 10 do roster.raid[i] = "raid" .. i end
+Tick()
+ScarletUI:ApplyRaidFrameLayout()
+HolderAt(party, 50, 400, "BOTTOMLEFT")
+local box = HolderAt(raid, 10, 500, "CENTER")
+assert(groups[1].points[1][1] == "TOPLEFT" and groups[1].points[1][2] == box and groups[1].points[1][3] == "TOPLEFT")
+local function BoxIs(width, height)
+    assert(math.abs(box.width - width) < 1e-9 and math.abs(box.height - height) < 1e-9, box.width .. " by " .. box.height)
+end
+BoxIs(2 * 102 + 6 * 0.1, 5 * 40) -- two full groups side by side; empty ones are 0.1 wide
+-- In Edit Mode's Frame Size.
+looks.CompactRaidFrameContainer.GetScale = 1.2
+ScarletUI:ApplyRaidFrameLayout()
+BoxIs((2 * 102 + 6 * 0.1) * 1.2, 5 * 40 * 1.2)
+looks.CompactRaidFrameContainer.GetScale = 1
+ScarletUI:ApplyRaidFrameLayout()
+-- A roster change: our headers update themselves, the box follows a frame later.
+roster.raid[11] = "raid11"
+Tick()
+Fire("GROUP_ROSTER_UPDATE")
+Fire("GROUP_ROSTER_UPDATE")
+BoxIs(2 * 102 + 6 * 0.1, 5 * 40)
+mock.wait(0)
+BoxIs(3 * 102 + 5 * 0.1, 5 * 40)
+-- In combat the box waits for combat to end (our headers are anchored to it).
+for i = 12, 16 do roster.raid[i] = "raid" .. i end
+Tick() -- the headers' own update; the event comes in combat
+Fire("PLAYER_REGEN_DISABLED")
+mock.combat(true)
+Fire("GROUP_ROSTER_UPDATE")
+mock.wait(0)
+BoxIs(3 * 102 + 5 * 0.1, 5 * 40)
+mock.combat(false)
+Fire("PLAYER_REGEN_ENABLED")
+BoxIs(4 * 102 + 4 * 0.1, 5 * 40)
+-- Horizontal groups stack down; Grow Up / Left starts them in the box's other corner.
+SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.SeparateGroupsHorizontal)
+ScarletUI:ApplyRaidFrameLayout()
+BoxIs(5 * 102, 3 * 40 + 40 + 4 * 0.1)
+settings.reverse = true
+ScarletUI:ApplyRaidFrameLayout()
+assert(groups[1].points[1][1] == "TOPRIGHT" and groups[1].points[1][2] == box and groups[1].points[1][3] == "TOPRIGHT")
+assert(groups[2].points[1][1] == "TOPRIGHT" and groups[2].points[1][3] == "BOTTOMRIGHT")
+HolderAt(party, 50, 400, "BOTTOMLEFT")
+-- Combined groups: the raid header sizes itself, on Blizzard's point; the box isn't fitted.
+SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.CombineGroupsVertical)
+ScarletUI:ApplyRaidFrameLayout()
+HolderAt(raid, 10, 500, "CENTER")
+local width = box.width
+roster.raid[17] = "raid17"
+Tick()
+Fire("GROUP_ROSTER_UPDATE")
+assert(mock.pending() == 0 and box.width == width)
+settings.reverse = false
+looks.PartyFrame.GetPoint = { "TOPLEFT", manager, "TOPRIGHT", 30, -170 }
+looks.CompactRaidFrameContainer.GetPoint = { "TOPLEFT", manager, "TOPRIGHT", 30, -150 }
+groupKind, roster.raid = nil, {}
+Tick()
+ScarletUI:ApplyRaidFrameLayout()
+for name in pairs(calls) do calls[name] = callsBefore[name] end
 
 -- Our heal prediction bars, made with the button: mine, others, absorb, heal absorb.
 local function BarsOf(frame)
@@ -886,7 +1086,7 @@ printed = {}
 ScarletUI:PrintRaidFramesReport()
 local text = table.concat(printed, "\n")
 assert(printed[1] == "Raid frames: on.")
-assert(printed[2] == "- Mode: Blizzard's party and raid frames are hidden.")
+assert(printed[2] == "- Mode: Blizzard's party and raid frames are hidden; ours sit where Edit Mode puts them.")
 for _, display in ipairs({ "center icons", "distance check", "moving auras to a new unit in combat (failed 1x)" }) do
     assert(text:find("Off: " .. display, 1, true), display)
 end
@@ -955,25 +1155,26 @@ local switch = page.args.enabled
 assert(switch.type == "toggle" and switch.order == 0 and switch.name == "Raid Frames (experimental)")
 assert(switch.desc:find("Replaces Blizzard's party and raid frames") and switch.desc:find("Needs a reload"))
 assert(switch.desc:find("may not work in combat yet") and switch.desc:find("/sui raidframes", 1, true))
-local grow = page.args.growDirection
-assert(grow.type == "select" and grow.values.DOWN and grow.values.UP and grow.values.LEFT and grow.values.RIGHT)
-assert(#grow.sorting == 4)
-grow.set(nil, "RIGHT")
-assert(settings.growDirection == "RIGHT" and party:GetAttribute("point") == "LEFT")
+assert(switch.desc:find("Edit Mode's Party Frames and Raid Frames settings", 1, true))
+assert(page.args.growDirection == nil and page.args.sort == nil, "Edit Mode decides those now")
+-- Grow Up / Left: reverses Edit Mode's direction at once, locked while the switch is off.
+local grow = page.args.reverse
+assert(grow.type == "toggle" and grow.name == "Grow Up / Left" and grow.order < page.args.move.order)
+grow.set(nil, true)
+assert(settings.reverse == true and party:GetAttribute("point") == "BOTTOM")
+grow.set(nil, false)
 assert(not grow.disabled())
 settings.enabled = false
 assert(grow.disabled())
 settings.enabled = true
 
--- Sort Players By, beside Grow Direction: applies at once, locked while the switch is off.
-local sort = page.args.sort
-assert(sort.type == "select" and sort.name == "Sort Players By" and sort.order > grow.order and sort.order < page.args.move.order)
-assert(sort.sorting[1] == "GROUP" and sort.sorting[2] == "GROUP_ROLE" and sort.sorting[3] == "ROLE" and #sort.sorting == 3)
-assert(sort.values.GROUP == "Group" and sort.values.GROUP_ROLE == "Group, then role" and sort.values.ROLE == "Role")
-sort.set(nil, "ROLE")
-assert(sort.get() == "ROLE" and party:GetAttribute("groupBy") == "ASSIGNEDROLE")
-sort.set(nil, "GROUP")
-assert(settings.sort == "GROUP" and party:GetAttribute("groupBy") == nil and raid:GetAttribute("groupBy") == "GROUP")
+-- Sort Groups by Role, beside it: each raid group by role with separate groups.
+local sort = page.args.groupRoles
+assert(sort.type == "toggle" and sort.name == "Sort Groups by Role" and sort.order > grow.order and sort.order < page.args.move.order)
+sort.set(nil, true)
+assert(sort.get() == true and groups[1]:GetAttribute("groupBy") == "ASSIGNEDROLE" and party:GetAttribute("groupBy") == nil)
+sort.set(nil, false)
+assert(settings.groupRoles == false and groups[1]:GetAttribute("groupBy") == nil and raid:GetAttribute("groupBy") == "GROUP")
 assert(not sort.disabled())
 settings.enabled = false
 assert(sort.disabled())
@@ -991,19 +1192,6 @@ settings.enabled = false
 assert(keep.disabled())
 settings.enabled = true
 
--- Move shows the anchor; combat locks it.
-assert(page.args.move.name() == "Move" and not page.args.move.disabled())
-page.args.move.func()
-assert(ScarletUIRaidFramesAnchor.mouse == true and page.args.move.name() == "Lock")
-Fire("PLAYER_REGEN_DISABLED") -- fires just before lockdown starts
-assert(ScarletUIRaidFramesAnchor.mouse == false and not ScarletUI:RaidFramesUnlocked())
-settings.x, settings.y = 10, 20
-page.args.resetPosition.func()
-assert(settings.x == nil and ScarletUIRaidFramesAnchor.points[1][1] == "TOPLEFT")
--- The starting spot holds a party beside Blizzard's frames, not a full raid: the description says to Move it.
-assert(page.args.resetPosition.desc:find("A full raid is too wide for that spot", 1, true))
-assert(page.args.resetPosition.desc:find("use Move", 1, true))
-
 -- Blizzard's frames kept, the default, in a new session: the module never
 -- calls a Blizzard frame, SetParent included, and ours start right of where
 -- Blizzard's party and raid frames sit (left of x = 720 by default and in
@@ -1016,12 +1204,126 @@ settings.enabled = true
 printed = {}
 ScarletUI:SetupRaidFrames()
 assert(ScarletUI:RaidFramesReady() and #printed == 0)
-assert(#blizzardCalls == calledBefore, "with Blizzard's frames kept, nothing calls them")
+assert(#blizzardCalls == calledBefore, "with Blizzard's frames kept, nothing calls them but reads")
 local start = ScarletUIRaidFramesAnchor.points[1]
 assert(start[1] == "TOPLEFT" and start[2] == UIParent and start[3] == "TOPLEFT" and start[4] >= 720, "ours start right of Blizzard's")
+assert(ScarletUIPartyHeader.points[1][2] == ScarletUIRaidFramesAnchor and ScarletUIRaidGroup1.points[1][2] == ScarletUIRaidFramesAnchor)
 ScarletUI:PrintRaidFramesReport()
 assert(printed[1] == "Raid frames: on.")
 assert(printed[2] == "- Mode: side by side, Blizzard's party and raid frames are kept.")
+-- Move shows the anchor; combat locks it.
+assert(ScarletUI:RaidFramesMovable() and page.args.move.name() == "Move" and not page.args.move.disabled())
+page.args.move.func()
+assert(ScarletUIRaidFramesAnchor.mouse == true and page.args.move.name() == "Lock")
+Fire("PLAYER_REGEN_DISABLED") -- fires just before lockdown starts
+assert(ScarletUIRaidFramesAnchor.mouse == false and not ScarletUI:RaidFramesUnlocked())
+settings.x, settings.y = 10, 20
+page.args.resetPosition.func()
+assert(settings.x == nil and ScarletUIRaidFramesAnchor.points[1][1] == "TOPLEFT")
+-- The starting spot holds a party beside Blizzard's frames, not a full raid: the description says to Move it.
+assert(page.args.resetPosition.desc:find("A full raid is too wide for that spot", 1, true))
+assert(page.args.resetPosition.desc:find("use Move", 1, true))
+
+-- WoW's settings changed: ours follow a frame after Blizzard's, with no
+-- reload. Edit Mode's events, its EditMode.Exit callback, and a raid CVar
+-- (here class colors off, which Blizzard_CUFProfiles puts in the option table).
+local function Follows(trigger)
+    SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.SeparateGroupsHorizontal)
+    trigger()
+    assert(ScarletUIRaidHeader:GetAttribute("showRaid"), "not before the next frame")
+    mock.wait(0)
+    assert(not ScarletUIRaidHeader:GetAttribute("showRaid") and ScarletUIRaidGroup1:GetAttribute("point") == "LEFT")
+    SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.CombineGroupsVertical)
+    trigger()
+    local pending = mock.pending()
+    trigger() -- one follow for both
+    assert(mock.pending() == pending, "one follow")
+    mock.wait(0)
+    assert(ScarletUIRaidHeader:GetAttribute("showRaid") and ScarletUIRaidHeader:GetAttribute("point") == "TOP")
+end
+Follows(function() Fire("EDIT_MODE_LAYOUTS_UPDATED") end)
+Follows(function() Fire("PLAYER_SPECIALIZATION_CHANGED", "player") end)
+Follows(ExitEditMode)
+Follows(function() Fire("CVAR_UPDATE", "raidFramesDisplayClassColor", "0") end)
+Fire("PLAYER_SPECIALIZATION_CHANGED", "party1")
+Fire("CVAR_UPDATE", "nameplateShowAll", "1")
+assert(mock.pending() == 0, "another player's spec and other CVars: nothing")
+local follower = ScarletUIPartyHeader:GetAttribute("child1")
+DefaultCompactUnitFrameOptions.useClassColors = false
+Fire("CVAR_UPDATE", "raidFramesDisplayClassColor", "0")
+mock.wait(0)
+assert(follower.optionTable.useClassColors == false, "the copy follows Blizzard's options")
+DefaultCompactUnitFrameOptions.useClassColors = true
+-- In combat the CVars' options apply at once, the layout when combat ends.
+local setups = calls.setup
+Fire("PLAYER_REGEN_DISABLED")
+mock.combat(true)
+DefaultCompactUnitFrameOptions.useClassColors = false
+SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.SeparateGroupsHorizontal)
+ExitEditMode()
+mock.wait(0)
+assert(follower.optionTable.useClassColors == false and calls.setup == setups, "no protected setup in combat")
+assert(ScarletUIRaidHeader:GetAttribute("showRaid"))
+mock.combat(false)
+Fire("PLAYER_REGEN_ENABLED")
+assert(not ScarletUIRaidHeader:GetAttribute("showRaid") and ScarletUIRaidGroup1:GetAttribute("showRaid"))
+DefaultCompactUnitFrameOptions.useClassColors = true
+SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.CombineGroupsVertical)
+ExitEditMode()
+mock.wait(0)
+assert(follower.optionTable.useClassColors == true and calls.setup > setups)
+-- Edit Mode's sample center icons (CompactUnitFrame_GetCenterStatusIconState
+-- gives every frame a random one while Edit Mode is open) stay off ours, and
+-- on exit, in or out of combat, every button's center icons show real state.
+local function UnitButtons()
+    local list = {}
+    for _, name in ipairs({ "ScarletUIPartyHeader", "ScarletUIRaidHeader" }) do
+        local i, child = 1, _G[name]:GetAttribute("child1")
+        while child do
+            if child.unit then list[#list + 1] = child end
+            i = i + 1
+            child = _G[name]:GetAttribute("child" .. i)
+        end
+    end
+    for k = 1, 8 do
+        for i = 1, 5 do
+            local b = _G["ScarletUIRaidGroup" .. k .. "UnitButton" .. i]
+            if b and b.unit then list[#list + 1] = b end
+        end
+    end
+    return list
+end
+groupKind, roster.party = "party", { "player", "party1", "party2" }
+Tick()
+local shownUnits = UnitButtons()
+assert(#shownUnits == 3)
+errors = #mock.errors
+for _, inCombat in ipairs({ false, true }) do
+    if inCombat then Fire("PLAYER_REGEN_DISABLED") mock.combat(true) end
+    EditModeManagerFrame.editModeActive = true
+    for _, b in ipairs(shownUnits) do
+        b.centerStatusIcon:Show() -- one shown before Edit Mode opened, as the released build left them
+        b.OnEvent(b, "UNIT_PHASE", b.unit)
+        assert(not b.centerStatusIcon.shown, "no sample icon on " .. b.unit)
+    end
+    SetEditMode("Raid", "SortPlayersBy", SORT.Alphabetical) -- a change, saved while Edit Mode is open
+    Fire("EDIT_MODE_LAYOUTS_UPDATED")
+    mock.wait(0)
+    for _, b in ipairs(shownUnits) do assert(not b.centerStatusIcon.shown, "still none on " .. b.unit) end
+    for _, b in ipairs(shownUnits) do b.centerStatusIcon:Show() end
+    local before = calls.centerIcons or 0
+    ExitEditMode()
+    mock.wait(0)
+    assert(calls.centerIcons >= before + #shownUnits, "every button's center icons, again")
+    for _, b in ipairs(shownUnits) do assert(not b.centerStatusIcon.shown, "real state on " .. b.unit) end
+    SetEditMode("Raid", "SortPlayersBy", SORT.Group)
+    Fire("EDIT_MODE_LAYOUTS_UPDATED")
+    mock.wait(0)
+    if inCombat then mock.combat(false) Fire("PLAYER_REGEN_ENABLED") end
+end
+assert(#mock.errors == errors, tostring(mock.errors[#mock.errors]))
+groupKind, roster.party = nil, {}
+Tick()
 -- A reload in combat in a 10-player raid: nothing is made until combat ends.
 -- The header makes and lays out its buttons in its own update only, run
 -- securely by its attribute changes and its state driver.
@@ -1069,17 +1371,17 @@ assert(RaidButton(1).unit == "raid2" and RaidButton(2).unit == "raid1" and AuraU
 roster.raid[1], roster.raid[2] = "raid1", "raid2"
 Tick()
 assert(RaidButton(1).unit == "raid1" and AuraUnit(RaidButton(1)) == "raid1" and #mock.errors == errors)
--- A grow direction change lays the raid out again, by the header's own update.
+-- Grow Up / Left lays the raid out again, by the header's own update.
 local updates = ScarletUIRaidHeader.updates
-ScarletUI.db.global.raidFrames.growDirection = "UP"
+ScarletUI.db.global.raidFrames.reverse = true
 ScarletUI:ApplyRaidFrameLayout()
 assert(ScarletUIRaidHeader.updates == updates + 1 and RaidButton(1).points[1][1] == "BOTTOM")
-ScarletUI.db.global.raidFrames.growDirection = "DOWN"
+ScarletUI.db.global.raidFrames.reverse = false
 ScarletUI:ApplyRaidFrameLayout()
 
--- Sort Players By, picked in the options. The header sorts, by its own
--- attributes. Shows: the units a header's buttons show in order; each one's
--- private auras follow it, and a button without a unit has none.
+-- Sort Players By, from Edit Mode. The header sorts, by its own attributes.
+-- Shows: the units a header's buttons show in order; each one's private
+-- auras follow it, and a button without a unit has none.
 local function Shows(name, count)
     local list = {}
     for i = 1, count do
@@ -1096,43 +1398,58 @@ end
 local function GroupsShow(from, expected)
     for k = from, 8 do assert(Shows("ScarletUIRaidGroup" .. k, 5) == (expected[k] or ""), "group " .. k) end
 end
-local sortOption = ScarletUI:Options().args.raidFramesSettings.args.sort
+-- An Edit Mode change, saved: ours follow a frame later.
+local function EditModeChange(system, setting, value)
+    SetEditMode(system, setting, value)
+    Fire("EDIT_MODE_LAYOUTS_UPDATED")
+    mock.wait(0)
+end
+local groupRoles = ScarletUI:Options().args.raidFramesSettings.args.groupRoles
 settings = ScarletUI.db.global.raidFrames
 for unit, role in pairs({ raid1 = "DAMAGER", raid2 = "HEALER", raid3 = "TANK", raid4 = "NONE", raid5 = "DAMAGER",
     raid6 = "HEALER", raid7 = "DAMAGER", raid8 = "TANK", raid9 = "DAMAGER", raid10 = "HEALER" }) do
     roles[unit] = role
 end
+for unit, name in pairs({ raid1 = "Kara", raid2 = "Bo", raid3 = "Ty", raid4 = "Al", raid5 = "Mo", raid6 = "Cy",
+    raid7 = "Di", raid8 = "Ed", raid9 = "Fi", raid10 = "Gus", player = "Me", party1 = "Zo", party2 = "Ann" }) do
+    names[unit] = name
+end
 errors = #mock.errors
--- Group, the default: today's raid header, the groups list nobody.
-assert(settings.sort == "GROUP")
+-- Combined groups, by group: the raid header in raid group, then raid index order; the groups list nobody.
 assert(Shows("ScarletUIRaidHeader", 40) == "raid1,raid2,raid3,raid4,raid5,raid6,raid7,raid8,raid9,raid10")
 GroupsShow(1, {})
--- Group, then role: the raid header lists nobody, each group by role.
-sortOption.set(nil, "GROUP_ROLE")
-assert(settings.sort == "GROUP_ROLE" and not ScarletUIRaidHeader:GetAttribute("showRaid"))
-for k = 1, 8 do assert(_G["ScarletUIRaidGroup" .. k]:GetAttribute("showRaid") == true) end
-assert(Shows("ScarletUIRaidHeader", 40) == "")
-GroupsShow(1, { "raid3,raid2,raid1,raid5,raid4", "raid8,raid6,raid10,raid7,raid9" })
--- Role: the whole raid by role, in the raid header; the groups list nobody.
-sortOption.set(nil, "ROLE")
-assert(ScarletUIRaidHeader:GetAttribute("showRaid") and ScarletUIRaidHeader:GetAttribute("groupBy") == "ASSIGNEDROLE")
+-- By role: tanks, healers, damage, no role, each by name, as Blizzard's CRFSort_Role.
+EditModeChange("Raid", "SortPlayersBy", SORT.Role)
+assert(ScarletUIRaidHeader:GetAttribute("groupBy") == "ASSIGNEDROLE" and ScarletUIRaidHeader:GetAttribute("sortMethod") == "NAME")
 assert(ScarletUIRaidHeader:GetAttribute("groupingOrder") == "TANK,HEALER,DAMAGER,NONE")
-assert(Shows("ScarletUIRaidHeader", 40) == "raid3,raid8,raid2,raid6,raid10,raid1,raid5,raid7,raid9,raid4")
-GroupsShow(1, {})
--- A party sorts by role with either role choice; the player, who has no unit number, first in its role.
+assert(Shows("ScarletUIRaidHeader", 40) == "raid8,raid3,raid2,raid6,raid10,raid7,raid9,raid1,raid5,raid4")
+-- Alphabetical: by name.
+EditModeChange("Raid", "SortPlayersBy", SORT.Alphabetical)
+assert(ScarletUIRaidHeader:GetAttribute("groupBy") == nil)
+assert(Shows("ScarletUIRaidHeader", 40) == "raid4,raid2,raid6,raid7,raid8,raid9,raid10,raid1,raid5,raid3")
+EditModeChange("Raid", "SortPlayersBy", SORT.Group)
+-- Separate groups: each group in raid index order, as Blizzard's group frames
+-- (Sort Players By is Edit Mode's for combined groups only); the raid header lists nobody.
+EditModeChange("Raid", "RaidGroupDisplayType", DISPLAY.SeparateGroupsVertical)
+assert(Shows("ScarletUIRaidHeader", 40) == "")
+GroupsShow(1, { "raid1,raid2,raid3,raid4,raid5", "raid6,raid7,raid8,raid9,raid10" })
+-- Ours on top: Sort Groups by Role.
+groupRoles.set(nil, true)
+GroupsShow(1, { "raid3,raid2,raid1,raid5,raid4", "raid8,raid6,raid10,raid7,raid9" })
+-- A party: Edit Mode's Party Frames Sort Players By; the player, who has no unit number, first by group.
 groupKind, roster.party = "party", { "player", "party1", "party2" }
 roles.player, roles.party1, roles.party2 = "DAMAGER", "HEALER", "TANK"
 Tick()
 assert(ScarletUIPartyHeader.shown and not ScarletUIRaidHeader.shown)
+assert(ScarletUIPartyHeader:GetAttribute("groupBy") == nil and Shows("ScarletUIPartyHeader", 5) == "player,party1,party2")
+EditModeChange("Party", "SortPlayersBy", SORT.Role)
 assert(ScarletUIPartyHeader:GetAttribute("groupBy") == "ASSIGNEDROLE" and Shows("ScarletUIPartyHeader", 5) == "party2,party1,player")
-sortOption.set(nil, "GROUP_ROLE")
-assert(Shows("ScarletUIPartyHeader", 5) == "party2,party1,player")
-sortOption.set(nil, "GROUP")
-assert(ScarletUIPartyHeader:GetAttribute("groupBy") == nil and ScarletUIPartyHeader:GetAttribute("groupingOrder") == nil)
-assert(Shows("ScarletUIPartyHeader", 5) == "player,party1,party2")
+EditModeChange("Party", "SortPlayersBy", SORT.Alphabetical)
+assert(Shows("ScarletUIPartyHeader", 5) == "party2,player,party1")
+EditModeChange("Party", "SortPlayersBy", SORT.Group)
+assert(ScarletUIPartyHeader:GetAttribute("groupingOrder") == nil and Shows("ScarletUIPartyHeader", 5) == "player,party1,party2")
 -- A role change in combat: the group's header sorts again in its own update,
 -- and our code on the buttons makes no protected call.
-sortOption.set(nil, "GROUP_ROLE")
 groupKind = "raid"
 Tick()
 GroupsShow(1, { "raid3,raid2,raid1,raid5,raid4", "raid8,raid6,raid10,raid7,raid9" })
@@ -1141,9 +1458,10 @@ mock.combat(true)
 roles.raid1 = "TANK"
 Tick()
 GroupsShow(1, { "raid1,raid3,raid2,raid5,raid4", "raid8,raid6,raid10,raid7,raid9" })
--- A sort picked in combat waits for combat to end, then one update for each shown header.
-sortOption.set(nil, "ROLE")
-assert(settings.sort == "ROLE" and not ScarletUIRaidHeader:GetAttribute("showRaid") and ScarletUIRaidGroup1:GetAttribute("showRaid"))
+-- An Edit Mode change in combat waits for combat to end, then one update for each shown header.
+EditModeChange("Raid", "RaidGroupDisplayType", DISPLAY.CombineGroupsVertical)
+EditModeChange("Raid", "SortPlayersBy", SORT.Role)
+assert(not ScarletUIRaidHeader:GetAttribute("showRaid") and ScarletUIRaidGroup1:GetAttribute("showRaid"))
 local before = {}
 for _, name in ipairs({ "ScarletUIPartyHeader", "ScarletUIRaidHeader" }) do before[name] = _G[name].updates or 0 end
 for k = 1, 8 do before["ScarletUIRaidGroup" .. k] = _G["ScarletUIRaidGroup" .. k].updates end
@@ -1153,11 +1471,12 @@ assert(ScarletUIRaidHeader:GetAttribute("groupBy") == "ASSIGNEDROLE" and not Sca
 for name, count in pairs(before) do
     assert(_G[name].updates == count + (name == "ScarletUIPartyHeader" and 0 or 1), name)
 end
-assert(Shows("ScarletUIRaidHeader", 40) == "raid1,raid3,raid8,raid2,raid6,raid10,raid5,raid7,raid9,raid4")
+assert(Shows("ScarletUIRaidHeader", 40) == "raid8,raid1,raid3,raid2,raid6,raid10,raid7,raid9,raid5,raid4")
 GroupsShow(1, {})
 for name in pairs(calls) do assert(not name:find("protected in combat"), name) end
 assert(#mock.errors == errors)
-sortOption.set(nil, "GROUP")
+EditModeChange("Raid", "SortPlayersBy", SORT.Group)
+groupRoles.set(nil, false)
 assert(Shows("ScarletUIRaidHeader", 40) == "raid1,raid2,raid3,raid4,raid5,raid6,raid7,raid8,raid9,raid10")
 roles = {}
 
