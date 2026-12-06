@@ -8,7 +8,7 @@ and source are authoritative when client versions change.
 
 All manifests load the same addon files in the same order, except that Vanilla,
 TBC, and Mists append `Modules\Bag.lua` and `Modules\Nameplates.lua`, and Forever
-appends `Modules\Nameplates.lua` and `Modules\RaidFrames.lua`:
+appends `Modules\Nameplates.lua`, `Modules\RaidFrames.lua`, and `Modules\BetterLFG.lua`:
 
 | Manifest | Client | Interface |
 | --- | --- | --- |
@@ -33,10 +33,18 @@ ElvUI also enables lightweight mode. See `docs/classic-beta.md` for beta details
 
 Gate client-specific code on the API existing, not on the client identifier:
 registering an event the client lacks errors (for example `EQUIPMENT_SETS_CHANGED`
-without `C_EquipmentSet`). `Bag.lua`, `Nameplates.lua`, and `RaidFrames.lua` add their
-own AceDB defaults and settings pages; the parent checks `self.SetupBags`,
-`self.SetupNameplates`, `self.SetupRaidFrames`, and the `Get*SettingsPage` methods
-before using them.
+without `C_EquipmentSet`). `Bag.lua`, `Nameplates.lua`, `RaidFrames.lua`, and
+`BetterLFG.lua` add their own AceDB defaults and settings pages; the parent checks
+`self.SetupBags`, `self.SetupNameplates`, `self.SetupRaidFrames`, `self.SetupBetterLFG`,
+and the `Get*SettingsPage` methods before using them.
+
+Forever's `BetterLFG.lua` (saved key `betterLFG`, page `betterLFGSettings`, on by
+default) was the standalone Better LFG addon (`HealersFirst`). It draws its own
+sorted, filtered list over Blizzard's Looking for Group browse list and writes
+nothing of Blizzard's but `SetAlpha` on four of its widgets; its filter dropdowns
+are its own frames, never Blizzard's shared menu (that taints LFG searches). While
+the standalone addon is loaded it stays off for the session and copies
+`HealersFirstDB` once.
 
 The actionbar, movers, unit-frame, and raid-frame modules have been removed.
 The exception is Forever's experimental `RaidFrames.lua` (saved key `raidFrames`,

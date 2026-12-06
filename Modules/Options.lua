@@ -37,6 +37,8 @@ function ScarletUI:Options()
             remindersSettings = self:GetRemindersSettingsPage(database, 6.1),
             statDisplaySettings = self:GetStatDisplaySettingsPage(database, 6.2),
             gimmicksSettings = self:GetGimmicksSettingsPage(database, 6.3),
+            -- Better LFG loads on Forever only.
+            betterLFGSettings = self.SetupBetterLFG and self:GetBetterLFGSettingsPage(database, 6.4),
             auctionSettings = self:GetAuctionSettingsPage(database, 6.5),
             -- Nameplates load on Era, TBC, Mists, and Forever (threat numbers and colors only).
             nameplatesModuleSettings = self.GetNameplatesModuleSettingsPage and self:GetNameplatesModuleSettingsPage(database, defaults.nameplatesModule, 7),

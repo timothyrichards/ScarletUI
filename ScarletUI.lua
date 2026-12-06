@@ -152,6 +152,7 @@ function ScarletUI:Setup()
     self:SetupTidyIcons()
     if self.SetupNameplates then self:SetupNameplates() end
     if self.SetupRaidFrames then self:SetupRaidFrames() end -- Forever only, experimental
+    if self.SetupBetterLFG then self:SetupBetterLFG() end -- Forever only
     self:SetupSpellCostPercent()
     self:SetupZoneLevels()
     self:SetupFiveSecondRule()

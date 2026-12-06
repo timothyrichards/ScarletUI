@@ -32,6 +32,7 @@ local NAV = {
     { header = "Gameplay" },
     { "generalSettings.tracking", master = true, desc = "Keep gathering tracking on and share minimap tracking across characters." },
     { "fishingSettings" },
+    { "betterLFGSettings" },
     { "remindersSettings", master = true },
     { "gimmicksSettings", master = true },
     { header = "Setup" },
