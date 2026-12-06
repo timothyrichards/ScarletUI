@@ -5,9 +5,9 @@
 -- button is Blizzard's own raid unit frame (CompactRaidGroupUnitFrameTemplate,
 -- the one with the private aura container), set up by DefaultCompactUnitFrameSetup
 -- and updated by Blizzard's CompactUnitFrame_* functions, so auras, dispel
--- highlights, names, bar colors, role and ready check icons are Blizzard's
--- code; range fading, heal prediction and status text are ours (see secret
--- values below). Sizes come from Edit Mode's Party Frames and Raid Frames
+-- highlights, names, power bar color, role and ready check icons are
+-- Blizzard's code; range fading, heal prediction, status text and the health
+-- bar color are ours (see secret values below). Sizes come from Edit Mode's Party Frames and Raid Frames
 -- settings. Blizzard's SetUnit and UpdateAll never run on our buttons: our
 -- SetUnit and FullUpdate call their steps one at a time.
 --
@@ -40,6 +40,14 @@
 --   only hand secrets to calls that take them from tainted code: SetAlpha,
 --   SetValue, SetText, SetFormattedText, SetAlphaFromBoolean, curves and the
 --   heal prediction calculator. A client without those leaves the display off.
+-- * A widget given a secret keeps a secret aspect, and its getters return
+--   secrets from then on (GetStatusBarColor for Alpha or VertexColor, GetValue
+--   and GetMinMaxValues for BarValue, and so on). The button's alpha from range
+--   fading reaches the health bar's color: Blizzard's health color reads it
+--   back to compare, so ours (OURS) sets it without reading. Every other
+--   read-back in Blizzard's updates is in one we replace (status text, heal
+--   prediction and its fill bars) or drop (max health loss), or reads Shown,
+--   which nothing sets secret.
 -- * Some meet one only under a restriction C_Secrets reports (GUARDS); the
 --   update is skipped while it holds.
 -- * Every event that reaches one of those goes through our steps (EVENT_STEPS),
@@ -48,7 +56,8 @@
 -- is named from the stack, printed and turned off until reload (`off`, which
 -- our code skips by name, plus a false in our copy of Blizzard's option table)
 -- so it stops failing, and each distinct error reaches the error handler once,
--- unless it is an expected one. Blocked protected calls are printed too, and
+-- unless it is an expected one: a secret value in a display, or a DISPLAYS
+-- entry marked expected. Blocked protected calls are printed too, and
 -- /sui raidframes lists everything that happened this session.
 
 ScarletUI.defaults.global.raidFrames = { enabled = false, keepBlizzard = true, growDirection = "DOWN" }
@@ -209,7 +218,9 @@ local function Fail(key, err)
         report.other[#report.other + 1] = text
         ScarletUI:Print("Raid frames: " .. text)
     end
-    if count or name and DISPLAYS[name].expected then return end
+    -- Forever's "a secret number value" and the like in a display, now off:
+    -- handled above, not a bug report. One no display owns still goes on.
+    if count or name and (DISPLAYS[name].expected or text:find("secret [%w ]-value")) then return end
     local handler = geterrorhandler and geterrorhandler()
     if handler then handler(err) end
 end
@@ -254,8 +265,10 @@ end
 -- Blizzard's updates that test a value only secret under a restriction:
 -- true skips the update this time.
 local GUARDS = {
-    -- UnitClass, and UnitIsUnit(unit, "player") in an `or`. The color stays
-    -- until it is redrawn after combat.
+    -- Ours (UpdateHealthColor) tests UnitClass and UnitIsPlayer, UnitIsUnit with
+    -- the player under the alternate color rule, and UnitIsFriend with the
+    -- player when class colors don't apply. The color
+    -- stays until it is redrawn after combat.
     CompactUnitFrame_UpdateHealthColor = function(button)
         if IdentitySecret(button.unit) or ComparisonSecret(button.unit, "player")
             or ComparisonSecret(button.displayedUnit, "player") then
@@ -333,6 +346,48 @@ local function UpdateStatusText(button)
         return text:Hide()
     end
     text:Show()
+end
+
+-- Blizzard's health color for raid frames, set every time: Blizzard's reads
+-- the old color back to skip an unchanged one, and that read is secret once
+-- range fading gave the button a secret alpha. Left out, as their options
+-- are set only for nameplates: threat colors and selection colors.
+local function UpdateHealthColor(button)
+    local unit, shown = button.unit, button.displayedUnit
+    local isPlayer = UnitIsPlayer(unit) or UnitIsPlayer(shown)
+    local r, g, b
+    if not UnitIsConnected(unit) or UnitIsDead(unit) and not isPlayer then
+        r, g, b = 0.5, 0.5, 0.5
+    elseif C_GameRules and Enum.GameRule and Enum.GameRule.PlayerNameplateAlternateHealthColor
+        and C_GameRules.IsGameRuleActive(Enum.GameRule.PlayerNameplateAlternateHealthColor) and isPlayer
+        and not (UnitIsUnit(unit, "player") or UnitIsUnit(shown, "player")) and UnitCanAttack("player", unit) then
+        -- An attackable group member (mind controlled); the guard covers UnitIsUnit.
+        r, g, b = PLAYER_NAMEPLATE_ALTERNATE_HEALTH_COLOR:GetRGBA()
+    elseif options.healthBarColorOverride then
+        local color = options.healthBarColorOverride
+        r, g, b = color.r, color.g, color.b
+    else
+        local class = RAID_CLASS_COLORS[select(2, UnitClass(unit))]
+        if class and CompactUnitFrame_GetOptionUseClassColors(button)
+            and (options.allowClassColorsForNPCs or UnitIsPlayer(unit) or UnitTreatAsPlayerForDisplay(unit)) then
+            r, g, b = class.r, class.g, class.b
+        elseif CompactUnitFrame_IsTapDenied(button) then
+            r, g, b = 0.9, 0.9, 0.9
+        elseif UnitIsFriend("player", unit) and not CompactUnitFrame_IsPvpFrame(button) then
+            r, g, b = CompactUnitFrame_GetOptionCustomHealthBarColors(button):GetRGB()
+        else
+            r, g, b = 1, 0, 0
+        end
+    end
+    button.healthBar:SetStatusBarColor(r, g, b)
+    if options.colorHealthWithExtendedColors then
+        button.selectionHighlight:SetVertexColor(r, g, b)
+    else
+        button.selectionHighlight:SetVertexColor(1, 1, 1)
+    end
+    if button.background then
+        button.background:SetVertexColor(CompactUnitFrame_GetOptionCustomHealthBarColorBG(button):GetRGB())
+    end
 end
 
 -- Heal prediction: Blizzard's sizes textures by arithmetic on the health
@@ -495,6 +550,7 @@ local OURS = {
     CompactUnitFrame_UpdateInRange = UpdateRange,
     CompactUnitFrame_UpdateStatusText = UpdateStatusText,
     CompactUnitFrame_UpdateHealPrediction = UpdateHealPrediction,
+    CompactUnitFrame_UpdateHealthColor = UpdateHealthColor,
     CompactUnitFrame_UpdateCenterStatusIcon = CenterIcons("CompactUnitFrame_UpdateCenterStatusIcon"),
     CompactUnitFrame_UpdateDistance = CenterIcons("CompactUnitFrame_UpdateDistance"),
 }

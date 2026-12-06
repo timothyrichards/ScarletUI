@@ -30,13 +30,59 @@ assert(ScarletUI:Options().args.raidFramesSettings == nil)
 assert(ScarletUI.defaults.global.raidFrames == nil and ScarletUI.PrintRaidFramesReport == nil)
 
 -- Our frames ----------------------------------------------------------------
--- A StatusBar's fill texture and values.
+-- A StatusBar's fill texture, values and color.
 local function StatusBar(bar)
     local fill = mock.Frame("Texture", nil, bar)
     function bar:GetStatusBarTexture() return fill end
     function bar:SetMinMaxValues(low, high) self.min, self.max = low, high end
+    function bar:GetMinMaxValues() return self.min or 0, self.max or 1 end
     function bar:SetValue(value) self.value = value end
+    function bar:GetValue() return self.value or 0 end
+    function bar:SetStatusBarColor(r, g, b) self.color, self.colorSets = { r, g, b }, (self.colorSets or 0) + 1 end
+    function bar:GetStatusBarColor() return unpack(self.color or { 1, 1, 1 }) end
     return bar
+end
+-- Forever's secret aspects: a setter given a secret from tainted code marks
+-- the widget, and from then on the matching getters return secrets, even
+-- after a plain value is set (only SetToDefaults clears them). An ancestor's
+-- secret alpha counts too: in game the health bar's color read back secret
+-- once range fading had set the button's alpha to one.
+local SECRET = mock.SECRET
+local ASPECT_SETTERS = {
+    SetAlpha = "alpha", SetAlphaFromBoolean = "alpha", SetVertexColor = "color", SetStatusBarColor = "color",
+    SetValue = "value", SetMinMaxValues = "value", SetText = "text", SetFormattedText = "text",
+}
+local ASPECT_GETTERS = {
+    GetAlpha = { "alpha" }, GetVertexColor = { "color", "alpha" }, GetStatusBarColor = { "color", "alpha" },
+    GetValue = { "value" }, GetMinMaxValues = { "value" }, GetText = { "text" },
+}
+local function HasAspect(frame, aspect)
+    repeat
+        if frame.aspects and frame.aspects[aspect] then return true end
+        frame = aspect == "alpha" and frame.parent
+    until not frame
+end
+local function Secretive(frame)
+    frame.aspects = {}
+    for setter, aspect in pairs(ASPECT_SETTERS) do
+        local set = frame[setter]
+        frame[setter] = function(self, ...)
+            for i = 1, select("#", ...) do
+                if select(i, ...) == SECRET then self.aspects[aspect] = true end
+            end
+            return set(self, ...)
+        end
+    end
+    for getter, aspects in pairs(ASPECT_GETTERS) do
+        local get = frame[getter]
+        frame[getter] = function(self, ...)
+            for _, aspect in ipairs(aspects) do
+                if HasAspect(self, aspect) then return SECRET, SECRET, SECRET, SECRET end
+            end
+            return get(self, ...)
+        end
+    end
+    return frame
 end
 local created = 0
 local function NoReparent() error("our frames are never reparented") end
@@ -44,7 +90,7 @@ CreateFrame = function(kind, name, parent, template)
     created = created + 1
     local frame = mock.Frame(kind, name, parent, template)
     frame.SetParent = NoReparent
-    return kind == "StatusBar" and StatusBar(frame) or frame
+    return Secretive(kind == "StatusBar" and StatusBar(frame) or frame)
 end
 mock.templates.SecureGroupHeaderTemplate = function(frame) frame.shown = false end
 -- Calls that take a secret from tainted code: the result stays secret.
@@ -61,17 +107,22 @@ local PREDICTION = { "myHealPrediction", "otherHealPrediction", "totalAbsorb", "
     "TotalAbsorbLeftShadow", "myHealAbsorb", "myHealAbsorbOverlay", "myHealAbsorbLeftShadow" }
 mock.templates.CompactRaidGroupUnitFrameTemplate = function(frame)
     frame.secure = true
-    frame.healthBar = StatusBar(mock.Frame("StatusBar", nil, frame))
+    frame.healthBar = Secretive(StatusBar(mock.Frame("StatusBar", nil, frame)))
     -- Not anchored yet: its rect does not resolve.
     frame.statusText = mock.Frame("FontString", nil, frame)
     frame.statusText.SetFormattedText = FormattedText
-    for _, key in ipairs(PREDICTION) do frame[key] = mock.Frame("Texture", nil, frame) end
+    Secretive(frame.statusText)
+    for _, key in ipairs(PREDICTION) do frame[key] = Secretive(mock.Frame("Texture", nil, frame)) end
     for _, key in ipairs({ "overAbsorbGlow", "overHealAbsorbGlow" }) do
         frame[key] = mock.Frame("Texture", nil, frame)
         frame[key].SetAlphaFromBoolean = AlphaFromBoolean
+        Secretive(frame[key])
     end
-    frame.selectionHighlight = mock.Frame("Texture", nil, frame)
-    frame.aggroHighlight = mock.Frame("Texture", nil, frame)
+    for _, key in ipairs({ "selectionHighlight", "aggroHighlight", "background" }) do
+        frame[key] = mock.Frame("Texture", nil, frame)
+        frame[key].SetVertexColor = function(self, r, g, b) self.color = { r, g, b } end
+        Secretive(frame[key])
+    end
     function frame:RegisterForClicks(...) self.clicks = { ... } end
     -- ContainerPrivateAuraBehaviorMixin's: it sets the aura attributes, protected in combat.
     frame.UpdatePrivateAuras = function(self, force)
@@ -125,12 +176,17 @@ PartyFrame, CompactRaidFrameContainer = Blizzard("PartyFrame"), Blizzard("Compac
 -- that always return secrets (UnitInRange, UnitHealth, the heal calculator);
 -- the rest are C_Secrets' restrictions. broken[name] makes one fail for
 -- another reason.
-local SECRET = mock.SECRET
 local calls, secret, broken = {}, {}, {}
 local function Count(name) calls[name] = (calls[name] or 0) + 1 end
 local function Test(value, what)
     if value == SECRET then error("attempt to test a secret " .. what .. " value") end
     return value
+end
+-- Lua 5.1 never calls __eq between a table and a number, so Blizzard's ==
+-- and ~= on a possible secret go through this, which raises as Forever's do.
+local function Equal(a, b)
+    if a == SECRET or b == SECRET then error("attempt to compare local 'oldR' (a secret number value)") end
+    return a == b
 end
 local function Protected(name) if InCombatLockdown() then Count("protected in combat: " .. name) end end
 local function Replaced(name) return function() Count(name); error("Blizzard's " .. name .. " ran on our button") end end
@@ -154,6 +210,15 @@ end
 UnitInRange = function() return Value(range[1]), Value(range[2]) end
 UnitIsConnected = function() return connected end
 UnitIsDeadOrGhost = function() return dead end
+UnitIsDead = function() return dead end
+local isPlayer, friend = true, true
+UnitIsPlayer = function() return isPlayer end
+UnitTreatAsPlayerForDisplay = function() return false end
+UnitIsFriend = function() return friend end
+local attackable, alternateRule = false, false
+UnitCanAttack = function() return attackable end
+Enum.GameRule = { PlayerNameplateAlternateHealthColor = 7 }
+C_GameRules = { IsGameRuleActive = function(rule) return rule == 7 and alternateRule end }
 UnitClass = function() return "Priest", secret.identity and SECRET or "PRIEST" end
 UnitName = function() return "Name", secret.identity and SECRET or nil end
 UnitInRaid = function() return secret.identity and SECRET or nil end
@@ -214,13 +279,24 @@ Enum.UnitHealAbsorbClampMode = { CurrentHealth = 1 }
 Enum.UnitDamageAbsorbClampMode = { MissingHealth = 1 }
 TextureKitConstants = { IgnoreAtlasSize = false, AddressModeWrap = "REPEAT" }
 SetTextureWithAddressModeOptions = function(texture, atlas) texture.atlas = atlas end
-local function Color(r, g, b) return { GetRGBA = function() return r, g, b, 1 end } end
+local function Color(r, g, b)
+    return { r = r, g = g, b = b, GetRGB = function() return r, g, b end, GetRGBA = function() return r, g, b, 1 end }
+end
+PLAYER_NAMEPLATE_ALTERNATE_HEALTH_COLOR = Color(0.6, 0.2, 0.8)
+RAID_CLASS_COLORS = { PRIEST = Color(1, 1, 1), MAGE = Color(0.25, 0.78, 0.92) }
+local FRIENDLY, FRIENDLY_BG = Color(0, 1, 0), Color(0.1, 0.1, 0.1)
+CompactUnitFrame_GetOptionUseClassColors = function(frame) return frame.optionTable.useClassColors end
+CompactUnitFrame_IsTapDenied = function() return false end
+CompactUnitFrame_IsPvpFrame = function() return false end
+CompactUnitFrame_GetOptionCustomHealthBarColors = function(frame) return frame.optionTable.healthBarColor or FRIENDLY end
+CompactUnitFrame_GetOptionCustomHealthBarColorBG = function() return FRIENDLY_BG end
 CUF_MY_HEAL_PREDICTION_COLOR, CUF_OTHER_HEAL_PREDICTION_COLOR = Color(0, 0.83, 0.25), Color(0, 0.63, 0.19)
 
 CompactRaidGroupTypeEnum = { Party = 1, Raid = 2 }
 DefaultCompactUnitFrameOptions = {
     displayHealPrediction = true, displayName = true, fadeOutOfRange = true, displayStatusText = true,
     healthText = "perc", displayInOtherPhase = true, displaySelectionHighlight = true, displayAggroHighlight = true,
+    useClassColors = true,
 }
 DefaultCompactUnitFrameSetup = function(frame) Protected("setup"); Count("setup"); assert(frame.groupType); frame:SetSize(102, 40) end
 CompactUnitIndividualPrivateAuraAnchorMixin = {
@@ -259,13 +335,20 @@ CompactUnitFrame_UpdateHealth = Replaced("health")
 CompactUnitFrame_UpdateInRange = Replaced("inRange")
 CompactUnitFrame_UpdateStatusText = Replaced("statusText")
 CompactUnitFrame_UpdateHealPrediction = Replaced("healPrediction")
--- These meet one only under a restriction.
+-- As Blizzard's: it reads the bar's old color back and compares it, which
+-- fails once the bar's color is secret. Ours replaces it.
 CompactUnitFrame_UpdateHealthColor = function(frame)
-    Count("healthColor")
-    Test(select(2, UnitClass(frame.unit)), "class")
-    Test(UnitIsUnit(frame.unit, "player") or UnitIsUnit(frame.displayedUnit, "player"), "unit comparison")
+    Count("blizzardHealthColor")
+    local r, g, b = 0.5, 0.5, 0.5
+    local oldR, oldG, oldB = frame.healthBar:GetStatusBarColor()
+    if not Equal(r, oldR) or not Equal(g, oldG) or not Equal(b, oldB) then frame.healthBar:SetStatusBarColor(r, g, b) end
 end
-CompactUnitFrame_UpdateName = function(frame) Count("name"); Test(select(2, UnitName(frame.unit)), "surname") end
+-- These meet one only under a restriction.
+CompactUnitFrame_UpdateName = function(frame)
+    Count("name")
+    if broken.name then Equal(SECRET, 1) end
+    Test(select(2, UnitName(frame.unit)), "surname")
+end
 CompactUnitFrame_UpdateSelectionHighlight = function(frame)
     Count("selection")
     Test(UnitIsUnit(frame.displayedUnit, "target"), "unit comparison")
@@ -437,7 +520,7 @@ assert(button.unit == "party1" and button.shown and button:GetAttribute("*type2"
 assert(button.auraUnit == "party1" and button.privateAuraUnit == "party1", "the button got its aura anchor")
 assert(calls.roleIcon == 1 and calls.centerIcons == 2, "the center icons ran, and the distance check")
 assert(phaseOption == false, "no phase icon while the identity is secret")
-assert(not calls.healthColor and not calls.name and not calls.selection and not calls.aggro, "guarded")
+assert(not button.healthBar.color and not calls.name and not calls.selection and not calls.aggro, "guarded")
 assert(not button.selectionHighlight.shown and not button.aggroHighlight.shown)
 assert(button.alpha == SECRET and button.statusText.text == SECRET and button.healthBar.value == SECRET)
 for _, bar in ipairs(bars) do assert(bar.value == SECRET) end
@@ -448,9 +531,47 @@ for _, name in ipairs({ "health", "inRange", "statusText", "healPrediction" }) d
 for key in pairs(secret) do secret[key] = false end
 local registered = calls.registerEvents
 Fire("PLAYER_REGEN_ENABLED")
-assert(calls.healthColor == 1 and calls.registerEvents == registered and #printed == 0)
+assert(button.healthBar.colorSets == 1 and calls.registerEvents == registered and #printed == 0)
 Fire("PLAYER_REGEN_ENABLED")
-assert(calls.healthColor == 1, "once")
+assert(button.healthBar.colorSets == 1, "once")
+
+-- The bug in v1.21.2: range fading gave the button a secret alpha, so the
+-- health bar's color reads back secret, and Blizzard's compare of it fails.
+-- Ours works the color out as Blizzard's and sets it without reading it.
+local function HealthColor()
+    button.OnEvent(button, "UNIT_CONNECTION", "party1")
+    return table.concat(button.healthBar.color, ",")
+end
+assert(button.healthBar:GetStatusBarColor() == SECRET, "the bar's color is secret now")
+assert(not pcall(CompactUnitFrame_UpdateHealthColor, button), "Blizzard's fails on it")
+calls.blizzardHealthColor = nil
+assert(HealthColor() == "1,1,1" and #printed == 0, "the class color")
+assert(button.background.color[1] == 0.1 and button.selectionHighlight.color[1] == 1)
+connected = false
+assert(HealthColor() == "0.5,0.5,0.5", "offline is gray")
+connected, dead = true, true
+assert(HealthColor() == "1,1,1", "a dead player keeps the class color")
+isPlayer = false
+assert(HealthColor() == "0.5,0.5,0.5", "a dead NPC is gray")
+dead = false
+assert(HealthColor() == "0,1,0", "an NPC without allowClassColorsForNPCs: the friendly color")
+friend = false
+assert(HealthColor() == "1,0,0", "and red when not friendly")
+isPlayer, friend = true, true
+attackable = true
+assert(HealthColor() == "1,1,1", "attackable, without the game rule: the class color")
+alternateRule = true
+assert(HealthColor() == "0.6,0.2,0.8", "attackable under the alternate color rule")
+attackable, alternateRule = false, false
+DefaultCompactUnitFrameOptions.useClassColors = false
+button.OnEvent(button, "GROUP_ROSTER_UPDATE") -- copies the options again
+assert(HealthColor() == "0,1,0", "class colors off: the friendly color")
+DefaultCompactUnitFrameOptions.healthBarColorOverride = { r = 0.2, g = 0.3, b = 0.4 }
+button.OnEvent(button, "GROUP_ROSTER_UPDATE")
+assert(HealthColor() == "0.2,0.3,0.4", "the override")
+DefaultCompactUnitFrameOptions.useClassColors, DefaultCompactUnitFrameOptions.healthBarColorOverride = true, nil
+button.OnEvent(button, "GROUP_ROSTER_UPDATE")
+assert(HealthColor() == "1,1,1" and #printed == 0 and #mock.errors == errors)
 
 -- Range fading, as Blizzard's: half alpha only when checked and out.
 local function Range(inRange, checked)
@@ -614,6 +735,21 @@ CompactUnitFrame_OnEvent = function(frame, event, arg1)
 end
 button.OnEvent(button, "CVAR_UPDATE", "nameplateShowCastBars")
 assert(not calls.blizzardSetUnit, "Blizzard's SetUnit never runs on our button")
+
+-- A secret value met anyway is handled (printed, the display off) and never
+-- reaches the error handler.
+printed, broken.name = {}, true
+errors = #mock.errors
+button.OnEvent(button, "PLAYER_TARGET_CHANGED")
+assert(#printed == 1 and printed[1]:find("name failed", 1, true) and printed[1]:find("secret number value", 1, true))
+assert(#mock.errors == errors and button.optionTable.displayName == false)
+broken.name = false
+assert(not calls.blizzardHealthColor, "Blizzard's health color never ran on our button")
+-- One no display owns is not handled: it still reaches the handler once.
+CompactUnitFrame_OnEvent = function() error("attempt to compare local 'unit' (a secret string value)") end
+button.OnEvent(button, "UNIT_AURA", "party3")
+button.OnEvent(button, "UNIT_AURA", "party3")
+assert(#printed == 2 and #mock.errors == errors + 1)
 
 -- Once moving auras is off, a unit change in a later combat still takes the
 -- old unit's anchor off: no private auras rather than another player's. The
