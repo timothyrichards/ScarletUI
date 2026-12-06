@@ -1,9 +1,9 @@
 -- Run from the addon root: lua tests/settings-tabs.lua
 -- The /sui window's section tabs: a page's titled cards become a tab row under
--- its title, the rows ahead of them (the page's switch) show on every tab, a
--- search still reaches every tab, and each page remembers its tab. Pages merged
+-- its title, the rows ahead of them (the page's switch) show once above the
+-- tab row and never inside a tab, a search still reaches every tab, and each page remembers its tab. Pages merged
 -- in NAV (Interface with Stat Display, Items, Gameplay) show a tab per former
--- page, each with its own switch. The tabs are Blizzard's top tabs standing on
+-- page, each with its own switch inside its tab. The tabs are Blizzard's top tabs standing on
 -- a header's rule, the selected tab's settings under it. Also the page list,
 -- which scrolls inside its panel once it outgrows the window.
 local mock = dofile("tests/mock.lua")
@@ -219,10 +219,22 @@ for _, f in ipairs(mock.frames) do
 end
 local _, _, _, x, y = unpack(inside.points[1])
 assert(x == 0 and inside.width == 580, "The switch lines up with the title, no inset")
-assert(-y >= edgeTop + 8, "A gap between the tabs and the first row")
-print("PASS: tabs are Blizzard's top tabs, on one row, on a header's rule")
+assert(-y + inside.height + 14 + 10 <= rowTop, "The switch stands above the tab row, a clear gap between")
+-- The tab's first row sits under the edge.
+for _, f in ipairs(mock.frames) do
+    if f.kind == "FontString" and f.text == "XP per Hour" and f:IsVisible() then inside = f.parent end
+end
+assert(-select(5, unpack(inside.points[1])) >= edgeTop + 8, "A gap between the tabs and the first row")
+-- Its description leaves out Stat Display, which has its own switch.
+for _, f in ipairs(mock.frames) do
+    if f.kind == "FontString" and f.text == "Enable Interface" and f:IsVisible() then inside = f.parent end
+end
+assert(inside.desc == "Turn this off to switch off everything in Interface except Stat Display. Turning it back on restores the settings you had.",
+    tostring(inside.desc))
+assert(Shown("Turn this off to switch off everything in Interface except Stat Display.") == 1)
+print("PASS: tabs are Blizzard's top tabs, on one row, on a header's rule, under the page's switch")
 
--- 2. Another tab: its rows, its own section, the switch again; scrolled to the top.
+-- 2. Another tab: its rows, its own section, the switch still above; scrolled to the top.
 pageScroll.offset = 120
 TabButton("Mana Bar and Swing Timer").scripts.OnClick(TabButton("Mana Bar and Swing Timer"))
 names, selected = Tabs()
@@ -230,6 +242,12 @@ assert(selected == "Mana Bar and Swing Timer")
 assert(Shown("Five Second Rule") == 1 and Shown("Main Hand Only While Swinging") == 1 and Shown("Swing Timer") == 1)
 assert(Shown("XP per Hour") == 0 and Shown("Enable Interface") == 1)
 assert(pageScroll.offset == 0, "A new tab starts at the top")
+local switchRow, rowAt
+for _, f in ipairs(mock.frames) do
+    if f.kind == "FontString" and f.text == "Enable Interface" and f:IsVisible() then switchRow = f.parent end
+end
+rowAt = -select(5, unpack(TabButton("Experience Bar").parent.points[1]))
+assert(-select(5, unpack(switchRow.points[1])) < rowAt, "The switch stays above the tab row")
 -- The edge under the tabs is drawn as the Swing Timer header's rule.
 local rule
 for _, f in ipairs(mock.frames) do
@@ -321,8 +339,14 @@ print("PASS: tabs narrow to fit one row, else wrap with the selected row in fron
 -- do: gold or white while on, grey while off; no dot textures anywhere.
 assert(ScarletUI:OpenSettingsPage("statDisplaySettings"))
 names, selected = Tabs()
-assert(selected == "Stat Display" and Shown("Enable Interface") == 0)
+assert(selected == "Stat Display" and Shown("Enable Interface") == 1, "Interface's switch stays above")
 assert(Shown("Panels listing your combat stats.") == 1 and Shown("Layout") == 1)
+-- Stat Display's own switch is inside its tab, under the row.
+for _, f in ipairs(mock.frames) do
+    if f.kind == "FontString" and f.text == "Stat Display" and f:IsVisible() and not f.parent.tab then switchRow = f.parent end
+end
+assert(-select(5, unpack(switchRow.points[1])) > -select(5, unpack(TabButton("Stat Display").parent.points[1])),
+    "Stat Display's switch is in its tab")
 local GOLD, WHITE, GREY, PALE = "1,0.82,0", "1,1,1", "0.5,0.5,0.5", "0.78,0.78,0.78"
 local function Color(button) return table.concat(button.label.textColor, ",") end
 -- The tooltip a hover shows: its one line, or nil when it shows none.
@@ -353,6 +377,13 @@ assert(ScarletUI:OpenSettingsPage("bagModuleSettings.highlightSettings"))
 names, selected = Tabs()
 assert(names == "Item Level, Bags, Characters" and selected == "Bags", names)
 assert(Shown("Enable Bags") == 1 and Shown("Sorting") == 1 and Shown("Highlights") == 1 and Shown("Enable Item Level") == 0)
+-- Nothing above the tabs: the title, then the row.
+local bagsSwitch
+for _, f in ipairs(mock.frames) do
+    if f.kind == "FontString" and f.text == "Enable Bags" and f:IsVisible() then bagsSwitch = f.parent end
+end
+assert(-select(5, unpack(bagsSwitch.points[1])) > -select(5, unpack(TabButton("Bags").parent.points[1])),
+    "A merged tab's own switch stays inside it")
 assert(ScarletUI:SettingsLinkName("bagModuleSettings") == "Bags", "A link names the tab it opens")
 TabButton("Characters").scripts.OnClick(TabButton("Characters"))
 assert(Shown("Remember Characters") == 1 and Shown("Enable Bags") == 0)
