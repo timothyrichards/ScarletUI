@@ -23,7 +23,8 @@ end
 -- Hits that are safe, keyed "file: rule name". Each needs a reason.
 local ALLOWED = {
     -- The experimental Forever raid frames hide Blizzard's party and raid frames
-    -- the way Blizzard's own hidden-parent pattern does: once, out of combat, only
+    -- outside Edit Mode with a hidden-parent pattern (parents of ours on
+    -- EditModeManagerFrame.Border, shown by Blizzard's code): once, out of combat, only
     -- when the player turned the switch on, and only after every name checked out.
     -- These are the only writes to Blizzard's protected frames in that module.
     ["Modules/RaidFrames.lua: reparent PartyFrame"] = true,

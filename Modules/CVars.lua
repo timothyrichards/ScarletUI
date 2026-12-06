@@ -89,6 +89,63 @@ ScarletUI.knownCVars = {
     'XpBarText',
 }
 
+-- CVars that are a bitfield over a Blizzard enum. Their raw string is an opaque
+-- encoding, so the module keeps them as words ("Health Bar Color", "Progressive,
+-- Flash", "None") and writes them bit by bit. Clients without the enum or the
+-- bitfield API skip them.
+local bitfieldCVars = {
+    nameplateThreatDisplay = { enum = "NamePlateThreatDisplay", bits = { "Progressive", "Flash", "HealthBarColor" } },
+}
+
+local function Bitfield(name)
+    local field = bitfieldCVars[name]
+    local enum = field and Enum and Enum[field.enum]
+    if enum and C_CVar and C_CVar.SetCVarBitfield and C_CVar.GetCVarBitfield then return field.bits, enum end
+end
+
+local function BitLabel(key) return (key:gsub("(%l)(%u)", "%1 %2")) end
+
+-- The set bits of a word value, or nil if a word is not one of them.
+local function ParseBits(bits, value)
+    local keys, set = {}, {}
+    for _, key in ipairs(bits) do keys[BitLabel(key):lower():gsub("%s", "")] = key end
+    for word in tostring(value):lower():gsub("%s", ""):gmatch("[^,]+") do
+        if keys[word] then set[keys[word]] = true elseif word ~= "none" then return nil end
+    end
+    return set
+end
+
+-- "Progressive, Flash, Health Bar Color, or None" for a bitfield CVar, else nil.
+function ScarletUI:BitfieldCVarWords(name)
+    local field = bitfieldCVars[name]
+    if not field then return nil end
+    local words = {}
+    for _, key in ipairs(field.bits) do table.insert(words, BitLabel(key)) end
+    return table.concat(words, ", ") .. ", or None"
+end
+
+function ScarletUI:CVarExists(name)
+    return GetCVar(name) ~= nil and (not bitfieldCVars[name] or Bitfield(name) ~= nil)
+end
+
+-- A CVar's value as the module stores it: words for a bitfield, else GetCVar.
+function ScarletUI:ReadCVar(name)
+    local value = GetCVar(name)
+    local bits, enum = Bitfield(name)
+    if value == nil or not bits then return value ~= nil and tostring(value) or nil end
+    local set = {}
+    for _, key in ipairs(bits) do
+        if C_CVar.GetCVarBitfield(name, enum[key]) then table.insert(set, BitLabel(key)) end
+    end
+    return #set > 0 and table.concat(set, ", ") or "None"
+end
+
+-- Whether a value typed for a CVar can be written.
+function ScarletUI:IsValidCVarValue(name, value)
+    local field = bitfieldCVars[name]
+    return not field or ParseBits(field.bits, value) ~= nil
+end
+
 -- Capture once, before the first override or when a custom CVar is added.
 function ScarletUI:SnapshotCVar(name)
     local originals = self.db.char.cvarOriginalValues
@@ -99,18 +156,34 @@ function ScarletUI:SnapshotCVar(name)
             originals = self.db.global.CVarModule.originalValues
         end
     end
-    local value = GetCVar(name)
+    local value = self:ReadCVar(name)
     if value ~= nil and originals[name] == nil then
-        originals[name] = tostring(value)
+        originals[name] = value
     end
 end
 
-local function WriteCVar(self, name, value)
-    local current = GetCVar(name)
-    if current == nil then return false end
-    if tostring(current) == tostring(value) then return true end
+local writing = false
 
-    local ok, result = pcall(SetCVar, name, value)
+local function WriteCVar(self, name, value)
+    if not self:CVarExists(name) then return false end
+    if self:ReadCVar(name) == tostring(value) then return true end
+
+    local bits, enum = Bitfield(name)
+    local set = bits and ParseBits(bits, value)
+    local ok, result
+    if set then
+        -- Each bit fires CVAR_UPDATE; the halfway values are not changes to adopt.
+        writing = true
+        ok, result = pcall(function()
+            for _, key in ipairs(bits) do C_CVar.SetCVarBitfield(name, enum[key], set[key] == true) end
+        end)
+        writing = false
+    else
+        -- A bitfield value that is not words was read from the client (saved
+        -- before this CVar was kept as words, or GetCVarDefault): write it back
+        -- verbatim. AdoptCVarChanges then stores it as words.
+        ok, result = pcall(SetCVar, name, value)
+    end
     if not ok or result == false then
         self:Print("Could not set CVar: " .. name)
         return false
@@ -134,14 +207,13 @@ local applied, source = {}, {}
 
 function ScarletUI:AdoptCVarChanges()
     local module = self.db.global.CVarModule
-    if not module.enabled then return end
+    if not module.enabled or writing then return end
     local adopted = false
     for name, written in pairs(applied) do
-        local current = GetCVar(name)
+        local current = self:ReadCVar(name)
         -- An override edited in settings since then is about to be applied; it wins.
         if current ~= nil and tostring(current) ~= written and module.overrides[name] == source[name]
             and not module.hiddenCVars[name] then
-            current = tostring(current)
             applied[name], source[name], module.overrides[name] = current, current, current
             adopted = true
         end
@@ -192,16 +264,16 @@ function ScarletUI:SetupCVars()
 
     -- Import existing non-default values, but respect explicitly cleared overrides.
     for _, name in ipairs(self.knownCVars) do
-        local current = GetCVar(name)
-        if module.overrides[name] == nil and not module.hiddenCVars[name] and current ~= nil then
+        local current = self:CVarExists(name) and GetCVar(name)
+        if module.overrides[name] == nil and not module.hiddenCVars[name] and current then
             if tostring(current) ~= tostring(GetCVarDefault(name)) then
-                module.overrides[name] = tostring(current)
+                module.overrides[name] = self:ReadCVar(name)
             end
         end
     end
 
     for name, value in pairs(module.overrides) do
-        if value ~= false and not module.hiddenCVars[name] and GetCVar(name) ~= nil then
+        if value ~= false and not module.hiddenCVars[name] and self:CVarExists(name) then
             self:SnapshotCVar(name)
             source[name] = value
             if name == 'countdownForCooldowns' and IsAddOnLoaded('OmniCC') then
@@ -225,10 +297,11 @@ end
 function ScarletUI:SetCVarDefault(name)
     if self:InCombat() or not self.db.global.CVarModule.enabled then return end
     local value = GetCVarDefault(name)
-    if value == nil or GetCVar(name) == nil then return end
+    if value == nil or not self:CVarExists(name) then return end
     self:SnapshotCVar(name)
     self.db.global.CVarModule.overrides[name] = tostring(value)
     self:SetupCVars()
+    self:AdoptCVarChanges() -- A bitfield's raw default becomes words.
 end
 
 StaticPopupDialogs.SCARLET_CVAR_ENABLE = {

@@ -86,7 +86,7 @@ characterFrame.NineSlice = { BottomEdge = Art("_UI-Frame-Metal-EdgeBottom"), Rig
 local divider, dividerFrame = Art("common-framedivider"), NewFrame()
 dividerFrame.GetRegions = function() return divider end
 characterFrame.RightPaneHost.GetChildren = function() return dividerFrame end
-characterFrame.ModeTabs = Guard({ Tabs = Guard(tabs) })
+characterFrame.ModeTabs = Guard({ Tabs = Guard(tabs), GetFrameLevel = function() return 12 end })
 characterFrame.SetSelectedModeTabByFrame = noop
 characterFrame.UpdateTabLayout = noop
 Guard(characterFrame)
@@ -170,7 +170,10 @@ dofile("Modules/Transmog.lua")
 ScarletUI:SetupTransmogTab()
 ScarletUI:SetupTransmogTab() -- Setup reruns after a reset
 local tab, pane = ScarletUITransmogTab, ScarletUITransmogPane
-assert(tab and tab.parent == characterFrame.ModeTabs and not pane.shown)
+-- A child of CharacterFrame, not of Blizzard's ModeTabs container, at the
+-- level a ModeTabs child gets (the mock's default level is 10).
+assert(tab and tab.parent == characterFrame and tab.parent ~= characterFrame.ModeTabs and not pane.shown)
+assert(tab:GetFrameLevel() == characterFrame.ModeTabs:GetFrameLevel() + 1)
 assert(hooks.ToggleCharacter and hooks.SetSelectedModeTabByFrame and hooks.UpdateTabLayout)
 
 -- Showing the pane attaches the overlays; the client refuses any whose

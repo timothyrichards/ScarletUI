@@ -580,7 +580,7 @@ function ScarletUI:GetRaidFramesSettingsPage(database, order)
             }, function() self:ShowReloadDialog() end),
             keepBlizzard = Toggle(settings, "keepBlizzard", {
                 name = "Keep Blizzard's party and raid frames",
-                desc = "Leaves Blizzard's party and raid frames on screen, where Edit Mode puts them, and shows these beside them at their own anchor (Move), so you can compare the two. On while the raid frames are experimental; turn it off to hide Blizzard's and put these where Edit Mode has Blizzard's.\n\nNeeds a reload.",
+                desc = "Leaves Blizzard's party and raid frames on screen, where Edit Mode puts them, and shows these beside them at their own anchor (Move), so you can compare the two. On while the raid frames are experimental; turn it off to hide Blizzard's and put these where Edit Mode has Blizzard's (in Edit Mode, Blizzard's show in their place, to move and set up there).\n\nNeeds a reload.",
                 width = 1,
                 order = 0.5,
                 disabled = function() return self:InCombat() or not settings.enabled end,
@@ -1060,7 +1060,7 @@ function ScarletUI:GetCVarModuleSettingsPage(database, order)
                         set = function(_, val)
                             if val == "" or not module.enabled or ScarletUI:InCombat() then return end
 
-                            if GetCVar(val) == nil then
+                            if not ScarletUI:CVarExists(val) then
                                 ScarletUI:Print("|cffff4444" .. val .. "|r is not a valid CVar.")
                                 return
                             end
@@ -1069,7 +1069,7 @@ function ScarletUI:GetCVarModuleSettingsPage(database, order)
                             -- Un-hide if previously hidden
                             if module.hiddenCVars[val] then
                                 module.hiddenCVars[val] = nil
-                                module.overrides[val] = tostring(GetCVar(val))
+                                module.overrides[val] = ScarletUI:ReadCVar(val)
                                 if not ScarletUI:ArrayHasValue(ScarletUI.knownCVars, val) then
                                     table.insert(ScarletUI.knownCVars, val)
                                     table.sort(ScarletUI.knownCVars, function(a, b)
@@ -1093,7 +1093,7 @@ function ScarletUI:GetCVarModuleSettingsPage(database, order)
                             end)
 
                             -- Persist custom names even when their current value is the default.
-                            module.overrides[val] = tostring(GetCVar(val))
+                            module.overrides[val] = ScarletUI:ReadCVar(val)
                             ScarletUI:Print("Added CVar: |cff00ff00" .. val .. "|r")
 
                             AceConfigRegistry:NotifyChange("ScarletUI")
@@ -1157,7 +1157,7 @@ function ScarletUI:GetCVarModuleSettingsPage(database, order)
         local clearKey = "clear" .. orderCounter
         local spacerKey = "spacer" .. orderCounter
 
-        local isValid = GetCVar(cvarName) ~= nil
+        local isValid = ScarletUI:CVarExists(cvarName)
         local hasOverride = module.overrides[cvarName] ~= nil and module.overrides[cvarName] ~= false
 
         -- CVar name label — red if invalid, green if overridden
@@ -1171,7 +1171,10 @@ function ScarletUI:GetCVarModuleSettingsPage(database, order)
         end
 
         local labelDesc = ""
-        if isValid then
+        local words = ScarletUI:BitfieldCVarWords(cvarName)
+        if isValid and words then
+            labelDesc = "Type the parts to turn on, separated by commas: " .. words .. "."
+        elseif isValid then
             labelDesc = "Default: " .. tostring(GetCVarDefault(cvarName))
         end
 
@@ -1187,7 +1190,7 @@ function ScarletUI:GetCVarModuleSettingsPage(database, order)
         -- Override input field
         options.args.search.args[inputKey] = {
             name = "",
-            desc = isValid and ("Current: " .. tostring(GetCVar(cvarName))) or "This CVar does not exist on this client.",
+            desc = isValid and ("Current: " .. tostring(ScarletUI:ReadCVar(cvarName))) or "This CVar does not exist on this client.",
             type = "input",
             width = 0.6,
             order = orderCounter * 5 - 3,
@@ -1195,7 +1198,11 @@ function ScarletUI:GetCVarModuleSettingsPage(database, order)
                 if module.overrides[cvarName] then
                     return module.overrides[cvarName]
                 end
-                return isValid and tostring(GetCVar(cvarName)) or ""
+                return isValid and ScarletUI:ReadCVar(cvarName) or ""
+            end,
+            validate = function(_, val)
+                return val == "" or ScarletUI:IsValidCVarValue(cvarName, val)
+                    or ("Use " .. tostring(words) .. ", separated by commas.")
             end,
             set = function(_, val)
                 if not module.enabled or ScarletUI:InCombat() then return end
