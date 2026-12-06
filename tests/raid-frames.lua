@@ -98,11 +98,18 @@ end
 -- whoever set the attribute; OnShow takes the caller's taint.
 mock.templates.SecureGroupHeaderTemplate = function(frame)
     frame.shown = false
-    frame.scripts.OnShow = function(self) SecureGroupHeader_Update(self) end
+    -- OnShow runs only when the header becomes visible: not under a hidden UIParent (Alt-Z).
+    frame.scripts.OnShow = function(self) if self:IsVisible() then SecureGroupHeader_Update(self) end end
     frame.scripts.OnAttributeChanged = function(self, name)
         if name ~= "_ignore" and not self:GetAttribute("_ignore") and self:IsVisible() then SecureGroupHeader_Update(self) end
     end
     frame.secureScripts = { OnShow = frame.scripts.OnShow, OnAttributeChanged = frame.scripts.OnAttributeChanged }
+end
+-- The pet header's scripts are the same (SecureGroupHeaders.xml:29); its
+-- update lists the members' pets (HeaderUnits).
+mock.templates.SecureGroupPetHeaderTemplate = function(frame)
+    mock.templates.SecureGroupHeaderTemplate(frame)
+    frame.pets = true
 end
 -- Calls that take a secret from tainted code: the result stays secret.
 local function AlphaFromBoolean(self, value, ifTrue, ifFalse)
@@ -149,6 +156,10 @@ local function Number(unit) return tonumber(unit:match("%d+")) or -1 end
 -- sortMethod NAME (sortOnGroupWithNames, sortOnNames). GROUP keeps the
 -- roster's order, so a test can swap two units. names: each unit's name.
 local names = setmetatable({}, { __index = function(_, unit) return unit end })
+-- Who has a pet (owner unit -> true): a pet header lists their pets
+-- (SecureGroupPetHeader_Update, SecureGroupHeaders.lua:537), the player's as "pet".
+local hasPet = {}
+local function PetOf(unit) return unit == "player" and "pet" or (unit:gsub("(%a+)(%d+)", "%1pet%2")) end
 local function HeaderUnits(header)
     local units
     if groupKind == "raid" and header:GetAttribute("showRaid") then
@@ -157,6 +168,11 @@ local function HeaderUnits(header)
         units = roster.party
     else
         return {}
+    end
+    if header.pets then
+        local list = {}
+        for _, unit in ipairs(units) do if hasPet[unit] then list[#list + 1] = PetOf(unit) end end
+        units = list
     end
     local filter, list = header:GetAttribute("groupFilter"), {}
     for _, unit in ipairs(units) do
@@ -296,7 +312,8 @@ PartyFrame, CompactRaidFrameContainer = Blizzard("PartyFrame"), Blizzard("Compac
 -- reads 0, as every one does before Edit Mode has loaded its layouts.
 Enum.EditModeSystem = { UnitFrame = 3 }
 Enum.EditModeUnitFrameSystemIndices = { Party = 4, Raid = 5 }
-Enum.EditModeUnitFrameSetting = { UseHorizontalGroups = 6, RaidGroupDisplayType = 13, SortPlayersBy = 14, RowSize = 15 }
+Enum.EditModeUnitFrameSetting = { UseHorizontalGroups = 6, DisplayBorder = 12, RaidGroupDisplayType = 13, SortPlayersBy = 14,
+    RowSize = 15 }
 Enum.RaidGroupDisplayType = { SeparateGroupsVertical = 0, SeparateGroupsHorizontal = 1, CombineGroupsVertical = 2,
     CombineGroupsHorizontal = 3 }
 Enum.SortPlayersBy = { Role = 0, Group = 1, Alphabetical = 2 }
@@ -461,6 +478,18 @@ DefaultCompactUnitFrameOptions = {
     healthText = "perc", displayInOtherPhase = true, displaySelectionHighlight = true, displayAggroHighlight = true,
     useClassColors = true,
 }
+-- Blizzard's pets' (CompactUnitFrame.lua:1997, Mainline CompactUnitFrameOptions.lua:44): no status text.
+DefaultCompactMiniFrameOptions = {
+    displayHealPrediction = true, displayName = true, fadeOutOfRange = true, displaySelectionHighlight = true,
+    displayAggroHighlight = true,
+}
+DefaultCompactMiniFrameSetup = function(frame)
+    Protected("miniSetup"); Count("miniSetup"); assert(frame.groupType); frame:SetSize(102, 20)
+    frame.optionTable = DefaultCompactMiniFrameOptions
+end
+PARTY, GROUP_NUMBER = "Party", "Group %d"
+local clock = 0
+debugprofilestop = function() clock = clock + 7 return clock end
 -- As Blizzard's, it ends by re-anchoring the private auras (CompactUnitFrame.lua:1984).
 DefaultCompactUnitFrameSetup = function(frame)
     Protected("setup"); Count("setup"); assert(frame.groupType); frame:SetSize(102, 40)
@@ -626,6 +655,7 @@ assert(ScarletUI.originalUIDefaults.global.raidFrames.enabled == false)
 -- groups' box), and a raid group's corner on the one before. Blizzard's flow
 -- container starts a new line for each group: vertical groups stand side by
 -- side, horizontal ones stack down.
+local TITLE = 14 -- Blizzard's group title, above each group (CompactRaidGroup.lua:95)
 local EXPECTED = {
     DOWN = { "TOP", "LEFT", "TOPLEFT", "TOPRIGHT" },
     UP = { "BOTTOM", "LEFT", "BOTTOMLEFT", "BOTTOMRIGHT" },
@@ -681,6 +711,7 @@ local button = party:GetAttribute("child2")
 assert(button.groupType == CompactRaidGroupTypeEnum.Party and raid:GetAttribute("child1").groupType == CompactRaidGroupTypeEnum.Raid)
 assert(button.clicks[1] == "AnyUp" and button:GetAttribute("*type1") == "target" and button:GetAttribute("*type2") == "togglemenu")
 assert(button.updateAllEvent == "GROUP_ROSTER_UPDATE" and calls.setup == 85, "5 party, 40 raid, 5 for each raid group")
+assert(calls.miniSetup == 45, "5 party pets, 40 raid pets: Blizzard's mini frame setup")
 -- The raid groups for separate groups: five buttons each, listing nobody with combined groups.
 assert(raid:GetAttribute("groupingOrder") == "1,2,3,4,5,6,7,8" and party:GetAttribute("groupBy") == nil)
 local groups = {}
@@ -730,6 +761,9 @@ local function HolderAt(header, x, y, point)
 end
 HolderAt(party, 50, 430)
 HolderAt(raid, 50, 450)
+-- The party below its title and right of PartyFrame's padding (PartyFrame.lua:124);
+-- Blizzard's combined raid has no title.
+assert(party.points[1][4] == 2 and party.points[1][5] == -TITLE and raid.points[1][4] == nil)
 assert(party.scale == 1 and party.alpha == 1)
 looks.CompactRaidFrameContainer.GetScale, looks.CompactRaidFrameContainer.GetAlpha = 1.2, 0.6
 ScarletUI:ApplyRaidFrameLayout()
@@ -848,7 +882,8 @@ for _, case in ipairs({ { false, false, "DOWN" }, { false, true, "UP" }, { true,
         if k == 1 then
             assert(point[2] == raid.points[1][2], "on the raid holder")
         else
-            assert(point[2] == groups[k - 1] and point[4] == nil, direction .. k)
+            -- No room for a title or border: no group is used.
+            assert(point[2] == groups[k - 1] and point[4] == 0 and point[5] == 0, direction .. k)
         end
     end
 end
@@ -891,16 +926,18 @@ for i = 1, 10 do roster.raid[i] = "raid" .. i end
 Tick()
 ScarletUI:ApplyRaidFrameLayout()
 HolderAt(party, 50, 400, "BOTTOMLEFT")
+assert(party.points[1][4] == 2 and party.points[1][5] == 0, "growing up from a bottom point: the title is above")
 local box = HolderAt(raid, 10, 500, "CENTER")
 assert(groups[1].points[1][1] == "TOPLEFT" and groups[1].points[1][2] == box and groups[1].points[1][3] == "TOPLEFT")
 local function BoxIs(width, height)
     assert(math.abs(box.width - width) < 1e-9 and math.abs(box.height - height) < 1e-9, box.width .. " by " .. box.height)
 end
-BoxIs(2 * 102 + 6 * 0.1, 5 * 40) -- two full groups side by side; empty ones are 0.1 wide
+-- Two full groups side by side, under their titles; empty ones are 0.1 wide.
+BoxIs(2 * 102 + 6 * 0.1, TITLE + 5 * 40)
 -- In Edit Mode's Frame Size.
 looks.CompactRaidFrameContainer.GetScale = 1.2
 ScarletUI:ApplyRaidFrameLayout()
-BoxIs((2 * 102 + 6 * 0.1) * 1.2, 5 * 40 * 1.2)
+BoxIs((2 * 102 + 6 * 0.1) * 1.2, (TITLE + 5 * 40) * 1.2)
 looks.CompactRaidFrameContainer.GetScale = 1
 ScarletUI:ApplyRaidFrameLayout()
 -- A roster change: our headers update themselves, the box follows a frame
@@ -908,14 +945,14 @@ ScarletUI:ApplyRaidFrameLayout()
 roster.raid[11] = "raid11"
 for i = 21, 25 do roster.raid[#roster.raid + 1] = "raid" .. i end
 Tick()
-BoxIs(2 * 102 + 6 * 0.1, 5 * 40)
+BoxIs(2 * 102 + 6 * 0.1, TITLE + 5 * 40)
 assert(mock.pending() == 1, "one fit for two groups that changed size")
 mock.wait(0)
-BoxIs(4 * 102 + 4 * 0.1, 5 * 40)
+BoxIs(4 * 102 + 4 * 0.1, TITLE + 5 * 40)
 for i = 12, 16 do roster.raid[i] = nil end
 Tick()
 mock.wait(0)
-BoxIs(3 * 102 + 5 * 0.1, 5 * 40)
+BoxIs(3 * 102 + 5 * 0.1, TITLE + 5 * 40)
 -- A party becomes a raid: the state driver shows the raid groups a frame
 -- after the roster event, and only then do they update and change size.
 groupKind = "party"
@@ -928,25 +965,68 @@ Fire("GROUP_ROSTER_UPDATE")
 mock.wait(0)
 Tick()
 mock.wait(0)
-BoxIs(4 * 102 + 4 * 0.1, 5 * 40)
+BoxIs(4 * 102 + 4 * 0.1, TITLE + 5 * 40)
 for i = 12, 16 do roster.raid[i] = nil end
 Tick()
 mock.wait(0)
-BoxIs(3 * 102 + 5 * 0.1, 5 * 40)
+BoxIs(3 * 102 + 5 * 0.1, TITLE + 5 * 40)
 -- In combat the box waits for combat to end (our headers are anchored to it).
 for i = 12, 16 do roster.raid[i] = "raid" .. i end
 Tick() -- the headers' own update; the fit it schedules runs in combat
 Fire("PLAYER_REGEN_DISABLED")
 mock.combat(true)
 mock.wait(0)
-BoxIs(3 * 102 + 5 * 0.1, 5 * 40)
+BoxIs(3 * 102 + 5 * 0.1, TITLE + 5 * 40)
 mock.combat(false)
 Fire("PLAYER_REGEN_ENABLED")
-BoxIs(4 * 102 + 4 * 0.1, 5 * 40)
+BoxIs(4 * 102 + 4 * 0.1, TITLE + 5 * 40)
+-- Each used group's title (Group N) over it, and with Edit Mode's Display
+-- Border its border, on a frame of ours on the group's first button (shown
+-- exactly while the group has anyone), under the buttons.
+local function ArtOf(header)
+    local first = header:GetAttribute("child1")
+    for _, f in ipairs(mock.frames) do if f.parent == first and f.title then return f end end
+end
+local art = ArtOf(groups[2])
+assert(art.title.text == "Group 2" and art.border.atlas == "options_frame_child" and not art.border.shown)
+assert(art.strata == "BACKGROUND" and ArtOf(party).title.text == "Party")
+local at = art.title.points[1]
+assert(at[1] == "BOTTOM" and at[2] == groups[2] and at[3] == "TOP")
+at = art.points
+assert(at[1][1] == "TOPLEFT" and at[1][2] == groups[2] and at[1][4] == -2 and at[1][5] == 2, "CompactRaidGroup.lua:89")
+assert(at[2][1] == "BOTTOMRIGHT" and at[2][4] == 2 and at[2][5] == -3)
+-- Display Border: 4 inside it each side of a used group (CompactRaidGroup.lua:152), 2 more below.
+SetEditMode("Raid", "DisplayBorder", 1)
+ScarletUI:ApplyRaidFrameLayout()
+assert(art.border.shown and not ArtOf(party).border.shown, "the party has its own Display Border")
+assert(groups[1].points[1][4] == 4 and groups[2].points[1][4] == 8 and groups[5].points[1][4] == 0)
+BoxIs(4 * 102 + 4 * 0.1 + 4 + 3 * 8 + 4, TITLE + 5 * 40 + 2)
+SetEditMode("Party", "DisplayBorder", 1)
+ScarletUI:ApplyRaidFrameLayout()
+assert(ArtOf(party).border.shown and party.points[1][4] == 6, "PartyFrame's padding inside its border")
+SetEditMode("Raid", "DisplayBorder", 0)
+SetEditMode("Party", "DisplayBorder", 0)
+-- Pets (WoW's Display Pets): a line of their own after the groups, five a
+-- line, in the box, at the groups' titles' top.
+hasPet.raid1, hasPet.raid12 = true, true
+GetCVar = function(name) if name == "raidOptionDisplayPets" then return "1" end end
+ScarletUI:ApplyRaidFrameLayout()
+local raidPets = ScarletUIRaidPetHeader
+assert(raidPets:GetAttribute("showRaid") and raidPets:GetAttribute("unitsPerColumn") == 5)
+at = raidPets.points[1]
+assert(at[1] == "TOPLEFT" and at[2] == groups[8] and at[3] == "TOPRIGHT" and at[4] == 0 and at[5] == TITLE)
+BoxIs(4 * 102 + 4 * 0.1 + 102, TITLE + 5 * 40)
+GetCVar = function() return nil end
+hasPet.raid1, hasPet.raid12 = nil, nil
+ScarletUI:ApplyRaidFrameLayout()
+assert(not raidPets:GetAttribute("showRaid"))
 -- Horizontal groups stack down; Grow Up / Left starts them in the box's other corner.
 SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.SeparateGroupsHorizontal)
 ScarletUI:ApplyRaidFrameLayout()
-BoxIs(5 * 102, 3 * 40 + 40 + 4 * 0.1)
+-- Each used group below its title, the title on its left (CompactRaidGroup.lua:136).
+assert(groups[2].points[1][3] == "BOTTOMLEFT" and groups[2].points[1][5] == -TITLE and groups[5].points[1][5] == 0)
+assert(art.title.points[1][1] == "BOTTOMLEFT" and art.title.points[1][3] == "TOPLEFT")
+BoxIs(5 * 102, 4 * (TITLE + 40) + 4 * 0.1) -- a title over each used group
 settings.reverse = true
 ScarletUI:ApplyRaidFrameLayout()
 assert(groups[1].points[1][1] == "TOPRIGHT" and groups[1].points[1][2] == box and groups[1].points[1][3] == "TOPRIGHT")
@@ -1632,6 +1712,117 @@ Fire("ADDON_ACTION_BLOCKED", "ScarletUI", "ScarletUIRaidHeaderUnitButton2:SetPoi
 assert(Printed("Blizzard blocked ScarletUIRaidHeaderUnitButton2:SetPoint() in combat"))
 mock.errors = {}
 groupKind, roster.raid = nil, {}
+
+-- Pets, with WoW's Display Pets (raidOptionDisplayPets, off by default:
+-- Blizzard_CompactRaidFrameManager.lua:947): a pet header each for the party
+-- and the raid, every button made at setup with Blizzard's mini frame setup
+-- and a copy of its options; ours follow the option a frame later.
+local cvars = {}
+GetCVar = function(name) return cvars[name] end
+local partyPets, raidPets = ScarletUIPartyPetHeader, ScarletUIRaidPetHeader
+assert(partyPets.template == "SecureGroupPetHeaderTemplate" and raidPets.template == "SecureGroupPetHeaderTemplate")
+assert(partyPets:GetAttribute("child5") and not partyPets:GetAttribute("child6") and raidPets:GetAttribute("child40"))
+assert(partyPets.drivers["state-visibility"] == PARTY_SHOWN and raidPets.drivers["state-visibility"] == RAID_SHOWN)
+local pet = partyPets:GetAttribute("child1")
+assert(pet.height == 20 and pet.optionTable ~= DefaultCompactMiniFrameOptions and pet.optionTable.displayName == true)
+assert(pet.optionTable.displayStatusText == nil, "Blizzard's pets have no status text")
+assert(pet.groupType == CompactRaidGroupTypeEnum.Party and raidPets:GetAttribute("child1").groupType == CompactRaidGroupTypeEnum.Raid)
+assert(not partyPets:GetAttribute("showParty") and not raidPets:GetAttribute("showRaid"))
+errors = #mock.errors
+hasPet.player, hasPet.party2 = true, true
+groupKind, roster.party = "party", { "player", "party1", "party2" }
+Tick()
+assert(Shows("ScarletUIPartyPetHeader", 5) == "", "off: none")
+cvars.raidOptionDisplayPets = "1"
+Fire("CVAR_UPDATE", "raidOptionDisplayPets", "1")
+mock.wait(0)
+assert(partyPets:GetAttribute("showParty") and partyPets:GetAttribute("showPlayer") and raidPets:GetAttribute("showRaid"))
+assert(Shows("ScarletUIPartyPetHeader", 5) == "pet,partypet2" and Shows("ScarletUIPartyHeader", 5) == "player,party1,party2")
+-- Below the party (CompactPartyFrame.lua:66).
+local at = partyPets.points[1]
+assert(at[1] == "TOPLEFT" and at[2] == ScarletUIPartyHeader and at[3] == "BOTTOMLEFT" and at[4] == 0 and at[5] == 0)
+-- By role or name Blizzard sorts the pets by name too (CompactPartyFrame.lua:184).
+names.pet, names.partypet2 = "Zed", "Ace"
+EditModeChange("Party", "SortPlayersBy", SORT.Alphabetical)
+assert(partyPets:GetAttribute("sortMethod") == "NAME" and partyPets:GetAttribute("filterOnPet"))
+assert(Shows("ScarletUIPartyPetHeader", 5) == "partypet2,pet")
+EditModeChange("Party", "SortPlayersBy", SORT.Group)
+-- A pet button updates on its owner's UNIT_PET (a new pet under the same token).
+pet = partyPets:GetAttribute("child2")
+local setups = calls.miniSetup
+pet.OnEvent(pet, "UNIT_PET", "party1")
+assert(calls.miniSetup == setups, "another's pet")
+pet.OnEvent(pet, "UNIT_PET", "party2")
+assert(calls.miniSetup == setups + 1)
+-- In combat the option waits for combat to end (the header's attributes are protected).
+Fire("PLAYER_REGEN_DISABLED")
+mock.combat(true)
+cvars.raidOptionDisplayPets = "0"
+Fire("CVAR_UPDATE", "raidOptionDisplayPets", "0")
+mock.wait(0)
+assert(partyPets:GetAttribute("showParty"))
+mock.combat(false)
+Fire("PLAYER_REGEN_ENABLED")
+assert(not partyPets:GetAttribute("showParty") and Shows("ScarletUIPartyPetHeader", 5) == "")
+-- A raid: the raid's pets in raid index order after the players, a line of their own.
+cvars.raidOptionDisplayPets = "1"
+hasPet.raid2, hasPet.raid7 = true, true
+groupKind = "raid"
+for i = 1, 10 do roster.raid[i] = "raid" .. i end
+Fire("CVAR_UPDATE", "raidOptionDisplayPets", "1")
+mock.wait(0)
+Tick()
+assert(not partyPets.shown and raidPets.shown and Shows("ScarletUIRaidPetHeader", 40) == "raidpet2,raidpet7")
+at = raidPets.points[1]
+assert(at[1] == "TOPLEFT" and at[2] == ScarletUIRaidHeader and at[3] == "TOPRIGHT")
+
+-- The raid manager's hide switch (raidOptionIsShown, RaidFrameHiddenModeToggleMixin:OnClick
+-- at Blizzard_CompactRaidFrameManager.lua:1389): ours hide as Blizzard's raid
+-- frames do, the party's staying (:1027); out of combat.
+cvars.raidOptionIsShown = "0"
+Fire("CVAR_UPDATE", "raidOptionIsShown", "0")
+mock.wait(0)
+for _, header in ipairs({ ScarletUIRaidHeader, ScarletUIRaidGroup1, ScarletUIRaidGroup8, raidPets }) do
+    assert(header.drivers["state-visibility"] == "hide" and not header.shown, header.name)
+end
+assert(ScarletUIPartyHeader.drivers["state-visibility"] == PARTY_SHOWN and partyPets.drivers["state-visibility"] == PARTY_SHOWN)
+Fire("PLAYER_REGEN_DISABLED")
+mock.combat(true)
+cvars.raidOptionIsShown = "1"
+Fire("CVAR_UPDATE", "raidOptionIsShown", "1")
+mock.wait(0)
+assert(ScarletUIRaidHeader.drivers["state-visibility"] == "hide", "waits for combat to end")
+mock.combat(false)
+Fire("PLAYER_REGEN_ENABLED")
+assert(ScarletUIRaidHeader.drivers["state-visibility"] == RAID_SHOWN and ScarletUIRaidHeader.shown)
+assert(raidPets.drivers["state-visibility"] == RAID_SHOWN)
+for name in pairs(calls) do assert(not name:find("protected in combat"), name) end
+assert(#mock.errors == errors, tostring(mock.errors[#mock.errors]))
+-- The setup's time, for a login hitch.
+printed = {}
+ScarletUI:PrintRaidFramesReport()
+assert(Printed("- Setup took 7 ms.") and not Printed("- Pets:"))
+GetCVar = function() return nil end
+for unit in pairs(hasPet) do hasPet[unit] = nil end
+groupKind, roster.party, roster.raid = nil, {}, {}
+Tick()
+
+-- The UI hidden (Alt-Z) at setup: the pet headers can't make their buttons in
+-- their own update, so pets are off for the session, and the report says so.
+dofile("Modules/RaidFrames.lua")
+ScarletUI.db.global.raidFrames.enabled = true
+UIParent.shown = false
+ScarletUI:SetupRaidFrames()
+UIParent.shown = true
+assert(ScarletUI:RaidFramesReady() and ScarletUIRaidGroup8:GetAttribute("child5"))
+assert(not ScarletUIPartyPetHeader:GetAttribute("child1") and ScarletUIPartyPetHeader.drivers["state-visibility"] == "hide")
+GetCVar = function(name) if name == "raidOptionDisplayPets" then return "1" end end
+ScarletUI:ApplyRaidFrameLayout() -- nothing to list them
+assert(not ScarletUIPartyPetHeader:GetAttribute("showParty"))
+GetCVar = function() return nil end
+printed = {}
+ScarletUI:PrintRaidFramesReport()
+assert(Printed("- Pets: off this session, the UI was hidden (Alt-Z) when the raid frames were set up. /reload shows them."))
 
 -- A client without the curve and heal calculator APIs: one line, those
 -- displays stay off, and a unit with every value secret still raises nothing.

@@ -37,19 +37,30 @@
 -- either switch reloads rather than reparenting back, which would run
 -- Blizzard's party frame setup from our code.
 --
--- WoW's settings that ours can't follow, checked against Forever 1.60.1's source:
--- * The raid manager's role and group filter buttons: kept in a local table
---   of Blizzard_CompactRaidFrameManager.lua with no event; reading them needs a hook.
--- * Display Main Tank and Assist (raidOptionDisplayMainTankAndAssist): a
---   header can't leave those players out of their groups, so they would show twice.
+-- Pets (WoW's Display Pets) have headers of their own, after the players as
+-- Blizzard's are (Blizzard's combined groups go on in the players' last
+-- line, ours start a line of their own). The party and each separate raid
+-- group have Blizzard's title and, with Display Border, its border (Art).
+-- The raid manager's hide switch hides ours as Blizzard's (SetVisibility).
+--
+-- WoW's settings that ours can't follow, checked against Forever's source
+-- (Gethe/wow-ui-source, forever branch):
+-- * The raid manager's role and group filter buttons: readable now
+--   (CRF_GetFilterRole, CRF_GetFilterGroup, Blizzard_CompactRaidFrameManager.lua:1067),
+--   but a click changes them with no event (:810, :845): following needs a hook.
+-- * Display Main Tank and Assist (raidOptionDisplayMainTankAndAssist): with
+--   combined groups Blizzard leaves those players out of the flow (:1102),
+--   which a header can't; the section's target and target-of-target frames
+--   are refreshed every frame (Blizzard_CompactRaidFrameContainer.lua:404).
 -- * Role sort's main tanks and assists first: a header sorts by one key.
 -- * Edit Mode's previews (View Raid Size, Show Party/Raid Frames) and its
 --   live preview: Blizzard's frames show those (with Blizzard's kept, beside
 --   ours); ours change when Edit Mode closes.
--- * A protected change in combat (sizes, layout, position) waits for it to end.
+-- * A protected change in combat (sizes, layout, position, pets, the hide
+--   switch, a group's title room) waits for it to end.
 -- * Use Raid-Style Party Frames: ours are raid-style in a party too.
--- * Not yet: pets (raidOptionDisplayPets), the "Group N" titles and group
---   border art, and the raid manager's hide switch (raidOptionIsShown).
+-- * The border Display Border draws around combined groups (the container's
+--   RaidBorder art, Blizzard_CompactRaidFrameContainer.lua:277).
 --
 -- Nothing we do to our buttons reaches Blizzard's (checked against Forever
 -- 1.60.1's source): the buttons read our own copy of the option table, and
@@ -114,14 +125,23 @@ local TEMPLATE = "CompactRaidGroupUnitFrameTemplate"
 -- are flow groups (isFlowGroup, CompactRaidGroup.xml), and its flow container
 -- starts a new line for each (FlowContainer_DoLayout), whatever the line's
 -- length: vertical groups stand side by side, horizontal ones stack down.
--- Each group sits on the previous one's `next` corner.
+-- Each group sits on the previous one's `next` corner. `title`: the side of
+-- the header its group title sits over (centered for vertical groups, as
+-- Blizzard's), its layout's starting side for horizontal ones.
 local LAYOUTS = {
-    DOWN = { point = "TOP", columnAnchorPoint = "LEFT", corner = "TOPLEFT", next = "TOPRIGHT" },
-    UP = { point = "BOTTOM", columnAnchorPoint = "LEFT", corner = "BOTTOMLEFT", next = "BOTTOMRIGHT" },
-    RIGHT = { point = "LEFT", columnAnchorPoint = "TOP", corner = "TOPLEFT", next = "BOTTOMLEFT" },
-    LEFT = { point = "RIGHT", columnAnchorPoint = "TOP", corner = "TOPRIGHT", next = "BOTTOMRIGHT" },
+    DOWN = { point = "TOP", columnAnchorPoint = "LEFT", corner = "TOPLEFT", next = "TOPRIGHT", title = "" },
+    UP = { point = "BOTTOM", columnAnchorPoint = "LEFT", corner = "BOTTOMLEFT", next = "BOTTOMRIGHT", title = "" },
+    RIGHT = { point = "LEFT", columnAnchorPoint = "TOP", corner = "TOPLEFT", next = "BOTTOMLEFT", title = "LEFT" },
+    LEFT = { point = "RIGHT", columnAnchorPoint = "TOP", corner = "TOPRIGHT", next = "BOTTOMRIGHT", title = "RIGHT" },
 }
 ScarletUI.RAID_FRAME_LAYOUTS = LAYOUTS -- for the tests
+
+-- Blizzard's group title ("Group N" over a raid group, "Party" over the
+-- party: CompactRaidGroup.lua:50, CompactPartyFrame.lua:31) is a 14 high
+-- line above the first frame (CompactRaidGroup.xml:51,
+-- CompactRaidGroup_UpdateLayout at CompactRaidGroup.lua:95). Ours is above
+-- the header (Art), which sits that much lower (ApplyRaidFrameLayout, PlaceGroups).
+local TITLE = 14
 
 -- Edit Mode picks vertical or horizontal; ours reverses it.
 local function Direction(vertical, reverse)
@@ -143,17 +163,38 @@ local GROUP_ORDER = "1,2,3,4,5,6,7,8"
 
 -- Headers 1 party, 2 raid with combined groups, 3 to 10 raid groups 1 to 8
 -- with separate groups (in raid index order, as Blizzard's group frames, or
--- by role with our Sort Groups by Role). A raid header without showRaid lists
+-- by role with our Sort Groups by Role), 11 the party's pets and 12 the
+-- raid's (SecureGroupPetHeaderTemplate; none when skipped, see CreateHeader).
+-- A raid header without showRaid (a party one without showParty) lists
 -- nobody: its buttons lose their units, events and aura anchors. Returns the
 -- header's LAYOUTS entry.
+local PARTY_PETS, RAID_PETS = 11, 12
 local function SetAttributes(header, index, wow, settings)
+    local party = index == 1 or index == PARTY_PETS
     local vertical, sort = wow.raidVertical, wow.raidSort
-    if index == 1 then vertical, sort = wow.partyVertical, wow.partySort end
+    if party then vertical, sort = wow.partyVertical, wow.partySort end
     local layout = LAYOUTS[Direction(vertical, settings.reverse)]
     header:SetAttribute("point", layout.point)
     header:SetAttribute("columnAnchorPoint", layout.columnAnchorPoint)
     local groupBy, order, method
-    if index > 2 then
+    if index == PARTY_PETS then
+        -- WoW's Display Pets (raidOptionDisplayPets). Blizzard sorts the
+        -- party's pets with the players' sort (CompactPartyFrame.lua:184):
+        -- pets have no role, so Role and Alphabetical both go by the pet's
+        -- name; by Group ours list your pet first, Blizzard's last (its
+        -- token compare puts "partypet1" before "pet").
+        header:SetAttribute("showParty", wow.pets or nil)
+        if sort ~= "GROUP" then method = "NAME" end
+        header:SetAttribute("filterOnPet", method and true or nil)
+    elseif index == RAID_PETS then
+        -- In raid index order, Row Size a line with combined groups and five
+        -- with separate ones (Blizzard_CompactRaidFrameContainer.lua:365,
+        -- EditModeManager.lua:477).
+        header:SetAttribute("showRaid", wow.pets or nil)
+        local perLine = wow.separate and 5 or wow.rowSize
+        header:SetAttribute("unitsPerColumn", perLine)
+        header:SetAttribute("maxColumns", math.ceil(40 / perLine))
+    elseif index > 2 then
         header:SetAttribute("showRaid", wow.separate or nil)
         if settings.groupRoles then groupBy, order = "ASSIGNEDROLE", ROLE_ORDER end
     else
@@ -199,6 +240,7 @@ local DISPLAYS = {
 -- Events Blizzard answers with CompactUnitFrame_UpdateAll; ours (FullUpdate)
 -- answers them instead. true: every button; "unit": the button showing arg1;
 -- "vehicle": that one, or every one when arg1 is the player.
+-- A pet button also answers its owner's UNIT_PET (Owner).
 local FULL_UPDATE = {
     GROUP_ROSTER_UPDATE = true, PLAYER_ENTERING_WORLD = true, VARIABLES_LOADED = true, UNIT_PET = "unit",
     UNIT_ENTERED_VEHICLE = "vehicle", UNIT_EXITED_VEHICLE = "vehicle",
@@ -260,16 +302,19 @@ local UPDATE_ALL = {
 -- Checked by name against Forever 1.60.1.71309's source; the live build may differ.
 local NEEDED = {
     "PartyFrame", "CompactRaidFrameContainer", "CompactRaidGroupTypeEnum", "DefaultCompactUnitFrameSetup",
-    "DefaultCompactUnitFrameOptions", "CompactUnitFrame_OnEvent",
+    "DefaultCompactUnitFrameOptions", "DefaultCompactMiniFrameSetup", "DefaultCompactMiniFrameOptions",
+    "CompactUnitFrame_OnEvent",
     "CompactUnitFrame_OnUpdate", "CompactUnitFrame_UpdateUnitEvents", "CompactUnitFrame_RegisterEvents",
     "CompactUnitFrame_UnregisterEvents", "CompactUnitFrame_SetUpdateAllEvent", "CompactUnitFrame_UpdateInVehicle",
     "CompactUnitFrame_UpdateVisible", "SecureGroupHeader_Update", "ContainerPrivateAuraBehaviorMixin", "C_UnitAuras",
-    "RegisterAttributeDriver", "C_XMLUtil", "EditModeManagerFrame",
+    "RegisterAttributeDriver", "C_XMLUtil", "EditModeManagerFrame", "PARTY", "GROUP_NUMBER",
 }
 
 local off = {}     -- DISPLAYS key -> true once its update failed, or the client can't run ours
 local options = {} -- our buttons' copy of DefaultCompactUnitFrameOptions
-local fadeRange, wantPhase -- the copied range fading and phase icon options (CopyOptions)
+local miniOptions = {} -- our pets' copy of DefaultCompactMiniFrameOptions
+local fadeRange, wantPhase = {}, {} -- each copy's range fading and phase icon options (CopyOptions)
+local mini = {}    -- our pet buttons: Blizzard's mini frame setup and options (Layout)
 local pending = {} -- buttons changed in combat: SetUnit again when it ends
 local recolor = {} -- buttons whose health color waited for a secret: redrawn when combat ends
 local seen = {}    -- error text -> times seen
@@ -329,7 +374,7 @@ local function Fail(key, err, what)
     if name then
         local display = DISPLAYS[name]
         off[name] = true
-        for i = 2, #display do options[display[i]] = false end
+        for i = 2, #display do options[display[i]], miniOptions[display[i]] = false, false end
         report.off[#report.off + 1] = { display[1], text, context = context }
         ScarletUI:Print("Raid frames: " .. display[1] .. " failed and is off until you reload. " .. text .. " " .. context)
     elseif not count then
@@ -355,15 +400,20 @@ end
 
 -- Blizzard's range check meets a secret (UnitInRange) and the center icons
 -- call it through CompactUnitFrame_GetRangeAlpha, so it is off in the copy
--- and ours (UpdateRange) reads fadeRange.
-local function CopyOptions()
-    for key in pairs(options) do options[key] = nil end
-    for key, value in pairs(DefaultCompactUnitFrameOptions) do options[key] = value end
+-- and ours (UpdateRange) reads fadeRange. Our updates read the button's own
+-- copy (optionTable): the players' or the pets'.
+local function Copy(copy, source)
+    for key in pairs(copy) do copy[key] = nil end
+    for key, value in pairs(source) do copy[key] = value end
     for name in pairs(off) do
-        for i = 2, #DISPLAYS[name] do options[DISPLAYS[name][i]] = false end
+        for i = 2, #DISPLAYS[name] do copy[DISPLAYS[name][i]] = false end
     end
-    fadeRange, wantPhase = options.fadeOutOfRange, options.displayInOtherPhase
-    options.fadeOutOfRange = false
+    fadeRange[copy], wantPhase[copy] = copy.fadeOutOfRange, copy.displayInOtherPhase
+    copy.fadeOutOfRange = false
+end
+local function CopyOptions()
+    Copy(options, DefaultCompactUnitFrameOptions)
+    Copy(miniOptions, DefaultCompactMiniFrameOptions)
 end
 
 -- Forever's restrictions, from C_Secrets (false where the client has none).
@@ -400,7 +450,7 @@ local GUARDS = {
     CompactUnitFrame_UpdateName = function(button) return IdentitySecret(button.unit) end,
     -- UnitIsUnit with the target and mouseover, tested: the highlight hides.
     CompactUnitFrame_UpdateSelectionHighlight = function(button)
-        if ComparisonSecret(button.displayedUnit, "target") or options.displaySelectionHighlightOnMouseover
+        if ComparisonSecret(button.displayedUnit, "target") or button.optionTable.displaySelectionHighlightOnMouseover
             and ComparisonSecret(button.displayedUnit, "mouseover") then
             button.selectionHighlight:Hide()
             return true
@@ -422,7 +472,7 @@ local bars = {} -- button -> our heal prediction bars
 
 -- Range fading: half alpha when the range was checked and is out, as Blizzard's.
 local function UpdateRange(button)
-    if not fadeRange then return end -- the center icons keep it at 1
+    if not fadeRange[button.optionTable] then return end -- the center icons keep it at 1
     local inRange, checked = UnitInRange(button.displayedUnit)
     button:SetAlpha(Choose(checked, Choose(inRange, 1, 0.5), 1))
 end
@@ -440,7 +490,8 @@ local function CenterIcons(name)
         if EditModeManagerFrame:IsEditModeActive() then
             if button.centerStatusIcon then button.centerStatusIcon:Hide() end
         else
-            options.displayInOtherPhase = wantPhase and not off.CompactUnitFrame_UpdateCenterStatusIcon
+            local copy = button.optionTable
+            copy.displayInOtherPhase = wantPhase[copy] and not off.CompactUnitFrame_UpdateCenterStatusIcon
                 and not IdentitySecret(button.unit)
             _G[name](button)
         end
@@ -451,7 +502,7 @@ end
 -- Blizzard's status text, without arithmetic on UnitHealth: the percent and
 -- lost health come from the game, and the lost health hides by alpha.
 local function UpdateStatusText(button)
-    local text, unit = button.statusText, button.displayedUnit
+    local text, unit, options = button.statusText, button.displayedUnit, button.optionTable
     if not text then return end
     if not options.displayStatusText then return text:Hide() end
     local option = options.healthText -- raid frames are never PvP frames, which have their own
@@ -481,7 +532,7 @@ end
 -- range fading gave the button a secret alpha. Left out, as their options
 -- are set only for nameplates: threat colors and selection colors.
 local function UpdateHealthColor(button)
-    local unit, shown = button.unit, button.displayedUnit
+    local unit, shown, options = button.unit, button.displayedUnit, button.optionTable
     local isPlayer = UnitIsPlayer(unit) or UnitIsPlayer(shown)
     local r, g, b
     if not UnitIsConnected(unit) or UnitIsDead(unit) and not isPlayer then
@@ -592,7 +643,7 @@ end
 -- insets (the button may not be anchored yet, so its rect may not resolve).
 local function LayoutPrediction(button)
     for _, key in ipairs(BLIZZARD_PREDICTION) do button[key]:Hide() end
-    local shown = options.displayHealPrediction and calculator ~= nil
+    local shown = button.optionTable.displayHealPrediction and calculator ~= nil
     button.overAbsorbGlow:SetShown(shown)
     button.overHealAbsorbGlow:SetShown(shown)
     if not calculator then return end
@@ -611,7 +662,7 @@ end
 
 local function UpdateHealPrediction(button)
     local set = bars[button]
-    if not set or not options.displayHealPrediction then return end
+    if not set or not button.optionTable.displayHealPrediction then return end
     local unit = button.displayedUnit
     UnitGetDetailedHealPrediction(unit, "player", calculator)
     local maxHealth = UnitHealthMax(unit) -- as the health bar's
@@ -704,13 +755,16 @@ UpdateHealth = function(button)
 end
 
 -- Blizzard's setup (size from Edit Mode, bars, icon and aura sizes), out of
--- combat only: its SetSize and aura attributes are protected.
+-- combat only: its SetSize and aura attributes are protected. Pets get
+-- Blizzard's mini frame setup and options, as its raid container gives its
+-- pet frames (Blizzard_CompactRaidFrameContainer.lua:6): half the height,
+-- no status text or auras.
 local function Layout(button)
     if InCombatLockdown() then return end
-    Call(nil, DefaultCompactUnitFrameSetup, button)
+    Call(nil, mini[button] and DefaultCompactMiniFrameSetup or DefaultCompactUnitFrameSetup, button)
     button.updateAllSetupFunc = Layout -- for any Blizzard UpdateAll that still reaches it
     CopyOptions()
-    button.optionTable = options
+    button.optionTable = mini[button] and miniOptions or options
     Call(nil, LayoutPrediction, button)
 end
 
@@ -816,13 +870,16 @@ local OnAttributeChanged = Entry("OnAttributeChanged", function(self, name, valu
     if name == "unit" and value ~= self.unit and value ~= self.displayedUnit then SetUnit(self, value) end
 end)
 
+-- A pet token's owner: "raidpet3" is raid3's, "pet" the player's.
+local function Owner(unit) return unit == "pet" and "player" or (unit:gsub("pet", "")) end
+
 local OnEvent = Entry("OnEvent", function(self, event, ...)
     if DROPPED[event] then return end
     local unit = ...
     local full = FULL_UPDATE[event]
     if full then
         if self.unit and (full == true or unit == self.unit or unit == self.displayedUnit
-            or full == "vehicle" and unit == "player") then
+            or full == "vehicle" and unit == "player" or event == "UNIT_PET" and mini[self] and unit == Owner(self.unit)) then
             FullUpdate(self)
         end
         return
@@ -869,8 +926,9 @@ for fn, name in pairs({ [LayoutPrediction] = "LayoutPrediction", [UpdateHealth] 
     names[fn] = name
 end
 
-local function SetupButton(button, groupType)
+local function SetupButton(button, groupType, pet)
     button.groupType = groupType -- picks Edit Mode's Party or Raid Frames sizes
+    mini[button] = pet
     button.OnEvent, button.OnUpdate = OnEvent, OnUpdate
     button:SetScript("OnShow", OnShow)
     button:SetScript("OnHide", OnHide)
@@ -893,8 +951,10 @@ local function SetupButton(button, groupType)
     Layout(button)
 end
 
-local function CreateHeader(name, groupType, count, attributes)
-    local header = CreateFrame("Frame", name, UIParent, "SecureGroupHeaderTemplate")
+-- pets: a pet header (SecureGroupPetHeaderTemplate, SecureGroupHeaders.lua:537),
+-- whose buttons get Blizzard's mini frame setup; nil if it made no buttons.
+local function CreateHeader(name, groupType, count, attributes, pets)
+    local header = CreateFrame("Frame", name, UIParent, pets and "SecureGroupPetHeaderTemplate" or "SecureGroupHeaderTemplate")
     header:SetAttribute("template", TEMPLATE)
     for key, value in pairs(attributes) do header:SetAttribute(key, value) end
     -- The layout first: with 40 buttons the update needs columnAnchorPoint (and point).
@@ -907,11 +967,46 @@ local function CreateHeader(name, groupType, count, attributes)
     header:SetAttribute("startingIndex", 1 - count)
     RegisterAttributeDriver(header, "state-visibility", "show")
     -- ponytail: with the UI hidden (Alt-Z) at setup the header is not visible and
-    -- makes nothing, so our call makes them, tainted as before v1.21.4.
-    if not header:GetAttribute("child" .. count) then SecureGroupHeader_Update(header) end
-    for i = 1, count do SetupButton(header:GetAttribute("child" .. i), groupType) end
+    -- makes nothing, so our call makes them, tainted as before v1.21.4. Pets
+    -- are left out for the session instead (no new tainted update; /sui
+    -- raidframes says so); a reload with the UI shown brings them.
+    if not header:GetAttribute("child" .. count) then
+        if pets then
+            RegisterAttributeDriver(header, "state-visibility", "hide")
+            return nil
+        end
+        SecureGroupHeader_Update(header)
+    end
+    for i = 1, count do SetupButton(header:GetAttribute("child" .. i), groupType, pets) end
     header:SetAttribute("startingIndex", 1) -- the header's update lays the group out
     return header
+end
+
+-- Blizzard's group title and, with Edit Mode's Display Border, its group
+-- border: the atlas options_frame_child from 2 above and left of the shown
+-- frames to 2 right and 3 below them (CompactRaidGroup.xml:67,
+-- SetupBorderFrameAnchor at CompactRaidGroup.lua:89). Ours are on a plain
+-- frame of ours, a child of the header's first button, which the header
+-- shows exactly while the group has anyone: an empty group shows neither, as
+-- Blizzard leaves an empty group out, and a roster change in combat needs no
+-- code of ours. The frame ignores the button's alpha (range fading) and
+-- takes Edit Mode's Opacity (ApplyRaidFrameLayout); it sits in the
+-- BACKGROUND strata, under the buttons (LOW), as Blizzard's border is under
+-- its frames.
+local arts = {} -- header -> its title and border frame
+local function Art(header, text)
+    local art = CreateFrame("Frame", nil, header:GetAttribute("child1"))
+    art:SetFrameStrata("BACKGROUND")
+    art:SetIgnoreParentAlpha(true)
+    art:SetPoint("TOPLEFT", header, "TOPLEFT", -2, 2)
+    art:SetPoint("BOTTOMRIGHT", header, "BOTTOMRIGHT", 2, -3)
+    art.border = art:CreateTexture(nil, "ARTWORK")
+    art.border:SetAllPoints()
+    art.border:SetAtlas("options_frame_child")
+    art.title = art:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    art.title:SetSize(50, TITLE) -- Blizzard's title button's
+    art.title:SetText(text)
+    arts[header] = art
 end
 
 local function PlaceAnchor()
@@ -981,8 +1076,11 @@ end
 -- * Raid Frames, Row Size (combined groups) and Sort Players By (combined
 --   groups; separate ones list by raid index): SetAttributes.
 -- * Party Frames, Horizontal Groups and Sort Players By: the party header.
--- * Frame Width and Height, Display Border, aura organization and icon sizes:
---   DefaultCompactUnitFrameSetup reads them for each button (Layout).
+-- * Frame Width and Height, aura organization and icon sizes:
+--   DefaultCompactUnitFrameSetup (pets: DefaultCompactMiniFrameSetup) reads
+--   them for each button (Layout).
+-- * Display Border: the group border (Art) and its spacing (PlaceGroups),
+--   for the party and separate raid groups.
 -- * Frame Size and Opacity: Edit Mode sets them as the scale and alpha of
 --   PartyFrame and CompactRaidFrameContainer; ours copy them (GetScale, GetAlpha).
 -- * Position: Place.
@@ -991,10 +1089,15 @@ end
 -- buffs, debuffs, dispellable and larger role debuffs, dispel indicators,
 -- health text, big defensives) reach DefaultCompactUnitFrameOptions and
 -- DefaultCompactUnitFrameSetupOptions, which our copy and the setup read.
+-- * Display Pets (raidOptionDisplayPets, a CVar Blizzard_CUFProfiles hands to
+--   the raid manager, Blizzard_CompactUnitFrameProfiles.lua:118, then to
+--   CompactRaidFrameContainer:SetDisplayPets): the pet headers list pets.
+-- * The raid manager's hide switch (raidOptionIsShown): SetVisibility.
 -- Before Edit Mode has loaded its layouts every setting reads 0;
 -- EDIT_MODE_LAYOUTS_UPDATED then follows (FollowWoW).
 local DEFAULT_WOW = { separate = true, raidVertical = true, rowSize = 5, raidSort = "GROUP", partyVertical = true,
-    partySort = "GROUP", partyScale = 1, partyAlpha = 1, raidScale = 1, raidAlpha = 1 }
+    partySort = "GROUP", partyScale = 1, partyAlpha = 1, raidScale = 1, raidAlpha = 1, pets = false,
+    partyBorder = false, raidBorder = false }
 local function ReadWoW()
     local E, I, S = Enum.EditModeUnitFrameSetting, Enum.EditModeUnitFrameSystemIndices, Enum.EditModeSystem.UnitFrame
     local function Get(index, setting) return EditModeManagerFrame:GetSettingValue(S, index, setting) end
@@ -1013,6 +1116,9 @@ local function ReadWoW()
         partySort = Sort(Get(I.Party, E.SortPlayersBy)),
         partyScale = PartyFrame:GetScale(), partyAlpha = PartyFrame:GetAlpha(),
         raidScale = CompactRaidFrameContainer:GetScale(), raidAlpha = CompactRaidFrameContainer:GetAlpha(),
+        partyBorder = Get(I.Party, E.DisplayBorder) == 1, raidBorder = Get(I.Raid, E.DisplayBorder) == 1,
+        -- As Blizzard's: on unless missing or "0" (CompactRaidFrameManager_SetDisplayPets).
+        pets = (GetCVar("raidOptionDisplayPets") or "0") ~= "0",
     }
 end
 
@@ -1043,36 +1149,87 @@ local function Place(holder, frame)
     return holder, point
 end
 
--- Separate groups with Blizzard's frames hidden: the raid holder is the
--- groups' box, sized to them as Blizzard's container is to its groups (a
--- ResizeLayoutFrame), on Blizzard's point; the groups start in its corner.
--- Our headers size themselves; the box follows a frame after one of them
--- changes size (OnSizeChanged: a roster change, or the state driver showing
--- them when a party becomes a raid, a frame after the roster event), out of
--- combat only (our headers are anchored to it): in combat a group that fills
--- grows from the first group's corner until combat ends.
-local fitGroups, fitPending -- "vertical" or "horizontal" while the box is fitted
-local function FitGroups()
+-- The raid groups, each on the previous one's `next` corner, the first in
+-- the corner of `groups.at` (the groups' box, or our anchor). With separate
+-- groups each used group gets room for its title above and, with Display
+-- Border and vertical groups, Blizzard's 4 on each side
+-- (CompactRaidGroup.lua:152). Blizzard leaves an empty group out
+-- (RaidUtil_GetUsedGroups, Blizzard_CompactRaidFrameContainer.lua:466): an
+-- empty header here is 0.1 across and gets no room. The pets start a line of
+-- their own after the last group, as Blizzard's flow container starts one
+-- after a group (FlowContainer.lua:163), five a line (EditModeManager.lua:484).
+-- With Blizzard's frames hidden the box is sized to it all, as Blizzard's
+-- container is to its groups (a ResizeLayoutFrame), on Blizzard's point.
+-- Which groups are used changes with the roster, so this runs again a frame
+-- after a group or pet header changes size (OnSizeChanged: a roster change,
+-- or the state driver showing them when a party becomes a raid), out of
+-- combat only (the headers are anchored to each other and to the box): in
+-- combat a group that fills grows in place without its room, its title over
+-- the group before, until combat ends.
+local groups, fitPending -- groups: { layout, vertical, border, at, separate, boxed }, set by ApplyRaidFrameLayout
+local function PlaceGroups()
     fitPending = nil
-    if not fitGroups then return end
+    if not groups then return end
     if InCombatLockdown() then
         layoutPending = true
         return
     end
-    local along, across = 0, 0
+    local layout, vertical, border, separate = groups.layout, groups.vertical, groups.border, groups.separate
+    local flip, atTop = layout.corner:find("RIGHT") and -1 or 1, layout.corner:find("TOP") ~= nil
+    local along, across, before = 0, 0, false
     for k = 3, 10 do
         local header = headers[k]
-        local scale = header:GetScale()
-        local width, height = header:GetWidth() * scale, header:GetHeight() * scale
-        if fitGroups == "horizontal" then width, height = height, width end
-        along, across = along + width, math.max(across, height)
+        local used = separate and header:GetAttribute("child1"):IsShown()
+        local dx, dy = 0, 0
+        if vertical then
+            if used and border then dx = before and 8 or 4 end
+            if separate and k == 3 and atTop then dy = -TITLE end
+        elseif used then
+            dy = -TITLE
+        end
+        header:ClearAllPoints()
+        if k == 3 then
+            header:SetPoint(layout.corner, groups.at, layout.corner, dx * flip, dy)
+        else
+            header:SetPoint(layout.corner, headers[k - 1], layout.next, dx * flip, dy)
+        end
+        before = before or used
+        local width, height = header:GetSize()
+        if vertical then
+            along, across = along + dx + width, math.max(across, height)
+        else
+            along, across = along + (used and TITLE or 0) + height, math.max(across, width)
+        end
     end
-    if fitGroups == "horizontal" then along, across = across, along end
-    raidHolder:SetSize(along, across)
+    if not separate then return end
+    local margin = border and before and 4 or 0 -- the last group's own side
+    local width, height
+    if vertical then
+        width, height = along + margin, TITLE + across + (border and before and 2 or 0)
+    else
+        width, height = math.max(across + margin, 0.1), along
+    end
+    local pets = headers[RAID_PETS]
+    if pets then
+        local dx, dy = vertical and margin or 0, vertical and atTop and TITLE or 0
+        pets:ClearAllPoints()
+        pets:SetPoint(layout.corner, headers[10], layout.next, dx * flip, dy)
+        if pets:GetAttribute("child1"):IsShown() then
+            if vertical then
+                width, height = width + pets:GetWidth(), math.max(height, pets:GetHeight())
+            else
+                width, height = math.max(width, pets:GetWidth()), height + pets:GetHeight()
+            end
+        end
+    end
+    if groups.boxed then
+        local scale = headers[3]:GetScale()
+        raidHolder:SetSize(width * scale, height * scale)
+    end
 end
-local FitNextFrame = Entry("FitGroups", FitGroups)
+local FitNextFrame = Entry("PlaceGroups", PlaceGroups)
 local function ScheduleFit() -- one fit for a burst of size changes
-    if fitGroups and not fitPending then
+    if groups and groups.separate and not fitPending then
         fitPending = true
         C_Timer.After(0, FitNextFrame)
     end
@@ -1085,15 +1242,23 @@ end
 -- (PLAYER_REGEN_DISABLED fires before the lockdown), and its end hides them
 -- again if Edit Mode is still open.
 -- The party header would also show your subgroup in a raid.
+-- The raid manager's hide switch (RaidFrameHiddenModeToggleMixin:OnClick,
+-- Blizzard_CompactRaidFrameManager.lua:1389) flips raidOptionIsShown, which
+-- Blizzard_CUFProfiles hands to the manager (:995): it hides the raid
+-- container, not the party frames (:1027). Ours: the raid headers, groups
+-- and pets hide by their drivers, out of combat (FollowWoW, on CVAR_UPDATE).
 local VISIBILITY = { "[group:raid] hide; [group:party] show; hide", "[group:raid] show; hide" }
-local driven -- "group" or "hide": what our drivers do now
+local driven -- "group", "party" (the raid hidden) or "hide": what our drivers do now
 local function SetVisibility(combatStarting)
     if not headers or InCombatLockdown() then return end
-    local want = not keptBlizzard and not combatStarting and EditModeManagerFrame:IsEditModeActive() and "hide" or "group"
+    local want = not keptBlizzard and not combatStarting and EditModeManagerFrame:IsEditModeActive() and "hide"
+        or GetCVar("raidOptionIsShown") == "0" and "party" or "group"
     if want == driven then return end
     driven = want
     for i, header in ipairs(headers) do
-        RegisterAttributeDriver(header, "state-visibility", want == "hide" and "hide" or VISIBILITY[math.min(i, 2)])
+        local party = i == 1 or i == PARTY_PETS
+        local hide = want == "hide" or want == "party" and not party
+        RegisterAttributeDriver(header, "state-visibility", hide and "hide" or VISIBILITY[party and 1 or 2])
     end
 end
 local OnEditMode = Entry("Edit Mode", function() SetVisibility() end)
@@ -1136,7 +1301,8 @@ end
 -- EDIT_MODE_LAYOUTS_UPDATED and PLAYER_SPECIALIZATION_CHANGED (a spec can
 -- switch layouts), its EditMode.Exit callback, and CVAR_UPDATE for raid*.
 -- In combat the display options (CVars) apply at once; the sizes, layout,
--- scale, opacity and position, which are protected, wait for combat to end.
+-- scale, opacity, position, pets and the hide switch, which are protected,
+-- wait for combat to end.
 local function FollowWoW()
     followPending = nil
     if not headers then return end
@@ -1150,6 +1316,7 @@ local function FollowWoW()
         end
     end
     ScarletUI:ApplyRaidFrameLayout()
+    SetVisibility()
 end
 local FollowNextFrame = Entry("FollowWoW", FollowWoW)
 local function ScheduleFollow()
@@ -1183,7 +1350,7 @@ local function Missing()
         if _G[name] == nil then missing[#missing + 1] = name end
     end
     if EditModeManagerFrame and not EditModeManagerFrame.Border then missing[#missing + 1] = "EditModeManagerFrame.Border" end
-    for _, template in ipairs({ "SecureGroupHeaderTemplate", TEMPLATE }) do
+    for _, template in ipairs({ "SecureGroupHeaderTemplate", TEMPLATE, "SecureGroupPetHeaderTemplate" }) do
         if C_XMLUtil and not C_XMLUtil.GetTemplateInfo(template) then missing[#missing + 1] = template end
     end
     return missing[1] and missing
@@ -1229,6 +1396,7 @@ ScarletUI.SetupRaidFrames = Entry("SetupRaidFrames", function(self)
         waiting, status = true, "waiting for combat to end"
         return
     end
+    local started = debugprofilestop()
     CheckSupport()
     keptBlizzard = self.db.global.raidFrames.keepBlizzard
     anchor = CreateAnchor()
@@ -1249,8 +1417,21 @@ ScarletUI.SetupRaidFrames = Entry("SetupRaidFrames", function(self)
     for k = 1, 8 do
         headers[2 + k] = CreateHeader("ScarletUIRaidGroup" .. k, CompactRaidGroupTypeEnum.Raid, 5,
             { groupFilter = tostring(k), unitsPerColumn = 5, maxColumns = 1, minWidth = 0.1, minHeight = 0.1 })
-        headers[2 + k]:HookScript("OnSizeChanged", ScheduleFit) -- our own frame; see FitGroups
+        headers[2 + k]:HookScript("OnSizeChanged", ScheduleFit) -- our own frame; see PlaceGroups
     end
+    -- The pets, listed only with WoW's Display Pets on (SetAttributes).
+    local partyPets = CreateHeader("ScarletUIPartyPetHeader", CompactRaidGroupTypeEnum.Party, 5,
+        { showPlayer = true, unitsPerColumn = 5, maxColumns = 1, minWidth = 0.1, minHeight = 0.1 }, true)
+    local raidPets = partyPets and CreateHeader("ScarletUIRaidPetHeader", CompactRaidGroupTypeEnum.Raid, 40,
+        { unitsPerColumn = 5, maxColumns = 8, minWidth = 0.1, minHeight = 0.1 }, true)
+    if raidPets then
+        headers[PARTY_PETS], headers[RAID_PETS] = partyPets, raidPets
+        raidPets:HookScript("OnSizeChanged", ScheduleFit)
+    else
+        report.petsSkipped = true
+    end
+    Art(headers[1], PARTY)
+    for k = 1, 8 do Art(headers[2 + k], GROUP_NUMBER:format(k)) end
     self:ApplyRaidFrameLayout()
     driven = nil
     SetVisibility()
@@ -1259,7 +1440,7 @@ ScarletUI.SetupRaidFrames = Entry("SetupRaidFrames", function(self)
         PartyFrame:SetParent(HideBlizzard(PartyFrame))
         CompactRaidFrameContainer:SetParent(HideBlizzard(CompactRaidFrameContainer))
     end
-    status = nil
+    status, report.setupTime = nil, debugprofilestop() - started
 end)
 
 function ScarletUI:ApplyRaidFrameLayout()
@@ -1277,6 +1458,7 @@ function ScarletUI:ApplyRaidFrameLayout()
     local partyAt, partyPoint
     placed, partyAt, partyPoint = Call(nil, Place, partyHolder, PartyFrame)
     if not placed then partyAt = anchor end
+    local groupLayout
     for index, header in ipairs(headers) do
         -- The header never clears a shown button's points, so the old direction's would stay.
         local i, child = 1, header:GetAttribute("child1")
@@ -1285,29 +1467,50 @@ function ScarletUI:ApplyRaidFrameLayout()
             i = i + 1
             child = header:GetAttribute("child" .. i)
         end
-        local holder, point = partyAt, partyPoint
-        if index > 1 then holder, point = raidAt, raidPoint end
-        header:SetScale(index == 1 and wow.partyScale or wow.raidScale)
-        header:SetAlpha(index == 1 and wow.partyAlpha or wow.raidAlpha)
+        local party = index == 1 or index == PARTY_PETS
+        header:SetScale(party and wow.partyScale or wow.raidScale)
+        header:SetAlpha(party and wow.partyAlpha or wow.raidAlpha)
         -- One relayout with every attribute, by the header's own update (when
         -- shown): the last change, after _ignore is cleared, starts it. The
         -- sort's groupBy needs its groupingOrder in the same run.
         header:SetAttribute("_ignore", "attributeChanges")
         local layout = SetAttributes(header, index, wow, settings)
+        if index == 3 then groupLayout = layout end
         header:ClearAllPoints()
-        if index > 3 then -- a raid group follows the previous one
-            header:SetPoint(layout.corner, headers[index - 1], layout.next)
-        elseif index == 3 or not point then -- the first group in the box, or on our anchor
-            header:SetPoint(layout.corner, holder, layout.corner)
-        else -- a header that sizes itself, on Blizzard's point
-            header:SetPoint(point, holder, point)
-        end
+        if index == 1 then
+            -- A header that sizes itself, on Blizzard's point (or our anchor's
+            -- corner), below the title and right of PartyFrame's 2 padding,
+            -- 4 more inside the border (PartyFrame.lua:124, CompactRaidGroup.lua:152).
+            local at, pad = partyPoint or layout.corner, wow.partyBorder and 6 or 2
+            header:SetPoint(at, partyAt, at, at:find("RIGHT") and -pad or at:find("LEFT") and pad or 0,
+                at:find("TOP") and -TITLE or 0)
+        elseif index == 2 then -- Blizzard's flow starts in the container's corner, with no title
+            local at = raidPoint or layout.corner
+            header:SetPoint(at, raidAt, at)
+        elseif index == PARTY_PETS then
+            -- Below the party, past its border (CompactPartyFrame.lua:66).
+            local side = layout.corner:find("RIGHT") and "RIGHT" or "LEFT"
+            local dx = wow.partyBorder and not wow.partyVertical and (side == "LEFT" and -2 or 2) or 0
+            header:SetPoint("TOP" .. side, headers[1], "BOTTOM" .. side, dx, wow.partyBorder and -3 or 0)
+        elseif index == RAID_PETS and not wow.separate then
+            -- A line of their own after the players: Blizzard's go on in
+            -- the players' last line, which a second header can't.
+            header:SetPoint(layout.corner, headers[2], layout.next)
+        end -- the groups, and the pets after them: PlaceGroups
         header:SetAttribute("_ignore", nil)
         header:SetAttribute("scarletUILayout", (header:GetAttribute("scarletUILayout") or 0) + 1)
+        local art = arts[header]
+        if art then
+            art.title:ClearAllPoints()
+            art.title:SetPoint("BOTTOM" .. layout.title, header, "TOP" .. layout.title)
+            art.border:SetShown(index == 1 and wow.partyBorder or index > 2 and wow.raidBorder)
+            art:SetAlpha(party and wow.partyAlpha or wow.raidAlpha)
+        end
     end
     -- The headers have laid out (each in its own update, run by the last attribute).
-    fitGroups = raidPoint and wow.separate and (wow.raidVertical and "vertical" or "horizontal") or nil
-    FitGroups()
+    groups = { layout = groupLayout, vertical = wow.raidVertical,
+        border = wow.raidBorder, at = raidAt, separate = wow.separate, boxed = raidPoint ~= nil }
+    PlaceGroups()
 end
 
 function ScarletUI:RaidFramesReady() return headers ~= nil end
@@ -1334,6 +1537,10 @@ function ScarletUI:PrintRaidFramesReport()
     if headers then
         self:Print(keptBlizzard and "- Mode: side by side, Blizzard's party and raid frames are kept."
             or "- Mode: Blizzard's party and raid frames are hidden; ours sit where Edit Mode puts them.")
+    end
+    if report.setupTime then self:Print(("- Setup took %.0f ms."):format(report.setupTime)) end
+    if report.petsSkipped then
+        self:Print("- Pets: off this session, the UI was hidden (Alt-Z) when the raid frames were set up. /reload shows them.")
     end
     if not report.off[1] then self:Print("- No display has been turned off this session.") end
     for _, entry in ipairs(report.off) do
