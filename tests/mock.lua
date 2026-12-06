@@ -59,6 +59,13 @@
 --   * in combat (mock.combat(true)): no SetAttribute, Show, Hide, SetShown,
 --     SetPoint, SetAllPoints, ClearAllPoints, SetSize, SetWidth, SetHeight or
 --     SetParent;
+--     unless the code runs securely: mock.secure(fn, ...) runs fn as Blizzard's
+--     secure code (a state driver tick, a secure template's event), and
+--     mock.taint() taints it from that point on, as reading a value tainted
+--     code stored would. A script runs with its caller's taint, except one the
+--     template lists in frame.secureScripts: an OnAttributeChanged there runs
+--     securely whoever set the attribute, as the client's attribute handlers
+--     do. Any other script (an addon's) runs tainted. mock.isSecure() tells;
 --   * never anchored, through any chain of anchors, parents of unanchored points
 --     or scroll frames, to a texture or font string. Checked when the protected
 --     frame is anchored and again whenever a frame on its chain is re-anchored,
@@ -311,15 +318,37 @@ local function Reanchor(self, change)
     end
 end
 
+local secure = false
+function mock.secure(fn, ...)
+    local outer = secure
+    secure = true
+    local results = { pcall(fn, ...) }
+    secure = outer
+    if not results[1] then error(results[2], 0) end
+    return unpack(results, 2)
+end
+function mock.taint() secure = false end
+function mock.isSecure() return secure end
+
 local function Guard(self, method)
-    if self.secure and combat then
+    if self.secure and combat and not secure then
         error(("blocked in combat: %s:%s on a protected frame"):format(tostring(self.name or self.kind), method), 3)
     end
 end
 
 local function Run(self, script, ...)
     local handler = self.scripts[script]
-    if handler then return handler(self, ...) end
+    if not handler then return end
+    local outer = secure
+    if not (self.secureScripts and self.secureScripts[script] == handler) then
+        secure = false
+    elseif script == "OnAttributeChanged" then
+        secure = true
+    end
+    local results = { pcall(handler, self, ...) }
+    secure = outer
+    if not results[1] then error(results[2], 0) end
+    return unpack(results, 2)
 end
 
 local methods = {}

@@ -92,7 +92,17 @@ CreateFrame = function(kind, name, parent, template)
     frame.SetParent = NoReparent
     return Secretive(kind == "StatusBar" and StatusBar(frame) or frame)
 end
-mock.templates.SecureGroupHeaderTemplate = function(frame) frame.shown = false end
+-- The header's own scripts, as the template's: an attribute change (not
+-- _ignore) or showing updates it. Its OnAttributeChanged runs securely
+-- whoever set the attribute; OnShow takes the caller's taint.
+mock.templates.SecureGroupHeaderTemplate = function(frame)
+    frame.shown = false
+    frame.scripts.OnShow = function(self) SecureGroupHeader_Update(self) end
+    frame.scripts.OnAttributeChanged = function(self, name)
+        if name ~= "_ignore" and not self:GetAttribute("_ignore") and self:IsVisible() then SecureGroupHeader_Update(self) end
+    end
+    frame.secureScripts = { OnShow = frame.scripts.OnShow, OnAttributeChanged = frame.scripts.OnAttributeChanged }
+end
 -- Calls that take a secret from tainted code: the result stays secret.
 local function AlphaFromBoolean(self, value, ifTrue, ifFalse)
     self.alpha = value == mock.SECRET and mock.SECRET or value and ifTrue or ifFalse
@@ -124,37 +134,83 @@ mock.templates.CompactRaidGroupUnitFrameTemplate = function(frame)
         Secretive(frame[key])
     end
     function frame:RegisterForClicks(...) self.clicks = { ... } end
-    -- ContainerPrivateAuraBehaviorMixin's: it sets the aura attributes, protected in combat.
-    frame.UpdatePrivateAuras = function(self, force)
-        if InCombatLockdown() then self.auraAttributesInCombat = true end
-        if self.displayedUnit == self.privateAuraUnit and not force then return end
-        self.privateAuraUnit = self.displayedUnit
-        CompactUnitIndividualPrivateAuraAnchorMixin.RemovePrivateAuraAnchor(self)
-        CompactUnitIndividualPrivateAuraAnchorMixin.AddPrivateAuraAnchor(self, self.displayedUnit)
-    end
+    -- ContainerPrivateAuraBehaviorMixin's, as Blizzard's: the button itself is the container.
+    for key, value in pairs(ContainerPrivateAuraBehaviorMixin) do frame[key] = value end
 end
--- Only what the module calls: the buttons a header makes on its first update.
+-- The group: which header lists whom ("raid", "party" or nil).
+local groupKind, roster = nil, { raid = {}, party = {} }
+local function HeaderUnits(header)
+    if groupKind == "raid" and header:GetAttribute("showRaid") then return roster.raid end
+    if groupKind and groupKind ~= "raid" and header:GetAttribute("showParty") then return roster.party end
+    return {}
+end
+-- As Blizzard's configureChildren: makes the buttons it needs, then anchors,
+-- gives a unit to and shows each listed one, and hides the rest. The likely
+-- cause of v1.21.3's block (ADDON_ACTION_BLOCKED ScarletUIRaidHeaderUnitButton1:SetPoint()
+-- from the state driver's tick, in combat), modelled: a button made in a
+-- tainted run is stored tainted (as the child attribute), and a later run
+-- reads it just before its first protected call, which taints that run.
 SecureGroupHeader_Update = function(header)
-    local start = header:GetAttribute("startingIndex") or 1
-    -- Blizzard's configureChildren indexes these with nothing to fall back on
-    -- (an empty roster counts 1 - start buttons): more than a column needs columnAnchorPoint.
-    local shown, perColumn = 1 - start, header:GetAttribute("unitsPerColumn")
+    header.updates = (header.updates or 0) + 1
+    local units, start = HeaderUnits(header), header:GetAttribute("startingIndex") or 1
+    -- An empty roster counts 1 - start buttons: more than a column needs columnAnchorPoint.
+    local shown, perColumn = #units - (start - 1), header:GetAttribute("unitsPerColumn")
     assert(not (perColumn and shown > perColumn) or header:GetAttribute("columnAnchorPoint"),
         "SecureGroupHeaders.lua:79: attempt to index local 'point' (a nil value)")
-    for i = 1, 1 - start do
+    shown = math.min(shown, (perColumn or shown) * (header:GetAttribute("maxColumns") or 1))
+    for i = 1, math.max(1, shown) do
         if not header:GetAttribute("child" .. i) then
-            header.attributes["child" .. i] = CreateFrame("Button", header.name .. "UnitButton" .. i, header,
-                header:GetAttribute("template"))
+            local child = CreateFrame("Button", header.name .. "UnitButton" .. i, header, header:GetAttribute("template"))
+            child.storedTainted = not mock.isSecure()
+            header.attributes["child" .. i] = child
         end
     end
-    header.updates = (header.updates or 0) + 1
+    local previous = header
+    for i = 1, shown do
+        local child = header:GetAttribute("child" .. i)
+        if child.storedTainted then mock.taint() end
+        child:SetPoint(header:GetAttribute("point") or "TOP", previous)
+        child:SetAttribute("unit", units[start - 1 + i])
+        child:Show()
+        previous = child
+    end
+    local i = math.max(shown, 0) + 1
+    while header:GetAttribute("child" .. i) do
+        local child = header:GetAttribute("child" .. i)
+        child:Hide()
+        child:ClearAllPoints()
+        child:SetAttribute("unit", nil)
+        i = i + 1
+    end
 end
 -- The header's secure code gives a button its unit, in combat too.
 local function Assign(button, unit)
     button.attributes.unit = unit
     button.scripts.OnAttributeChanged(button, "unit", unit)
 end
-RegisterAttributeDriver = function(frame, attribute, driver) frame.drivers = { [attribute] = driver } end
+-- The state driver: it resolves a driver at once, and again on each tick,
+-- securely (its OnAttributeChanged and OnUpdate), showing or hiding the frame
+-- and setting statehidden, which updates a shown header.
+local drivers = {}
+local function Resolve(frame, values)
+    for clause in values:gmatch("[^;]+") do
+        local group, action = clause:match("^%s*%[group:(%a+)%]%s*(%a+)")
+        if not group then action = clause:match("^%s*(%a+)") end
+        if not group or group == "raid" and groupKind == "raid" or group == "party" and groupKind then
+            if action == "show" then frame:Show() else frame:Hide() end
+            frame:SetAttribute("statehidden", action ~= "show" or nil)
+            return
+        end
+    end
+end
+RegisterAttributeDriver = function(frame, attribute, values)
+    frame.drivers = { [attribute] = values }
+    drivers[frame] = values
+    mock.secure(Resolve, frame, values)
+end
+local function Tick()
+    for frame, values in pairs(drivers) do mock.secure(Resolve, frame, values) end
+end
 C_XMLUtil = { GetTemplateInfo = function(name) return { name = name } end }
 
 -- Blizzard's frames record every method call; nothing may write their fields.
@@ -298,12 +354,65 @@ DefaultCompactUnitFrameOptions = {
     healthText = "perc", displayInOtherPhase = true, displaySelectionHighlight = true, displayAggroHighlight = true,
     useClassColors = true,
 }
-DefaultCompactUnitFrameSetup = function(frame) Protected("setup"); Count("setup"); assert(frame.groupType); frame:SetSize(102, 40) end
-CompactUnitIndividualPrivateAuraAnchorMixin = {
-    RemovePrivateAuraAnchor = function(frame) frame.auraUnit = nil end,
-    AddPrivateAuraAnchor = function(frame, unit)
+-- As Blizzard's, it ends by re-anchoring the private auras (CompactUnitFrame.lua:1984).
+DefaultCompactUnitFrameSetup = function(frame)
+    Protected("setup"); Count("setup"); assert(frame.groupType); frame:SetSize(102, 40)
+    frame.debuffAuraSize, frame.debuffBorderScale = 11, 1
+    frame:UpdatePrivateAuras(true)
+end
+-- Private auras, as Blizzard's: CompactUnitFrame.lua's container mixin uses
+-- the button as the container, and Blizzard_PrivateAurasUI puts its own
+-- OnAttributeChanged script on the container, refusing (assertsafe: reported,
+-- the rest goes on) one that already has a script, and clears it when the
+-- anchor is removed.
+local anchors, anchorIDs = {}, 0 -- id -> { unit, container }
+C_UnitAuras = {
+    AddPrivateAuraAnchor = function(args)
         if broken.aura then error("the aura anchor broke") end
-        frame.auraUnit = unit
+        local container = args.parent
+        assert(args.isContainer and container:GetAttribute("max-debuffs"), "the container has its settings")
+        anchorIDs = anchorIDs + 1
+        anchors[anchorIDs] = { args.unitToken, container }
+        if container:GetScript("OnAttributeChanged") ~= nil then
+            geterrorhandler()("Container frame already has an OnAttributeChanged script")
+        else
+            container:SetScript("OnAttributeChanged", function() end)
+        end
+        return anchorIDs
+    end,
+    RemovePrivateAuraAnchor = function(id)
+        local container = anchors[id][2]
+        anchors[id] = nil
+        if container:GetScript("OnAttributeChanged") == nil then
+            geterrorhandler()("Container frame does not have an OnAttributeChanged script")
+        else
+            container:SetScript("OnAttributeChanged", nil)
+        end
+    end,
+}
+-- The unit a button's private auras show, and their container.
+local function AuraUnit(button)
+    for _, anchor in pairs(anchors) do
+        if anchor[2] == button or anchor[2].parent == button then return anchor[1], anchor[2] end
+    end
+end
+ContainerPrivateAuraBehaviorMixin = {
+    GetDebuffAuraSize = function(self) return self.debuffAuraSize or 11 end,
+    GetDebuffBorderScale = function(self) return self.debuffBorderScale or 1 end,
+    SetPrivateAuraAnchorSettings = function(self)
+        self:SetAttribute("max-debuffs", 5)
+        self:SetAttribute("debuff-size", self:GetDebuffAuraSize())
+        self:SetAttribute("group-type", self.groupType)
+    end,
+    UpdatePrivateAuras = function(self, force)
+        local unit = self.displayedUnit
+        if unit == self.privateAuraUnit and not force then return end
+        self.privateAuraUnit = unit
+        if self.anchorID then C_UnitAuras.RemovePrivateAuraAnchor(self.anchorID); self.anchorID = nil end
+        if unit then
+            self:SetPrivateAuraAnchorSettings()
+            self.anchorID = C_UnitAuras.AddPrivateAuraAnchor({ unitToken = unit, parent = self, isContainer = true })
+        end
     end,
 }
 CompactUnitFrame_SetUnit = function() Count("blizzardSetUnit"); error("Blizzard's SetUnit ran on our button") end
@@ -486,9 +595,12 @@ mock.combat(true)
 settings.growDirection = "UP"
 ScarletUI:ApplyRaidFrameLayout()
 assert(party:GetAttribute("point") == "TOP")
+local raidUpdates = raid.updates
 mock.combat(false)
 Fire("PLAYER_REGEN_ENABLED")
-assert(party:GetAttribute("point") == "BOTTOM" and party.updates == 1 and (raid.updates or 0) == 1)
+assert(party:GetAttribute("point") == "BOTTOM" and party.updates == 1, "one update by the header, as it is shown")
+assert(raid.updates == raidUpdates, "a hidden header updates when it shows")
+party.shown = false
 
 -- Our heal prediction bars, made with the button: mine, others, absorb, heal absorb.
 local function BarsOf(frame)
@@ -517,7 +629,13 @@ button.aggroHighlight:Show()
 Assign(button, "party1")
 assert(#printed == 0 and #mock.errors == errors, printed[1])
 assert(button.unit == "party1" and button.shown and button:GetAttribute("*type2") == "togglemenu")
-assert(button.auraUnit == "party1" and button.privateAuraUnit == "party1", "the button got its aura anchor")
+local auraUnit, container = AuraUnit(button)
+assert(auraUnit == "party1" and button.privateAuraUnit == "party1", "the button got its aura anchor")
+-- v1.21.3's error 1 ("Container frame already has an OnAttributeChanged
+-- script"): Blizzard's private aura UI claims the container's script, so ours
+-- is a child of the button and the button keeps our script.
+assert(container ~= button and container.parent == button and container.allPoints == button)
+assert(container:GetAttribute("group-type") == CompactRaidGroupTypeEnum.Party and container:GetScript("OnAttributeChanged"))
 assert(calls.roleIcon == 1 and calls.centerIcons == 2, "the center icons ran, and the distance check")
 assert(phaseOption == false, "no phase icon while the identity is secret")
 assert(not button.healthBar.color and not calls.name and not calls.selection and not calls.aggro, "guarded")
@@ -660,6 +778,8 @@ broken.centerIcons = true
 button.OnEvent(button, "UNIT_DISTANCE_CHECK_UPDATE", "party1")
 assert(#printed == 1 and printed[1]:find("center icons (phase, summon, resurrect, other group) failed", 1, true))
 assert(printed[1]:find("the center icons broke", 1, true) and #mock.errors == errors + 1)
+assert(printed[1]:find("(in OnEvent UNIT_DISTANCE_CHECK_UPDATE, CompactUnitFrame_UpdateDistance)", 1, true),
+    "the line names our entry point and what it ran")
 assert(button.optionTable.displayInOtherPhase == false)
 button.OnEvent(button, "UNIT_DISTANCE_CHECK_UPDATE", "party1")
 assert(#printed == 2 and printed[2]:find("distance check failed", 1, true) and #mock.errors == errors + 1)
@@ -683,20 +803,19 @@ mock.combat(true)
 broken.aura = true
 Assign(button, "party2")
 assert(button.unit == "party2" and button.displayedUnit == "party2" and calls.registerEvents == registered + 1)
-assert(button.privateAuraUnit == "party1" and button.auraUnit == nil, "off party1, and failed on party2")
+assert(button.privateAuraUnit == nil and AuraUnit(button) == nil, "off party1, and failed on party2")
 assert(#printed == 3 and printed[3]:find("moving auras to a new unit in combat failed", 1, true))
 assert(#mock.errors == errors + 1, "an expected failure skips the error handler")
 Assign(button, "party1") -- back again; the move is off now and skipped
 button.OnEvent(button, "GROUP_ROSTER_UPDATE") -- in combat: displays only
-assert(calls.setup == setups and button.auraUnit == nil and #printed == 3)
+assert(calls.setup == setups and AuraUnit(button) == nil and #printed == 3)
 mock.combat(false)
 broken.aura = false
 Fire("PLAYER_REGEN_ENABLED")
-assert(button.privateAuraUnit == "party1" and button.auraUnit == "party1", "the forced update anchors a unit Blizzard thinks is done")
+assert(button.privateAuraUnit == "party1" and AuraUnit(button) == "party1", "the forced update anchors again")
 assert(calls.setup == setups + 1)
 assert(button:GetAttribute("*type2") == "togglemenu" and not calls.healPrediction)
 for name in pairs(calls) do assert(not name:find("protected in combat"), name) end
-assert(not button.auraAttributesInCombat)
 
 -- Blocked calls: printed once each, counted, and only ours.
 Fire("ADDON_ACTION_BLOCKED", "ScarletUI", "Show()")
@@ -710,6 +829,7 @@ CompactUnitFrame_OnEvent = function() error("something else") end
 button.OnEvent(button, "UNIT_AURA", "party2")
 button.OnEvent(button, "UNIT_AURA", "party2")
 assert(#printed == 5 and printed[5]:find("something else") and #mock.errors == errors + 2)
+assert(printed[5]:find("(in OnEvent UNIT_AURA, CompactUnitFrame_OnEvent)", 1, true))
 
 printed = {}
 ScarletUI:PrintRaidFramesReport()
@@ -723,7 +843,8 @@ for _, display in ipairs({ "range fading", "status text", "heal prediction", "he
     assert(not text:find("Off: " .. display, 1, true), display)
 end
 assert(text:find("Blocked: Show() (2x)", 1, true) and not text:find("Hide()", 1, true))
-assert(text:find("Other error (2x):", 1, true) and text:find("something else", 1, true))
+assert(text:find("Other error (2x):", 1, true) and text:find("something else (in OnEvent UNIT_AURA, CompactUnitFrame_OnEvent)", 1, true))
+assert(text:find("the center icons broke (in OnEvent UNIT_DISTANCE_CHECK_UPDATE, CompactUnitFrame_UpdateDistance)", 1, true))
 assert(text:find("Group changes in combat: 2, redone after combat: 1.", 1, true))
 assert(calls.onEvent == 1, "only the event no step list covers reached Blizzard's OnEvent")
 
@@ -754,14 +875,14 @@ assert(#printed == 2 and #mock.errors == errors + 1)
 -- Once moving auras is off, a unit change in a later combat still takes the
 -- old unit's anchor off: no private auras rather than another player's. The
 -- new unit's are anchored when combat ends.
-assert(button.auraUnit == "party1")
+assert(AuraUnit(button) == "party1")
 Fire("PLAYER_REGEN_DISABLED")
 mock.combat(true)
 Assign(button, "party3")
-assert(button.unit == "party3" and button.auraUnit == nil, "no private auras from the last unit")
+assert(button.unit == "party3" and AuraUnit(button) == nil, "no private auras from the last unit")
 mock.combat(false)
 Fire("PLAYER_REGEN_ENABLED")
-assert(button.auraUnit == "party3" and button.privateAuraUnit == "party3")
+assert(AuraUnit(button) == "party3" and button.privateAuraUnit == "party3")
 
 -- A unit in a vehicle shows the vehicle. A full-update event in combat marks
 -- the button for a redo when combat ends, and the redo keeps the vehicle.
@@ -836,6 +957,74 @@ assert(start[1] == "TOPLEFT" and start[2] == UIParent and start[3] == "TOPLEFT" 
 ScarletUI:PrintRaidFramesReport()
 assert(printed[1] == "Raid frames: on.")
 assert(printed[2] == "- Mode: side by side, Blizzard's party and raid frames are kept.")
+-- A reload in combat in a 10-player raid: nothing is made until combat ends.
+-- The header makes and lays out its buttons in its own update only, run
+-- securely by its attribute changes and its state driver.
+dofile("Modules/RaidFrames.lua")
+ScarletUI.db.global.raidFrames.enabled = true
+groupKind = "raid"
+for i = 1, 10 do roster.raid[i] = "raid" .. i end
+local made = created
+errors = #mock.errors
+Fire("PLAYER_REGEN_DISABLED")
+mock.combat(true)
+ScarletUI:SetupRaidFrames()
+assert(not ScarletUI:RaidFramesReady() and created == made, "nothing made in combat")
+printed = {}
+ScarletUI:PrintRaidFramesReport()
+assert(printed[1] == "Raid frames: waiting for combat to end.")
+mock.combat(false)
+Fire("PLAYER_REGEN_ENABLED")
+local function RaidButton(i) return _G["ScarletUIRaidHeaderUnitButton" .. i] end
+assert(ScarletUI:RaidFramesReady() and ScarletUIRaidHeader.shown and not ScarletUIPartyHeader.shown)
+assert(RaidButton(1).unit == "raid1" and RaidButton(10).unit == "raid10" and not RaidButton(11).shown)
+assert(AuraUnit(RaidButton(1)) == "raid1" and #mock.errors == errors, "no container error, no other error")
+
+-- v1.21.3's error 2: in combat a roster change reached the header's update
+-- from the state driver's tick, and the client blocked its SetPoint on the
+-- first button: the run was tainted. Now the header gives the new member a
+-- button in combat, and our code on it makes no protected call.
+Fire("PLAYER_REGEN_DISABLED")
+mock.combat(true)
+roster.raid[11] = "raid11"
+Tick()
+assert(RaidButton(11).shown and RaidButton(11).unit == "raid11" and RaidButton(11).points[1][2] == RaidButton(10))
+assert(AuraUnit(RaidButton(11)) == "raid11", "its private auras moved with it")
+roster.raid[11] = nil
+Tick()
+assert(not RaidButton(11).shown and RaidButton(11).unit == nil and AuraUnit(RaidButton(11)) == nil)
+mock.combat(false)
+Fire("PLAYER_REGEN_ENABLED")
+assert(#mock.errors == errors)
+-- Out of combat the buttons swap units through the header too: our script on
+-- each button outlives every anchor move (Blizzard's clears the container's).
+roster.raid[1], roster.raid[2] = "raid2", "raid1"
+Tick()
+assert(RaidButton(1).unit == "raid2" and RaidButton(2).unit == "raid1" and AuraUnit(RaidButton(1)) == "raid2")
+roster.raid[1], roster.raid[2] = "raid1", "raid2"
+Tick()
+assert(RaidButton(1).unit == "raid1" and AuraUnit(RaidButton(1)) == "raid1" and #mock.errors == errors)
+-- A grow direction change lays the raid out again, by the header's own update.
+local updates = ScarletUIRaidHeader.updates
+ScarletUI.db.global.raidFrames.growDirection = "UP"
+ScarletUI:ApplyRaidFrameLayout()
+assert(ScarletUIRaidHeader.updates == updates + 1 and RaidButton(1).points[1][1] == "BOTTOM")
+ScarletUI.db.global.raidFrames.growDirection = "DOWN"
+ScarletUI:ApplyRaidFrameLayout()
+
+-- The client names the add-on whose code tainted a blocked call (Attune, whose
+-- AceAddon ran our setup at login): a call on our frame counts as ours.
+printed = {}
+Fire("ADDON_ACTION_BLOCKED", "Attune", "ScarletUIRaidHeaderUnitButton1:SetPoint()")
+local function Printed(pattern)
+    for _, line in ipairs(printed) do if line:find(pattern, 1, true) then return true end end
+end
+assert(Printed("Blizzard blocked ScarletUIRaidHeaderUnitButton1:SetPoint() in combat"))
+printed = {}
+ScarletUI:PrintRaidFramesReport()
+assert(Printed("- Blocked: ScarletUIRaidHeaderUnitButton1:SetPoint() (1x)"))
+groupKind, roster.raid = nil, {}
+
 -- A client without the curve and heal calculator APIs: one line, those
 -- displays stay off, and a unit with every value secret still raises nothing.
 dofile("Modules/RaidFrames.lua")
