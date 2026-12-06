@@ -9,7 +9,13 @@ local ICON = "Interface\\Icons\\INV_Misc_Gear_01"
 local WIDTH = 580      -- scrolling content width
 local TEXT_WIDTH = 330 -- a row's name and description; the control takes the rest
 local NAV_WIDTH = 180
-local TAB_HEIGHT = 24
+-- Tabs, after Blizzard's PanelTopTabButtonTemplate and PanelTemplates_TabResize.
+local TAB_HEIGHT = 32 -- a tab button
+local TAB_SIDES = 20  -- a tab's width beyond its text (TAB_SIDES_PADDING)
+local TAB_MIN = 72    -- the narrowest tab: its two side pieces
+local TAB_PITCH = 28  -- from one row of tabs to the next when they wrap
+local TAB_X = 4       -- the first tab's indent
+local PANEL_PAD = 6   -- inside the panel under the tabs
 
 -- Left-hand navigation. An entry lists the option groups (paths into
 -- ScarletUI:Options().args) shown on that page; with several, each becomes a
@@ -269,7 +275,7 @@ local function Hover(row)
 end
 
 -- A row's `selected` texture and hover: the recipe list's row art, quest log
--- highlight where that is missing. Nav rows and tabs share it.
+-- highlight where that is missing.
 local function RowArt(button)
     button.selected = button:CreateTexture(nil, "BACKGROUND")
     button.selected:SetAllPoints()
@@ -398,60 +404,130 @@ function Widgets.header(parent)
     return w
 end
 
+-- One state of a tab's art, as PanelTopTabButtonTemplate draws it: Blizzard's
+-- bottom-tab atlases (`prefix` .. left, center, right) turned upside down and
+-- cut to three quarters of their height, standing on the tab's bottom edge,
+-- the sides overhanging it by `left` and `right` px. Every client Scarlet UI
+-- loads on has these atlases (each one's PanelTabButtonTemplate uses them).
+local function TabArt(button, layer, prefix, left, right)
+    local pieces = {}
+    for i, part in ipairs({ "left", "center", "right" }) do
+        local name = (part == "center" and "_" or "") .. prefix .. part
+        local info = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(name)
+        local texture = button:CreateTexture(nil, layer)
+        if info then
+            texture:SetAtlas(name)
+            texture:SetTexCoord(0, 1, 1, 0.25)
+            texture:SetHeight(info.height * 0.75)
+            if part ~= "center" then texture:SetWidth(info.width) end
+        end
+        pieces[i] = texture
+    end
+    local l, m, r = unpack(pieces)
+    l:SetPoint("BOTTOMLEFT", left, 0)
+    r:SetPoint("BOTTOMRIGHT", right, 0)
+    m:SetPoint("TOPLEFT", l, "TOPRIGHT")
+    m:SetPoint("TOPRIGHT", r, "TOPLEFT")
+    return pieces
+end
+
 -- The tab row under a page's title: { tabs = { { name, lit }... }, selected =
--- name, select = fn }. Each tab is a nav row on the cards' dark panel, gold
--- with the selected one white, and the nav's dot where `lit` isn't nil. Tabs
--- that don't fit the row wrap to another; a name wider than the whole row is
--- cut short.
+-- name, select = fn }. Blizzard's top tabs (PanelTopTabButtonTemplate): gold
+-- text, the selected tab taller, gold-edged and white, its foot over the top
+-- edge of the panel Layout draws under the row; the nav's dot after the name
+-- where `lit` isn't nil. Widths are Blizzard's, a little narrower if that
+-- keeps every tab on one row. Otherwise they wrap, and the selected tab's row
+-- stands in front, against the panel, the others stacked behind it. A name
+-- wider than the whole row is cut short.
 function Widgets.tabs(parent)
     local w = CreateFrame("Frame", nil, parent)
     local buttons = {}
     local function Click(self)
-        PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+        PlaySound(SOUNDKIT.IG_CHARACTER_INFO_TAB)
         w.select(self.tab)
     end
+    local function Button(i)
+        if buttons[i] then return buttons[i] end
+        local button = CreateFrame("Button", nil, w)
+        button:SetHeight(TAB_HEIGHT)
+        button.inactive = TabArt(button, "BACKGROUND", "uiframe-tab-", -3, 7)
+        button.active = TabArt(button, "BACKGROUND", "uiframe-activetab-", -1, 8)
+        button.glow = TabArt(button, "HIGHLIGHT", "uiframe-tab-", -3, 7)
+        for _, glow in ipairs(button.glow) do
+            glow:SetBlendMode("ADD")
+            glow:SetAlpha(0.4)
+        end
+        button.label = button:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+        button.label:SetWordWrap(false)
+        button.status = button:CreateTexture(nil, "ARTWORK")
+        button.status:SetSize(10, 10)
+        button.status:SetPoint("LEFT", button.label, "RIGHT", 4, 0)
+        button:SetScript("OnClick", Click)
+        buttons[i] = button
+        return button
+    end
+    local room = WIDTH - TAB_X
     function w:Apply(item)
         self.select = item.select
-        local x, y = 0, 0
+        local list = {}
         for i, tab in ipairs(item.tabs) do
-            local name, lit = tab.name, tab.lit
-            local button = buttons[i]
-            if not button then
-                button = CreateFrame("Button", nil, self)
-                button:SetHeight(TAB_HEIGHT)
-                local panel = button:CreateTexture(nil, "BACKGROUND", nil, -1)
-                panel:SetAllPoints()
-                panel:SetColorTexture(0, 0, 0, 0.3)
-                RowArt(button)
-                button.label = button:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-                button.label:SetPoint("LEFT", 12, 0)
-                button.label:SetWordWrap(false)
-                button.status = button:CreateTexture(nil, "ARTWORK")
-                button.status:SetSize(12, 12)
-                button.status:SetPoint("RIGHT", -8, 0)
-                button:SetScript("OnClick", Click)
-                buttons[i] = button
-            end
-            local active = name == item.selected
+            local button = Button(i)
             local label = button.label
-            button.tab = name
-            label:SetFontObject(active and "GameFontHighlight" or "GameFontNormal")
-            label:SetText(name)
-            button.selected:SetShown(active)
-            Dot(button.status, lit)
-            local dot = lit ~= nil and 16 or 0
-            local text = label.GetUnboundedStringWidth and label:GetUnboundedStringWidth() or label:GetStringWidth()
-            local width = math.min(math.ceil(text) + 24 + dot, WIDTH)
-            label:SetPoint("RIGHT", -12 - dot, 0)
-            if x > 0 and x + width > WIDTH then x, y = 0, y + TAB_HEIGHT + 4 end
-            button:SetWidth(width)
-            button:ClearAllPoints()
-            button:SetPoint("TOPLEFT", x, -y)
-            button:Show()
-            x = x + width + 4
+            button.tab, button.isActive, button.dot = tab.name, tab.name == item.selected, tab.lit ~= nil and 14 or 0
+            label:SetFontObject(button.isActive and "GameFontHighlightSmall" or "GameFontNormalSmall")
+            label:SetWidth(0)
+            label:SetText(tab.name)
+            button.text = math.ceil(label.GetUnboundedStringWidth and label:GetUnboundedStringWidth() or label:GetStringWidth())
+            Dot(button.status, tab.lit)
+            list[i] = button
+        end
+        local function Width(button, padding)
+            return math.min(math.max(button.text + TAB_SIDES + padding + button.dot, TAB_MIN), room)
+        end
+        local padding = 0
+        for _, p in ipairs({ 0, -6, -12 }) do
+            local total = 0
+            for _, button in ipairs(list) do total = total + Width(button, p) end
+            if total <= room then
+                padding = p
+                break
+            end
+        end
+
+        local rows, x, front = { {} }, 0, 1
+        for _, button in ipairs(list) do
+            button.width = Width(button, padding)
+            if x > 0 and x + button.width > room then rows[#rows + 1], x = {}, 0 end
+            table.insert(rows[#rows], button)
+            x = x + button.width
+            if button.isActive then front = #rows end
+        end
+        table.insert(rows, table.remove(rows, front))
+
+        for r, row in ipairs(rows) do
+            x = TAB_X
+            for _, button in ipairs(row) do
+                local active = button.isActive
+                for i = 1, 3 do
+                    button.active[i]:SetShown(active)
+                    button.inactive[i]:SetShown(not active)
+                    button.glow[i]:SetShown(not active)
+                end
+                button:SetEnabled(not active)
+                button:SetWidth(button.width)
+                button:ClearAllPoints()
+                -- The selected tab reaches 1 px lower, over the panel's edge.
+                button:SetPoint("TOPLEFT", x, -((r - 1) * TAB_PITCH + (active and 1 or 0)))
+                button:SetFrameLevel(self:GetFrameLevel() + r)
+                button.label:SetWidth(math.min(button.text, button.width - TAB_SIDES - padding - button.dot))
+                button.label:ClearAllPoints()
+                button.label:SetPoint("CENTER", -button.dot / 2, active and -4 or -8)
+                button:Show()
+                x = x + button.width
+            end
         end
         for i = #item.tabs + 1, #buttons do buttons[i]:Hide() end
-        self.height = y + TAB_HEIGHT + 10
+        self.height = (#rows - 1) * TAB_PITCH + TAB_HEIGHT + 1
     end
     return w
 end
@@ -460,10 +536,10 @@ function Widgets.description(parent)
     local w = CreateFrame("Frame", nil, parent)
     local text = w:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     text:SetPoint("TOPLEFT", 12, -7)
-    text:SetWidth(WIDTH - 24)
     text:SetJustifyH("LEFT")
     function w:Apply(item)
         local name = strtrim(Value(item.option, "name") or "")
+        text:SetWidth(self:GetWidth() - 24)
         text:SetFontObject(item.option.fontSize == "medium" and "GameFontHighlight" or "GameFontHighlightSmall")
         text:SetText(name)
         -- An empty description is only AceConfig's line break.
@@ -815,16 +891,19 @@ local function Acquire(kind)
     return pool[n]
 end
 
-local backgrounds = {}
+local backgrounds, edges = {}, {}
 
 -- Widgets still in use stay shown: hiding one mid-drag ends the drag, so a
 -- slider moved one step per drag.
 local function Layout(items)
     for kind in pairs(pools) do used[kind] = 0 end
     for _, background in ipairs(backgrounds) do background:Hide() end
+    for _, edge in ipairs(edges) do edge:Hide() end
 
     -- A darker panel behind each card's rows sets it apart from the next.
-    local y, cardTop, cards = 0, nil, 0
+    -- Under a tab row, everything sits `inset` in from the edges of the tab's
+    -- panel, which starts at `panelTop` and ends `bottom` (the last card's).
+    local y, cardTop, cards, inset, panelTop, bottom = 0, nil, 0, 0, nil, 0
     local function CloseCard()
         if not cardTop then return end
         cards = cards + 1
@@ -832,9 +911,10 @@ local function Layout(items)
         backgrounds[cards] = background
         background:SetColorTexture(0, 0, 0, 0.3)
         background:ClearAllPoints()
-        background:SetPoint("TOPLEFT", 0, -cardTop)
-        background:SetSize(WIDTH, y - cardTop + 4)
+        background:SetPoint("TOPLEFT", inset, -cardTop)
+        background:SetSize(WIDTH - 2 * inset, y - cardTop + 4)
         background:Show()
+        bottom = y + 4
         y, cardTop = y + 14, nil
     end
 
@@ -846,23 +926,43 @@ local function Layout(items)
             cardTop, y = y, y + 4
         elseif Widgets[kind] then
             local widget = Acquire(kind)
-            widget:SetWidth(WIDTH)
+            widget:SetWidth(WIDTH - 2 * inset)
             widget:Apply(item)
             if widget.height > 0 then
                 widget:SetHeight(widget.height)
                 widget:ClearAllPoints()
-                widget:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+                widget:SetPoint("TOPLEFT", content, "TOPLEFT", inset, -y)
                 y = y + widget.height
             else
                 widget:Hide()
             end
             if item.card then cardTop = y end
+            -- The panel's top edge is the tab row's last pixel, under the
+            -- selected tab's foot.
+            if item.tabs then panelTop, inset, y = y - 1, PANEL_PAD, y + PANEL_PAD end
         end
     end
     for kind, pool in pairs(pools) do
         for i = used[kind] + 1, #pool do pool[i]:Hide() end
     end
     CloseCard()
+    -- The tab's panel: a frame in the grey of an unselected tab's rim. The
+    -- tab row draws over it, so the selected tab's foot hides its top edge.
+    if panelTop then
+        bottom = bottom + PANEL_PAD
+        local sides = { { 0, panelTop, WIDTH, 1 }, { 0, bottom - 1, WIDTH, 1 },
+            { 0, panelTop, 1, bottom - panelTop }, { WIDTH - 1, panelTop, 1, bottom - panelTop } }
+        for i, side in ipairs(sides) do
+            local edge = edges[i] or content:CreateTexture(nil, "BORDER")
+            edges[i] = edge
+            edge:SetColorTexture(0.38, 0.38, 0.35)
+            edge:ClearAllPoints()
+            edge:SetPoint("TOPLEFT", side[1], -side[2])
+            edge:SetSize(side[3], side[4])
+            edge:Show()
+        end
+        y = math.max(y, bottom)
+    end
     content:SetHeight(math.max(y, 1))
 end
 

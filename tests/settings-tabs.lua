@@ -3,8 +3,9 @@
 -- its title, the rows ahead of them (the page's switch) show on every tab, a
 -- search still reaches every tab, and each page remembers its tab. Pages merged
 -- in NAV (Interface with Stat Display, Items, Gameplay) show a tab per former
--- page, each with its own switch. Also the page list, which scrolls inside its
--- panel once it outgrows the window.
+-- page, each with its own switch. The tabs are Blizzard's top tabs on a panel
+-- holding the selected tab's settings. Also the page list, which scrolls inside
+-- its panel once it outgrows the window.
 local mock = dofile("tests/mock.lua")
 
 -- A scroll frame 300 px tall: its range follows its child's height, as the
@@ -40,6 +41,14 @@ PlaySound = function() end
 GameTooltip = mock.Frame("GameTooltip")
 LibStub = function() return { RegisterCallback = function() end } end
 MinimalSliderWithSteppersMixin = { Label = {}, Event = {} }
+-- The tab atlases, at their sizes on every client; the window's other atlases
+-- are missing, as on a client without them.
+local ATLASES = { ["uiframe-tab-left"] = { 35, 36 }, ["_uiframe-tab-center"] = { 1, 36 }, ["uiframe-tab-right"] = { 37, 36 },
+    ["uiframe-activetab-left"] = { 35, 42 }, ["_uiframe-activetab-center"] = { 1, 42 }, ["uiframe-activetab-right"] = { 37, 42 } }
+C_Texture = { GetAtlasInfo = function(name)
+    local size = ATLASES[name]
+    return size and { width = size[1], height = size[2] }
+end }
 
 local db = {}
 local function Toggle(key, name)
@@ -83,6 +92,11 @@ local options = { args = {
 local wide = {}
 for i = 1, 8 do wide["s" .. i] = Group(("Section %d With Quite A Long Name"):format(i), i, { ["w" .. i] = Toggle("w" .. i, "Wide " .. i) }) end
 options.args.wideSettings = Group("Wide", 50, wide)
+-- Five tabs a little too wide for one row at Blizzard's padding (6 px a
+-- character in the mock: 5 x (96 + 20) = 580), not at a tighter one.
+local snug = {}
+for i = 1, 5 do snug["s" .. i] = Group(("Sixteen Chars %d."):format(i), i, { ["n" .. i] = Toggle("n" .. i, "Snug " .. i) }) end
+options.args.snugSettings = Group("Snug", 51, snug)
 -- Enough pages to outgrow the page list, hidden until test 9: until then the
 -- list fits.
 local extras = {}
@@ -122,13 +136,36 @@ local function Tabs()
     for _, f in ipairs(mock.frames) do
         if f.tab and f:IsVisible() then
             names[#names + 1] = f.tab
-            if f.selected.shown then selected = f.tab end
+            if f.active[1].shown then selected = f.tab end
         end
     end
     return table.concat(names, ", "), selected, names
 end
 local function TabButton(name)
     for _, f in ipairs(mock.frames) do if f.tab == name and f:IsVisible() then return f end end
+end
+-- Each visible tab's row, by its top: the rows' tops, front (lowest) last.
+local function Rows(list)
+    local of, tops = {}, {}
+    for _, name in ipairs(list) do
+        local button = TabButton(name)
+        local _, _, y = unpack(button.points[1])
+        -- The selected tab stands 1 px lower than its row.
+        local top = button.active[1].shown and y + 1 or y
+        if not of[top] then tops[#tops + 1] = top end
+        of[top] = of[top] or {}
+        table.insert(of[top], name)
+    end
+    table.sort(tops, function(a, b) return a > b end)
+    return of, tops
+end
+-- The tab panel's edges: textures on the page, under the tab row.
+local function Edges()
+    local list = {}
+    for _, f in ipairs(mock.frames) do
+        if f.kind == "Texture" and f.layer == "BORDER" and f.parent == pageScroll.scrollChild and f.shown then list[#list + 1] = f end
+    end
+    return list
 end
 local function NavButton(id)
     for _, f in ipairs(mock.frames) do if f.id == id and f:IsVisible() then return f end end
@@ -152,6 +189,35 @@ assert(Shown("XP per Hour") == 1 and Shown("Zone Levels on World Map") == 0 and 
 assert(Shown("Experience Bar") == 1, "The tab names the card; its title bar goes")
 print("PASS: a page's cards become tabs under its title; the switch shows above them")
 
+-- 1b. They are Blizzard's top tabs: the selected one's gold art, standing 1 px
+-- lower, white small text; the others' plain art, gold text, a hover glow; all
+-- on one row, sized by their text, over a panel holding the switch and settings.
+local _, _, list = Tabs()
+local _, tops = Rows(list)
+assert(#tops == 1, "One row")
+local xp, map = TabButton("Experience Bar"), TabButton("Map and Tooltips")
+assert(xp.active[1].atlas == "uiframe-activetab-left" and xp.active[1].shown and not xp.inactive[1].shown)
+assert(xp.active[2].atlas == "_uiframe-activetab-center" and xp.active[3].atlas == "uiframe-activetab-right")
+assert(xp.active[1].height == 42 * 0.75 and map.inactive[1].height == 36 * 0.75, "Cut to 3/4, as Blizzard's top tabs")
+assert(map.inactive[1].atlas == "uiframe-tab-left" and map.inactive[1].shown and not map.active[1].shown)
+assert(map.glow[1].layer == "HIGHLIGHT" and map.glow[1].shown and not xp.glow[1].shown, "Only unselected tabs glow")
+assert(xp.label.font == "GameFontHighlightSmall" and map.label.font == "GameFontNormalSmall")
+assert(xp.height == 32 and xp.width == #"Experience Bar" * 6 + 20, "Blizzard's height and padding")
+assert(select(3, unpack(xp.points[1])) == select(3, unpack(map.points[1])) - 1, "The selected tab stands 1 px lower")
+local tabRow = xp.parent
+local edges = Edges()
+assert(#edges == 4, "The panel's four edges")
+local panelTop = -select(3, unpack(edges[1].points[1]))
+local rowTop = -select(5, unpack(tabRow.points[1]))
+assert(panelTop == rowTop + tabRow.height - 1, "The panel's top edge is the tab row's last pixel, under the selected tab")
+local inside = TabButton("Experience Bar")
+for _, f in ipairs(mock.frames) do
+    if f.kind == "FontString" and f.text == "Enable Interface" and f:IsVisible() then inside = f.parent end
+end
+local _, _, _, x, y = unpack(inside.points[1])
+assert(x == 6 and -y > panelTop and inside.width == 580 - 12, "The switch is inside the panel")
+print("PASS: tabs are Blizzard's top tabs, on one row, over their panel")
+
 -- 2. Another tab: its rows, its own section, the switch again; scrolled to the top.
 pageScroll.offset = 120
 TabButton("Mana Bar and Swing Timer").scripts.OnClick(TabButton("Mana Bar and Swing Timer"))
@@ -165,7 +231,7 @@ print("PASS: clicking a tab shows only its settings, with the page's switch, fro
 -- 3. One titled card: drawn as before, with its title bar and no tab row.
 local chat = NavButton("chatModuleSettings")
 chat.scripts.OnClick(chat)
-assert(Tabs() == "")
+assert(Tabs() == "" and #Edges() == 0, "No tabs, no tab panel")
 assert(Shown("Chat Tabs") == 1 and Shown("Enable Chat") == 1 and Shown("Sticky Channels") == 1)
 print("PASS: a page with one section is unchanged")
 
@@ -180,7 +246,7 @@ print("PASS: a page reopens on the tab last chosen")
 -- 5. A search reaches settings on other tabs, listed untabbed; clearing it
 -- returns to the tab.
 Search("zone")
-assert(Tabs() == "", "Search results are untabbed")
+assert(Tabs() == "" and #Edges() == 0, "Search results are untabbed")
 assert(Shown("Zone Levels on World Map") == 1 and Shown("Map and Tooltips") == 1)
 Search("")
 names, selected = Tabs()
@@ -196,24 +262,42 @@ names, selected = Tabs()
 assert(selected == "Experience Bar")
 print("PASS: links land on the tab that shows them")
 
--- 7. Tabs too wide for one row wrap to the next, never past the row's end
--- nor over each other.
+-- 7. Tabs a little too wide for one row narrow to fit it; tabs much too wide
+-- wrap, never past the row's end nor over each other, the selected tab's row
+-- in front, against the panel.
+assert(ScarletUI:OpenSettingsPage("snugSettings"))
+_, _, list = Tabs()
+_, tops = Rows(list)
+assert(#list == 5 and #tops == 1, "Tighter padding keeps one row")
+assert(TabButton("Sixteen Chars 2.").width == 96 + 20 - 6)
 assert(ScarletUI:OpenSettingsPage("wideSettings"))
-local _, _, list = Tabs()
-assert(#list == 8)
-local rows, right = {}, {}
-for _, name in ipairs(list) do
-    local button = TabButton(name)
-    local _, x, y = unpack(button.points[1])
-    assert(x + button.width <= 580, name .. " runs past the row")
-    assert(x >= (right[y] or 0), name .. " overlaps the tab before it")
-    right[y] = x + button.width
-    rows[y] = true
+local function CheckRows()
+    local _, selected, names = Tabs()
+    assert(#names == 8)
+    local of, tops = Rows(names)
+    assert(#tops > 1, "The tabs wrap")
+    for _, top in ipairs(tops) do
+        local right = 0
+        for _, name in ipairs(of[top]) do
+            local button = TabButton(name)
+            local x = button.points[1][2]
+            assert(x + button.width <= 580, name .. " runs past the row")
+            assert(x >= right, name .. " overlaps the tab before it")
+            right = x + button.width
+        end
+    end
+    local front = of[tops[#tops]]
+    local found
+    for _, name in ipairs(front) do found = found or name == selected end
+    assert(found, "The selected tab's row is in front")
+    return of, tops
 end
-local count = 0
-for _ in pairs(rows) do count = count + 1 end
-assert(count > 1, "The tabs wrap")
-print("PASS: tabs that don't fit wrap to another row")
+local of, tops = CheckRows()
+local back = of[tops[1]][1]
+TabButton(back).scripts.OnClick(TabButton(back))
+of, tops = CheckRows()
+assert(select(2, Tabs()) == back)
+print("PASS: tabs narrow to fit one row, else wrap with the selected row in front")
 
 -- 8. Merged pages: Stat Display's tab has its description and its own switch,
 -- not Interface's; only tabs with a switch of their own get a dot.
