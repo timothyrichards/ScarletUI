@@ -564,7 +564,8 @@ end
 -- reload, so the rest waits until the frames exist.
 function ScarletUI:GetRaidFramesSettingsPage(database, order)
     local settings = database.raidFrames
-    local function Movable() return self:InCombat() or not self:RaidFramesMovable() end
+    local function Off() return self:InCombat() or not settings.enabled end
+    local function Apply() self:ApplyRaidFrameLayout() end
     return {
         name = "Raid Frames",
         desc = "Party and raid frames that follow WoW's own settings for Blizzard's, with Scarlet UI's features on top.",
@@ -574,79 +575,39 @@ function ScarletUI:GetRaidFramesSettingsPage(database, order)
         args = {
             enabled = Toggle(settings, "enabled", {
                 name = "Raid Frames (experimental)",
-                desc = "Replaces Blizzard's party and raid frames with Blizzard's own raid frames, laid out by Edit Mode's Party Frames and Raid Frames settings and the Raid Frames options of the Interface settings, as Blizzard's, with Scarlet UI's features on top. A change to those settings applies when Edit Mode closes; in combat, layout and size changes wait for it to end.\n\nNeeds a reload. Some displays may not work in combat yet: one that fails is turned off until the next reload, and /sui raidframes lists what failed.",
+                desc = "Replaces Blizzard's party and raid frames with Blizzard's own raid frames, where Edit Mode puts Blizzard's and laid out by Edit Mode's Party Frames and Raid Frames settings and the Raid Frames options of the Interface settings, with Scarlet UI's features on top. In Edit Mode, Blizzard's show in their place, to move and set up there; changes apply when Edit Mode closes, and in combat, layout and size changes wait for it to end.\n\nNeeds a reload. Some displays may not work in combat yet: one that fails is turned off until the next reload, and /sui raidframes lists what failed.",
                 width = 1,
                 order = 0,
             }, function() self:ShowReloadDialog() end),
-            keepBlizzard = Toggle(settings, "keepBlizzard", {
-                name = "Keep Blizzard's party and raid frames",
-                desc = "Leaves Blizzard's party and raid frames on screen, where Edit Mode puts them, and shows these beside them at their own anchor (Move), so you can compare the two. On while the raid frames are experimental; turn it off to hide Blizzard's and put these where Edit Mode has Blizzard's (in Edit Mode, Blizzard's show in their place, to move and set up there).\n\nNeeds a reload.",
-                width = 1,
-                order = 0.5,
-                disabled = function() return self:InCombat() or not settings.enabled end,
-            }, function() self:ShowReloadDialog() end),
-            reverse = Toggle(settings, "reverse", {
-                name = "Grow Up / Left",
-                desc = "Edit Mode's Party Frames and Raid Frames settings pick whether the frames run down or right (Horizontal Groups, and Groups for the raid). This makes them run up instead of down, or left instead of right, from the same spot.",
-                width = 1,
-                order = 1,
-                disabled = function() return self:InCombat() or not settings.enabled end,
-            }, function() self:ApplyRaidFrameLayout() end),
-            stackFromBottom = Toggle(settings, "stackFromBottom", {
-                name = "Stack Groups From the Bottom",
-                desc = "With separate horizontal groups (Edit Mode's Raid Frames > Groups), the groups stack up from the bottom of Edit Mode's raid frame box instead of down from its top: Group 1 at the bottom and each later group with anyone in it above, so a small raid sits at the bottom of the box. The box is as tall as Edit Mode's View Raid Size shows it; a bigger raid, and the pets, go on above it. With Blizzard's party and raid frames kept, the box hangs below the anchor (Move).\n\nVertical and combined groups and the party ignore it. In combat a group that fills pushes the ones above it up; its title may cover the group above until combat ends.",
-                width = 1,
-                order = 1.2,
-                disabled = function() return self:InCombat() or not settings.enabled end,
-            }, function() self:ApplyRaidFrameLayout() end),
-            smallRaidVertical = Toggle(settings, "smallRaidVertical", {
-                name = "Vertical Groups in Small Raids",
-                desc = "In a raid of 10 or fewer players, the raid groups stand side by side as columns, each under its title, as with Edit Mode's Raid Frames > Groups set to Separate Groups Vertical, whatever that setting says. With 11 or more, Edit Mode's Groups setting applies. With Blizzard's party and raid frames hidden, both layouts keep Edit Mode's raid frame position, on its point; kept, both start at the anchor (Move).\n\nStack Groups From the Bottom doesn't apply to the small layout; Grow Up / Left, Sort Groups by Role and Edit Mode's Display Border, Frame Size and pets do. When the raid passes 10 players in combat, the layout changes when combat ends.",
-                width = 1,
-                order = 1.3,
-                disabled = function() return self:InCombat() or not settings.enabled end,
-            }, function() self:ApplyRaidFrameLayout() end),
-            smallRaidCorner = {
-                name = "Small Raid Corner",
-                desc = "Where Vertical Groups in Small Raids puts its columns: Edit Mode's Point starts them at Edit Mode's raid frame position, on the point Edit Mode saved for it. A corner puts them in that corner of the box the raid frames take with 11 or more players: Edit Mode's View Raid Size groups, five frames wide and a title and a row each with Separate Groups Horizontal, a column each with Separate Groups Vertical, in Edit Mode's Frame Size and with its Display Border, on Edit Mode's point. With Blizzard's party and raid frames kept, that box hangs from the anchor (Move). With combined groups the box isn't worked out, so the columns start at Edit Mode's point.\n\nGroup 1 stays on the left. The columns line up on the corner's edge: from a bottom corner their bottoms are level. In combat a group that fills grows away from the corner, pushing the earlier groups left from a right-hand corner; the pets go after the groups, left of Group 1 from a right-hand corner.",
+            anchorCorner = {
+                name = "Anchor Corner",
+                desc = "The corner of Edit Mode's raid frame box that the raid groups sit in. They stack away from it: from a bottom corner Group 1 is at the bottom, and a group that isn't full sits on the corner's side. The box is as big as Edit Mode shows it for View Raid Size; a bigger raid goes on past it.\n\nWith Edit Mode's combined groups there is no box: the frames start at Edit Mode's position. The party frames stay at Edit Mode's position.",
                 type = "select",
                 width = 1,
-                order = 1.4,
-                values = { POINT = "Edit Mode's Point", TOPLEFT = "Top Left", TOPRIGHT = "Top Right",
-                    BOTTOMLEFT = "Bottom Left", BOTTOMRIGHT = "Bottom Right" },
-                sorting = { "POINT", "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT" },
-                disabled = function() return self:InCombat() or not settings.enabled or not settings.smallRaidVertical end,
-                get = function(_) return settings.smallRaidCorner end,
+                order = 1,
+                values = { TOPLEFT = "Top Left", TOPRIGHT = "Top Right", BOTTOMLEFT = "Bottom Left", BOTTOMRIGHT = "Bottom Right" },
+                sorting = { "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT" },
+                disabled = Off,
+                get = function(_) return settings.anchorCorner end,
                 set = function(_, val)
-                    settings.smallRaidCorner = val
-                    self:ApplyRaidFrameLayout()
+                    settings.anchorCorner = val
+                    Apply()
                 end,
             },
-            groupRoles = Toggle(settings, "groupRoles", {
-                name = "Sort Groups by Role",
-                desc = "With separate groups (Edit Mode's Raid Frames > Groups), each raid group lists tanks first, then healers, then damage, then players with no role. Off, as Blizzard's: the order of the raid window.\n\nEdit Mode's Sort Players By decides the order in a party and with combined groups. Roles are the group roles, and the order follows role changes in combat.",
-                width = 1,
-                order = 1.5,
-                disabled = function() return self:InCombat() or not settings.enabled end,
-            }, function() self:ApplyRaidFrameLayout() end),
-            move = {
-                name = function() return self:RaidFramesUnlocked() and "Lock" or "Move" end,
-                desc = "Show the anchor to drag the frames. Right-click it or press Lock when done; it locks when combat starts.\n\nOnly while Blizzard's party and raid frames are kept: hidden, these sit where Edit Mode puts Blizzard's.",
-                type = "execute",
+            smallRaidVertical = Toggle(settings, "smallRaidVertical", {
+                name = "Vertical Groups in Small Raids",
+                desc = "In a raid of 10 or fewer players, the raid groups stand side by side as columns, as with Edit Mode's Separate Groups Vertical, whatever Edit Mode's Groups says. With 11 or more, Edit Mode's Groups applies. If the raid passes 10 in combat, the layout changes when combat ends.",
                 width = 1,
                 order = 2,
-                disabled = Movable,
-                func = function() self:ToggleRaidFrameMover() end,
-            },
-            resetPosition = {
-                name = "Reset Position",
-                desc = "Put the frames back at their starting spot, right of where Blizzard's party and raid frames sit. A full raid is too wide for that spot on most screens: use Move to place it.",
-                type = "execute",
+                disabled = Off,
+            }, Apply),
+            groupRoles = Toggle(settings, "groupRoles", {
+                name = "Sort Groups by Role",
+                desc = "With separate groups, each raid group lists tanks, then healers, then damage, then players with no role. Off, as Blizzard's: the raid window's order.\n\nIn a party and with combined groups, Edit Mode's Sort Players By decides.",
                 width = 1,
                 order = 3,
-                disabled = Movable,
-                func = function() self:ResetRaidFramePosition() end,
-            },
+                disabled = Off,
+            }, Apply),
         },
     }
 end

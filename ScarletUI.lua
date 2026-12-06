@@ -65,14 +65,23 @@ function ScarletUI:OnInitialize()
         self.db.global.autoShotDeadzone = nil
     end
 
-    -- 1.24 left the raid frames' direction and sort to Edit Mode. Up or Left
-    -- keeps growing that way (reverse); "Group, then role" becomes Sort Groups
-    -- by Role; "Role" has no equal: Edit Mode's Sort Players By decides now.
+    -- 1.24 left the raid frames' direction and sort to Edit Mode. "Group, then
+    -- role" becomes Sort Groups by Role; "Role" has no equal: Edit Mode's Sort
+    -- Players By decides now.
     local raidFrames = self.db.global.raidFrames
     if raidFrames and (raidFrames.growDirection ~= nil or raidFrames.sort ~= nil) then
-        if raidFrames.growDirection == "UP" or raidFrames.growDirection == "LEFT" then raidFrames.reverse = true end
         if raidFrames.sort == "GROUP_ROLE" then raidFrames.groupRoles = true end
         raidFrames.growDirection, raidFrames.sort = nil, nil
+    end
+    -- 1.30 replaced Small Raid Corner, Stack Groups From the Bottom and Grow Up
+    -- / Left with Anchor Corner, and dropped Keep Blizzard's party and raid
+    -- frames with its Move position: ours always replace Blizzard's.
+    if raidFrames then
+        local corner = raidFrames.smallRaidCorner
+        if corner == nil or corner == "POINT" then corner = raidFrames.stackFromBottom and "BOTTOMLEFT" or nil end
+        if corner then raidFrames.anchorCorner = corner end
+        raidFrames.reverse, raidFrames.stackFromBottom, raidFrames.smallRaidCorner = nil, nil, nil
+        raidFrames.keepBlizzard, raidFrames.x, raidFrames.y = nil, nil, nil
     end
 
     -- 1.13 moved Bigger Icons from the Interface settings page to Action Bars.
