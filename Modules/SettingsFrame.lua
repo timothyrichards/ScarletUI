@@ -15,8 +15,13 @@ local TAB_SIDES = 20  -- a tab's width beyond its text (TAB_SIDES_PADDING)
 local TAB_MIN = 72    -- the narrowest tab: its two side pieces
 local TAB_PITCH = 28  -- from one row of tabs to the next when they wrap
 local TAB_X = 4       -- the first tab's indent
-local TAB_GAP = 8     -- from the tab row's edge to the first row under it
--- The thin gold-brown rule of a section header, and of the edge under the tabs.
+local TAB_GAP = 8     -- from the tab row to the first row under it
+local TAB_LEAD = 10   -- beyond a card's gap, from the page's switch above the tab row to the row
+-- The panel a tab's settings sit in (see Panel): its top edge is the 3 px
+-- `_UI-Frame-InnerTopTile`, which the selected tab reaches down over.
+local TAB_DROP = 3
+local PANEL_PAD = 8   -- from a tab's last row to the panel's bottom edge
+-- The thin gold-brown rule of a section header.
 local RULE = { 0.6, 0.48, 0.28, 0.4 }
 local RULE_END = 12   -- a rule stops this far short of the content's right edge
 
@@ -448,7 +453,7 @@ end
 -- The tab row under a page's title: { tabs = { { name, lit }... }, selected =
 -- name, select = fn }. Blizzard's top tabs (PanelTopTabButtonTemplate): gold
 -- text, the selected tab taller, gold-edged and white, its foot over the top
--- edge Layout draws under the row; a name grey while `lit` is false (see
+-- edge of the panel Layout draws under the row; a name grey while `lit` is false (see
 -- NameState). Widths are Blizzard's, a little narrower if that keeps every
 -- tab on one row. Otherwise they wrap, and the selected tab's row
 -- stands in front, on the edge, the others stacked behind it. A name
@@ -528,8 +533,10 @@ function Widgets.tabs(parent)
                 button:SetEnabled(not active)
                 button:SetWidth(button.width)
                 button:ClearAllPoints()
-                -- The selected tab reaches 1 px lower, over the edge under the row.
-                button:SetPoint("TOPLEFT", x, -((r - 1) * TAB_PITCH + (active and 1 or 0)))
+                -- The selected tab reaches lower, over the panel's top edge;
+                -- the others sit on it. All stand above the panel (which
+                -- takes the page's level), the front row in front.
+                button:SetPoint("TOPLEFT", x, -((r - 1) * TAB_PITCH + (active and TAB_DROP or 0)))
                 button:SetFrameLevel(self:GetFrameLevel() + r)
                 button.label:SetWidth(math.min(button.text, button.width - TAB_SIDES - padding))
                 button.label:ClearAllPoints()
@@ -539,7 +546,7 @@ function Widgets.tabs(parent)
             end
         end
         for i = #item.tabs + 1, #buttons do buttons[i]:Hide() end
-        self.height = (#rows - 1) * TAB_PITCH + TAB_HEIGHT + 1
+        self.height = (#rows - 1) * TAB_PITCH + TAB_HEIGHT + TAB_DROP
     end
     return w
 end
@@ -903,19 +910,39 @@ local function Acquire(kind)
     return pool[n]
 end
 
-local backgrounds, edge = {}, nil
+local backgrounds = {}
+
+-- The panel a tab's settings sit in, from the tab row down past its last row:
+-- an InsetFrameTemplate, the page list's and this pane's frame. Blizzard's
+-- NineSlice lays its border out (each piece at its atlas size, the edges
+-- tiling between the corners) on every client. The template takes its
+-- parent's frame level, so the panel and its border draw under the rows,
+-- which sit a level above it. Its fill is a card's dark background.
+local panel
+local function Panel()
+    if not panel then
+        panel = CreateFrame("Frame", nil, content, "InsetFrameTemplate")
+        panel.Bg:SetColorTexture(0, 0, 0, 0.3)
+    end
+    return panel
+end
 
 -- Widgets still in use stay shown: hiding one mid-drag ends the drag, so a
 -- slider moved one step per drag.
 local function Layout(items)
     for kind in pairs(pools) do used[kind] = 0 end
     for _, background in ipairs(backgrounds) do background:Hide() end
-    if edge then edge:Hide() end
+    if panel then panel:Hide() end
 
-    -- A darker panel behind each card's rows sets it apart from the next.
-    local y, cardTop, cards = 0, nil, 0
+    -- A darker panel behind each card's rows sets it apart from the next;
+    -- under the tab row, the tab's panel is that.
+    local y, cardTop, cards, panelTop = 0, nil, 0, nil
     local function CloseCard()
         if not cardTop then return end
+        if panelTop then
+            y, cardTop = y + 14, nil
+            return
+        end
         cards = cards + 1
         local background = backgrounds[cards] or content:CreateTexture(nil, "BACKGROUND")
         backgrounds[cards] = background
@@ -930,6 +957,12 @@ local function Layout(items)
     for _, item in ipairs(items) do
         local kind = item.title and "title" or item.tabs and "tabs" or item.card and "card" or item.header and "header"
             or item.cvar and "cvar" or item.option.type
+        -- The page's switch above the tab row stands apart from it, so the
+        -- tabs read as the top of the settings under them.
+        if item.tabs and cardTop then
+            CloseCard()
+            y = y + TAB_LEAD
+        end
         if item.title or item.card then CloseCard() end
         if item.card == "" then
             cardTop, y = y, y + 4
@@ -946,17 +979,10 @@ local function Layout(items)
                 widget:Hide()
             end
             if item.card then cardTop = y end
-            -- The edge the tabs stand on: a section header's rule along the
-            -- tab row's last pixel, so it runs under the front row only. The
-            -- row draws over it: the unselected tabs sit on it and the
-            -- selected tab's foot breaks through it.
+            -- The tab's panel starts where the front row's unselected tabs
+            -- stand; the selected tab's foot covers its top edge.
             if item.tabs then
-                edge = edge or content:CreateTexture(nil, "BORDER")
-                edge:SetColorTexture(unpack(RULE))
-                edge:ClearAllPoints()
-                edge:SetPoint("TOPLEFT", 0, -(y - 1))
-                edge:SetSize(WIDTH - RULE_END, 1)
-                edge:Show()
+                panelTop = y - TAB_DROP
                 y = y + TAB_GAP
             end
         end
@@ -964,7 +990,16 @@ local function Layout(items)
     for kind, pool in pairs(pools) do
         for i = used[kind] + 1, #pool do pool[i]:Hide() end
     end
+    local last = y
     CloseCard()
+    if panelTop then
+        local bottom = last + PANEL_PAD
+        Panel():ClearAllPoints()
+        panel:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -panelTop)
+        panel:SetSize(WIDTH, bottom - panelTop)
+        panel:Show()
+        y = math.max(y, bottom + 6)
+    end
     content:SetHeight(math.max(y, 1))
 end
 
@@ -978,8 +1013,8 @@ end
 
 -- A page's tabs, each a name and the rows it shows, from the page's rows:
 -- every titled card is a tab, whose name stands in for the card's title bar.
--- Rows ahead of the first (the page's switch) come back as `head`, shown above
--- every tab. A tab's own sections and rules stay inside it, so a tab could as
+-- Rows ahead of the first (the page's switch) come back as `head`, shown once
+-- above the tab row. A tab's own sections and rules stay inside it, so a tab could as
 -- well be a whole page, with its own switch and cards.
 local function SplitTabs(items)
     local head, tabs = {}, {}
@@ -1032,19 +1067,32 @@ local function PartItems(part, text, items)
     return items
 end
 
--- A page's tabs: { name, items, lit }. A merged page has a tab per part,
--- led by its description, its name showing its switch; a part of its own, or
--- one marked `split`, has a tab per card, with its switch on each.
+-- A page's tabs: { name, items, lit }, and the rows shown once above them. A
+-- merged page has a tab per part, led by its description, its name showing
+-- its switch; a part of its own, or one marked `split`, has a tab per card,
+-- its switch above the tab row. On a merged page that switch's description
+-- names the other parts, which it doesn't govern.
 local function Tabs(page)
-    local tabs, merged = {}, #page.parts > 1
+    local tabs, top, merged = {}, {}, #page.parts > 1
     for _, part in ipairs(page.parts) do
         local rows = PartItems(part, nil, {})
         local head, sections = SplitTabs(rows)
         if (part.split or not merged) and #sections > 1 then
+            for _, row in ipairs(head) do
+                if merged and part.master and row.master then
+                    local others = {}
+                    for _, other in ipairs(page.parts) do
+                        if other ~= part then others[#others + 1] = other.name end
+                    end
+                    local last = table.remove(others)
+                    others = #others > 0 and table.concat(others, ", ") .. " and " .. last or last
+                    row.option.desc = "Turn this off to switch off everything in " .. part.name .. " except " .. others
+                        .. ". Turning it back on restores the settings you had."
+                end
+                top[#top + 1] = row
+            end
             for _, section in ipairs(sections) do
-                local items = { unpack(head) }
-                for _, row in ipairs(section.items) do items[#items + 1] = row end
-                tabs[#tabs + 1] = { name = section.name, items = items }
+                tabs[#tabs + 1] = { name = section.name, items = section.items }
             end
         elseif merged then
             if part.desc then table.insert(rows, 1, { option = { type = "description", name = part.desc } }) end
@@ -1053,7 +1101,7 @@ local function Tabs(page)
             tabs[#tabs + 1] = { name = part.name, items = rows }
         end
     end
-    return tabs
+    return tabs, top
 end
 
 local function SelectTab(name)
@@ -1213,15 +1261,16 @@ function Render()
             end
         end
     else
-        -- The selected page: its title, the tab row when it has two or more
-        -- tabs, and the selected tab.
-        local tabs = Tabs(current)
+        -- The selected page: its title, its own switch, the tab row when it
+        -- has two or more tabs, and the selected tab.
+        local tabs, top = Tabs(current)
         local tab = tabs[1]
         for _, t in ipairs(tabs) do
             if t.name == tabOf[current.id] then tab = t end
         end
         items[1] = { title = current.name, desc = current.desc }
-        if #tabs > 1 then items[2] = { tabs = tabs, selected = tab.name, select = SelectTab } end
+        for _, row in ipairs(top) do items[#items + 1] = row end
+        if #tabs > 1 then items[#items + 1] = { tabs = tabs, selected = tab.name, select = SelectTab } end
         for _, row in ipairs(tab.items) do items[#items + 1] = row end
     end
     if #items == 0 then
