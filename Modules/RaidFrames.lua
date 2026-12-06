@@ -41,6 +41,9 @@
 -- Blizzard's are (Blizzard's combined groups go on in the players' last
 -- line, ours start a line of their own). The party and each separate raid
 -- group have Blizzard's title and, with Display Border, its border (Art).
+-- Combined groups get no border, as Blizzard's on Forever: nothing calls the
+-- container's SetBorderShown (Blizzard_CompactRaidFrameContainer.lua:147, :279)
+-- and Edit Mode hides Display Border for them (EditModeSystemTemplates.lua:1412).
 -- The raid manager's hide switch hides ours as Blizzard's (SetVisibility).
 --
 -- WoW's settings that ours can't follow, checked against Forever's source
@@ -59,8 +62,6 @@
 -- * A protected change in combat (sizes, layout, position, pets, the hide
 --   switch, a group's title room) waits for it to end.
 -- * Use Raid-Style Party Frames: ours are raid-style in a party too.
--- * The border Display Border draws around combined groups (the container's
---   RaidBorder art, Blizzard_CompactRaidFrameContainer.lua:277).
 --
 -- Nothing we do to our buttons reaches Blizzard's (checked against Forever
 -- 1.60.1's source): the buttons read our own copy of the option table, and
