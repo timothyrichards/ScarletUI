@@ -606,6 +606,22 @@ function ScarletUI:GetRaidFramesSettingsPage(database, order)
                 order = 1.3,
                 disabled = function() return self:InCombat() or not settings.enabled end,
             }, function() self:ApplyRaidFrameLayout() end),
+            smallRaidCorner = {
+                name = "Small Raid Corner",
+                desc = "Where Vertical Groups in Small Raids puts its columns: Edit Mode's Point starts them at Edit Mode's raid frame position, on the point Edit Mode saved for it. A corner puts them in that corner of the box the raid frames take with 11 or more players: Edit Mode's View Raid Size groups, five frames wide and a title and a row each with Separate Groups Horizontal, a column each with Separate Groups Vertical, in Edit Mode's Frame Size and with its Display Border, on Edit Mode's point. With Blizzard's party and raid frames kept, that box hangs from the anchor (Move). With combined groups the box isn't worked out, so the columns start at Edit Mode's point.\n\nGroup 1 stays on the left. The columns line up on the corner's edge: from a bottom corner their bottoms are level. In combat a group that fills grows away from the corner, pushing the earlier groups left from a right-hand corner; the pets go after the groups, left of Group 1 from a right-hand corner.",
+                type = "select",
+                width = 1,
+                order = 1.4,
+                values = { POINT = "Edit Mode's Point", TOPLEFT = "Top Left", TOPRIGHT = "Top Right",
+                    BOTTOMLEFT = "Bottom Left", BOTTOMRIGHT = "Bottom Right" },
+                sorting = { "POINT", "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT" },
+                disabled = function() return self:InCombat() or not settings.enabled or not settings.smallRaidVertical end,
+                get = function(_) return settings.smallRaidCorner end,
+                set = function(_, val)
+                    settings.smallRaidCorner = val
+                    self:ApplyRaidFrameLayout()
+                end,
+            },
             groupRoles = Toggle(settings, "groupRoles", {
                 name = "Sort Groups by Role",
                 desc = "With separate groups (Edit Mode's Raid Frames > Groups), each raid group lists tanks first, then healers, then damage, then players with no role. Off, as Blizzard's: the order of the raid window.\n\nEdit Mode's Sort Players By decides the order in a party and with combined groups. Roles are the group roles, and the order follows role changes in combat.",

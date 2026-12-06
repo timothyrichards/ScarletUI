@@ -777,6 +777,24 @@ local function HolderAt(header, x, y, point)
     assert(math.abs(at[4] - x) < 1e-9 and math.abs(at[5] - y) < 1e-9, header.name .. " at " .. at[4] .. ", " .. at[5])
     return holder
 end
+-- A frame's rect (left, bottom, right, top) on UIParent, or on `root`, from
+-- its one point, in its scale, as the client lays it out.
+local function Rect(frame, root)
+    local s = frame.scale or 1
+    local width, height = frame:GetWidth() * s, frame:GetHeight() * s
+    if frame == (root or UIParent) then return 0, 0, width, height end
+    local function Fraction(point)
+        return point:find("LEFT") and 0 or point:find("RIGHT") and 1 or 0.5,
+            point:find("BOTTOM") and 0 or point:find("TOP") and 1 or 0.5
+    end
+    local on = frame.points[1]
+    assert(#frame.points == 1, frame.name)
+    local l, b, r, t = Rect(on[2], root)
+    local fx, fy = Fraction(on[3])
+    local x, y = l + fx * (r - l) + (on[4] or 0) * s, b + fy * (t - b) + (on[5] or 0) * s
+    fx, fy = Fraction(on[1])
+    return x - fx * width, y - fy * height, x - fx * width + width, y - fy * height + height
+end
 HolderAt(party, 50, 430)
 HolderAt(raid, 50, 450)
 -- The party below its title and right of PartyFrame's padding (PartyFrame.lua:124);
@@ -1310,6 +1328,169 @@ do
     BoxIs(SMALL_WIDTH * 1.2, SMALL_HEIGHT * 1.2)
     HolderAt(raid, 20 + 300 * 1.2, 400, "BOTTOMRIGHT")
     looks.CompactRaidFrameContainer.GetScale = 1
+    -- Small Raid Corner, in the owner's setup: Edit Mode's point TOPLEFT
+    -- (here at 320, 600), Separate Groups Horizontal, View Raid Size 40. The
+    -- reference box is Edit Mode's raid box, as Stack Groups From the Bottom
+    -- has it: five frames wide, eight titles and rows tall, from that point.
+    assert(settings.smallRaidCorner == "POINT", "the default: Edit Mode's point, as before")
+    looks.CompactRaidFrameContainer.GetPoint = { "TOPLEFT", manager, "BOTTOMRIGHT", 300, 200 }
+    local REF = { 320, 600 - 8 * (TITLE + 40), 320 + 5 * 102, 600 } -- left, bottom, right, top
+    local function Near(a, b, what) assert(math.abs(a - b) < 1e-6, what .. ": " .. a .. " is not " .. b) end
+    local function Used(k) return groups[k]:GetAttribute("child1"):IsShown() end
+    -- The columns' rect on UIParent, titles included, empty groups left out.
+    local function Columns()
+        local l, b, r, t = math.huge, math.huge, -math.huge, -math.huge
+        for k = 1, 8 do
+            if Used(k) then
+                local gl, gb, gr, gt = Rect(groups[k])
+                l, b, r, t = math.min(l, gl), math.min(b, gb), math.max(r, gr), math.max(t, gt + TITLE * groups[k].scale)
+            end
+        end
+        return l, b, r, t
+    end
+    -- Group 1 on the left, each used group right against the one before.
+    local function InOrder()
+        local right
+        for k = 1, 8 do
+            if Used(k) then
+                local l, _, r = Rect(groups[k])
+                if right then Near(l, right, "group " .. k .. " against the one before") end
+                right = r
+            end
+        end
+    end
+    local function InCorner(corner, ref, what)
+        local l, b, r, t = Columns()
+        if corner:find("LEFT") then Near(l, ref[1], what .. " left") else Near(r, ref[3], what .. " right") end
+        if corner:find("TOP") then Near(t, ref[4], what .. " top") else Near(b, ref[2], what .. " bottom") end
+        InOrder()
+    end
+    local CORNERS = { "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT" }
+    for _, corner in ipairs(CORNERS) do
+        settings.smallRaidCorner = corner
+        ScarletUI:ApplyRaidFrameLayout()
+        mock.wait(0)
+        assert(groups[1]:GetAttribute("point") == "TOP", corner .. ": vertical")
+        HolderAt(raid, 320, 600, "TOPLEFT")
+        BoxIs(5 * 102, 8 * (TITLE + 40))
+        InCorner(corner, REF, corner)
+    end
+    -- From a right-hand corner the chain runs back from Group 8, on the box's
+    -- corner; each column hangs from the corner's edge.
+    on = groups[8].points[1]
+    assert(on[1] == "BOTTOMRIGHT" and on[2] == box and on[3] == "BOTTOMRIGHT" and on[4] == 0.1 and on[5] == 0)
+    on = groups[1].points[1]
+    assert(on[1] == "BOTTOMRIGHT" and on[2] == groups[2] and on[3] == "BOTTOMLEFT" and on[4] == 0)
+    -- Three used groups (2, 2 and 1 players): bottoms level, Group 3 in the corner.
+    roster.raid = { "raid1", "raid2", "raid6", "raid7", "raid11" }
+    Tick()
+    Fire("GROUP_ROSTER_UPDATE")
+    mock.wait(0)
+    InCorner("BOTTOMRIGHT", REF, "3 groups")
+    for k = 1, 3 do Near(select(2, Rect(groups[k])), REF[2], "group " .. k .. "'s bottom") end
+    Near(select(3, Rect(groups[3])), REF[3], "Group 3's right")
+    assert(Used(3) and not Used(4))
+    settings.smallRaidCorner = "TOPRIGHT"
+    ScarletUI:ApplyRaidFrameLayout()
+    mock.wait(0)
+    InCorner("TOPRIGHT", REF, "3 groups")
+    for k = 1, 3 do Near(select(4, Rect(groups[k])), REF[4] - TITLE, "group " .. k .. "'s top") end
+    settings.smallRaidCorner = "BOTTOMRIGHT"
+    -- Stack Groups From the Bottom on: the big layout's bottom right is the
+    -- small one's, at 11 or more and back at 10.
+    settings.stackFromBottom = true
+    Raid(10)
+    ScarletUI:ApplyRaidFrameLayout()
+    mock.wait(0)
+    InCorner("BOTTOMRIGHT", REF, "10, stacked from the bottom")
+    Raid(25)
+    assert(StackedFromBottom("BOTTOMLEFT", "TOPLEFT") == 5)
+    BoxIs(5 * 102, 8 * (TITLE + 40))
+    local _, bigBottom, bigRight = Rect(groups[1])
+    Near(bigRight, REF[3], "the big layout's right")
+    Near(bigBottom, REF[2], "the big layout's bottom")
+    Raid(10)
+    local _, smallBottom, smallRight = Rect(groups[2])
+    Near(smallRight, bigRight, "the small layout's right is the big one's")
+    Near(smallBottom, bigBottom, "the small layout's bottom is the big one's")
+    settings.stackFromBottom = false
+    -- In combat, and with Blizzard's kept: in the kept section below.
+    -- Display Border: 4 inside the box's edge, 8 between used groups, the box 4 wider.
+    SetEditMode("Raid", "DisplayBorder", 1)
+    ScarletUI:ApplyRaidFrameLayout()
+    mock.wait(0)
+    BoxIs(5 * 102 + 4, 8 * (TITLE + 40))
+    assert(groups[2].points[1][4] == -4 and groups[1].points[1][4] == -8)
+    Near(select(3, Rect(groups[2])), REF[3], "4 in from the box's right")
+    SetEditMode("Raid", "DisplayBorder", 0)
+    -- Frame Size scales the box and the columns, on the same point.
+    looks.CompactRaidFrameContainer.GetScale = 1.2
+    ScarletUI:ApplyRaidFrameLayout()
+    mock.wait(0)
+    BoxIs(5 * 102 * 1.2, 8 * (TITLE + 40) * 1.2)
+    -- Edit Mode's offsets are in Frame Size too: the point is at 20 + 300 * 1.2, 400 + 200 * 1.2.
+    local scaled = { 380, 640 - 8 * (TITLE + 40) * 1.2, 380 + 5 * 102 * 1.2, 640 }
+    HolderAt(raid, scaled[1], scaled[4], "TOPLEFT")
+    InCorner("BOTTOMRIGHT", scaled, "Frame Size")
+    looks.CompactRaidFrameContainer.GetScale = 1
+    -- Grow Up / Left: the columns fill up, still in the corner.
+    settings.reverse = true
+    ScarletUI:ApplyRaidFrameLayout()
+    mock.wait(0)
+    assert(groups[1]:GetAttribute("point") == "BOTTOM")
+    InCorner("BOTTOMRIGHT", REF, "Grow Up")
+    settings.reverse = false
+    -- Pets: after the last group in the chain, left of Group 1.
+    hasPet.raid1 = true
+    GetCVar = function(name) if name == "raidOptionDisplayPets" then return "1" end end
+    ScarletUI:ApplyRaidFrameLayout()
+    mock.wait(0)
+    on = raidPets.points[1]
+    assert(on[1] == "BOTTOMRIGHT" and on[2] == groups[1] and on[3] == "BOTTOMLEFT" and on[4] == 0 and on[5] == 0)
+    InCorner("BOTTOMRIGHT", REF, "with pets")
+    GetCVar = function() return nil end
+    hasPet.raid1 = nil
+    -- Separate Groups Vertical: View Raid Size's columns (25: five), a title and five frames high.
+    SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.SeparateGroupsVertical)
+    SetEditMode("Raid", "ViewRaidSize", Enum.ViewRaidSize.TwentyFive)
+    ScarletUI:ApplyRaidFrameLayout()
+    mock.wait(0)
+    BoxIs(5 * 102, TITLE + 5 * 40)
+    InCorner("BOTTOMRIGHT", { 320, 600 - TITLE - 5 * 40, 320 + 5 * 102, 600 }, "separate vertical")
+    SetEditMode("Raid", "DisplayBorder", 1)
+    ScarletUI:ApplyRaidFrameLayout()
+    mock.wait(0)
+    BoxIs(5 * (102 + 8), TITLE + 5 * 40 + 2)
+    SetEditMode("Raid", "DisplayBorder", 0)
+    SetEditMode("Raid", "ViewRaidSize", Enum.ViewRaidSize.Forty)
+    -- Combined groups: no box worked out, so every corner is Edit Mode's point.
+    SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.CombineGroupsHorizontal)
+    settings.smallRaidCorner = "POINT"
+    ScarletUI:ApplyRaidFrameLayout()
+    mock.wait(0)
+    local atPoint = LayoutShot()
+    for _, corner in ipairs(CORNERS) do
+        settings.smallRaidCorner = corner
+        ScarletUI:ApplyRaidFrameLayout()
+        mock.wait(0)
+        assert(LayoutShot() == atPoint, "combined: " .. corner)
+    end
+    SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.SeparateGroupsHorizontal)
+    -- The settings page: after Vertical Groups in Small Raids, locked while it is off.
+    local cornerOption = page.args.smallRaidCorner
+    assert(cornerOption.type == "select" and cornerOption.name == "Small Raid Corner")
+    assert(cornerOption.order > page.args.smallRaidVertical.order and cornerOption.order < page.args.groupRoles.order)
+    assert(cornerOption.values.POINT == "Edit Mode's Point" and cornerOption.values.BOTTOMRIGHT == "Bottom Right")
+    assert(cornerOption.desc:find("combined groups", 1, true) and cornerOption.desc:find("bottoms are level", 1, true))
+    cornerOption.set(nil, "TOPRIGHT")
+    assert(settings.smallRaidCorner == "TOPRIGHT" and cornerOption.get() == "TOPRIGHT")
+    InCorner("TOPRIGHT", REF, "applied at once")
+    assert(not cornerOption.disabled())
+    settings.smallRaidVertical = false
+    assert(cornerOption.disabled())
+    settings.smallRaidVertical = true
+    settings.smallRaidCorner = "POINT"
+    looks.CompactRaidFrameContainer.GetPoint = { "BOTTOMRIGHT", manager, "BOTTOMRIGHT", 300, 0 }
     -- The party is not affected.
     local function PartyShot()
         local shot = {}
@@ -1794,6 +1975,44 @@ assert(on[1] == "BOTTOMLEFT" and holder ~= ScarletUIRaidFramesAnchor and Scarlet
 on = holder.points[1]
 assert(#holder.points == 1 and on[1] == "TOPLEFT" and on[2] == ScarletUIRaidFramesAnchor and on[3] == "TOPLEFT")
 assert(#blizzardCalls == calledBefore, "kept: nothing calls Blizzard's frames")
+-- Small Raid Corner with Blizzard's kept: Edit Mode's raid box hangs from the
+-- anchor's corner, as the bottom stack's, and Bottom Right puts Group 2 on
+-- its bottom right, where the stack's Group 1 ends at 25.
+local function Close(a, b, what) assert(math.abs(a - b) < 1e-6, what .. ": " .. a .. " is not " .. b) end
+local function KeptRect(frame) return Rect(frame, ScarletUIRaidFramesAnchor) end
+local _, bigBottom, bigRight = KeptRect(ScarletUIRaidGroup1)
+settings.smallRaidCorner = "BOTTOMRIGHT"
+KeptRaid(10)
+holder = ScarletUIRaidGroup8.points[1][2]
+on = holder.points[1]
+assert(holder ~= ScarletUIRaidFramesAnchor and on[1] == "TOPLEFT" and on[2] == ScarletUIRaidFramesAnchor and on[3] == "TOPLEFT")
+assert(holder.width == 5 * 102 and holder.height == 8 * (TITLE + 40))
+local _, boxBottom, boxRight = KeptRect(holder)
+local _, b2, r2 = KeptRect(ScarletUIRaidGroup2)
+Close(r2, boxRight, "Group 2's right")
+Close(b2, boxBottom, "Group 2's bottom")
+Close(r2, bigRight, "the big layout's right")
+Close(b2, bigBottom, "the big layout's bottom")
+-- In combat no code runs: a group that fills (Group 3, the 15th player) grows
+-- up and left from the corner, pushing Groups 1 and 2 left; Edit Mode's
+-- layout when combat ends, the corner again at 10.
+Fire("PLAYER_REGEN_DISABLED")
+mock.combat(true)
+KeptRaid(15)
+assert(ScarletUIRaidGroup1:GetAttribute("point") == "TOP" and ScarletUIRaidGroup3:GetAttribute("child1"):IsShown())
+local l3, b3, r3 = KeptRect(ScarletUIRaidGroup3)
+assert(math.abs(r3 - boxRight) <= 0.1 + 1e-9, "Group 3 in the corner, 0.1 past it")
+Close(b3, boxBottom, "Group 3's bottom")
+Close(select(3, KeptRect(ScarletUIRaidGroup2)), l3, "Group 2 against Group 3")
+Close(select(3, KeptRect(ScarletUIRaidGroup1)), select(1, KeptRect(ScarletUIRaidGroup2)), "Group 1 against Group 2")
+mock.combat(false)
+Fire("PLAYER_REGEN_ENABLED")
+mock.wait(0)
+assert(ScarletUIRaidGroup1:GetAttribute("point") == "LEFT")
+KeptRaid(10)
+Close(select(3, KeptRect(ScarletUIRaidGroup2)), boxRight, "back at 10")
+assert(#blizzardCalls == calledBefore, "kept: nothing calls Blizzard's frames")
+settings.smallRaidCorner = "POINT"
 settings.smallRaidVertical, settings.stackFromBottom = false, false
 for i = 11, 25 do roster.raid[i] = nil end
 Tick()
