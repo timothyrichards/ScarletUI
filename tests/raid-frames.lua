@@ -2400,6 +2400,12 @@ do
     mock.wait(1)
     assert(#printed == 2 and printed[2]:find("ScarletUIPartyHeader's first button is off screen, at 5000, 300.", 1, true), printed[2])
     first.GetRect = nil
+    -- The UI hidden (Alt-Z): nothing visible, no warning.
+    UIParent.shown = false
+    Fire("GROUP_ROSTER_UPDATE")
+    mock.wait(1)
+    UIParent.shown = true
+    assert(#printed == 2, printed[3])
     for name in pairs(calls) do assert(not name:find("protected in combat"), name) end
     -- Combat ends: ours are placed on the manager, as Blizzard's.
     mock.combat(false)
@@ -2422,6 +2428,23 @@ do
     groupKind, roster.party = nil, {}
     Change()
     mock.wait(1)
+    -- In a raid with separate groups the check names a group header, not
+    -- the raid header, which lists nobody by design.
+    SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.SeparateGroupsVertical)
+    ScarletUI:ApplyRaidFrameLayout()
+    Fire("PLAYER_REGEN_DISABLED")
+    mock.combat(true)
+    printed = {}
+    groupKind, roster.raid = "raid", { "raid1" }
+    Fire("GROUP_ROSTER_UPDATE") -- no driver tick yet
+    mock.wait(1)
+    assert(#printed == 1 and printed[1]:find("no raid frame shows a player (ScarletUIRaidGroup1:", 1, true), printed[1])
+    groupKind, roster.raid = nil, {}
+    Tick()
+    mock.combat(false)
+    Fire("PLAYER_REGEN_ENABLED")
+    SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.CombineGroupsVertical)
+    ScarletUI:ApplyRaidFrameLayout()
 end
 
 -- The UI hidden (Alt-Z) at setup: the pet headers can't make their buttons in

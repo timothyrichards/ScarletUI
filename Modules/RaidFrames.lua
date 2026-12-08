@@ -1285,7 +1285,8 @@ end
 local checkPending
 local function CheckShown()
     checkPending = nil
-    if not headers or not InCombatLockdown() or driven == "hide" then return end
+    -- With the UI hidden (Alt-Z) nothing is visible: nothing to tell.
+    if not headers or not InCombatLockdown() or driven == "hide" or not UIParent:IsVisible() then return end
     local list, kind = {}, GroupKind()
     if kind == "raid" and driven == "group" then
         for i = 2, 10 do list[#list + 1] = headers[i] end
@@ -1305,7 +1306,12 @@ local function CheckShown()
         end
     end
     if not problem then
+        -- The first header that lists anyone: with separate groups the raid
+        -- header has no showRaid and is empty by design.
         local header = list[1]
+        for _, candidate in ipairs(list) do
+            if candidate:GetAttribute("showRaid") or candidate:GetAttribute("showParty") then header = candidate break end
+        end
         local button = header:GetAttribute("child1")
         problem = ("no %s frame shows a player (%s: shown %s, visible %s; first button shown %s, unit %s).")
             :format(kind, header:GetName(), tostring(header:IsShown()), tostring(header:IsVisible()),
