@@ -1851,17 +1851,21 @@ settings.anchorCorner, settings.smallRaidVertical = "BOTTOMRIGHT", true
 looks.CompactRaidFrameContainer.GetPoint = { "TOPLEFT", manager, "BOTTOMRIGHT", 300, 200 }
 SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.SeparateGroupsHorizontal)
 SetEditMode("Raid", "ViewRaidSize", Enum.ViewRaidSize.Forty)
--- A party point Edit Mode can't give (none here): Place fails, reported, and
--- the party stays on screen at its holder's starting spot.
+-- A reload before Edit Mode has anchored PartyFrame (no point yet): no error,
+-- the party stays on screen at its holder's starting spot, on the holder's
+-- point, and takes Edit Mode's point when its layout pass follows.
 looks.PartyFrame.GetPoint = {}
-printed = {}
+printed, mock.errors = {}, {}
 ScarletUI:SetupRaidFrames()
 assert(ScarletUI:RaidFramesReady() and ScarletUIRaidFramesAnchor == nil)
-assert(#printed == 1 and printed[1]:find("relativePoint", 1, true), #printed .. " " .. tostring(printed[1]))
-local start = ScarletUIPartyHeader.points[1][2].points[1]
+assert(#printed == 0 and #mock.errors == 0, #printed .. " " .. tostring(printed[1]))
+local partyHolderFrame = ScarletUIPartyHeader.points[1][2]
+local start = partyHolderFrame.points[1]
 assert(start[1] == "TOPLEFT" and start[2] == UIParent and start[3] == "TOPLEFT" and start[4] == 40 and start[5] == -200)
+assert(ScarletUIPartyHeader.points[1][1] == "TOPLEFT" and ScarletUIPartyHeader.points[1][3] == "TOPLEFT")
 looks.PartyFrame.GetPoint = { "TOPLEFT", manager, "TOPRIGHT", 30, -170 }
-mock.errors = {}
+ScarletUI:ApplyRaidFrameLayout()
+assert(partyHolderFrame.points[1][3] == "BOTTOMLEFT", "the party follows Edit Mode's point once it has one")
 assert(#blizzardCalls == calledBefore + 2 and blizzardCalls[calledBefore + 1][1] == "PartyFrame:SetParent")
 assert(blizzardCalls[calledBefore + 2][1] == "CompactRaidFrameContainer:SetParent")
 calledBefore = #blizzardCalls
