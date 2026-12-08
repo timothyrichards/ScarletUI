@@ -158,6 +158,8 @@ GetNumGroupMembers = function()
     for _ in pairs(groupKind == "raid" and roster.raid or groupKind and roster.party or {}) do n = n + 1 end
     return n
 end
+IsInRaid = function() return groupKind == "raid" end
+IsInGroup = function() return groupKind ~= nil end
 local function Number(unit) return tonumber(unit:match("%d+")) or -1 end
 -- As Blizzard's: groupFilter keeps a raid group's members; groupBy
 -- ASSIGNEDROLE orders them by groupingOrder, unknown roles last, then by unit
@@ -1961,6 +1963,7 @@ Follows(function() Fire("EDIT_MODE_LAYOUTS_UPDATED") end)
 Follows(function() Fire("PLAYER_SPECIALIZATION_CHANGED", "player") end)
 Follows(ExitEditMode)
 Follows(function() Fire("CVAR_UPDATE", "raidFramesDisplayClassColor", "0") end)
+mock.wait(1) -- the combat group check left by a roster change in combat above
 Fire("PLAYER_SPECIALIZATION_CHANGED", "party1")
 Fire("CVAR_UPDATE", "nameplateShowAll", "1")
 assert(mock.pending() == 0, "another player's spec and other CVars: nothing")
@@ -2322,6 +2325,127 @@ GetCVar = function() return nil end
 for unit in pairs(hasPet) do hasPet[unit] = nil end
 groupKind, roster.party, roster.raid = nil, {}, {}
 Tick()
+
+-- A group that forms in combat: the frames were made alone, before combat,
+-- and the headers' own update shows and fills them from the roster, with no
+-- protected call of ours. Members join and leave, the party becomes a raid,
+-- and leaving hides them, all in combat. A second after each change in
+-- combat we check that a player shows on screen; the relayout for the new
+-- group (Blizzard's frames sit on the raid manager, shown only in a group)
+-- waits for combat to end.
+do
+    -- Only this load's handlers: the earlier loads' would check their own frames.
+    for event, list in pairs(ScarletUI.eventHandlers) do
+        for i = #list, (existing[event] or 0) + 1, -1 do list[i] = nil end
+    end
+    dofile("Modules/RaidFrames.lua")
+    ScarletUI.db.global.raidFrames.enabled = true
+    groupKind, roster.party, roster.raid = nil, {}, {}
+    printed, errors = {}, #mock.errors
+    for name in pairs(calls) do if name:find("protected in combat") then calls[name] = nil end end
+    -- Alone, Blizzard's party frame sits on the hidden raid manager, which has no rect yet: ours stay put.
+    local hidden = { GetRect = function() end, GetEffectiveScale = function() return 1 end }
+    looks.PartyFrame.GetPoint = { "TOPLEFT", hidden, "TOPRIGHT", 30, -170 }
+    ScarletUI:SetupRaidFrames()
+    local party, raid = ScarletUIPartyHeader, ScarletUIRaidHeader
+    local function AtStart()
+        local at = party.points[1][2].points[1]
+        return at[1] == "TOPLEFT" and at[2] == UIParent and at[3] == "TOPLEFT" and at[4] == 40 and at[5] == -200
+    end
+    assert(AtStart(), "the starting spot, not past the screen's right edge")
+    assert(not party.shown and not raid.shown)
+    local function Button(header, i) return header:GetAttribute("child" .. i) end
+    local function Change()
+        Fire("GROUP_ROSTER_UPDATE")
+        Tick()
+    end
+    Fire("PLAYER_REGEN_DISABLED")
+    mock.combat(true)
+    -- Join a party: the manager shows (Blizzard's code), ours show at once.
+    looks.PartyFrame.GetPoint = { "TOPLEFT", manager, "TOPRIGHT", 30, -170 }
+    groupKind, roster.party = "party", { "player", "party1" }
+    Change()
+    assert(party.shown and Button(party, 1).shown and Button(party, 1).unit == "player")
+    assert(Button(party, 2).shown and Button(party, 2).unit == "party1" and not Button(party, 3).shown)
+    mock.wait(1)
+    assert(#printed == 0, printed[1])
+    assert(AtStart(), "placing waits for combat to end")
+    -- A member joins, another leaves.
+    roster.party = { "player", "party1", "party2" }
+    Change()
+    assert(Button(party, 3).shown and Button(party, 3).unit == "party2")
+    roster.party = { "player", "party2" }
+    Change()
+    assert(Button(party, 2).unit == "party2" and not Button(party, 3).shown and Button(party, 3).unit == nil)
+    -- The party becomes a raid.
+    groupKind, roster.raid = "raid", { "raid1", "raid2", "raid3" }
+    Change()
+    assert(not party.shown and raid.shown and Button(raid, 3).shown and Button(raid, 3).unit == "raid3")
+    mock.wait(1)
+    assert(#printed == 0, printed[1])
+    -- Leaving hides them.
+    groupKind, roster.party, roster.raid = nil, {}, {}
+    Change()
+    assert(not party.shown and not raid.shown and not ScarletUIRaidGroup1.shown)
+    -- Back in a party: had the header stayed hidden, the check says so once.
+    groupKind, roster.party = "party", { "player", "party1" }
+    Fire("GROUP_ROSTER_UPDATE") -- no driver tick yet
+    mock.wait(1)
+    assert(#printed == 1 and printed[1]:find("no party frame shows a player (ScarletUIPartyHeader: shown false", 1, true), printed[1])
+    Tick()
+    -- Off screen is named too.
+    local first = Button(party, 1)
+    first.GetRect = function() return 5000, 300, 72, 36 end
+    Fire("GROUP_ROSTER_UPDATE")
+    mock.wait(1)
+    assert(#printed == 2 and printed[2]:find("ScarletUIPartyHeader's first button is off screen, at 5000, 300.", 1, true), printed[2])
+    first.GetRect = nil
+    -- The UI hidden (Alt-Z): nothing visible, no warning.
+    UIParent.shown = false
+    Fire("GROUP_ROSTER_UPDATE")
+    mock.wait(1)
+    UIParent.shown = true
+    assert(#printed == 2, printed[3])
+    for name in pairs(calls) do assert(not name:find("protected in combat"), name) end
+    -- Combat ends: ours are placed on the manager, as Blizzard's.
+    mock.combat(false)
+    Fire("PLAYER_REGEN_ENABLED")
+    HolderAt(party, 50, 430)
+    assert(party.shown and Button(party, 2).unit == "party1" and #mock.errors == errors, tostring(mock.errors[#mock.errors]))
+    printed = {}
+    ScarletUI:PrintRaidFramesReport()
+    assert(Printed("- Frames checked a second after a group change in combat: 4x, not showing:"))
+    -- Out of combat, joining places them at once.
+    groupKind, roster.party = nil, {}
+    looks.PartyFrame.GetPoint = { "TOPLEFT", hidden, "TOPRIGHT", 30, -170 }
+    Change()
+    HolderAt(party, 50, 430) -- stays put alone
+    looks.PartyFrame.GetPoint = { "TOPLEFT", manager, "TOPRIGHT", 130, -70 }
+    groupKind, roster.party = "party", { "player" }
+    Change()
+    HolderAt(party, 150, 530)
+    looks.PartyFrame.GetPoint = { "TOPLEFT", manager, "TOPRIGHT", 30, -170 }
+    groupKind, roster.party = nil, {}
+    Change()
+    mock.wait(1)
+    -- In a raid with separate groups the check names a group header, not
+    -- the raid header, which lists nobody by design.
+    SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.SeparateGroupsVertical)
+    ScarletUI:ApplyRaidFrameLayout()
+    Fire("PLAYER_REGEN_DISABLED")
+    mock.combat(true)
+    printed = {}
+    groupKind, roster.raid = "raid", { "raid1" }
+    Fire("GROUP_ROSTER_UPDATE") -- no driver tick yet
+    mock.wait(1)
+    assert(#printed == 1 and printed[1]:find("no raid frame shows a player (ScarletUIRaidGroup1:", 1, true), printed[1])
+    groupKind, roster.raid = nil, {}
+    Tick()
+    mock.combat(false)
+    Fire("PLAYER_REGEN_ENABLED")
+    SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.CombineGroupsVertical)
+    ScarletUI:ApplyRaidFrameLayout()
+end
 
 -- The UI hidden (Alt-Z) at setup: the pet headers can't make their buttons in
 -- their own update, so pets are off for the session, and the report says so.

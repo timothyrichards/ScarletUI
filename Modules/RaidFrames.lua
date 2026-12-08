@@ -316,7 +316,8 @@ local mini = {}    -- our pet buttons: Blizzard's mini frame setup and options (
 local pending = {} -- buttons changed in combat: SetUnit again when it ends
 local recolor = {} -- buttons whose health color waited for a secret: redrawn when combat ends
 local seen = {}    -- error text -> times seen
-local report = { off = {}, other = {}, blocked = {}, blockedOrder = {}, combatChanges = 0, redone = 0 }
+local report = { off = {}, other = {}, blocked = {}, blockedOrder = {}, combatChanges = 0, redone = 0, checks = 0,
+    notShown = {} }
 local headers, layoutPending, waiting, status, handlersRegistered
 local partyHolder, raidHolder, followPending -- see Place and FollowWoW
 local where        -- our entry point that is running: named in failure reports
@@ -1090,17 +1091,24 @@ end
 -- Blizzard's frames while we hide them. A drag in Edit Mode saves whichever
 -- point the frame got (the nearest screen region's, or a snap target's), so
 -- ours keep Blizzard's point: they grow from the spot Blizzard's would. A
--- relative frame we can't measure counts as UIParent. A frame with no point
--- yet (a reload, before Edit Mode's layout pass anchors it; its
--- EDIT_MODE_LAYOUTS_UPDATED then follows) leaves the holder where it is, on
--- its starting spot or last place, and returns the holder's own point.
--- ponytail: ours don't follow a relative frame that moves until the next FollowWoW.
+-- point with no relative frame is on UIParent. A frame with no point yet (a
+-- reload, before Edit Mode's layout pass anchors it; its
+-- EDIT_MODE_LAYOUTS_UPDATED then follows), or one on a relative frame we
+-- can't measure (Edit Mode's default is CompactRaidFrameManager, hidden
+-- while you're alone; a frame not laid out has no rect), leaves the holder
+-- where it is, on its starting spot or last place, and returns the holder's
+-- own point. Up to v1.30.2 such a relative frame counted as UIParent, which
+-- put a point on its right side past the screen's edge. The group forming
+-- shows the manager and places ours again (GROUP_ROSTER_UPDATE).
+-- ponytail: ours don't follow a relative frame that moves until the next placement.
 local function Place(holder, frame)
     local point, relativeTo, relativePoint, x, y = frame:GetPoint(1)
     if not relativePoint then return holder, (holder:GetPoint(1)) end
     local left, bottom, width, height
-    if relativeTo then left, bottom, width, height = relativeTo:GetRect() end
-    if not left then
+    if relativeTo then
+        left, bottom, width, height = relativeTo:GetRect()
+        if not left then return holder, (holder:GetPoint(1)) end
+    else
         relativeTo, left, bottom = UIParent, 0, 0
         width, height = UIParent:GetSize()
     end
@@ -1258,6 +1266,71 @@ local function SetVisibility(combatStarting)
 end
 local OnEditMode = Entry("Edit Mode", function() SetVisibility() end)
 
+local function GroupKind() return IsInRaid() and "raid" or IsInGroup() and "party" or "solo" end
+
+-- In combat no code of ours can show or place the frames: the headers'
+-- own update does, from their state drivers and the roster. A second after
+-- a group change in combat we check that the frames your group needs show a
+-- player on screen; what failed is printed once and kept for /sui
+-- raidframes, so a report from the game says whether the header stayed
+-- hidden, listed nobody or sits off screen. Reads only.
+local function OnScreen(frame)
+    local left, bottom, width, height = frame:GetRect()
+    if not left then return true end -- not laid out yet: can't tell
+    local scale = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    local screenWidth, screenHeight = UIParent:GetSize()
+    return left * scale < screenWidth and bottom * scale < screenHeight
+        and (left + width) * scale > 0 and (bottom + height) * scale > 0, left * scale, bottom * scale
+end
+local checkPending
+local function CheckShown()
+    checkPending = nil
+    -- With the UI hidden (Alt-Z) nothing is visible: nothing to tell.
+    if not headers or not InCombatLockdown() or driven == "hide" or not UIParent:IsVisible() then return end
+    local list, kind = {}, GroupKind()
+    if kind == "raid" and driven == "group" then
+        for i = 2, 10 do list[#list + 1] = headers[i] end
+    elseif kind == "party" then
+        list[1] = headers[1]
+    else
+        return
+    end
+    report.checks = report.checks + 1
+    local problem
+    for _, header in ipairs(list) do
+        local button = header:GetAttribute("child1")
+        if button and button:IsVisible() and button:GetAttribute("unit") then
+            local onScreen, x, y = OnScreen(button)
+            if onScreen then return end
+            problem = ("%s's first button is off screen, at %.0f, %.0f."):format(header:GetName(), x, y)
+        end
+    end
+    if not problem then
+        -- The first header that lists anyone: with separate groups the raid
+        -- header has no showRaid and is empty by design.
+        local header = list[1]
+        for _, candidate in ipairs(list) do
+            if candidate:GetAttribute("showRaid") or candidate:GetAttribute("showParty") then header = candidate break end
+        end
+        local button = header:GetAttribute("child1")
+        problem = ("no %s frame shows a player (%s: shown %s, visible %s; first button shown %s, unit %s).")
+            :format(kind, header:GetName(), tostring(header:IsShown()), tostring(header:IsVisible()),
+                tostring(button and button:IsShown()), tostring(button and button:GetAttribute("unit")))
+    end
+    if not report.notShown[problem] then
+        report.notShown[problem] = true
+        report.notShown[#report.notShown + 1] = problem
+        ScarletUI:Print("Raid frames: after a group change in combat, " .. problem .. " /sui raidframes has the details.")
+    end
+end
+local CheckEntry = Entry("combat group check", CheckShown)
+local function ScheduleCheck()
+    if headers and not checkPending then
+        checkPending = true
+        C_Timer.After(1, CheckEntry)
+    end
+end
+
 local OnCombatEnd = Entry("combat end", function()
     if waiting then
         waiting = nil
@@ -1366,13 +1439,17 @@ ScarletUI.SetupRaidFrames = Entry("SetupRaidFrames", function(self)
         self:RegisterEventHandler("ADDON_ACTION_BLOCKED", OnBlocked)
         self:RegisterEventHandler("ADDON_ACTION_FORBIDDEN", OnBlocked)
         self:RegisterEventHandler("EDIT_MODE_LAYOUTS_UPDATED", ScheduleFollow)
-        -- Vertical Groups in Small Raids: relayout only when the raid crosses 10
-        -- (in combat ApplyRaidFrameLayout waits for it to end, then recounts).
+        -- Relayout when you join, leave, or a party becomes a raid (Blizzard's
+        -- frames are placed on the raid manager, shown only in a group: Place),
+        -- and, with Vertical Groups in Small Raids, when the raid crosses 10.
+        -- In combat ApplyRaidFrameLayout waits for it to end, then recounts;
+        -- the frames show and fill without it (the headers' own update).
         self:RegisterEventHandler("GROUP_ROSTER_UPDATE", Entry("roster change", function()
-            if groups and self.db.global.raidFrames.smallRaidVertical
-                and (GetNumGroupMembers() <= 10) ~= groups.small then
+            if groups and (GroupKind() ~= groups.kind or self.db.global.raidFrames.smallRaidVertical
+                and (GetNumGroupMembers() <= 10) ~= groups.small) then
                 self:ApplyRaidFrameLayout()
             end
+            if InCombatLockdown() then ScheduleCheck() end
         end))
         self:RegisterEventHandler("PLAYER_SPECIALIZATION_CHANGED", function(_, unit)
             if unit == nil or unit == "player" then ScheduleFollow() end
@@ -1507,7 +1584,7 @@ function ScarletUI:ApplyRaidFrameLayout()
     -- The headers have laid out (each in its own update, run by the last attribute).
     -- Anchor Corner needs the box; without one the groups start top left.
     groups = { vertical = wow.raidVertical, border = wow.raidBorder, separate = wow.separate, box = box,
-        corner = box and settings.anchorCorner or "TOPLEFT", boxGroups = wow.viewGroups, small = small }
+        corner = box and settings.anchorCorner or "TOPLEFT", boxGroups = wow.viewGroups, small = small, kind = GroupKind() }
     PlaceGroups()
 end
 
@@ -1535,4 +1612,9 @@ function ScarletUI:PrintRaidFramesReport()
         self:Print("- Other error (" .. seen[entry[1]] .. "x): " .. entry[1] .. " " .. entry.context)
     end
     self:Print("- Group changes in combat: " .. report.combatChanges .. ", redone after combat: " .. report.redone .. ".")
+    if report.checks > 0 then
+        self:Print("- Frames checked a second after a group change in combat: " .. report.checks .. "x"
+            .. (report.notShown[1] and ", not showing:" or ", a player showed on screen each time."))
+    end
+    for _, problem in ipairs(report.notShown) do self:Print("  - " .. problem) end
 end
