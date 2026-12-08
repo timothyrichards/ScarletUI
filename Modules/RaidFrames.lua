@@ -1090,10 +1090,14 @@ end
 -- Blizzard's frames while we hide them. A drag in Edit Mode saves whichever
 -- point the frame got (the nearest screen region's, or a snap target's), so
 -- ours keep Blizzard's point: they grow from the spot Blizzard's would. A
--- relative frame we can't measure counts as UIParent.
+-- relative frame we can't measure counts as UIParent. A frame with no point
+-- yet (a reload, before Edit Mode's layout pass anchors it; its
+-- EDIT_MODE_LAYOUTS_UPDATED then follows) leaves the holder where it is, on
+-- its starting spot or last place, and returns the holder's own point.
 -- ponytail: ours don't follow a relative frame that moves until the next FollowWoW.
 local function Place(holder, frame)
     local point, relativeTo, relativePoint, x, y = frame:GetPoint(1)
+    if not relativePoint then return holder, (holder:GetPoint(1)) end
     local left, bottom, width, height
     if relativeTo then left, bottom, width, height = relativeTo:GetRect() end
     if not left then
@@ -1395,7 +1399,7 @@ ScarletUI.SetupRaidFrames = Entry("SetupRaidFrames", function(self)
     local started = debugprofilestop()
     CheckSupport()
     partyHolder, raidHolder = CreateFrame("Frame", nil, UIParent), CreateFrame("Frame", nil, UIParent)
-    -- Placed by Place; a point it can't read (it fails) keeps them here, on screen.
+    -- Placed by Place; until Blizzard's frame has a point they stay here, on screen.
     for _, holder in ipairs({ partyHolder, raidHolder }) do
         holder:SetSize(1, 1)
         holder:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 40, -200)
