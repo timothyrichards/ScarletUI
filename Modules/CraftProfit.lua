@@ -1,5 +1,5 @@
 -- Craft Profit: lists the recipes that make a profit, or break even while
--- still giving a skill-up, from Auctionator prices. Forever only. It shows as
+-- still giving a skill-up, from Auctionator or BootyBayBroker prices. Forever only. It shows as
 -- a side tab on the profession window and as a pop-up window (/cp). Recipe
 -- data only exists while a profession window is open, so each scan is cached
 -- per character in db.char.craftProfit.
@@ -55,7 +55,6 @@ function CraftProfit.Money(copper)
     return string.format("%s%d|cffeda55fc|r", sign, rest)
 end
 
-local CALLER = "ScarletUI"
 local ICON = "Interface\\Icons\\INV_Misc_Coin_01"
 local ROW_H = 18
 local COLUMNS = { -144, -74, -4 } -- right edges of Cost, Value, Profit, from the row's right edge
@@ -65,7 +64,7 @@ local COLORS = {
     easy = { 0.25, 0.75, 0.25 },
     trivial = { 0.5, 0.5, 0.5 },
 }
-local API, T, DIFFICULTY -- set in SetupCraftProfit
+local T, DIFFICULTY -- set in SetupCraftProfit
 local window, requestSync
 local lists = {} -- the pop-up window's list and the profession page's list
 
@@ -73,15 +72,14 @@ local lists = {} -- the pop-up window's list and the profession page's list
 local function Settings() return ScarletUI.db.global.craftProfit end
 local function Cache() return ScarletUI.db.char.craftProfit end
 
--- Vendor price first (Auctionator caches it when you open a merchant), as Auctionator does.
 local function Buy(id)
-    return API.GetVendorPriceByItemID(CALLER, id) or API.GetAuctionPriceByItemID(CALLER, id)
+    return ScarletUI:BuyPrice(id)
 end
 
 -- The better of the auction price after the cut and the vendor sell price.
 local function Sell(id)
     local vendor = select(11, C_Item.GetItemInfo(id)) or 0
-    return math.max((API.GetAuctionPriceByItemID(CALLER, id) or 0) * CraftProfit.AH_CUT, vendor)
+    return math.max((ScarletUI:AuctionPrice(id) or 0) * CraftProfit.AH_CUT, vendor)
 end
 
 local function ItemName(id)
@@ -121,9 +119,9 @@ local function ShowTooltip(row)
     if recipe.output then
         GameTooltip:AddDoubleLine(("Makes %gx %s"):format(recipe.yield, ItemName(recipe.output)),
             CraftProfit.Money(entry.value), 0.6, 1, 0.6, 1, 1, 1)
-        local age = API.GetAuctionAgeByItemID(CALLER, recipe.output)
-        GameTooltip:AddLine(age and ("AH price from %d day(s) ago"):format(age) or "No AH price, using vendor sell price",
-            0.6, 0.6, 0.6)
+        local price, age = ScarletUI:AuctionPrice(recipe.output)
+        GameTooltip:AddLine(age and ("AH price from %d day(s) ago"):format(age)
+            or price and "AH price" or "No AH price, using vendor sell price", 0.6, 0.6, 0.6)
     end
     GameTooltip:AddLine("Click to open the recipe", 0.6, 0.6, 0.6)
     GameTooltip:Show()
@@ -191,7 +189,7 @@ local function RefreshList(list)
         list.status:SetText(("%d/%d   |cff999999scanned %s ago|r"):format(prof.skill or 0, prof.max or 0,
             SecondsToTime(math.max(time() - prof.time, 1))))
         list.empty:SetText("Nothing profitable or break-even with a skill-up right now.\n"
-            .. "Tick Show all to see every recipe by profit, or scan the auction house with Auctionator.")
+            .. "Tick Show all to see every recipe by profit, or scan the auction house with Auctionator or BootyBayBroker.")
     else
         list.status:SetText("")
         list.empty:SetText("Open a profession window to scan its recipes.")
@@ -528,11 +526,12 @@ function ScarletUI:SetupCraftProfit()
     if self:GetWoWVersion() ~= "FOREVER" or CraftProfit_Toggle then
         return
     end
-    self.craftProfitSupported = true -- shows the setting, grayed out without Auctionator
-    if window or not (Auctionator and Auctionator.API and Auctionator.API.v1 and C_TradeSkillUI) then
+    self.craftProfitSupported = true -- shows the setting, grayed out without a price source
+    -- Runs again when a price source loads later (Modules/Tooltips.lua).
+    if window or not (self:HasPriceSource() and C_TradeSkillUI) then
         return
     end
-    API, T = Auctionator.API.v1, C_TradeSkillUI
+    T = C_TradeSkillUI
     local E = Enum.TradeskillRelativeDifficulty or { Optimal = 0, Medium = 1, Easy = 2, Trivial = 3 }
     DIFFICULTY = { [E.Optimal] = "optimal", [E.Medium] = "medium", [E.Easy] = "easy", [E.Trivial] = "trivial" }
 

@@ -108,51 +108,19 @@ local function AddManaPercent(tooltip, spellID)
 end
 
 -- Supply crates (Waylaid Crate) list the bundles that fill them as "- 20 Vision
--- Dust" rows. Each row gets its total cost from Auctionator (vendor price
--- first, as Auctionator does) and the cheapest row turns green.
--- Auctionator has no price-by-name API and the client only resolves names of
--- items the character has handled, so names are indexed from the item IDs in
--- Auctionator's price database (an internal table, hence the guards). Names
--- the client has not loaded yet are requested and picked up on a later hover.
--- ponytail: one pass over the whole price database on the first crate hover,
--- then only over IDs still unnamed; spread it over frames if it ever hitches.
-local GetItemName = C_Item and C_Item.GetItemNameByID or GetItemInfo
+-- Dust" rows. Each row gets its total cost (ScarletUI:BuyPrice, vendor price
+-- first) and the cheapest row turns green. Names map to item IDs through
+-- ScarletUI:PriceItemID; a name the client has not loaded yet is picked up on a
+-- later hover.
 local GetItemInfo = C_Item and C_Item.GetItemInfo or GetItemInfo -- no global on Mainline
 local CHEAPEST_COLOR = "|cff20ff20"
-local itemIDByName, unnamed = {}, nil
-
-local function IndexItemNames()
-    local database = Auctionator.Database and Auctionator.Database.db
-    if not unnamed and type(database) == "table" then
-        unnamed = {}
-        for key in pairs(database) do
-            unnamed[#unnamed + 1] = tonumber(key) -- other keys (pets, item levels) are not plain IDs
-        end
-    end
-    for i = unnamed and #unnamed or 0, 1, -1 do
-        local name = GetItemName(unnamed[i])
-        if name then
-            itemIDByName[name] = unnamed[i]
-            unnamed[i] = unnamed[#unnamed]
-            unnamed[#unnamed] = nil
-        end
-    end
-end
-
--- Vendor price first, as Auctionator does.
-local function Price(itemID)
-    local API = Auctionator.API.v1
-    return itemID and (API.GetVendorPriceByItemID("ScarletUI", itemID)
-        or API.GetAuctionPriceByItemID("ScarletUI", itemID))
-end
 
 local function AddCrateCosts(tooltip)
-    if tooltip ~= GameTooltip or not ScarletUI.db.global.crateFillCosts or tooltip:IsForbidden()
-        or not (Auctionator and Auctionator.API and Auctionator.API.v1) then
+    if tooltip ~= GameTooltip or not ScarletUI.db.global.crateFillCosts or tooltip:IsForbidden() then
         return
     end
     -- The list may be one row per tooltip line or one line with line breaks.
-    local bundles, indexed = {}, false
+    local bundles = {}
     for i = 2, tooltip:NumLines() do
         local text = _G["GameTooltipTextLeft" .. i]:GetText()
         if text and not IsSecret(text) then
@@ -162,18 +130,14 @@ local function AddCrateCosts(tooltip)
             for row in text:gmatch("[^\r\n]+") do
                 local count, name = row:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):match("^%- (%d+) (.-)%s*$")
                 if name then
-                    if not itemIDByName[name] and not indexed then
-                        indexed = true
-                        IndexItemNames()
-                    end
-                    bundles[row] = { count = count, itemID = itemIDByName[name] }
+                    bundles[row] = { count = count, itemID = ScarletUI:PriceItemID(name) }
                 end
             end
         end
     end
     local costs, cheapest = {}, nil
     for row, bundle in pairs(bundles) do
-        local price = Price(bundle.itemID)
+        local price = ScarletUI:BuyPrice(bundle.itemID)
         if price then
             costs[row] = price * bundle.count
             cheapest = math.min(cheapest or costs[row], costs[row])
@@ -220,20 +184,21 @@ local function AddWritInfo(tooltip, itemID)
     local rep = ChatTypeInfo and ChatTypeInfo.COMBAT_FACTION_CHANGE or { r = 0.5, g = 0.5, b = 1 }
     tooltip:AddDoubleLine(WRIT_FACTIONS[UnitFactionGroup("player")] or "Reputation", "+" .. reputation,
         rep.r, rep.g, rep.b, rep.r, rep.g, rep.b)
-    if not itemIDByName[name] then
-        IndexItemNames()
-    end
-    local itemID = itemIDByName[name]
+    local itemID = ScarletUI:PriceItemID(name)
     -- Quality color once the item is cached; white until a later hover finds it, as with names.
     local quality = itemID and select(3, GetItemInfo(itemID))
     local color = quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality] or { r = 1, g = 1, b = 1 }
-    local price = Price(itemID)
+    local price = ScarletUI:BuyPrice(itemID)
     tooltip:AddDoubleLine((count > 1 and count .. " " or "") .. name,
         price and GetMoneyString(price * count, true) or "No price", color.r, color.g, color.b, 1, 1, 1)
     return true
 end
 
+-- Off without a price source: no lines at all.
 local function AddItemPrices(tooltip, itemID)
+    if not ScarletUI:HasPriceSource() then
+        return
+    end
     local crate = AddCrateCosts(tooltip)
     return AddWritInfo(tooltip, itemID) or crate
 end
@@ -245,12 +210,6 @@ function ScarletUI:SetupSpellCostPercent()
     self.spellCostHooked = true
     MaxMana() -- seed the cache in case no spell is hovered before combat
     if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall then
-        -- Setup runs at login, after every addon has loaded.
-        if Auctionator then
-            TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
-                AddItemPrices(tooltip, data and data.id)
-            end)
-        end
         TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Spell, function(tooltip, data)
             AddManaPercent(tooltip, data.id)
         end)
@@ -264,13 +223,38 @@ function ScarletUI:SetupSpellCostPercent()
             AddManaPercent(tooltip, select(2, tooltip:GetSpell()))
             tooltip:Show() -- resize; this older path has no Show after hooks
         end)
-        if Auctionator then
-            GameTooltip:HookScript("OnTooltipSetItem", function(tooltip)
-                local _, link = tooltip:GetItem()
-                if AddItemPrices(tooltip, link and tonumber(link:match("item:(%d+)"))) then
-                    tooltip:Show()
-                end
-            end)
-        end
+    end
+    self:SetupItemPriceTooltips()
+end
+
+-- Item tooltips get the Auction Prices lines only once a price source is
+-- loaded: at login, or on a late source's ADDON_LOADED (below).
+function ScarletUI:SetupItemPriceTooltips()
+    if self.itemPricesHooked or not GameTooltip or not self:HasPriceSource() then
+        return
+    end
+    self.itemPricesHooked = true
+    if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall then
+        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
+            AddItemPrices(tooltip, data and data.id)
+        end)
+    else
+        GameTooltip:HookScript("OnTooltipSetItem", function(tooltip)
+            local _, link = tooltip:GetItem()
+            if AddItemPrices(tooltip, link and tonumber(link:match("item:(%d+)"))) then
+                tooltip:Show()
+            end
+        end)
     end
 end
+
+-- A price source loaded on demand after login turns the Auction Prices
+-- features on; before login, OnEnable's own setup finds it.
+local PRICE_ADDONS = { Auctionator = true, BootyBayBroker = true }
+ScarletUI:RegisterEventHandler("ADDON_LOADED", function(_, name)
+    if PRICE_ADDONS[name] and IsLoggedIn() then
+        ScarletUI:SetupItemPriceTooltips()
+        ScarletUI:SetupCraftProfit()
+        LibStub("AceConfigRegistry-3.0"):NotifyChange("ScarletUI")
+    end
+end)

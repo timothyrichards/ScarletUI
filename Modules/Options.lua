@@ -643,22 +643,23 @@ function ScarletUI:GetGimmicksSettingsPage(database, order)
     }
 end
 
--- Features that read Auctionator's prices. Without Auctionator the page is
--- grayed out and each description says what is needed instead.
+-- Features that read auction prices (ScarletUI:AuctionPrice). Without Auctionator
+-- or BootyBayBroker the page is grayed out, reads off without touching the saved
+-- settings, and each description says what is needed instead.
 function ScarletUI:GetAuctionSettingsPage(database, order)
     local function Desc(text)
         return function()
-            if not Auctionator then
-                return "Requires the Auctionator addon. Install it, then scan the auction house so it has prices to work from."
+            if not self:HasPriceSource() then
+                return "Requires the Auctionator or BootyBayBroker addon for auction prices."
             end
             return text
         end
     end
     return {
         name = "Auction Prices",
-        desc = Desc("Features that use Auctionator's prices. They are as fresh as your last auction house scan."),
+        desc = Desc("Features that use auction prices from Auctionator or BootyBayBroker. They are as fresh as that addon's prices."),
         type = "group",
-        disabled = function() return not Auctionator end,
+        disabled = function() return not self:HasPriceSource() end,
         order = order,
         args = {
             craftProfit = {
@@ -668,7 +669,7 @@ function ScarletUI:GetAuctionSettingsPage(database, order)
                 hidden = function() return not self.craftProfitSupported end,
                 width = 1.5,
                 order = 0,
-                get = function(_) return Auctionator ~= nil and database.craftProfit.enabled end,
+                get = function(_) return self:HasPriceSource() and database.craftProfit.enabled end,
                 set = function(_, val)
                     database.craftProfit.enabled = val
                     self:UpdateCraftProfit()
@@ -680,7 +681,7 @@ function ScarletUI:GetAuctionSettingsPage(database, order)
                 type = "toggle",
                 width = 1.5,
                 order = 1,
-                get = function(_) return Auctionator ~= nil and database.crateFillCosts end,
+                get = function(_) return self:HasPriceSource() and database.crateFillCosts end,
                 set = function(_, val) database.crateFillCosts = val end,
             },
             writInfo = {
@@ -689,7 +690,7 @@ function ScarletUI:GetAuctionSettingsPage(database, order)
                 type = "toggle",
                 width = 1.5,
                 order = 2,
-                get = function(_) return Auctionator ~= nil and database.writInfo end,
+                get = function(_) return self:HasPriceSource() and database.writInfo end,
                 set = function(_, val) database.writInfo = val end,
             },
         }
