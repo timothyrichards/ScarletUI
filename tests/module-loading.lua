@@ -109,7 +109,7 @@ local calls = {}
 local setupMethods = { "SetupDebugFrame", "SetupActionBarToggles", "SetupBagSort", "SetupBankCache", "SetupTracking", "SetupChat", "SetupCVars",
     "SetupItemLevels",
     "SetupTidyIcons", "SetupSpellCostPercent", "SetupZoneLevels", "SetupFiveSecondRule", "SetupQuestXPBar", "SetupXPPerHour", "SetupFishing", "SetupXPFood", "SetupWeaponReminder", "SetupCampReminders", "SetupClassBuffs", "SetupConsumableMacros", "SetupSpecGearSets", "SetupStatDisplay", "SetupSealSlots", "SetupCraftProfit", "SetupTransmogTab", "SetupGameMenuButtons",
-    "SetupFrameTweaks", "SetupMinimapIcon", "SetupWelcome" }
+    "SetupFrameTweaks", "SetupMinimapIcon", "SetupWelcome", "SetupWhatsNew" }
 for _, name in ipairs(setupMethods) do
     ScarletUI[name] = function() calls[name] = true end
 end

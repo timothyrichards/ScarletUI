@@ -60,6 +60,10 @@ for toc in tocs:
         fail("%s has %d ## Version lines, expected 1" % (toc, count))
 
 print("%s -> %s (%s)" % (latest, tag, part))
+# A release a player would notice gets a What's new entry; one without shows no window.
+with open("Modules/WhatsNew.lua", encoding="utf-8") as f:
+    if 'version = "%s"' % new not in f.read():
+        print("warning: Modules/WhatsNew.lua has no entry for %s, so players get no What's new window" % new)
 print("running tests")
 if subprocess.run((sys.executable, "tools/run-tests.py")).returncode:
     fail("tests failed, nothing changed")

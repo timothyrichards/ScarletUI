@@ -39,6 +39,7 @@ Modules\EnchantText.lua
 Modules\Options.lua
 Modules\SettingsFrame.lua
 Modules\Welcome.lua
+Modules\WhatsNew.lua
 Modules\Tracking.lua
 Modules\Transmog.lua
 Modules\TidyIcons.lua

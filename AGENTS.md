@@ -133,7 +133,7 @@ the actual Edit Mode layouts.
   uses `OnDatabaseShutdown`, which runs before that, each module with its own
   callback target (a second registration on one target replaces the first).
 - Values that must be kept exactly as written (`welcome`, `playtime`,
-  `characterCache`, `bankCache`, `settingsMasters`) have no AceDB default.
+  `characterCache`, `bankCache`, `settingsMasters`, `whatsNewSeen`) have no AceDB default.
 - A renamed setting keeps working through a one-time move in `OnInitialize`.
   Old removed-module keys (such as `actionbarsModule`) may remain in saved data;
   they must not be required or used by the current setup or options code.
@@ -217,7 +217,8 @@ tests through shared globals and is left that way for now.
 Hand-kept data tables (item and spell IDs, writs) carry a comment naming their
 source and what was not checked in game.
 
-Commands: `/sui` opens settings, `/sui welcome` the welcome window,
+Commands: `/sui` opens settings, `/sui welcome` the welcome window, `/sui whatsnew`
+the What's new window,
 `/sui move` opens Blizzard Edit Mode, `/sui debug` toggles diagnostics,
 `/sui raidframes` reports what the experimental raid frames turned off, and
 `/sui help` lists every command (`COMMANDS` in `ScarletUI.lua`; `tests/welcome.lua`
@@ -249,4 +250,4 @@ repository configuration or staging unrelated files.
 
 ## Versioning
 
-Semver in every TOC (`## Version: MAJOR.MINOR.PATCH`, identical across all five; `tests/toc-version.lua` checks). Branches never change the TOC versions. After a merge, on `master` in the main checkout, run `python tools/release.py patch|minor|major` (`--dry-run` first to preview): PATCH for fixes, MINOR for new features or options, MAJOR for breaking changes (e.g. a saved-variable reset). It refuses a dirty tree or another branch, runs the tests, bumps the latest `v*` tag, rewrites all five TOCs, commits, and makes the annotated tag CurseForge packages as a Release. Changes that touch only tooling or docs need no release. Never push.
+Semver in every TOC (`## Version: MAJOR.MINOR.PATCH`, identical across all five; `tests/toc-version.lua` checks). Branches never change the TOC versions. After a merge, on `master` in the main checkout, run `python tools/release.py patch|minor|major` (`--dry-run` first to preview): PATCH for fixes, MINOR for new features or options, MAJOR for breaking changes (e.g. a saved-variable reset). It refuses a dirty tree or another branch, runs the tests, bumps the latest `v*` tag, rewrites all five TOCs, commits, and makes the annotated tag CurseForge packages as a Release. Changes that touch only tooling or docs need no release. Never push. A release players would notice first gets an entry in `NOTES` in `Modules/WhatsNew.lua` (the What's new window after an update, `/sui whatsnew`); `release.py` warns when the new version has none.
