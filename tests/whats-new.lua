@@ -123,7 +123,7 @@ local text = Texts()
 assert(text:find("Things Scarlet UI does that you may not know about", 1, true))
 assert(text:find("Version 1.32.0", 1, true))
 assert(text:find("Swing timer bars are hidden", 1, true) and text:find("Dead zone", 1, true))
-assert(text:find("Space casts Fishing", 1, true) and text:find("copied to your other characters", 1, true))
+assert(text:find("Space casts Fishing and hooks the bobber, applying a lure first", 1, true) and text:find("copied to your other characters", 1, true))
 assert(not text:find("Looking for Group", 1, true), "No row without its settings page on this client")
 -- Each row's button opens the settings page that turns it off.
 local button
@@ -137,6 +137,20 @@ assert(text:find("Swing timer bars", 1, true) < text:find("Version 1.32.0", 1, t
 assert(ScarletUI.db.global.whatsNewSeen == "1.32.0")
 Login(ScarletUIDB)
 assert(not Shown(), "Not again for the same version")
+-- The lure clause follows Auto Apply Lures.
+ScarletUI.db.global.fishingModule.autoLure = false
+ScarletUI:ShowWhatsNew()
+assert(Texts():find("Space casts Fishing and hooks the bobber. Turn off", 1, true))
+ScarletUI.db.global.fishingModule.autoLure = true
+Window():Hide()
+-- Restore Defaults is not an update: the version seen survives it.
+ScarletUI.db.ResetDB = function(db) db.global = Fill({}, ScarletUI.defaults.global) end
+ScarletUI.Setup = noop
+ScarletUI:ResetDefaults()
+assert(ScarletUI.db.global.whatsNewSeen == "1.32.0", "Kept across a reset")
+mock.fire("PLAYER_ENTERING_WORLD")
+mock.wait(2)
+assert(not Shown(), "No window after a reset")
 print("PASS: shown once after a version change, leading with what Scarlet UI does unasked")
 
 -- 3. A release with no entry shows nothing, but still counts as seen.

@@ -37,6 +37,11 @@ local SURPRISES = {
         text = "The ranged swing timer turns red and reads \"Dead zone\" while your enemy target is too far for melee but too close for Auto Shot. Untick Hunter Dead Zone.",
     },
     {
+        page = "CVarModuleSettings",
+        on = function(_, db) return db.CVarModule.enabled end,
+        text = "Game settings such as the raid frame options, mouseover casting and threat display are copied to your other characters. Turn off Enable CVar Overrides to give each its own again.",
+    },
+    {
         page = "generalSettings.tracking",
         on = function(_, db) return db.trackingModule.alwaysOn[2580] or db.trackingModule.alwaysOn[2383] end,
         text = "Find Minerals and Find Herbs are turned on at login, and a character with both swaps between them every few seconds. Untick Always Find Minerals or Always Find Herbs.",
@@ -46,18 +51,14 @@ local SURPRISES = {
         on = function(_, db) return db.fishingModule.enabled and (db.fishingModule.key or "") ~= "" end,
         text = function(_, db)
             return "With a fishing pole in your main hand, " .. (GetBindingText and GetBindingText(db.fishingModule.key) or db.fishingModule.key)
-                .. " casts Fishing and hooks the bobber, and applies a lure first. Turn off Fishing Mode, or pick another key."
+                .. " casts Fishing and hooks the bobber" .. (db.fishingModule.autoLure and ", applying a lure first" or "")
+                .. ". Turn off Fishing Mode, or pick another key."
         end,
     },
     {
         page = "betterLFGSettings",
         on = function(_, db) return db.betterLFG and db.betterLFG.enabled end,
         text = "The Looking for Group list is sorted so players and groups that fit your missing roles come first, with filters above it. Turn off Better LFG for Blizzard's list.",
-    },
-    {
-        page = "CVarModuleSettings",
-        on = function(_, db) return db.CVarModule.enabled end,
-        text = "Game settings such as the raid frame options, mouseover casting and threat display are copied to your other characters. Turn off Enable CVar Overrides to give each its own again.",
     },
     {
         page = "actionBarTogglesSettings",
@@ -71,16 +72,6 @@ local SURPRISES = {
             return "Chat gets Loot and Trade tabs, every tab's font is kept at size " .. db.chatModule.fontSize
                 .. ", and names are colored by class. Turn off Manage Chat to stop it."
         end,
-    },
-    {
-        page = "actionBarTogglesSettings",
-        on = function(_, db) return db.hideMicroMenuArt and MicroMenu and MicroMenu.BackgroundArt end,
-        text = "The background art behind the micro menu buttons is hidden. Untick Hide Micro Menu Background.",
-    },
-    {
-        page = "actionBarTogglesSettings",
-        on = function(self, db) return db.tidyIconsEnabled and not self.lightWeightMode end,
-        text = "Action bar icons are zoomed in to fill their slots. Untick Bigger Icons.",
     },
     {
         page = "nameplatesModuleSettings",

@@ -245,6 +245,8 @@ function ScarletUI:ResetDefaults()
     if self:InCombat() then return end
     -- Reset preferences without losing backups for this or other characters.
     local sharedOriginals = self.db.global.CVarModule.originalValues
+    -- A reset is no update: keep the What's new version (WhatsNew.lua).
+    local whatsNewSeen = self.db.global.whatsNewSeen
     local originals = {}
     for key, character in pairs(self.db.sv and self.db.sv.char or {}) do
         originals[key] = character.cvarOriginalValues
@@ -252,6 +254,7 @@ function ScarletUI:ResetDefaults()
     self.db:ResetDB()
     self.db.global.CVarModule.onboarding = "done"
     self.db.global.CVarModule.originalValues = sharedOriginals
+    self.db.global.whatsNewSeen = whatsNewSeen
     for key, values in pairs(originals) do
         self.db.sv.char = self.db.sv.char or {}
         self.db.sv.char[key] = self.db.sv.char[key] or {}
