@@ -160,6 +160,15 @@ end
 -- quest items, profession tools, equipment set items, and the player's exclusions are ignored.
 -- Nil if an item's info hasn't loaded yet: leaving it out could highlight a stack worth more,
 -- so the highlight waits for GET_ITEM_INFO_RECEIVED (ItemLevel.lua) to run the update again.
+-- An item the server says can't load is skipped, so it can't hold the highlight off for good.
+local waiting, unloadable = false, {}
+
+function ScarletUI:CheapestItemInfoReceived(itemID, success)
+    if not waiting then return end
+    if success == false then unloadable[itemID] = true end
+    self:UpdateCheapestItem()
+end
+
 function ScarletUI:FindCheapestBagItems(count)
     local candidates = {}
     local setItems = GetEquipmentSetItems()
@@ -169,8 +178,9 @@ function ScarletUI:FindCheapestBagItems(count)
             local info = C_Container.GetContainerItemInfo(bag, slot)
             if info and not setItems[info.itemID] and not excluded[info.itemID] then
                 local sellPrice, classID, subclassID, _, _, _, isCraftingReagent = select(11, GetItemInfo(info.itemID))
-                if not sellPrice then return end
-                if sellPrice > 0
+                if not sellPrice then
+                    if not unloadable[info.itemID] then return end
+                elseif sellPrice > 0
                     and not IsIgnored(bag, slot, info.itemID, classID, subclassID, isCraftingReagent) then
                     candidates[#candidates + 1] = { value = sellPrice * info.stackCount, key = bag * 100 + slot }
                 end
@@ -250,7 +260,7 @@ function ScarletUI:UpdateCheapestItem()
         hooksecurefunc("SetItemButtonDesaturated", KeepJunkGray)
     end
     local cheapest = self.db.global.highlightCheapestItem and self:FindCheapestBagItems(Count())
-    self.cheapestItemWaiting = cheapest == nil
+    waiting = cheapest == nil
     cheapest = cheapest or {}
 
     -- Blizzard bags: the combined backpack and individual bag frames. Bag.lua styles its own junk.

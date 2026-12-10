@@ -137,8 +137,15 @@ items[2] = nil
 ScarletUI:UpdateCheapestItem()
 assert(not pricey.cheapestGlow and not cheap.cheapestGlow.shown, "Highlighted while an item's info was loading")
 items[2] = loaded
-ScarletUI.events.GET_ITEM_INFO_RECEIVED()
+ScarletUI.events.GET_ITEM_INFO_RECEIVED("GET_ITEM_INFO_RECEIVED", 2, true)
 assert(cheap.cheapestGlow.shown and not pricey.cheapestGlow, "Loaded item info did not update the highlight")
+-- An item that can't load is skipped instead of holding the highlight off.
+items[2] = nil
+ScarletUI:UpdateCheapestItem()
+ScarletUI.events.GET_ITEM_INFO_RECEIVED("GET_ITEM_INFO_RECEIVED", 2, false)
+assert(pricey.cheapestGlow.shown and not cheap.cheapestGlow.shown, "Unloadable item held the highlight off")
+items[2] = loaded
+ScarletUI:UpdateCheapestItem()
 -- An excluded item is skipped, so the next cheapest is highlighted; removing it brings it back.
 assert(ScarletUI:ExcludeCheapestItem("|cffffffff|Hitem:2::::::::60:::::|h[Junk]|h|r") == 2)
 assert(printed[#printed]:find("Remove it under Excluded Items", 1, true), "Settings exclusion gave the bag undo hint")

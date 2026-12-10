@@ -505,8 +505,8 @@ function ScarletUI:SetupItemLevels()
         end)
 
         -- The cheapest-item highlight waits for bag items whose info the client hasn't loaded.
-        self:RegisterEventHandler("GET_ITEM_INFO_RECEIVED", function()
-            if ScarletUI.cheapestItemWaiting then ScarletUI:UpdateCheapestItem() end
+        self:RegisterEventHandler("GET_ITEM_INFO_RECEIVED", function(_, itemID, success)
+            ScarletUI:CheapestItemInfoReceived(itemID, success)
         end)
 
         -- Saving or deleting a set changes the gear set outlines and which items the
