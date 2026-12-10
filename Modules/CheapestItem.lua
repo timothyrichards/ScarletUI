@@ -158,7 +158,8 @@ end
 -- The `count` stacks with the lowest vendor value (sell price x count), as a set of bag * 100 + slot.
 -- Ties go to the earlier bag and slot. Unsellable items, consumables, spell and crafting reagents,
 -- quest items, profession tools, equipment set items, and the player's exclusions are ignored.
--- ponytail: uncached items are skipped until the next bag update; listen to GET_ITEM_INFO_RECEIVED if that shows up.
+-- Nil if an item's info hasn't loaded yet: leaving it out could highlight a stack worth more,
+-- so the highlight waits for GET_ITEM_INFO_RECEIVED (ItemLevel.lua) to run the update again.
 function ScarletUI:FindCheapestBagItems(count)
     local candidates = {}
     local setItems = GetEquipmentSetItems()
@@ -168,7 +169,8 @@ function ScarletUI:FindCheapestBagItems(count)
             local info = C_Container.GetContainerItemInfo(bag, slot)
             if info and not setItems[info.itemID] and not excluded[info.itemID] then
                 local sellPrice, classID, subclassID, _, _, _, isCraftingReagent = select(11, GetItemInfo(info.itemID))
-                if sellPrice and sellPrice > 0
+                if not sellPrice then return end
+                if sellPrice > 0
                     and not IsIgnored(bag, slot, info.itemID, classID, subclassID, isCraftingReagent) then
                     candidates[#candidates + 1] = { value = sellPrice * info.stackCount, key = bag * 100 + slot }
                 end
@@ -247,10 +249,9 @@ function ScarletUI:UpdateCheapestItem()
         HookTooltip()
         hooksecurefunc("SetItemButtonDesaturated", KeepJunkGray)
     end
-    local cheapest = {}
-    if self.db.global.highlightCheapestItem then
-        cheapest = self:FindCheapestBagItems(Count())
-    end
+    local cheapest = self.db.global.highlightCheapestItem and self:FindCheapestBagItems(Count())
+    self.cheapestItemWaiting = cheapest == nil
+    cheapest = cheapest or {}
 
     -- Blizzard bags: the combined backpack and individual bag frames. Bag.lua styles its own junk.
     for i = 0, NUM_CONTAINER_FRAMES or 0 do

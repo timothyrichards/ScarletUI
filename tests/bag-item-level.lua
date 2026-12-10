@@ -107,6 +107,7 @@ C_Container.GetContainerItemQuestInfo = function(bag, slot)
 end
 C_Item.GetItemInfo = function(id)
     local item = items[id]
+    if not item then return end -- info not loaded yet
     return "Item", nil, 1, 1, nil, "Junk", nil, nil, nil, nil, item[1], item[2], item[3], nil, nil, nil, item[4]
 end
 local pricey, cheap, custom = button(0, 1), button(0, 2), button(0, 2)
@@ -126,6 +127,18 @@ dofile("Modules/CheapestItem.lua")
 ScarletUI:UpdateCheapestItem()
 assert(cheap.cheapestGlow.shown and custom.cheapestGlow.shown, "Cheapest stack not highlighted")
 assert(not pricey.cheapestGlow, "Stack worth more in total was highlighted")
+-- An item whose info hasn't loaded holds the highlight back: leaving it out would highlight the
+-- 15c stack over the 10c item. Its info arriving runs the update again.
+ScarletUI.events, ScarletUI.RegisterEventHandler = {}, function(self, event, callback) self.events[event] = callback end
+dofile("Modules/ItemLevel.lua")
+ScarletUI:SetupItemLevels()
+local loaded = items[2]
+items[2] = nil
+ScarletUI:UpdateCheapestItem()
+assert(not pricey.cheapestGlow and not cheap.cheapestGlow.shown, "Highlighted while an item's info was loading")
+items[2] = loaded
+ScarletUI.events.GET_ITEM_INFO_RECEIVED()
+assert(cheap.cheapestGlow.shown and not pricey.cheapestGlow, "Loaded item info did not update the highlight")
 -- An excluded item is skipped, so the next cheapest is highlighted; removing it brings it back.
 assert(ScarletUI:ExcludeCheapestItem("|cffffffff|Hitem:2::::::::60:::::|h[Junk]|h|r") == 2)
 assert(printed[#printed]:find("Remove it under Excluded Items", 1, true), "Settings exclusion gave the bag undo hint")

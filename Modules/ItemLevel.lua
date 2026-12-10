@@ -504,6 +504,11 @@ function ScarletUI:SetupItemLevels()
             end)
         end)
 
+        -- The cheapest-item highlight waits for bag items whose info the client hasn't loaded.
+        self:RegisterEventHandler("GET_ITEM_INFO_RECEIVED", function()
+            if ScarletUI.cheapestItemWaiting then ScarletUI:UpdateCheapestItem() end
+        end)
+
         -- Saving or deleting a set changes the gear set outlines and which items the
         -- cheapest-item highlight skips (BagItemLevel updates that too).
         -- Era and TBC have no Equipment Manager, and unknown events error on register.
