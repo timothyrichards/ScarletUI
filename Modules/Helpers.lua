@@ -193,18 +193,17 @@ function ScarletUI:BuyPrice(itemID)
         or (self:AuctionPrice(itemID))
 end
 
--- An item's ID by its name. The client only resolves names of items it has
--- cached, so names are also indexed from the item IDs in Auctionator's price
--- database (an internal table, hence the guards). Names the client has not
--- loaded yet are requested and picked up on a later call.
--- ponytail: one pass over the whole price database on the first miss, then only
--- over IDs still unnamed; spread it over frames if it ever hitches. With
--- BootyBayBroker alone, only names the client has cached resolve (it publishes
--- no item list).
+-- Item IDs by name. The client only resolves names of items it has cached, so
+-- names are also indexed from the item IDs in Auctionator's price database (an
+-- internal table, hence the guards). Names the client has not loaded yet are
+-- requested and picked up by a later pass. With BootyBayBroker alone, only
+-- names the client has cached resolve (it publishes no item list).
+-- ponytail: one pass over the whole price database on the first call, then only
+-- over IDs still unnamed; callers run it at most once per tooltip. Spread it
+-- over frames if it ever hitches.
 local itemIDByName, unnamed = {}, nil
 
-function ScarletUI:PriceItemID(name)
-    if itemIDByName[name] then return itemIDByName[name] end
+function ScarletUI:IndexPriceItemNames()
     local GetName = C_Item and C_Item.GetItemNameByID or GetItemInfo
     local database = Auctionator and Auctionator.Database and Auctionator.Database.db
     if not unnamed and type(database) == "table" then
@@ -221,6 +220,10 @@ function ScarletUI:PriceItemID(name)
             unnamed[#unnamed] = nil
         end
     end
+end
+
+-- An item's ID by its name from the index above, else from the client's cache.
+function ScarletUI:PriceItemID(name)
     if not itemIDByName[name] then
         local GetInfo = C_Item and C_Item.GetItemInfo or GetItemInfo
         local link = select(2, GetInfo(name))

@@ -110,8 +110,8 @@ end
 -- Supply crates (Waylaid Crate) list the bundles that fill them as "- 20 Vision
 -- Dust" rows. Each row gets its total cost (ScarletUI:BuyPrice, vendor price
 -- first) and the cheapest row turns green. Names map to item IDs through
--- ScarletUI:PriceItemID; a name the client has not loaded yet is picked up on a
--- later hover.
+-- ScarletUI:PriceItemID, indexing at most once per hover; a name the client has
+-- not loaded yet is picked up on a later hover.
 local GetItemInfo = C_Item and C_Item.GetItemInfo or GetItemInfo -- no global on Mainline
 local CHEAPEST_COLOR = "|cff20ff20"
 
@@ -120,7 +120,7 @@ local function AddCrateCosts(tooltip)
         return
     end
     -- The list may be one row per tooltip line or one line with line breaks.
-    local bundles = {}
+    local bundles, indexed = {}, false
     for i = 2, tooltip:NumLines() do
         local text = _G["GameTooltipTextLeft" .. i]:GetText()
         if text and not IsSecret(text) then
@@ -130,6 +130,10 @@ local function AddCrateCosts(tooltip)
             for row in text:gmatch("[^\r\n]+") do
                 local count, name = row:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):match("^%- (%d+) (.-)%s*$")
                 if name then
+                    if not ScarletUI:PriceItemID(name) and not indexed then
+                        indexed = true
+                        ScarletUI:IndexPriceItemNames()
+                    end
                     bundles[row] = { count = count, itemID = ScarletUI:PriceItemID(name) }
                 end
             end
@@ -184,6 +188,9 @@ local function AddWritInfo(tooltip, itemID)
     local rep = ChatTypeInfo and ChatTypeInfo.COMBAT_FACTION_CHANGE or { r = 0.5, g = 0.5, b = 1 }
     tooltip:AddDoubleLine(WRIT_FACTIONS[UnitFactionGroup("player")] or "Reputation", "+" .. reputation,
         rep.r, rep.g, rep.b, rep.r, rep.g, rep.b)
+    if not ScarletUI:PriceItemID(name) then
+        ScarletUI:IndexPriceItemNames()
+    end
     local itemID = ScarletUI:PriceItemID(name)
     -- Quality color once the item is cached; white until a later hover finds it, as with names.
     local quality = itemID and select(3, GetItemInfo(itemID))
