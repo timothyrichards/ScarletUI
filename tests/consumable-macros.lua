@@ -34,6 +34,11 @@ local ITEMS = {
     -- Not heals: mana that costs health, and a heal that puts you to sleep.
     [12662] = { "Demonic Rune", 0, 40, "Use: Restores 900 to 1500 mana at the cost of 600 to 1000 health." },
     [20002] = { "Greater Dreamless Sleep Potion", 1, 47, "Use: Puts the imbiber in a dreamless sleep for 12 sec. During that time the imbiber heals 2100 health and 2100 mana." },
+    -- Conjured, with a health and mana amount it only gives on resurrection.
+    [16896] = { "Major Soulstone", 0, 48, "Use: Stores the friendly target's soul.  If the target dies while their soul is stored, they will be able to resurrect with 2200 health and 2800 mana.", true },
+    -- Buffs, not heals.
+    [20004] = { "Major Troll's Blood Potion", 1, 50, "Use: Regenerate 20 health every 5 sec for 1 hour." },
+    [22837] = { "Heroic Potion", 1, 50, "Use: Increases Strength by 70 and temporarily increases health by 700 for 15 sec." },
 }
 local loading = {} -- item IDs whose data hasn't arrived
 local bare = {} -- item IDs whose use line is only "Use:" (spell text loading)
@@ -255,6 +260,17 @@ assert(Body("SUI Health") == "#showtooltip\n/use item:19012", Body("SUI Health")
 bags[0] = { { 3928, 1 }, { 12662, 5 }, { 20002, 5 } }
 Fire("BAG_UPDATE_DELAYED")
 assert(Body("SUI Health") == "#showtooltip\n/use item:3928", Body("SUI Health"))
+assert(Body("SUI Mana"):find("no mana potion or mana gem"), Body("SUI Mana"))
+
+-- A Soulstone is no potion, though it is conjured and names health and mana;
+-- nor are health buffs.
+bags[0] = { { 3928, 1 }, { 13444, 1 }, { 16896, 1 }, { 20004, 5 }, { 22837, 5 } }
+Fire("BAG_UPDATE_DELAYED")
+assert(Body("SUI Health") == "#showtooltip\n/use item:3928", Body("SUI Health"))
+assert(Body("SUI Mana") == "#showtooltip\n/use item:13444", Body("SUI Mana"))
+bags[0] = { { 16896, 1 }, { 20004, 5 }, { 22837, 5 } }
+Fire("BAG_UPDATE_DELAYED")
+assert(Body("SUI Health"):find("no healthstone or healing potion"), Body("SUI Health"))
 assert(Body("SUI Mana"):find("no mana potion or mana gem"), Body("SUI Mana"))
 
 -- A use line still waiting for its spell's text is loading, not a non-heal.

@@ -31,11 +31,21 @@ local CONSUMABLE, FOOD_AND_DRINK = 0, 5
 -- drink, other. Elixirs, flasks, scrolls, enhancements and bandages never.
 local SUBCLASSES = { [0] = true, [1] = true, [5] = true, [8] = true }
 local RETRIES, RETRY_DELAY = 5, 1 -- while an item's data is still loading
--- Items whose text names a health or mana amount but which are no safe heal:
--- Demonic and Dark Rune (mana at the cost of health), and the Dreamless Sleep
--- potions (heal while asleep, a 12 s incapacitate). Listed by ID so every
--- client language leaves them out.
-local NEVER = { [12662] = true, [20520] = true, [12190] = true, [20002] = true, [22836] = true }
+-- Items whose text names a health or mana amount but which are no safe heal,
+-- listed by ID so every client language leaves them out:
+--   Demonic and Dark Rune: mana at the cost of health.
+--   Dreamless Sleep potions, Potion of Nightmares and Potion of Focus: heal
+--   while asleep or channeling, defenseless.
+--   Soulstones, every rank: "resurrect with 400 health and 700 mana", and
+--   conjured, so they would come first in both macros.
+--   Heroic Potion (a temporary health buff) and the Troll's Blood potions
+--   ("Regenerate 20 health every 5 sec for 1 hour"): buffs, not heals.
+local NEVER = {}
+for _, id in ipairs({
+    12662, 20520, 12190, 20002, 22836, 40081, 76092,
+    5232, 16892, 16893, 16895, 16896, 22116, 36895,
+    22837, 3382, 3388, 3826, 20004,
+}) do NEVER[id] = true end
 -- Healthstones, every rank and Improved Healthstone version: Minor, Lesser,
 -- plain, Greater, Major, Master, Demonic and Fel, and the later single
 -- Healthstone (5512) and Demonic Healthstone.
