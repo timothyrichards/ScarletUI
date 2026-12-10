@@ -777,7 +777,7 @@ end
 -- Our CompactUnitFrame_UpdateAll: Blizzard's stops at the first update that
 -- fails. Its protected steps wait for the end of combat. Never Blizzard's
 -- UpdateVisible (Show or Hide by UnitExists): the header alone shows its
--- buttons, exactly those it lists, in its secure update. Up to v1.31.0 ours
+-- buttons, exactly those it lists, in its secure update. Up to v1.32.0 ours
 -- ran it out of combat, so a button it hid while its unit was missing for a
 -- moment stayed hidden until the header's next update, and in combat until
 -- this redo at its end: party frames that came up only after combat.
@@ -1100,7 +1100,7 @@ end
 -- has no rect (Edit Mode's default is CompactRaidFrameManager, hidden while
 -- you're alone): it is measured from its own first point and size, where the
 -- client puts it when it shows, so ours are placed before a group forms, in
--- combat too. Up to v1.31.0 ours stayed put until the group formed, and in
+-- combat too. Up to v1.32.0 ours stayed put until the group formed, and in
 -- combat until it ended. A frame with no point yet (a reload, before Edit
 -- Mode's layout pass anchors it; its EDIT_MODE_LAYOUTS_UPDATED then
 -- follows) leaves the holder where it is, on its starting spot or last

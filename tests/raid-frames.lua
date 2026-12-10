@@ -2455,7 +2455,7 @@ do
 end
 
 -- Already in a party when combat starts: the header alone shows its buttons.
--- Up to v1.31.0 our full update ran Blizzard's UpdateVisible out of combat,
+-- Up to v1.32.0 our full update ran Blizzard's UpdateVisible out of combat,
 -- which hid a button whose unit was missing for a moment (here a loading
 -- screen's PLAYER_ENTERING_WORLD); nothing of the header's showed it again,
 -- and in combat only our redo at its end did. Leaving combat changes nothing
