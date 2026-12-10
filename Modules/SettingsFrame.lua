@@ -1046,7 +1046,7 @@ local function PartItems(part, text, items)
         items[#items + 1] = { card = "" }
         items[#items + 1] = {
             master = true,
-            -- A page whose group is disabled (Auction Prices without Auctionator) has no switch to flip.
+            -- A page whose group is disabled (Auction Prices without a price source) has no switch to flip.
             disabled = ScarletUI:InCombat() or Value(part.groups[1], "disabled") or false,
             option = {
                 type = "toggle",

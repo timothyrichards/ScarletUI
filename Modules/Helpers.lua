@@ -149,3 +149,85 @@ function ScarletUI:ConvertToPascalCase(string)
         return first:upper()..rest
     end)
 end
+
+-- Auction prices: the one place that knows the price sources. Auctionator
+-- first when it has a price, else BootyBayBroker's published BootyBayBrokerAPI.
+-- Without either the Auction Prices features stay off; a source that loads
+-- later in the session (load on demand) sets them up on its ADDON_LOADED
+-- (Modules/Tooltips.lua).
+local PRICE_CALLER = "ScarletUI"
+
+local function AuctionatorAPI()
+    return Auctionator and Auctionator.API and Auctionator.API.v1
+end
+
+local function BootyBayBrokerPrices()
+    local api = BootyBayBrokerAPI
+    return api and api.GetItemPrice and api
+end
+
+function ScarletUI:HasPriceSource()
+    return (AuctionatorAPI() or BootyBayBrokerPrices()) and true or false
+end
+
+-- An item's auction price in copper per unit and its age in whole days (nil
+-- when unknown), or nil.
+function ScarletUI:AuctionPrice(itemID)
+    if not itemID then return nil end
+    local auctionator = AuctionatorAPI()
+    local price = auctionator and auctionator.GetAuctionPriceByItemID(PRICE_CALLER, itemID)
+    if price then
+        return price, auctionator.GetAuctionAgeByItemID(PRICE_CALLER, itemID)
+    end
+    local booty = BootyBayBrokerPrices()
+    if not booty then return nil end
+    local copper, _, age = booty.GetItemPrice(itemID)
+    return copper, copper and age and math.floor(age / 86400)
+end
+
+-- What buying one costs: a merchant's price first (Auctionator caches it when
+-- you open a merchant), as Auctionator does, else the auction price.
+function ScarletUI:BuyPrice(itemID)
+    local auctionator = AuctionatorAPI()
+    return itemID and auctionator and auctionator.GetVendorPriceByItemID(PRICE_CALLER, itemID)
+        or (self:AuctionPrice(itemID))
+end
+
+-- Item IDs by name. The client only resolves names of items it has cached, so
+-- names are also indexed from the item IDs in Auctionator's price database (an
+-- internal table, hence the guards). Names the client has not loaded yet are
+-- requested and picked up by a later pass. With BootyBayBroker alone, only
+-- names the client has cached resolve (it publishes no item list).
+-- ponytail: one pass over the whole price database on the first call, then only
+-- over IDs still unnamed; callers run it at most once per tooltip. Spread it
+-- over frames if it ever hitches.
+local itemIDByName, unnamed = {}, nil
+
+function ScarletUI:IndexPriceItemNames()
+    local GetName = C_Item and C_Item.GetItemNameByID or GetItemInfo
+    local database = Auctionator and Auctionator.Database and Auctionator.Database.db
+    if not unnamed and type(database) == "table" then
+        unnamed = {}
+        for key in pairs(database) do
+            unnamed[#unnamed + 1] = tonumber(key) -- other keys (pets, item levels) are not plain IDs
+        end
+    end
+    for i = unnamed and #unnamed or 0, 1, -1 do
+        local found = GetName(unnamed[i])
+        if found then
+            itemIDByName[found] = unnamed[i]
+            unnamed[i] = unnamed[#unnamed]
+            unnamed[#unnamed] = nil
+        end
+    end
+end
+
+-- An item's ID by its name from the index above, else from the client's cache.
+function ScarletUI:PriceItemID(name)
+    if not itemIDByName[name] then
+        local GetInfo = C_Item and C_Item.GetItemInfo or GetItemInfo
+        local link = select(2, GetInfo(name))
+        itemIDByName[name] = type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil
+    end
+    return itemIDByName[name]
+end

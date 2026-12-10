@@ -693,6 +693,7 @@ GetMoneyString = function(copper) return copper .. "c" end
 Auctionator = { Database = { db = { ["1"] = {}, ["2"] = {}, ["3"] = {}, ["4"] = {}, ["p:7"] = {} } }, API = { v1 = {
     GetVendorPriceByItemID = function(_, id) return id == 3 and 500 or nil end,
     GetAuctionPriceByItemID = function(_, id) return auctionPrices[id] end,
+    GetAuctionAgeByItemID = function(_, id) return auctionPrices[id] and 2 end,
 } } }
 dofile("Modules/Tooltips.lua") -- again, to pick up C_Item
 ScarletUI.spellCostHooked = nil
@@ -770,7 +771,10 @@ Auctionator, C_Item = nil, nil
 -- Without Auctionator the page is grayed out, reads off, and says what it needs.
 assert(auctionPage.disabled() and not crateOption.get() and not auctionPage.args.craftProfit.get()
     and not auctionPage.args.writInfo.get())
-assert(crateOption.desc():find("Requires the Auctionator addon") and auctionPage.desc():find("scan the auction house"))
+assert(crateOption.desc() == "Requires the Auctionator or BootyBayBroker addon for auction prices."
+    and auctionPage.desc() == crateOption.desc())
+-- The saved settings stay as they were, for when a source is installed.
+assert(ScarletUI.db.global.crateFillCosts and ScarletUI.db.global.writInfo)
 -- Craft Profit pricing rules; setup builds nothing without Auctionator.
 dofile("Modules/CraftProfit.lua")
 ScarletUI:SetupCraftProfit()
@@ -792,6 +796,84 @@ do
     assert(not CP.Keep(nil, nil, true))
     assert(CP.Money(12345) == "1|cffffd700g|r 23|cffc7c7cfs|r" and CP.Money(-205) == "-2|cffc7c7cfs|r 5|cffeda55fc|r")
     assert(CP.Money(7) == "7|cffeda55fc|r" and CP.Money(nil) == "?")
+end
+-- Price sources: Auctionator first when it has a price, else BootyBayBroker;
+-- with neither, every Auction Prices feature is off and nothing errors.
+do
+    local auctionator = { API = { v1 = {
+        GetVendorPriceByItemID = function(_, id) return id == 3 and 500 or nil end,
+        GetAuctionPriceByItemID = function(_, id) return auctionPrices[id] end,
+        GetAuctionAgeByItemID = function(_, id) return auctionPrices[id] and 2 end,
+    } } }
+    local bbbPrices = { [1] = 7, [4] = 20, [5] = 300 }
+    local booty = { GetItemPrice = function(id)
+        if bbbPrices[id] then return bbbPrices[id], "scan", 3 * 86400 + 5 end
+    end }
+    local added = {}
+    GameTooltip.AddDoubleLine = function(_, left, right) added[#added + 1] = left .. " = " .. right end
+    local function Writ(id)
+        added = {}
+        if postCalls[3] then postCalls[3](GameTooltip, { id = id }) end
+        return table.concat(added, "; ")
+    end
+    local function Crate()
+        GameTooltipTextLeft2, GameTooltipTextLeft3 = Line("- 20 Vision Dust"), Line("- 6 Small Radiant Shard")
+        if postCalls[3] then postCalls[3](GameTooltip) end
+        return GameTooltipTextLeft2:GetText() .. " | " .. GameTooltipTextLeft3:GetText()
+    end
+    local function Loaded(name)
+        for _, handler in ipairs(ScarletUI.eventHandlers.ADDON_LOADED) do handler("ADDON_LOADED", name) end
+    end
+    C_Item = { GetItemNameByID = function(id) return itemNames[id] end,
+        GetItemInfo = function(name)
+            if name == "Linen Cloth" then return name, "|cffffffff|Hitem:2589::::::::|h[Linen Cloth]|h|r" end
+        end }
+    UnitRace, UnitFactionGroup = function() return "", "", 2 end, function() return "Horde" end
+
+    -- Neither: no item hook, no lines, no prices, Craft Profit not built; a load
+    -- of some other addon changes nothing.
+    Auctionator, BootyBayBrokerAPI, IsLoggedIn = nil, nil, function() return true end
+    ScarletUI.itemPricesHooked, postCalls[3] = nil, nil
+    ScarletUI:SetupItemPriceTooltips()
+    Loaded("SomeOtherAddon")
+    assert(postCalls[3] == nil and not ScarletUI:HasPriceSource())
+    assert(ScarletUI:AuctionPrice(1) == nil and ScarletUI:BuyPrice(3) == nil and ScarletUI:AuctionPrice(nil) == nil)
+    assert(SLASH_SCARLETUICRAFTPROFIT1 == nil and auctionPage.disabled())
+    -- A hook that is already in place (a source seen earlier) adds nothing either.
+    ScarletUI.itemPricesHooked = nil
+    Auctionator = auctionator
+    ScarletUI:SetupItemPriceTooltips()
+    Auctionator = nil
+    assert(Writ(264037) == "" and Crate() == "- 20 Vision Dust | - 6 Small Radiant Shard")
+
+    -- BootyBayBroker only, loaded on demand after login: the hook goes in on its
+    -- ADDON_LOADED, once; its prices fill the tooltips; ages are whole days.
+    ScarletUI.itemPricesHooked, postCalls[3] = nil, nil
+    BootyBayBrokerAPI = booty
+    Loaded("BootyBayBroker")
+    local hook = postCalls[3]
+    Loaded("BootyBayBroker")
+    assert(hook and postCalls[3] == hook and not auctionPage.disabled() and crateOption.get())
+    assert(select(2, ScarletUI:AuctionPrice(1)) == 3 and ScarletUI:BuyPrice(3) == nil)
+    assert(Writ(264037) == "Durotar Supply and Logistics = +75; 200 Crafted Solid Shot = 4000c", Writ(264037))
+    assert(Crate() == "|cff20ff20- 20 Vision Dust|r\n    |cffffffff140c|r | - 6 Small Radiant Shard", Crate())
+    -- Names the client has cached resolve without Auctionator's database.
+    assert(ScarletUI:PriceItemID("Linen Cloth") == 2589 and ScarletUI:PriceItemID("Nothing Known") == nil)
+
+    -- Both: Auctionator wins where it has a price, BootyBayBroker fills in.
+    Auctionator = auctionator
+    assert(ScarletUI:AuctionPrice(1) == 100 and select(2, ScarletUI:AuctionPrice(1)) == 2)
+    assert(ScarletUI:AuctionPrice(5) == 300 and ScarletUI:BuyPrice(3) == 500 and ScarletUI:BuyPrice(5) == 300)
+    assert(ScarletUI:AuctionPrice(6) == nil)
+    assert(Writ(264037) == "Durotar Supply and Logistics = +75; 200 Crafted Solid Shot = 2000c", Writ(264037))
+
+    -- Auctionator only.
+    BootyBayBrokerAPI = nil
+    assert(ScarletUI:AuctionPrice(1) == 100 and ScarletUI:AuctionPrice(5) == nil and ScarletUI:BuyPrice(3) == 500)
+    assert(Crate() == "|cff20ff20- 20 Vision Dust|r\n    |cffffffff2000c|r | - 6 Small Radiant Shard\n    |cffffffff3000c|r",
+        Crate())
+
+    Auctionator, C_Item, IsLoggedIn = nil, nil, nil
 end
 -- World map zone levels: appended once, difficulty-colored, only for known zones.
 local hovered, difficultyLevel = 1429, nil

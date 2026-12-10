@@ -202,7 +202,7 @@ local function Fakes()
         "HandleModifiedItemClick", "ChatEdit_InsertLink" }) do _G[name] = noop end
     ChatFrameUtil = { InsertLink = noop }
     mock.templates.ScrollFrameTemplate = function(f) f.ScrollBar = CreateFrame("EventFrame", nil, f) end
-    Auctionator = {}
+    Auctionator = nil
     EditModeManagerFrame = Frame("EditModeManagerFrame")
     -- Forever's swing timers, micro menu art and mana bar, and the Cooldown
     -- Manager; mock.client removes them where mock.API says they are missing.
@@ -266,6 +266,7 @@ end
 local failures, counts = {}, {}
 for _, client in ipairs(mock.CLIENTS) do
     Load(client)
+    Auctionator = { API = { v1 = {} } } -- a price source for the Auction Prices page; after setup, so Craft Profit builds nothing
     -- The player has answered the welcome window (until then the CVar switch
     -- leaves its question to that window), and confirms every dialog a switch opens.
     ScarletUI.db.global.welcome = "done"
