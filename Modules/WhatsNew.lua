@@ -1,0 +1,309 @@
+-- What's new (/sui whatsnew). After an update, the first login or /reload shows
+-- what changed since the version this account last saw (db.global.whatsNewSeen,
+-- no AceDB default), newest first, once per account: a moment after the
+-- loading screen, and out of combat. Only versions in NOTES count, so a
+-- release without an entry shows nothing. A fresh install gets the welcome
+-- window instead and only records the version; an older install still
+-- answering the CVar popup waits for a later login. db.global.whatsNew turns
+-- the automatic window off; /sui whatsnew and the button in /sui open it
+-- anyway, with every entry. Plain frames only, built like the welcome window.
+
+-- One entry per release a player would notice, newest first: a few short
+-- lines written for players. tools/release.py warns when the version it
+-- releases has none.
+local NOTES = {
+    { version = "1.32.0", lines = {
+        "This window. After an update Scarlet UI lists what changed, once per account. /sui whatsnew brings it back, and the box below turns it off.",
+    } },
+}
+
+-- Shown above the notes the first time an account sees the window (every
+-- install from before it) and whenever it is opened by hand: things Scarlet UI
+-- does unasked that a player might blame on another add-on. Each row shows
+-- only while its feature is on, and only where this client has its settings
+-- page (`page`, an option group path); its button opens that page.
+local SURPRISES = {
+    {
+        page = "generalSettings.interface.combat",
+        on = function(self, db)
+            return self.UpdateSwingOnlyBars and (db.swingMainHandOnlyWhileSwinging
+                or db.swingOffHandOnlyWhileSwinging or db.swingRangedOnlyWhileSwinging)
+        end,
+        text = "Swing timer bars are hidden between swings. Untick the Only While Swinging boxes to keep them showing.",
+    },
+    {
+        page = "generalSettings.interface.combat",
+        on = function(self, db) return self.hunterDeadZoneOverlay and db.hunterDeadZone end,
+        text = "The ranged swing timer turns red and reads \"Dead zone\" while your enemy target is too far for melee but too close for Auto Shot. Untick Hunter Dead Zone.",
+    },
+    {
+        page = "CVarModuleSettings",
+        on = function(_, db) return db.CVarModule.enabled end,
+        text = "Game settings such as the raid frame options, mouseover casting and threat display are copied to your other characters. Turn off Enable CVar Overrides to give each its own again.",
+    },
+    {
+        page = "generalSettings.tracking",
+        on = function(_, db) return db.trackingModule.alwaysOn[2580] or db.trackingModule.alwaysOn[2383] end,
+        text = "Find Minerals and Find Herbs are turned on at login, and a character with both swaps between them every few seconds. Untick Always Find Minerals or Always Find Herbs.",
+    },
+    {
+        page = "fishingSettings",
+        on = function(_, db) return db.fishingModule.enabled and (db.fishingModule.key or "") ~= "" end,
+        text = function(_, db)
+            return "With a fishing pole in your main hand, " .. (GetBindingText and GetBindingText(db.fishingModule.key) or db.fishingModule.key)
+                .. " casts Fishing and hooks the bobber" .. (db.fishingModule.autoLure and ", applying a lure first" or "")
+                .. ". Turn off Fishing Mode, or pick another key."
+        end,
+    },
+    {
+        page = "betterLFGSettings",
+        on = function(_, db) return db.betterLFG and db.betterLFG.enabled end,
+        text = "The Looking for Group list is sorted so players and groups that fit your missing roles come first, with filters above it. Turn off Better LFG for Blizzard's list.",
+    },
+    {
+        page = "actionBarTogglesSettings",
+        on = function(_, db) return db.actionBarToggles.enabled end,
+        text = "Which extra action bars are shown is shared: turning on a bar on one character turns it on for all. Turn off Share Across Characters, or untick a bar.",
+    },
+    {
+        page = "chatModuleSettings",
+        on = function(_, db) return db.chatModule.enabled end,
+        text = function(_, db)
+            return "Chat gets Loot and Trade tabs, every tab's font is kept at size " .. db.chatModule.fontSize
+                .. ", and names are colored by class. Turn off Manage Chat to stop it."
+        end,
+    },
+    {
+        page = "nameplatesModuleSettings",
+        on = function(_, db) return db.nameplatesModule and db.nameplatesModule.enabled end,
+        text = function(self)
+            return "Enemy nameplates are colored by who holds aggro and show your threat as a number"
+                .. (self.retail and "" or ", with class colors and buff and debuff icons") .. ". Turn off Nameplates."
+        end,
+    },
+    {
+        page = "bagModuleSettings",
+        on = function(_, db) return db.highlightCheapestItem end,
+        text = "The least valuable item in your bags gets an outline, as the one to sell when they fill up. Untick Highlight Cheapest Item.",
+    },
+}
+
+local ICON = "Interface\\Icons\\INV_Misc_Note_01"
+local WIDTH, MAX_BODY = 520, 400
+local frame, intro, scroll, body, optOut
+local pools = { header = {}, line = {}, link = {} }
+local waitForCombat
+
+-- "1.2.10" -> 1, 2, 10; nil when it isn't one.
+local function Parts(version)
+    local a, b, c = tostring(version):match("^(%d+)%.(%d+)%.(%d+)")
+    if a then return tonumber(a), tonumber(b), tonumber(c) end
+end
+
+-- Whether version `a` is newer than `b`; nothing is older than any version.
+local function Newer(a, b)
+    if b == nil then return true end
+    local a1, a2, a3 = Parts(a)
+    local b1, b2, b3 = Parts(b)
+    if not (a1 and b1) then return false end
+    if a1 ~= b1 then return a1 > b1 end
+    if a2 ~= b2 then return a2 > b2 end
+    return a3 > b3
+end
+
+local function Value(v, db)
+    if type(v) == "function" then return v(ScarletUI, db) end
+    return v
+end
+
+-- What to show: the surprises (all, or none) and the NOTES entries newer than
+-- `seen` up to `current` (every entry when `all`).
+local function Content(seen, current, all)
+    local db, surprises, notes = ScarletUI.db.global, {}, {}
+    if all or seen == nil then
+        for _, row in ipairs(SURPRISES) do
+            local name = row.on(ScarletUI, db) and ScarletUI:SettingsLinkName(row.page)
+            if name then surprises[#surprises + 1] = { text = Value(row.text, db), page = row.page, button = name } end
+        end
+    end
+    for _, entry in ipairs(NOTES) do
+        if all or (Newer(entry.version, seen) and not Newer(entry.version, current)) then notes[#notes + 1] = entry end
+    end
+    return surprises, notes
+end
+
+local function Text(parent, font, width)
+    local text = parent:CreateFontString(nil, "ARTWORK", font)
+    text:SetJustifyH("LEFT")
+    text:SetWidth(width)
+    return text
+end
+
+local MAKE = {
+    header = function() return Text(body, "GameFontNormal", WIDTH - 72) end,
+    line = function() return Text(body, "GameFontHighlight", WIDTH - 86) end,
+    link = function()
+        local row = CreateFrame("Frame", nil, body)
+        row.label = Text(row, "GameFontHighlight", WIDTH - 224)
+        row.label:SetPoint("TOPLEFT", 0, -4)
+        row.button = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+        row.button:SetSize(140, 22)
+        row.button:SetPoint("TOPRIGHT", 0, 0)
+        row.button:SetScript("OnClick", function()
+            PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+            ScarletUI:OpenSettingsPage(row.page)
+        end)
+        return row
+    end,
+}
+
+-- The next unused region of a kind, placed at `y` in the scroll child.
+local used
+local function Next(kind, y, x)
+    used[kind] = used[kind] + 1
+    local pool = pools[kind]
+    local region = pool[used[kind]] or MAKE[kind]()
+    pool[used[kind]] = region
+    region:ClearAllPoints()
+    region:SetPoint("TOPLEFT", x or 0, -y)
+    region:Show()
+    return region
+end
+
+local function Render(surprises, notes, auto)
+    used = { header = 0, line = 0, link = 0 }
+    intro:SetText(auto and "Scarlet UI was updated. Here is what changed since you last saw this window."
+        or "What changed in recent versions of Scarlet UI, and what it does that you may not know about.")
+    local y = 0
+    if #surprises > 0 then
+        Next("header", y):SetText("Things Scarlet UI does that you may not know about")
+        y = y + 22
+        for _, s in ipairs(surprises) do
+            local row = Next("link", y)
+            row.page = s.page
+            row.label:SetText(s.text)
+            row.button:SetText(s.button)
+            local height = math.max(26, 4 + row.label:GetStringHeight()) + 10
+            row:SetSize(WIDTH - 72, height)
+            y = y + height
+        end
+        y = y + 8
+    end
+    for _, entry in ipairs(notes) do
+        Next("header", y):SetText("Version " .. entry.version)
+        y = y + 22
+        for _, text in ipairs(entry.lines) do
+            local line = Next("line", y, 12)
+            line:SetText("- " .. text)
+            y = y + line:GetStringHeight() + 6
+        end
+        y = y + 8
+    end
+    for kind, pool in pairs(pools) do
+        for i = used[kind] + 1, #pool do pool[i]:Hide() end
+    end
+    body:SetHeight(math.max(y, 1))
+    local view = math.min(math.max(y, 40), MAX_BODY)
+    frame:SetHeight(70 + view + 50)
+    scroll:SetVerticalScroll(0)
+    optOut:SetChecked(not ScarletUI.db.global.whatsNew)
+end
+
+local function Build()
+    frame = CreateFrame("Frame", "ScarletUIWhatsNew", UIParent, "PortraitFrameTemplate")
+    frame:SetWidth(WIDTH)
+    frame:SetPoint("CENTER")
+    frame:SetFrameStrata("HIGH")
+    frame:SetToplevel(true)
+    frame:SetClampedToScreen(true)
+    frame:EnableMouse(true)
+    frame:SetMovable(true)
+    frame:RegisterForDrag("LeftButton")
+    frame:SetScript("OnDragStart", frame.StartMoving)
+    frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+    frame:Hide()
+    tinsert(UISpecialFrames, "ScarletUIWhatsNew") -- Escape closes it
+    -- The template's X calls HideUIPanel, which refuses addon code in combat.
+    if frame.CloseButton then frame.CloseButton:SetScript("OnClick", function() frame:Hide() end) end
+    local title = "What's New in Scarlet UI"
+    if frame.SetTitle then frame:SetTitle(title) else frame.TitleText:SetText(title) end
+    if frame.SetPortraitToAsset then frame:SetPortraitToAsset(ICON) else SetPortraitToTexture(frame.portrait, ICON) end
+
+    intro = Text(frame, "GameFontHighlight", WIDTH - 92)
+    intro:SetPoint("TOPLEFT", 72, -34)
+
+    scroll, body = ScarletUI.CreateScroller(frame)
+    scroll:SetPoint("TOPLEFT", 20, -70)
+    scroll:SetPoint("BOTTOMRIGHT", -40, 50) -- room for the scroll bar
+    body:SetWidth(WIDTH - 60)
+
+    optOut = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
+    optOut:SetSize(26, 26)
+    optOut:SetPoint("BOTTOMLEFT", 16, 12)
+    optOut:SetScript("OnClick", function(self)
+        local off = self:GetChecked() and true or false
+        PlaySound(off and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF)
+        ScarletUI.db.global.whatsNew = not off
+        LibStub("AceConfigRegistry-3.0"):NotifyChange("ScarletUI")
+    end)
+    local label = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    label:SetPoint("LEFT", optOut, "RIGHT", 2, 0)
+    label:SetText("Don't show What's new after updates")
+
+    local close = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    close:SetSize(110, 22)
+    close:SetPoint("BOTTOMRIGHT", -16, 14)
+    close:SetText("Close")
+    close:SetScript("OnClick", function() frame:Hide() end)
+
+    frame:SetScript("OnShow", function() PlaySound(SOUNDKIT.IG_CHARACTER_INFO_OPEN) end)
+    frame:SetScript("OnHide", function() PlaySound(SOUNDKIT.IG_CHARACTER_INFO_CLOSE) end)
+end
+
+local function Open(surprises, notes, auto)
+    if not frame then Build() end
+    Render(surprises, notes, auto)
+    frame:Show()
+    frame:Raise()
+end
+
+-- On demand (/sui whatsnew, the /sui button): everything, opt-out or not.
+function ScarletUI:ShowWhatsNew()
+    Open(Content(nil, nil, true))
+end
+
+-- After the loading screen: show what is new once, record the version as seen.
+function ScarletUI:CheckWhatsNew()
+    local db = self.db.global
+    local current = self.AddOnVersion()
+    if not Parts(current) then return end
+    -- A fresh install has the welcome window; it starts counting from here.
+    if db.welcome == "pending" then
+        db.whatsNewSeen = current
+        return
+    end
+    if not db.whatsNew or db.CVarModule.onboarding ~= "done" then return end
+    local seen = db.whatsNewSeen
+    if seen ~= nil and not Newer(current, seen) then return end
+    if self:InCombat() then
+        waitForCombat = true
+        return
+    end
+    db.whatsNewSeen = current
+    local surprises, notes = Content(seen, current)
+    if #notes > 0 then Open(surprises, notes, true) end
+end
+
+function ScarletUI:SetupWhatsNew()
+    if self.whatsNewEventsRegistered then return end
+    self.whatsNewEventsRegistered = true
+    self:RegisterEventHandler("PLAYER_ENTERING_WORLD", function()
+        C_Timer.After(2, function() ScarletUI:CheckWhatsNew() end)
+    end)
+    self:RegisterEventHandler("PLAYER_REGEN_ENABLED", function()
+        if waitForCombat then
+            waitForCombat = nil
+            ScarletUI:CheckWhatsNew()
+        end
+    end)
+end
