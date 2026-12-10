@@ -261,7 +261,8 @@ SecureGroupHeader_Update = function(header)
     header:SetSize(width, height)
     if changed and header.scripts.OnSizeChanged then header.scripts.OnSizeChanged(header, width, height) end
 end
--- The header's secure code gives a button its unit, in combat too.
+-- The header's secure code gives a button its unit, in combat too. Showing
+-- it is the header's too: ours never shows or hides a button (FullUpdate).
 local function Assign(button, unit)
     button.attributes.unit = unit
     button.scripts.OnAttributeChanged(button, "unit", unit)
@@ -392,7 +393,9 @@ C_Secrets = {
 }
 local function Value(value) if secret.values then return SECRET end return value end
 local health, maxHealth, connected, dead, range = 100, 100, true, false, { true, true }
-UnitExists = function(unit) return unit ~= nil end
+-- gone: units that are missing for a moment (a loading screen, a roster change).
+local gone = {}
+UnitExists = function(unit) return unit ~= nil and not gone[unit] end
 UnitHealth = function() return Value(health) end
 UnitHealthMax = function() return secret.healthMax and SECRET or maxHealth end
 UnitHealthMissing = function() return Value(maxHealth - health) end
@@ -587,7 +590,8 @@ CompactUnitFrame_UpdateInVehicle = function(frame)
         frame:SetAttribute("unit", frame.unit)
     end
 end
-CompactUnitFrame_UpdateVisible = function(frame) Protected("visible"); frame.shown = frame.unit ~= nil end
+-- As Blizzard's: Show or Hide by UnitExists. Ours never runs it (FullUpdate).
+CompactUnitFrame_UpdateVisible = function(frame) frame:SetShown(UnitExists(frame.unit)) end
 CompactUnitFrame_OnEvent = function() Count("onEvent") end
 CompactUnitFrame_SetHealthDirty = function(frame) frame.healthDirty = true end
 CompactUnitFrame_SetHealPredictionDirty = function(frame) frame.healPredictionDirty = true end
@@ -691,16 +695,16 @@ ScarletUI:ApplyRaidFrameLayout() -- no headers: nothing to do
 
 -- A name the live build lacks: one line, and still nothing touched.
 settings.enabled = true
-local updateVisible = CompactUnitFrame_UpdateVisible
-CompactUnitFrame_UpdateVisible = nil
+local updateInVehicle = CompactUnitFrame_UpdateInVehicle
+CompactUnitFrame_UpdateInVehicle = nil
 C_XMLUtil.GetTemplateInfo = function(name) if name == "SecureGroupHeaderTemplate" then return {} end end
 ScarletUI:SetupRaidFrames()
-assert(#printed == 1 and printed[1]:find("CompactUnitFrame_UpdateVisible, CompactRaidGroupUnitFrameTemplate", 1, true))
+assert(#printed == 1 and printed[1]:find("CompactUnitFrame_UpdateInVehicle, CompactRaidGroupUnitFrameTemplate", 1, true))
 assert(printed[1]:find("unchanged"))
 assert(created == 0 and #blizzardCalls == 0 and not ScarletUI:RaidFramesReady())
 ScarletUI:PrintRaidFramesReport()
-assert(printed[2]:find("lacks CompactUnitFrame_UpdateVisible"))
-CompactUnitFrame_UpdateVisible = updateVisible
+assert(printed[2]:find("lacks CompactUnitFrame_UpdateInVehicle"))
+CompactUnitFrame_UpdateInVehicle = updateInVehicle
 C_XMLUtil.GetTemplateInfo = function(name) return { name = name } end
 
 -- Edit Mode as loaded: combined groups, vertical, five a column, by group;
@@ -1540,7 +1544,7 @@ button.selectionHighlight:Show()
 button.aggroHighlight:Show()
 Assign(button, "party1")
 assert(#printed == 0 and #mock.errors == errors, printed[1])
-assert(button.unit == "party1" and button.shown and button:GetAttribute("*type2") == "togglemenu")
+assert(button.unit == "party1" and button:GetAttribute("*type2") == "togglemenu")
 local auraUnit, container = AuraUnit(button)
 assert(auraUnit == "party1" and button.privateAuraUnit == "party1", "the button got its aura anchor")
 -- v1.21.3's error 1 ("Container frame already has an OnAttributeChanged
@@ -2043,9 +2047,10 @@ end
 assert(#mock.errors == errors, tostring(mock.errors[#mock.errors]))
 groupKind, roster.party = nil, {}
 Tick()
--- A reload in combat in a 10-player raid: nothing is made until combat ends.
--- The header makes and lays out its buttons in its own update only, run
--- securely by its attribute changes and its state driver.
+-- A reload in combat in a 10-player raid: nothing is made until combat ends
+-- (every step is protected), and Blizzard's frames, untouched, show the group
+-- meanwhile. The header makes and lays out its buttons in its own update
+-- only, run securely by its attribute changes and its state driver.
 dofile("Modules/RaidFrames.lua")
 ScarletUI.db.global.raidFrames.enabled = true
 groupKind = "raid"
@@ -2054,8 +2059,10 @@ local made = created
 errors = #mock.errors
 Fire("PLAYER_REGEN_DISABLED")
 mock.combat(true)
+local touched = #blizzardCalls
 ScarletUI:SetupRaidFrames()
 assert(not ScarletUI:RaidFramesReady() and created == made, "nothing made in combat")
+assert(#blizzardCalls == touched and #mock.errors == errors, "Blizzard's frames stay in use")
 printed = {}
 ScarletUI:PrintRaidFramesReport()
 assert(printed[1] == "Raid frames: waiting for combat to end.")
@@ -2326,13 +2333,12 @@ for unit in pairs(hasPet) do hasPet[unit] = nil end
 groupKind, roster.party, roster.raid = nil, {}, {}
 Tick()
 
--- A group that forms in combat: the frames were made alone, before combat,
--- and the headers' own update shows and fills them from the roster, with no
--- protected call of ours. Members join and leave, the party becomes a raid,
--- and leaving hides them, all in combat. A second after each change in
--- combat we check that a player shows on screen; the relayout for the new
--- group (Blizzard's frames sit on the raid manager, shown only in a group)
--- waits for combat to end.
+-- A group that forms in combat: the frames were made and placed alone,
+-- before combat, and the headers' own update shows and fills them from the
+-- roster, with no protected call of ours. Members join and leave, the party
+-- becomes a raid, and leaving hides them, all in combat. A second after each
+-- change in combat we check that a player shows on screen; the relayout for
+-- the new group waits for combat to end and changes nothing shown.
 do
     -- Only this load's handlers: the earlier loads' would check their own frames.
     for event, list in pairs(ScarletUI.eventHandlers) do
@@ -2343,16 +2349,17 @@ do
     groupKind, roster.party, roster.raid = nil, {}, {}
     printed, errors = {}, #mock.errors
     for name in pairs(calls) do if name:find("protected in combat") then calls[name] = nil end end
-    -- Alone, Blizzard's party frame sits on the hidden raid manager, which has no rect yet: ours stay put.
-    local hidden = { GetRect = function() end, GetEffectiveScale = function() return 1 end }
+    -- Alone, Blizzard's party frame sits on the hidden raid manager, which has
+    -- no rect yet: measured from its own point (Blizzard's collapsed manager,
+    -- on UIParent's top left; UIParent here is 0 high) and size, ours are
+    -- placed where the group will show it.
+    local hidden = { GetRect = function() end, GetEffectiveScale = function() return 1 end,
+        GetPoint = function() return "TOPLEFT", UIParent, "TOPLEFT", 0, 600 end,
+        GetSize = function() return 20, 200 end }
     looks.PartyFrame.GetPoint = { "TOPLEFT", hidden, "TOPRIGHT", 30, -170 }
     ScarletUI:SetupRaidFrames()
     local party, raid = ScarletUIPartyHeader, ScarletUIRaidHeader
-    local function AtStart()
-        local at = party.points[1][2].points[1]
-        return at[1] == "TOPLEFT" and at[2] == UIParent and at[3] == "TOPLEFT" and at[4] == 40 and at[5] == -200
-    end
-    assert(AtStart(), "the starting spot, not past the screen's right edge")
+    HolderAt(party, 50, 430)
     assert(not party.shown and not raid.shown)
     local function Button(header, i) return header:GetAttribute("child" .. i) end
     local function Change()
@@ -2369,7 +2376,7 @@ do
     assert(Button(party, 2).shown and Button(party, 2).unit == "party1" and not Button(party, 3).shown)
     mock.wait(1)
     assert(#printed == 0, printed[1])
-    assert(AtStart(), "placing waits for combat to end")
+    HolderAt(party, 50, 430) -- placed before combat
     -- A member joins, another leaves.
     roster.party = { "player", "party1", "party2" }
     Change()
@@ -2407,7 +2414,7 @@ do
     UIParent.shown = true
     assert(#printed == 2, printed[3])
     for name in pairs(calls) do assert(not name:find("protected in combat"), name) end
-    -- Combat ends: ours are placed on the manager, as Blizzard's.
+    -- Combat ends: ours stay where they were placed.
     mock.combat(false)
     Fire("PLAYER_REGEN_ENABLED")
     HolderAt(party, 50, 430)
@@ -2419,7 +2426,7 @@ do
     groupKind, roster.party = nil, {}
     looks.PartyFrame.GetPoint = { "TOPLEFT", hidden, "TOPRIGHT", 30, -170 }
     Change()
-    HolderAt(party, 50, 430) -- stays put alone
+    HolderAt(party, 50, 430) -- placed alone too
     looks.PartyFrame.GetPoint = { "TOPLEFT", manager, "TOPRIGHT", 130, -70 }
     groupKind, roster.party = "party", { "player" }
     Change()
@@ -2445,6 +2452,58 @@ do
     Fire("PLAYER_REGEN_ENABLED")
     SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.CombineGroupsVertical)
     ScarletUI:ApplyRaidFrameLayout()
+end
+
+-- Already in a party when combat starts: the header alone shows its buttons.
+-- Up to v1.32.0 our full update ran Blizzard's UpdateVisible out of combat,
+-- which hid a button whose unit was missing for a moment (here a loading
+-- screen's PLAYER_ENTERING_WORLD); nothing of the header's showed it again,
+-- and in combat only our redo at its end did. Leaving combat changes nothing
+-- shown, and a member who joins in combat shows at once.
+do
+    groupKind, roster.party = "party", { "player", "party1" }
+    Tick()
+    local party = ScarletUIPartyHeader
+    local function Button(i) return party:GetAttribute("child" .. i) end
+    local function Deliver(event, ...) -- the client's event to every button with a unit
+        for i = 1, 5 do
+            local b = Button(i)
+            if b.unit and b.scripts.OnEvent then b.scripts.OnEvent(b, event, ...) end
+        end
+    end
+    local function Shown()
+        local list = { tostring(party:IsVisible()), tostring(ArtOf(party):IsVisible()) }
+        for i = 1, 5 do list[#list + 1] = ("%s=%s"):format(tostring(Button(i).unit), tostring(Button(i):IsVisible())) end
+        local at = party.points[1][2].points[1]
+        list[#list + 1] = at[4] .. "," .. at[5]
+        return table.concat(list, " ")
+    end
+    printed, errors = {}, #mock.errors
+    for name in pairs(calls) do if name:find("protected in combat") then calls[name] = nil end end
+    assert(Button(2).unit == "party1" and Button(2):IsVisible())
+    gone.party1 = true
+    Deliver("PLAYER_ENTERING_WORLD")
+    gone.party1 = nil
+    assert(Button(2):IsVisible(), "still shown: the header lists party1")
+    Fire("PLAYER_REGEN_DISABLED")
+    mock.combat(true)
+    local before = Shown()
+    assert(before:find("party1=true", 1, true), before)
+    Deliver("UNIT_PET", "party1") -- a full update in combat: redone when combat ends
+    Deliver("PLAYER_ENTERING_WORLD")
+    -- A member joins in combat.
+    roster.party = { "player", "party1", "party2" }
+    Fire("GROUP_ROSTER_UPDATE")
+    Tick()
+    assert(Button(3).unit == "party2" and Button(3):IsVisible() and Button(3).points[1][2] == Button(2))
+    before = Shown()
+    for name in pairs(calls) do assert(not name:find("protected in combat"), name) end
+    mock.combat(false)
+    Fire("PLAYER_REGEN_ENABLED")
+    assert(Shown() == before, Shown() .. " / " .. before)
+    assert(#printed == 0 and #mock.errors == errors, tostring(printed[1] or mock.errors[#mock.errors]))
+    groupKind, roster.party = nil, {}
+    Tick()
 end
 
 -- The UI hidden (Alt-Z) at setup: the pet headers can't make their buttons in

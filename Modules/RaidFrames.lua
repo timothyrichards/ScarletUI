@@ -286,8 +286,9 @@ EVENT_STEPS.PARTY_MEMBER_ENABLE = EVENT_STEPS.PARTY_MEMBER_DISABLE
 -- combat) by a value that can be secret: it stays off.
 local DROPPED = { CVAR_UPDATE = true, UNIT_MAX_HEALTH_MODIFIERS_CHANGED = true }
 -- CompactUnitFrame_UpdateAll's updates for a unit that exists, without the
--- setup function (SetSize), UpdateInVehicle (SetAttribute), and UpdateVisible
--- (Show and Hide), which FullUpdate runs out of combat only.
+-- setup function (SetSize) and UpdateInVehicle (SetAttribute), which
+-- FullUpdate runs out of combat only, and UpdateVisible (Show and Hide),
+-- which it never runs.
 local UPDATE_ALL = {
     "CompactUnitFrame_UpdateMaxHealth", "CompactUnitFrame_UpdateHealth", "CompactUnitFrame_UpdateMaxPower",
     "CompactUnitFrame_UpdatePower", "CompactUnitFrame_UpdatePowerColor", "CompactUnitFrame_UpdateSelectionHighlight",
@@ -304,7 +305,7 @@ local NEEDED = {
     "CompactUnitFrame_OnEvent",
     "CompactUnitFrame_OnUpdate", "CompactUnitFrame_UpdateUnitEvents", "CompactUnitFrame_RegisterEvents",
     "CompactUnitFrame_UnregisterEvents", "CompactUnitFrame_SetUpdateAllEvent", "CompactUnitFrame_UpdateInVehicle",
-    "CompactUnitFrame_UpdateVisible", "SecureGroupHeader_Update", "ContainerPrivateAuraBehaviorMixin", "C_UnitAuras",
+    "SecureGroupHeader_Update", "ContainerPrivateAuraBehaviorMixin", "C_UnitAuras",
     "RegisterAttributeDriver", "C_XMLUtil", "EditModeManagerFrame", "PARTY", "GROUP_NUMBER",
 }
 
@@ -774,14 +775,18 @@ local function SafeUpdateAll(button)
 end
 
 -- Our CompactUnitFrame_UpdateAll: Blizzard's stops at the first update that
--- fails. Its protected steps wait for the end of combat.
+-- fails. Its protected steps wait for the end of combat. Never Blizzard's
+-- UpdateVisible (Show or Hide by UnitExists): the header alone shows its
+-- buttons, exactly those it lists, in its secure update. Up to v1.32.0 ours
+-- ran it out of combat, so a button it hid while its unit was missing for a
+-- moment stayed hidden until the header's next update, and in combat until
+-- this redo at its end: party frames that came up only after combat.
 local function FullUpdate(button)
     if InCombatLockdown() then
         pending[button] = true
     else
         Layout(button)
         Call(nil, CompactUnitFrame_UpdateInVehicle, button)
-        Call(nil, CompactUnitFrame_UpdateVisible, button)
     end
     SafeUpdateAll(button)
 end
@@ -1091,33 +1096,52 @@ end
 -- Blizzard's frames while we hide them. A drag in Edit Mode saves whichever
 -- point the frame got (the nearest screen region's, or a snap target's), so
 -- ours keep Blizzard's point: they grow from the spot Blizzard's would. A
--- point with no relative frame is on UIParent. A frame with no point yet (a
--- reload, before Edit Mode's layout pass anchors it; its
--- EDIT_MODE_LAYOUTS_UPDATED then follows), or one on a relative frame we
--- can't measure (Edit Mode's default is CompactRaidFrameManager, hidden
--- while you're alone; a frame not laid out has no rect), leaves the holder
--- where it is, on its starting spot or last place, and returns the holder's
--- own point. Up to v1.30.2 such a relative frame counted as UIParent, which
--- put a point on its right side past the screen's edge. The group forming
--- shows the manager and places ours again (GROUP_ROSTER_UPDATE).
+-- point with no relative frame is on UIParent. A relative frame not laid out
+-- has no rect (Edit Mode's default is CompactRaidFrameManager, hidden while
+-- you're alone): it is measured from its own first point and size, where the
+-- client puts it when it shows, so ours are placed before a group forms, in
+-- combat too. Up to v1.32.0 ours stayed put until the group formed, and in
+-- combat until it ended. A frame with no point yet (a reload, before Edit
+-- Mode's layout pass anchors it; its EDIT_MODE_LAYOUTS_UPDATED then
+-- follows) leaves the holder where it is, on its starting spot or last
+-- place, and returns the holder's own point.
 -- ponytail: ours don't follow a relative frame that moves until the next placement.
-local function Place(holder, frame)
+local function Fraction(point)
+    return point:find("LEFT") and 0 or point:find("RIGHT") and 1 or 0.5,
+        point:find("BOTTOM") and 0 or point:find("TOP") and 1 or 0.5
+end
+-- A frame's first point and where it is on the screen, in pixels; nil if
+-- its chain of first points can't be followed to a rect.
+local function PointOnScreen(frame)
     local point, relativeTo, relativePoint, x, y = frame:GetPoint(1)
-    if not relativePoint then return holder, (holder:GetPoint(1)) end
-    local left, bottom, width, height
-    if relativeTo then
-        left, bottom, width, height = relativeTo:GetRect()
-        if not left then return holder, (holder:GetPoint(1)) end
+    if not relativePoint then return end
+    relativeTo = relativeTo or UIParent
+    local scale, left, bottom, width, height = relativeTo:GetEffectiveScale()
+    if relativeTo == UIParent then
+        left, bottom, width, height = 0, 0, UIParent:GetSize()
     else
-        relativeTo, left, bottom = UIParent, 0, 0
-        width, height = UIParent:GetSize()
+        left, bottom, width, height = relativeTo:GetRect()
     end
-    local rx = relativePoint:find("LEFT") and 0 or relativePoint:find("RIGHT") and 1 or 0.5
-    local ry = relativePoint:find("BOTTOM") and 0 or relativePoint:find("TOP") and 1 or 0.5
-    local scale, own, ui = relativeTo:GetEffectiveScale(), frame:GetEffectiveScale(), UIParent:GetEffectiveScale()
+    if left then
+        left, bottom, width, height = left * scale, bottom * scale, width * scale, height * scale
+    else
+        local at, ax, ay = PointOnScreen(relativeTo)
+        if not at then return end
+        width, height = relativeTo:GetSize()
+        width, height = width * scale, height * scale
+        local fx, fy = Fraction(at)
+        left, bottom = ax - fx * width, ay - fy * height
+    end
+    local rx, ry = Fraction(relativePoint)
+    local own = frame:GetEffectiveScale()
+    return point, left + rx * width + x * own, bottom + ry * height + y * own
+end
+local function Place(holder, frame)
+    local point, x, y = PointOnScreen(frame)
+    if not point then return holder, (holder:GetPoint(1)) end
+    local ui = UIParent:GetEffectiveScale()
     holder:ClearAllPoints()
-    holder:SetPoint(point, UIParent, "BOTTOMLEFT", ((left + rx * width) * scale + x * own) / ui,
-        ((bottom + ry * height) * scale + y * own) / ui)
+    holder:SetPoint(point, UIParent, "BOTTOMLEFT", x / ui, y / ui)
     return holder, point
 end
 
@@ -1439,11 +1463,12 @@ ScarletUI.SetupRaidFrames = Entry("SetupRaidFrames", function(self)
         self:RegisterEventHandler("ADDON_ACTION_BLOCKED", OnBlocked)
         self:RegisterEventHandler("ADDON_ACTION_FORBIDDEN", OnBlocked)
         self:RegisterEventHandler("EDIT_MODE_LAYOUTS_UPDATED", ScheduleFollow)
-        -- Relayout when you join, leave, or a party becomes a raid (Blizzard's
-        -- frames are placed on the raid manager, shown only in a group: Place),
+        -- Relayout when you join, leave, or a party becomes a raid (Place
+        -- measures the raid manager again once it shows with the group),
         -- and, with Vertical Groups in Small Raids, when the raid crosses 10.
         -- In combat ApplyRaidFrameLayout waits for it to end, then recounts;
-        -- the frames show and fill without it (the headers' own update).
+        -- the frames show, fill and sit in place without it (the headers' own
+        -- update, on the placement made before combat).
         self:RegisterEventHandler("GROUP_ROSTER_UPDATE", Entry("roster change", function()
             if groups and (GroupKind() ~= groups.kind or self.db.global.raidFrames.smallRaidVertical
                 and (GetNumGroupMembers() <= 10) ~= groups.small) then
