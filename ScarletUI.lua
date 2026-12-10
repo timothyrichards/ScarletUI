@@ -192,6 +192,7 @@ function ScarletUI:Setup()
     self:SetupFrameTweaks()
     self:SetupMinimapIcon()
     self:SetupWelcome()
+    self:SetupWhatsNew()
 end
 
 function ScarletUI:MinimapClick(button)
@@ -281,6 +282,7 @@ end
 local COMMANDS = {
     { "/sui", "Toggle the settings window." },
     { "/sui welcome", "Show the welcome window: recommended settings, the Edit Mode layout, chat tabs, and where things are." },
+    { "/sui whatsnew", "Show what changed in recent versions, and what Scarlet UI does that you may not know about." },
     { "/sui help", "List these commands." },
     { "/sui bank, /sui chars", "Toggle the saved bags, bank, gold, and rested XP of each character." },
     { "/sui xp", "Toggle the XP per hour readout above the experience bar." },
@@ -308,6 +310,8 @@ function ScarletUI:SlashCommand(msg)
         self:ToggleSettingsFrame()
     elseif msg == "welcome" then
         self:ShowWelcome()
+    elseif msg == "whatsnew" then
+        self:ShowWhatsNew()
     elseif msg == "bank" or msg == "chars" then
         self:ToggleBankViewer()
     elseif msg == "xp" then

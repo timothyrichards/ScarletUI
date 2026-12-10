@@ -1282,7 +1282,7 @@ end
 -- The TOC version. Clients have C_AddOns.GetAddOnMetadata, the older global,
 -- or both; try each with this addon's folder name, then the usual one.
 local ADDON_NAME = ...
-local function AddOnVersion()
+function ScarletUI.AddOnVersion()
     local lookups = { C_AddOns and C_AddOns.GetAddOnMetadata, GetAddOnMetadata }
     for _, name in ipairs({ ADDON_NAME, "ScarletUI" }) do
         for i = 1, 2 do
@@ -1319,6 +1319,7 @@ local function Scroller(parent, onBar)
     Settle(0)
     return scroller, child
 end
+ScarletUI.CreateScroller = Scroller -- the What's new window's too
 
 local function Build()
     frame = CreateFrame("Frame", "ScarletUISettings", UIParent, "PortraitFrameTemplate")
@@ -1341,7 +1342,7 @@ local function Build()
     -- The version sits at the right of the search row, level with the search
     -- box and right-aligned with the content panel. It is on its own child
     -- frame, raised above the template's border and title bar.
-    local version = AddOnVersion()
+    local version = ScarletUI.AddOnVersion()
     if version then
         local holder = CreateFrame("Frame", nil, frame)
         holder:SetAllPoints()

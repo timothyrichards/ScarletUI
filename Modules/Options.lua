@@ -348,6 +348,21 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                         order = 2,
                         hidden = function() return not CooldownViewerSettings end,
                     }),
+                    whatsNew = Toggle(database, "whatsNew", {
+                        name = "What's New After Updates",
+                        desc = "After Scarlet UI updates, show what changed once, at your next login.",
+                        width = 1,
+                        order = 3,
+                    }),
+                    showWhatsNew = {
+                        name = "What's New",
+                        desc = "Show what changed in recent versions, and what Scarlet UI does that you may not know about. Also /sui whatsnew.",
+                        type = "execute",
+                        width = 1,
+                        order = 4,
+                        arg = { button = "Show" },
+                        func = function() self:ShowWhatsNew() end,
+                    },
                 },
             },
             reset = {

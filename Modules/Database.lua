@@ -27,6 +27,9 @@ ScarletUI.defaults = {
         -- Item IDs the cheapest-item highlight never picks.
         cheapestItemExclusions = {},
         hideMicroMenuArt = true,
+        -- The What's new window after an update (WhatsNew.lua); the version
+        -- last shown is whatsNewSeen, which has no default.
+        whatsNew = true,
         collapseInactiveBuffs = "OFF",
         minimapIcon = {
             hide = false,
