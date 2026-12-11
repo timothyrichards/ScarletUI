@@ -6,6 +6,7 @@
 --   SUI Health   the best healthstone or healing potion, never food
 --   SUI Mana     the best mana potion or mana gem, never drink
 --   SUI Bandage  the best bandage, on yourself (its own switch)
+--   SUI Elixir   the next elixir or flask whose buff is not up (its own switch)
 --
 -- Best means conjured first, then the most health (or mana) restored, then the
 -- highest required level, then the smaller stack. Only items the character's
@@ -26,15 +27,22 @@
 -- clients whose healthstone text names neither word. Outgrown's
 -- food data was generated from Forever's client tables only, so it is not used.
 --
--- Macros are rewritten on bag changes, level-ups, skill-ups, loading screens
--- and leaving combat. EditMacro
+-- Elixirs and flasks are told by their item subclass alone, and whether one is
+-- up by its use spell (GetItemSpell) among the player's auras: by spell ID, or
+-- by that spell's name, which ranks of one buff share. Flasks come first, then
+-- elixirs, strongest first; of two giving the same buff only the stronger
+-- counts. One the game refused (a stronger buff is up) goes to the back of the
+-- line. Auras are read out of combat only: Forever keeps them secret in combat.
+--
+-- Macros are rewritten on bag changes, level-ups, skill-ups, loading screens,
+-- aura changes (SUI Elixir) and leaving combat. EditMacro
 -- and CreateMacro are blocked in combat, so a change waits for combat to end,
 -- and a macro whose text is unchanged is never written.
 local Macros = {}
 ScarletUI.ConsumableMacros = Macros
 
 local ICON = "INV_Misc_QuestionMark" -- #showtooltip replaces it
-local CONSUMABLE, FOOD_AND_DRINK, BANDAGE = 0, 5, 7
+local CONSUMABLE, ELIXIR, FLASK, FOOD_AND_DRINK, BANDAGE = 0, 2, 3, 5, 7
 -- Consumable subclasses a restore can come from: generic, potion, food and
 -- drink, bandage (SUI Bandage only), other. Elixirs, flasks, scrolls and
 -- enhancements never.
@@ -94,6 +102,7 @@ Macros.MACROS = {
     { name = "SUI Mana", stat = "mana", food = false, none = "mana potion or mana gem", option = CONSUMABLE_OPTION },
     { name = "SUI Bandage", stat = "heal", food = false, none = "bandage you can use", target = "[@player] ",
         option = { key = "bandageMacro", label = "Bandage Macro" } },
+    { name = "SUI Elixir", elixir = true, none = "elixir or flask", option = { key = "elixirMacro", label = "Elixir Macro" } },
 }
 
 -- A number as the client writes it, thousands separators dropped: "150,000"
@@ -187,17 +196,55 @@ function Macros.Best(items, stat, food)
     return list[1]
 end
 
+-- Strongest first: the required level, then the item level, then the item ID.
+local function Stronger(a, b)
+    if a.level ~= b.level then return a.level > b.level end
+    if a.ilvl ~= b.ilvl then return a.ilvl > b.ilvl end
+    return a.id < b.id
+end
+
+-- The elixir or flask to drink next among `elixirs` ({ id, buff, flask, level,
+-- ilvl, active, refused }), nil if none: of those giving the same buff only the
+-- strongest counts, and none whose buff is up. Not refused first, then flasks,
+-- then the strongest.
+-- ponytail: elixirs that overwrite each other (battle and guardian on later
+-- clients) can take turns being picked; remember what was drunk if that matters.
+function Macros.NextElixir(elixirs)
+    local strongest = {}
+    for _, item in ipairs(elixirs) do
+        local other = strongest[item.buff]
+        if not other or Stronger(item, other) then strongest[item.buff] = item end
+    end
+    local list = {}
+    for _, item in pairs(strongest) do
+        if not item.active then list[#list + 1] = item end
+    end
+    table.sort(list, function(a, b)
+        if a.refused ~= b.refused then return not a.refused end
+        if a.flask ~= b.flask then return a.flask end
+        return Stronger(a, b)
+    end)
+    return list[1]
+end
+
 -- The macro text for one spec, given its picked item (nil if none).
 function Macros.Body(spec, item)
     if item then return ("#showtooltip\n/use %sitem:%d"):format(spec.target or "", item.id) end
     return ('#showtooltip\n/run print("Scarlet UI: no %s in your bags.")'):format(spec.none)
 end
 
--- The bodies of all the macros for a list of bag items.
-function Macros.Bodies(items)
+local ALL_UP = '#showtooltip\n/run print("Scarlet UI: every elixir and flask in your bags is already active.")'
+
+-- The bodies of all the macros for a list of bag items and of elixirs.
+function Macros.Bodies(items, elixirs)
     local bodies = {}
     for _, spec in ipairs(Macros.MACROS) do
-        bodies[spec.name] = Macros.Body(spec, Macros.Best(items, spec.stat, spec.food))
+        if not spec.elixir then
+            bodies[spec.name] = Macros.Body(spec, Macros.Best(items, spec.stat, spec.food))
+        else
+            local item = Macros.NextElixir(elixirs)
+            bodies[spec.name] = (item or not elixirs[1]) and Macros.Body(spec, item) or ALL_UP
+        end
     end
     return bodies
 end
@@ -206,6 +253,7 @@ end
 local GetItemInfo = C_Item and C_Item.GetItemInfo or GetItemInfo
 local GetItemInfoInstant = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
 local GetItemSpell = C_Item and C_Item.GetItemSpell or GetItemSpell
+local IsSecret = issecretvalue or function() return false end
 
 local function Readable(text)
     return type(text) == "string" and not (issecretvalue and issecretvalue(text)) and text ~= ""
@@ -311,6 +359,40 @@ local function Info(itemID)
     return info
 end
 
+-- [item ID] = { spell, buff, flask, level, ilvl } for an elixir or flask, or
+-- false for anything else. Not stored while the item's data is still loading.
+local elixirInfo = {}
+local function ElixirInfo(itemID)
+    if elixirInfo[itemID] ~= nil then return elixirInfo[itemID] end
+    local _, _, _, _, _, classID, subclassID = GetItemInfoInstant(itemID)
+    if classID ~= CONSUMABLE or subclassID ~= ELIXIR and subclassID ~= FLASK then
+        elixirInfo[itemID] = false
+        return false
+    end
+    local name, _, _, ilvl, level = GetItemInfo(itemID)
+    if not name then return nil end -- loading
+    local spellName, spellID = GetItemSpell(itemID)
+    elixirInfo[itemID] = spellID and {
+        spell = spellID, buff = spellName or spellID, flask = subclassID == FLASK,
+        level = level or 0, ilvl = ilvl or 0,
+    } or false
+    return elixirInfo[itemID]
+end
+
+-- Whether an elixir's buff is up: true, false, or nil when it can't be told
+-- (no aura API, or a secret answer). Asked out of combat only.
+local function BuffUp(elixir)
+    local byID = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
+    if not byID then return nil end
+    local aura = byID(elixir.spell)
+    if IsSecret(aura) then return nil end
+    if aura then return true end
+    local byName = C_UnitAuras.GetAuraDataBySpellName
+    aura = byName and type(elixir.buff) == "string" and byName("player", elixir.buff)
+    if IsSecret(aura) then return nil end
+    return aura and true or false
+end
+
 -- The character's rank in the skill named `name` (First Aid, as a bandage's
 -- tooltip names it), or nil when it can't be told: a collapsed header in the
 -- Classic skill list hides the skills under it.
@@ -346,7 +428,8 @@ local function Usable(itemID, info, ranks, mapID)
 end
 
 -- The usable restoring items in the bags, one entry per item ID with its
--- count, and whether any item's data was still loading.
+-- count, whether any item's data was still loading, and the elixirs and
+-- flasks the level allows (their buffs not looked at yet; see Elixirs).
 local playerLevel
 local function BagItems()
     local counts, order = {}, {}
@@ -361,10 +444,17 @@ local function BagItems()
         end
     end
     local level = playerLevel or UnitLevel("player")
-    local items, loading, ranks = {}, false, {}
+    local items, loading, ranks, elixirs = {}, false, {}, {}
     local mapID = GetInstanceInfo and select(8, GetInstanceInfo())
     for _, itemID in ipairs(order) do
-        local info = Info(itemID)
+        local info, elixir = Info(itemID), ElixirInfo(itemID)
+        if elixir == nil then loading = true end
+        if elixir and elixir.level <= level then
+            elixirs[#elixirs + 1] = {
+                id = itemID, spell = elixir.spell, buff = elixir.buff, flask = elixir.flask,
+                level = elixir.level, ilvl = elixir.ilvl,
+            }
+        end
         if info == nil then
             loading = true
         elseif info and info.level <= level and (not info.heal or Usable(itemID, info, ranks, mapID)) then
@@ -374,7 +464,22 @@ local function BagItems()
             }
         end
     end
-    return items, loading
+    return items, loading, elixirs
+end
+
+-- Elixirs the game refused (a stronger buff is up), by item ID, until their
+-- buff is seen.
+local refused = {}
+
+-- Marks whether each elixir's buff is up; false when one can't be told.
+local function ReadBuffs(elixirs)
+    for _, elixir in ipairs(elixirs) do
+        local up = BuffUp(elixir)
+        if up == nil then return false end
+        if up then refused[elixir.id] = nil end
+        elixir.active, elixir.refused = up, refused[elixir.id] or false
+    end
+    return true
 end
 
 local warned = {}
@@ -418,16 +523,21 @@ end
 local pending, ready, retries, retrying = false, false, 0, false
 function ScarletUI:UpdateConsumableMacros()
     local db = self.db.global
-    if not (ready and (db.consumableMacros or db.bandageMacro)) then return end
+    if not (ready and (db.consumableMacros or db.bandageMacro or db.elixirMacro)) then return end
     if InCombatLockdown() then
         pending = true
         return
     end
     pending = false
-    local items, loading = BagItems()
-    local bodies = Macros.Bodies(items)
+    local items, loading, elixirs = BagItems()
+    -- A buff that can't be told (secret) leaves SUI Elixir until combat ends.
+    local buffs = not db.elixirMacro or ReadBuffs(elixirs)
+    if not buffs then pending = true end
+    local bodies = Macros.Bodies(items, elixirs)
     for _, spec in ipairs(Macros.MACROS) do
-        if db[spec.option.key] then Write(spec.name, bodies[spec.name], spec.option) end
+        if db[spec.option.key] and (buffs or not spec.elixir) then
+            Write(spec.name, bodies[spec.name], spec.option)
+        end
     end
     -- Some item's tooltip or level was not loaded yet: look again shortly, a
     -- few times; the next bag change starts over.
@@ -449,8 +559,21 @@ function ScarletUI:SetupConsumableMacros()
     for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED", "PLAYER_REGEN_ENABLED", "PLAYER_LEVEL_UP", "SKILL_LINES_CHANGED" }) do
         frame:RegisterEvent(event)
     end
-    frame:SetScript("OnEvent", function(_, event, arg)
-        if event == "PLAYER_ENTERING_WORLD" and ready then
+    -- SUI Elixir: the player's buffs, and an elixir the game refused.
+    frame:RegisterUnitEvent("UNIT_AURA", "player")
+    frame:RegisterUnitEvent("UNIT_SPELLCAST_FAILED", "player")
+    frame:SetScript("OnEvent", function(_, event, arg, _, spellID)
+        if event == "UNIT_AURA" then
+            if self.db.global.elixirMacro then self:UpdateConsumableMacros() end
+        elseif event == "UNIT_SPELLCAST_FAILED" then
+            -- The player's own casts are not secret; checked all the same.
+            if not self.db.global.elixirMacro or IsSecret(spellID) then return end
+            local any = false
+            for itemID, info in pairs(elixirInfo) do
+                if info and info.spell == spellID then refused[itemID], any = true, true end
+            end
+            if any then self:UpdateConsumableMacros() end
+        elseif event == "PLAYER_ENTERING_WORLD" and ready then
             -- A loading screen: into or out of a battleground, whose own
             -- bandages count only inside.
             retries = 0

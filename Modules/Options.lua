@@ -484,6 +484,12 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
                 width = 1.5,
                 order = 3.5,
             }, function() self:UpdateConsumableMacros() end),
+            elixirMacro = Toggle(database, "elixirMacro", {
+                name = "Elixir Macro",
+                desc = "Keep a general (account-wide) macro, SUI Elixir, pointed at the next elixir or flask in your bags whose buff you don't have: a flask first, then elixirs, strongest first. Of two that give the same buff only the stronger is used. One the game refuses moves to the back of the line. When every one is active, pressing it says so in chat. Updated when your bags or buffs change, after combat; turning this off leaves the macro as it is.",
+                width = 1.5,
+                order = 3.7,
+            }, function() self:UpdateConsumableMacros() end),
         },
     }
     -- A switch per class buff of the player's class, shown once a rank is known.
