@@ -16,6 +16,9 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.34.1", lines = {
+        "Notes in this window about a setting now have a button that opens it.",
+    } },
     { version = "1.34.0", page = "remindersSettings", lines = {
         "New SUI Elixir macro, next to the potion and bandage macros: each press drinks the next flask or elixir in your bags whose buff you don't have, and tells you when they are all active. Turn it on with Elixir Macro on the Reminders page.",
     } },
