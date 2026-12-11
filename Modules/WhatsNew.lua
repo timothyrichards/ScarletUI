@@ -106,6 +106,7 @@ local SURPRISES = {
 
 local ICON = "Interface\\Icons\\INV_Misc_Note_01"
 local WIDTH, MAX_BODY = 520, 400
+local BUTTON_HEIGHT, TEXT_TOP = 22, 4 -- a link row's button, and its text's offset
 local frame, intro, scroll, body, optOut
 local pools = { header = {}, line = {}, link = {} }
 local waitForCombat
@@ -161,9 +162,10 @@ local MAKE = {
     link = function()
         local row = CreateFrame("Frame", nil, body)
         row.label = Text(row, "GameFontHighlight", WIDTH - 224)
-        row.label:SetPoint("TOPLEFT", 0, -4)
+        row.label:SetPoint("TOPLEFT", 0, -TEXT_TOP)
+        row.rest = Text(row, "GameFontHighlight", WIDTH - 72) -- what doesn't fit beside the button
         row.button = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
-        row.button:SetSize(140, 22)
+        row.button:SetSize(140, BUTTON_HEIGHT)
         row.button:SetPoint("TOPRIGHT", 0, 0)
         row.button:SetScript("OnClick", function()
             PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
@@ -186,14 +188,48 @@ local function Next(kind, y, x)
     return region
 end
 
+-- Shows `text` as one paragraph in `narrow` (the label beside the button) and
+-- `wide` (under it, the row's full width): `narrow` takes as many whole words
+-- as fit on the lines beside the button, `wide` the rest, a line's spacing
+-- below. Text that fits beside the button stays in `narrow`. Measured with the
+-- font string itself, so it follows the client's font. Returns the height.
+local function Wrap(narrow, wide, text)
+    local spacing = narrow:GetSpacing() or 0
+    narrow:SetText("X")
+    local step = narrow:GetStringHeight() + spacing
+    -- A line starting above the button's bottom edge is beside it.
+    local beside = math.max(1, math.ceil((BUTTON_HEIGHT - TEXT_TOP) / step))
+    narrow:SetText(text)
+    local words = {} -- where each word starts and ends
+    for first, last in text:gmatch("()%S+()") do words[#words + 1] = { first, last } end
+    if narrow:GetNumLines() <= beside or #words < 2 then
+        wide:Hide()
+        return narrow:GetStringHeight()
+    end
+    -- The most words that fit: the first always counts, all of them don't.
+    local fit, over = 1, #words
+    while over - fit > 1 do
+        local mid = math.floor((fit + over) / 2)
+        narrow:SetText(text:sub(1, words[mid][2] - 1))
+        if narrow:GetNumLines() <= beside then fit = mid else over = mid end
+    end
+    narrow:SetText(text:sub(1, words[fit][2] - 1))
+    local top = narrow:GetStringHeight() + spacing
+    wide:SetText(text:sub(words[fit + 1][1]))
+    wide:ClearAllPoints()
+    wide:SetPoint("TOPLEFT", narrow, "TOPLEFT", 0, -top)
+    wide:Show()
+    return top + wide:GetStringHeight()
+end
+
 -- A text with a button opening `page`, at `y`; returns its height.
 local function Link(y, x, text, page, button)
     local row = Next("link", y, x)
     row.page = page
     row.label:SetWidth(WIDTH - 224 - (x or 0)) -- a 12px gap to the button, indented or not
-    row.label:SetText(text)
+    row.rest:SetWidth(WIDTH - 72 - (x or 0))
     row.button:SetText(button)
-    local height = math.max(26, 4 + row.label:GetStringHeight()) + 10
+    local height = math.max(26, TEXT_TOP + Wrap(row.label, row.rest, text)) + 10
     row:SetSize(WIDTH - 72 - (x or 0), height)
     return height
 end
