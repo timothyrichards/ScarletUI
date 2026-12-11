@@ -12,8 +12,8 @@
 -- lines written for players. tools/release.py warns when the version it
 -- releases has none.
 local NOTES = {
-    { version = "1.34.0", lines = {
-        "New SUI Elixir macro, next to the potion and bandage macros: each press drinks the next flask or elixir in your bags whose buff you don't have, and tells you when they are all active. Turn it on with Elixir Macro on the Reminders page in /sui.",
+    { version = "1.35.0", lines = {
+        "New elixir reminder: while your bags hold an elixir or flask whose buff you don't have, an icon shows on the reminder bar. Right-click it to drink; it then shows the next one, and hides once they are all active. A second flask is never offered while one is up. Switch it off with Elixirs and Flasks on the Reminders page.",
     } },
     { version = "1.33.0", lines = {
         "New SUI Bandage macro, next to the potion macros: it uses the best bandage in your bags that your First Aid skill allows, on yourself. Battleground bandages count only inside their battleground. Turn it on with Bandage Macro on the Reminders page in /sui.",

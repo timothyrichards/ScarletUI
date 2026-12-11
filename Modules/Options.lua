@@ -447,7 +447,8 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
         desc = "Icons that show while a buff is missing and your bags hold the item for it, and macros that use your best food, drink, and potions.",
         type = "group",
         hidden = function()
-            return not (self.xpFoodFrame or self.weaponReminderFrame or self.campReminderFrames or self.classBuffFrames)
+            return not (self.xpFoodFrame or self.weaponReminderFrame or self.elixirReminderFrame or self.campReminderFrames
+                or self.classBuffFrames)
         end,
         order = order,
         args = {
@@ -465,6 +466,13 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
                 width = 1.5,
                 order = 1,
             }, function() self:UpdateWeaponReminder() end),
+            elixir = Toggle(database.elixirReminderModule, "enabled", {
+                name = "Elixirs and Flasks",
+                desc = "Show an icon while your bags hold an elixir or flask whose buff you don't have: a flask first, then elixirs, strongest first. Of two that give the same buff only the stronger counts, and no second flask while one is active. One the game refuses moves to the back of the line. Right-click the icon to drink it; left-click it to choose which one it shows. Hidden in combat; drag any reminder icon to move them all, Ctrl-click one to reset their position.",
+                hidden = function() return not self.elixirReminderFrame end,
+                width = 1.5,
+                order = 1.5,
+            }, function() self:UpdateElixirReminder() end),
             camp = Toggle(database.campReminderModule, "enabled", {
                 name = "Camp Items",
                 desc = "Add a switch to the front of the reminders that flips them to a page of camp items: an icon for each profession whose campfire kits or camp items are in your bags. Right-click an icon to use the item; left-click it to choose which one it shows.",
@@ -483,12 +491,6 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
                 desc = "Keep a general (account-wide) macro, SUI Bandage, pointed at the bandage in your bags that heals the most that your First Aid skill and level allow, used on yourself. Battleground bandages count only inside their battleground. Updated when your bags change, after combat; turning this off leaves the macro as it is.",
                 width = 1.5,
                 order = 3.5,
-            }, function() self:UpdateConsumableMacros() end),
-            elixirMacro = Toggle(database, "elixirMacro", {
-                name = "Elixir Macro",
-                desc = "Keep a general (account-wide) macro, SUI Elixir, pointed at the next elixir or flask in your bags whose buff you don't have: a flask first, then elixirs, strongest first. Of two that give the same buff only the stronger is used. One the game refuses moves to the back of the line. When every one is active, pressing it says so in chat. Updated when your bags or buffs change, after combat; turning this off leaves the macro as it is.",
-                width = 1.5,
-                order = 3.7,
             }, function() self:UpdateConsumableMacros() end),
         },
     }
