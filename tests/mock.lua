@@ -52,7 +52,8 @@
 --   isRegion (textures and font strings), secure (made from a Secure* template).
 -- Show fires OnShow and Hide fires OnHide when the shown state changes.
 -- SetAttribute fires OnAttributeChanged(frame, key, value), as the client does.
--- Text measures 6 by 12 per character; frames sit at 0, 0 with scale 1.
+-- Text measures 6 (mock.charWidth) by 12 per character and wraps at spaces to
+-- a font string's width; frames sit at 0, 0 with scale 1.
 -- Any other method a test hasn't defined whose name starts with a widget API
 -- verb (Set, Get, Is, Enable, Register, Clear, Add, ...: see VERBS) is a no-op
 -- that returns nothing; any other key that isn't set reads as nil, as on a
@@ -460,10 +461,35 @@ end
 function methods:GetWidth() return self.width or 0 end
 function methods:GetHeight() return self.height or 0 end
 function methods:GetSize() return self:GetWidth(), self:GetHeight() end
--- Text is measured at 6 by 12 per character; frames sit at 0, 0, unscaled.
-function methods:GetStringWidth() return #tostring(self.text or "") * 6 end
+-- Text is measured at mock.charWidth (6) by 12 per character; frames sit at
+-- 0, 0, unscaled. A font string with a width wraps at spaces, as the client
+-- does: a line takes whole words while they fit, and its height is 12 per
+-- line plus the spacing between lines.
+mock.charWidth = 6
+function methods:GetStringWidth() return #tostring(self.text or "") * mock.charWidth end
 function methods:GetUnboundedStringWidth() return self:GetStringWidth() end
-function methods:GetStringHeight() return 12 end
+function methods:GetNumLines()
+    local width, lines = self.width or 0, 0
+    for paragraph in (tostring(self.text or "") .. "\n"):gmatch("([^\n]*)\n") do
+        local used = nil
+        lines = lines + 1
+        for word in paragraph:gmatch("%S+") do
+            local need = #word * mock.charWidth
+            if used and width > 0 and used + mock.charWidth + need > width then
+                lines, used = lines + 1, need
+            else
+                used = used and used + mock.charWidth + need or need
+            end
+        end
+    end
+    return lines
+end
+function methods:GetStringHeight()
+    local lines = self:GetNumLines()
+    return lines * 12 + (lines - 1) * (self.spacing or 0)
+end
+function methods:SetSpacing(spacing) self.spacing = spacing end
+function methods:GetSpacing() return self.spacing or 0 end
 function methods:GetLeft() return 0 end
 function methods:GetBottom() return 0 end
 function methods:GetRight() return self:GetWidth() end

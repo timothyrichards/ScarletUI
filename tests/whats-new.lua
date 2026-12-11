@@ -86,7 +86,8 @@ end
 
 local function Window() return ScarletUIWhatsNew end
 local function Shown() return Window() ~= nil and Window().shown end
--- Every text shown in the window, in one string.
+-- Every text shown in the window, in one string (a row wrapped around its
+-- button reads as one paragraph).
 local function Texts()
     local list = {}
     for _, f in ipairs(mock.frames) do
@@ -98,7 +99,7 @@ local function Texts()
         end
         if node == Window() and visible and f.text then list[#list + 1] = f.text end
     end
-    return table.concat(list, "\n")
+    return table.concat(list, " ")
 end
 local function OptOut()
     for _, f in ipairs(mock.frames) do
@@ -231,3 +232,89 @@ for _, f in ipairs(mock.frames) do
     assert(not (f.template == "UIPanelButtonTemplate" and f.text == "Reminders" and f.shown and f.parent.shown), "but with no button")
 end
 print("PASS: notes about a setting have a button that opens it")
+
+-- 8. A row's text wraps around its button: the lines beside the button stay
+-- narrow, the rest runs the row's full width a line's spacing below, as one
+-- paragraph. Text that fits beside the button stays one string. Rows sit one
+-- under the other with no overlap or gap, and the body holds them all.
+Window():Hide()
+ScarletUI.Options = Options
+-- The visible link rows, top first, each with its offset in the body.
+local function Rows()
+    local rows = {}
+    for _, f in ipairs(mock.frames) do
+        if f.label and f.rest and f.shown then
+            local _, _, offset = f:GetPoint()
+            rows[#rows + 1] = { row = f, y = -offset }
+        end
+    end
+    table.sort(rows, function(a, b) return a.y < b.y end)
+    return rows
+end
+local function Words(text)
+    local list = {}
+    for word in text:gmatch("%S+") do list[#list + 1] = word end
+    return list
+end
+-- At 1 per character every row fits beside its button: the whole texts.
+mock.charWidth = 1
+ScarletUI:ShowWhatsNew()
+local whole = {}
+for i, r in ipairs(Rows()) do
+    assert(not r.row.rest.shown, "Everything fits beside the button")
+    whole[i] = r.row.label.text
+end
+assert(#whole >= 5, "Rows for the surprises and the notes with a page")
+local function Check(width, spacing)
+    mock.charWidth = width
+    for _, f in ipairs(mock.frames) do
+        if f.label and f.rest then f.label.spacing, f.rest.spacing = spacing, spacing end
+    end
+    ScarletUI:ShowWhatsNew()
+    local rows, single, split = Rows(), 0, 0
+    assert(#rows == #whole)
+    for i, r in ipairs(rows) do
+        local row, label, rest = r.row, r.row.label, r.row.rest
+        assert(label:GetNumLines() <= 2, "The text beside the 22px button takes its two lines at most")
+        local textHeight
+        if rest.shown then
+            split = split + 1
+            assert(label:GetNumLines() == 2)
+            assert(label.width == row.width - 152 and rest.width == row.width, "Narrow beside the button, full width under it")
+            local _, anchor, to, x, y = rest:GetPoint()
+            assert(anchor == label and to == "TOPLEFT" and x == 0 and y == -(label:GetStringHeight() + spacing),
+                "Right under the narrow part, a line's spacing below")
+            local a, b, c = Words(label.text), Words(rest.text), Words(whole[i])
+            assert(#a + #b == #c, "No word lost or repeated")
+            for j, word in ipairs(c) do assert(word == (a[j] or b[j - #a]), "Every word in order") end
+            -- No more words fit beside the button.
+            local narrow = label.text
+            label.text = narrow .. " " .. b[1]
+            assert(label:GetNumLines() > 2, "As many words as fit beside the button")
+            label.text = narrow
+            textHeight = label:GetStringHeight() + spacing + rest:GetStringHeight()
+        else
+            single = single + 1
+            assert(label.text == whole[i], "A text that fits beside the button stays whole")
+            textHeight = label:GetStringHeight()
+        end
+        assert(row.height == math.max(26, 4 + textHeight) + 10, "The row is as tall as its text")
+        local nextRow = rows[i + 1]
+        if nextRow then assert(nextRow.y >= r.y + row.height - 4, "Rows don't overlap") end
+    end
+    local last = rows[#rows]
+    assert(last.row.parent.height == last.y + last.row.height - 4 + 8, "The body ends under the last row")
+    return single, split
+end
+local single, split = Check(3, 0)
+assert(single > 0 and split > 0, "Short texts stay whole, long ones wrap")
+single, split = Check(3, 3)
+assert(single > 0 and split > 0)
+Check(6, 0)
+local elixir
+for _, r in ipairs(Rows()) do
+    if r.row.label.text:find("^%- New elixir reminder") then elixir = r.row end
+end
+assert(elixir and elixir.rest.shown and elixir.rest.text:find("on the Reminders page%.$"), "The elixir note wraps under its button")
+mock.charWidth = 6
+print("PASS: a row's text wraps around its button")
