@@ -205,19 +205,21 @@ end
 
 -- The elixir or flask to drink next among `elixirs` ({ id, buff, flask, level,
 -- ilvl, active, refused }), nil if none: of those giving the same buff only the
--- strongest counts, and none whose buff is up. Not refused first, then flasks,
--- then the strongest.
+-- strongest counts, and none whose buff is up. Only one flask is active at a
+-- time (a second replaces it), so none while one is up (elixirs.flaskUp: one not
+-- in the list). Not refused first, then flasks, then the strongest.
 -- ponytail: elixirs that overwrite each other (battle and guardian on later
 -- clients) can take turns being picked; remember what was drunk if that matters.
 function Macros.NextElixir(elixirs)
-    local strongest = {}
+    local strongest, flaskUp = {}, elixirs.flaskUp or false
     for _, item in ipairs(elixirs) do
         local other = strongest[item.buff]
         if not other or Stronger(item, other) then strongest[item.buff] = item end
+        flaskUp = flaskUp or item.flask and item.active
     end
     local list = {}
     for _, item in pairs(strongest) do
-        if not item.active then list[#list + 1] = item end
+        if not (item.active or item.flask and flaskUp) then list[#list + 1] = item end
     end
     table.sort(list, function(a, b)
         if a.refused ~= b.refused then return not a.refused end
@@ -471,13 +473,26 @@ end
 -- buff is seen.
 local refused = {}
 
--- Marks whether each elixir's buff is up; false when one can't be told.
+-- Marks whether each elixir's buff is up, and sets elixirs.flaskUp when a flask
+-- seen this session is up though none is left in the bags; false when a buff
+-- can't be told. Forever can answer a plain nil while the player is in combat
+-- but not yet locked down, so that waits for combat to end too.
 local function ReadBuffs(elixirs)
+    if issecretvalue and UnitAffectingCombat("player") then return false end
+    local inBags = {}
     for _, elixir in ipairs(elixirs) do
         local up = BuffUp(elixir)
         if up == nil then return false end
         if up then refused[elixir.id] = nil end
         elixir.active, elixir.refused = up, refused[elixir.id] or false
+        inBags[elixir.id] = true
+    end
+    for itemID, info in pairs(elixirInfo) do
+        if info and info.flask and not inBags[itemID] then
+            local up = BuffUp(info)
+            if up == nil then return false end
+            elixirs.flaskUp = elixirs.flaskUp or up
+        end
     end
     return true
 end

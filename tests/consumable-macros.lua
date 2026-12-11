@@ -89,6 +89,9 @@ GetSkillLineInfo = function(i) return unpack(skills[i]) end
 local mapID = 0
 GetInstanceInfo = function() return "Somewhere", "none", 0, "", 5, 0, false, mapID end
 InCombatLockdown = function() return combat end
+-- In combat but not yet locked down: Forever may answer aura lookups with nil.
+local affecting = false
+UnitAffectingCombat = function() return combat or affecting end
 
 -- Character macros.
 -- General macros are indices 1-120, character macros 121 on; MAX_ACCOUNT_MACROS
@@ -456,6 +459,30 @@ assert(writes == before and Body("SUI Elixir") == allUp)
 secretAuras = false
 Fire("PLAYER_REGEN_ENABLED")
 assert(Body("SUI Elixir") == "#showtooltip\n/use item:13510", Body("SUI Elixir"))
+-- Combat started but no lockdown yet: the buffs wait for combat to end.
+Buff(13510)
+before = writes
+affecting = true
+auras[250101] = nil -- the Sages buff runs out
+Fire("UNIT_AURA", "player")
+assert(writes == before and Body("SUI Elixir") == allUp)
+affecting = false
+Fire("PLAYER_REGEN_ENABLED")
+assert(Body("SUI Elixir") == "#showtooltip\n/use item:13447", Body("SUI Elixir"))
+-- One flask at a time: with Titans up a second flask would replace it, so the
+-- elixir comes first, even once the last Titans is drunk.
+ITEMS[13511] = { "Flask of Distilled Wisdom", 3, 50, "Use: Increases the player's maximum mana by 2000 for 2 hours." }
+bags[0][#bags[0] + 1] = { 13511, 1 }
+Fire("BAG_UPDATE_DELAYED")
+assert(Body("SUI Elixir") == "#showtooltip\n/use item:13447", Body("SUI Elixir"))
+Buff(13447)
+assert(Body("SUI Elixir") == allUp, Body("SUI Elixir"))
+table.remove(bags[0], 6) -- the Titans
+Fire("BAG_UPDATE_DELAYED")
+assert(Body("SUI Elixir") == allUp, Body("SUI Elixir"))
+auras[13510] = nil
+Fire("UNIT_AURA", "player")
+assert(Body("SUI Elixir") == "#showtooltip\n/use item:13511", Body("SUI Elixir"))
 -- No elixir or flask at all.
 bags[0] = { { 10307, 5 }, { 13446, 5 } }
 Fire("BAG_UPDATE_DELAYED")
@@ -478,5 +505,5 @@ assert(ScarletUI.defaults.global.elixirMacro == false)
 
 C_Item, C_TooltipInfo, C_Spell, C_Container, C_Timer, LibStub, C_UnitAuras, issecretvalue = nil, nil, nil, nil, nil, nil, nil, nil
 GetMacroInfo, GetMacroBody, EditMacro, DeleteMacro, GetNumMacros, CreateMacro, CreateFrame = nil, nil, nil, nil, nil, nil, nil
-GetNumSkillLines, GetSkillLineInfo, GetInstanceInfo = nil, nil, nil
+GetNumSkillLines, GetSkillLineInfo, GetInstanceInfo, UnitAffectingCombat = nil, nil, nil, nil
 print("PASS: consumable macros pick conjured then the best restore the level allows, skip buff food, pick bandages First Aid and the battleground allow, drink the next elixir whose buff is not up, wait out combat, never rewrite unchanged text, and report a full macro list")
