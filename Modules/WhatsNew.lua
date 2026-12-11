@@ -16,6 +16,9 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.35.2", page = "bagModuleSettings", lines = {
+        "Highlight Cheapest Item no longer outlines spell reagents such as Runes of Teleportation, Symbols of Kings, candles and Soul Shards.",
+    } },
     { version = "1.35.0", page = "remindersSettings", lines = {
         "New elixir reminder: while your bags hold an elixir or flask whose buff you don't have, an icon shows on the reminder bar. Right-click it to drink; it then shows the next one, and hides once they are all active. A second flask is never offered while one is up. Switch it off with Elixirs and Flasks on the Reminders page.",
     } },
