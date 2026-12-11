@@ -2,7 +2,7 @@
 -- The What's new window (Modules/WhatsNew.lua): shown once per account after an
 -- update, newest first; never on a fresh install (which records the version);
 -- not for a release without an entry; waits out combat; the opt-out stops it
--- and /sui whatsnew still opens it.
+-- and /sui whatsnew still opens it. Notes about a setting get a button to it.
 local mock = dofile("tests/mock.lua")
 local function noop() end
 
@@ -21,6 +21,7 @@ local function Options()
         chatModuleSettings = Group("Chat"),
         bagModuleSettings = Group("Bags"),
         actionBarTogglesSettings = Group("Action Bars"),
+        remindersSettings = Group("Reminders"),
     } }
 end
 
@@ -203,3 +204,30 @@ ScarletUI.db.global.whatsNew = true
 Login(ScarletUIDB)
 assert(Shown())
 print("PASS: the opt-out stops it, and /sui whatsnew still opens it")
+
+-- 7. Notes about a setting: a button beside the line opens its page, and no
+-- note sends players to type /sui. Without the page on this client, the line
+-- shows alone.
+ScarletUI:ShowWhatsNew()
+local reminders, bandage
+for _, f in ipairs(mock.frames) do
+    if f.template == "UIPanelButtonTemplate" and f.text == "Reminders" and f.shown then reminders = f end
+    if f.text and f.text:find("SUI Bandage macro", 1, true) then bandage = f end
+end
+assert(bandage and reminders and reminders.parent == bandage.parent, "The bandage note has a Reminders button beside it")
+if ScarletUISettings then ScarletUISettings:Hide() end
+reminders.scripts.OnClick(reminders)
+assert(ScarletUISettings and ScarletUISettings.shown, "It opens the settings")
+assert(not Texts():find("/sui", 1, true), "No note says to type /sui")
+Window():Hide()
+ScarletUI.Options = function()
+    local options = Options()
+    options.args.remindersSettings = nil
+    return options
+end
+ScarletUI:ShowWhatsNew()
+assert(Texts():find("SUI Bandage macro", 1, true), "Still listed without the page")
+for _, f in ipairs(mock.frames) do
+    assert(not (f.template == "UIPanelButtonTemplate" and f.text == "Reminders" and f.shown and f.parent.shown), "but with no button")
+end
+print("PASS: notes about a setting have a button that opens it")

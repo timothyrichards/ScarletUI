@@ -24,7 +24,7 @@ python tools/release.py patch|minor|major --dry-run   # preview
 python tools/release.py patch|minor|major
 ```
 
-Before releasing, add an entry for the new version to `NOTES` in `Modules/WhatsNew.lua` if players would notice the change: a few short lines written for players, not commit messages. Commit it on `master` first (the script refuses a dirty tree). A release without an entry shows no What's new window; `release.py` warns about that but doesn't stop.
+Before releasing, add an entry for the new version to `NOTES` in `Modules/WhatsNew.lua` if players would notice the change: a few short lines written for players, not commit messages. Commit it on `master` first (the script refuses a dirty tree). A release without an entry shows no What's new window; `release.py` warns about that but doesn't stop. An entry about a setting gets its settings `page` (or a per-line `page`, see the comment above `NOTES`), which shows a button that opens it; name the setting in the text but don't tell players to type /sui.
 
 - PATCH for fixes.
 - MINOR for new features or options.
