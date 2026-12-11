@@ -118,6 +118,15 @@ function Macros.Amount(text, word)
     return last and Number(last)
 end
 
+-- The largest number in a text, thousands separators dropped.
+-- ponytail: a later bandage healing "10% of your maximum health" ranks as 10;
+-- read the word after the number if retail bandages ever matter.
+function Macros.Largest(text)
+    local most = 0
+    for number in text:gmatch("%d[%d,.]*") do most = math.max(most, Number(number) or 0) end
+    return most
+end
+
 -- The health a use text restores: the number before the client's word for
 -- health, or before "life" ("Use: Instantly restores 1,440 life." on a
 -- healthstone). A healthstone whose text names neither word (another client
@@ -126,9 +135,7 @@ end
 function Macros.Health(text, itemID)
     local amount = Macros.Amount(text, HEALTH or "health") or Macros.Amount(text, "life")
     if amount or not HEALTHSTONES[itemID] then return amount or 0 end
-    local most = 1
-    for number in (text or ""):gmatch("%d[%d,.]*") do most = math.max(most, Number(number) or 0) end
-    return most
+    return math.max(1, Macros.Largest(text or ""))
 end
 
 -- Whether a food or drink use text does more than restore `health` and `mana`.
@@ -241,15 +248,6 @@ function Macros.RequiredSkill(text)
     local a, b = text:match(SkillPattern())
     if tonumber(a) then a, b = b, a end -- a language naming the rank first
     if b then return a, tonumber(b) end
-end
-
--- The largest number in a text, thousands separators dropped.
--- ponytail: a later bandage healing "10% of your maximum health" ranks as 10;
--- read the word after the number if retail bandages ever matter.
-function Macros.Largest(text)
-    local most = 0
-    for number in text:gmatch("%d[%d,.]*") do most = math.max(most, Number(number) or 0) end
-    return most
 end
 
 local function WellFedName()
