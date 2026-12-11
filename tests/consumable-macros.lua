@@ -1,5 +1,5 @@
 -- Run from the addon root: lua tests/consumable-macros.lua
--- SUI Food, Water, Health, Mana and Bandage macros point at the best item in the bags.
+-- SUI Food, Water, Health, Mana, Bandage and Elixir macros point at the best item in the bags.
 local printed = {}
 ScarletUI = { db = { global = { consumableMacros = true } } }
 function ScarletUI:Print(text) printed[#printed + 1] = text end
@@ -54,7 +54,8 @@ C_Item = {
         if loading[id] or not ITEMS[id] then return nil end
         return ITEMS[id][1], nil, nil, nil, ITEMS[id][3]
     end,
-    GetItemSpell = function(id) if ITEMS[id] and ITEMS[id][4] then return "Spell", id end end,
+    -- An item's use spell: its own ID, named after the item unless ITEMS gives a name.
+    GetItemSpell = function(id) if ITEMS[id] and ITEMS[id][4] then return ITEMS[id][7] or ITEMS[id][1], id end end,
 }
 C_TooltipInfo = { GetItemByID = function(id)
     local item = ITEMS[id]
@@ -88,6 +89,9 @@ GetSkillLineInfo = function(i) return unpack(skills[i]) end
 local mapID = 0
 GetInstanceInfo = function() return "Somewhere", "none", 0, "", 5, 0, false, mapID end
 InCombatLockdown = function() return combat end
+-- In combat but not yet locked down: Forever may answer aura lookups with nil.
+local affecting = false
+UnitAffectingCombat = function() return combat or affecting end
 
 -- Character macros.
 -- General macros are indices 1-120, character macros 121 on; MAX_ACCOUNT_MACROS
@@ -140,6 +144,7 @@ local frame
 CreateFrame = function()
     frame = { events = {} }
     function frame:RegisterEvent(e) self.events[e] = true end
+    function frame:RegisterUnitEvent(e, unit) assert(unit == "player"); self.events[e] = true end
     function frame:SetScript(_, f) self.OnEvent = f end
     return frame
 end
@@ -147,6 +152,10 @@ local function Fire(event, ...)
     assert(frame.events[event], event .. " not registered")
     frame.OnEvent(frame, event, ...)
 end
+
+-- Forever's secret values: SECRET stands for an aura the client won't show.
+local SECRET = {}
+issecretvalue = function(v) return v == SECRET end
 
 dofile("Modules/ConsumableMacros.lua")
 local M = ScarletUI.ConsumableMacros
@@ -383,13 +392,118 @@ before = writes
 Fire("BAG_UPDATE_DELAYED")
 assert(writes == before and Body("SUI Food") == "#showtooltip\n/use item:8950")
 
+-- SUI Elixir: each press drinks the next elixir or flask whose buff is not up.
+-- Elixirs (subclass 2) and flasks (3); a use spell has the item's ID, and its
+-- name (7th field) the item's unless given.
+ITEMS[13510] = { "Flask of the Titans", 3, 50, "Use: Increases the player's maximum health by 400 for 2 hours." }
+ITEMS[13452] = { "Elixir of the Mongoose", 2, 46, "Use: Increases Agility by 25 and chance to get a critical hit by 2% for 1 hour." }
+ITEMS[13447] = { "Elixir of the Sages", 2, 44, "Use: Increases Intellect and Spirit by 18 for 1 hour." }
+-- Weaker, with the same buff (its spell shares the name).
+ITEMS[250101] = { "Lesser Elixir of the Sages", 2, 30, "Use: Increases Intellect and Spirit by 10 for 1 hour.", nil, nil, "Elixir of the Sages" }
+-- Forever's new ones, known by subclass alone; Holy Power is above level 55.
+ITEMS[250102] = { "Elixir of the Grizzly", 2, 40, "Use: Increases Stamina by 20 for 1 hour." }
+ITEMS[250103] = { "Elixir of Holy Power", 2, 60, "Use: Increases healing by 60 for 1 hour." }
+-- No elixirs: a scroll (subclass 4) and a potion.
+ITEMS[10307] = { "Scroll of Stamina IV", 4, 40, "Use: Increases the target's Stamina by 15 for 30 min." }
+local auras = {} -- [spell ID] = spell name, the player's buffs
+local secretAuras = false
+C_UnitAuras = {
+    GetPlayerAuraBySpellID = function(id)
+        assert(not combat, "aura read in combat")
+        if secretAuras then return SECRET end
+        return auras[id] and { spellId = id, name = auras[id] } or nil
+    end,
+    GetAuraDataBySpellName = function(unit, name)
+        assert(unit == "player" and not combat, "aura read in combat")
+        if secretAuras then return SECRET end
+        for id, n in pairs(auras) do if n == name then return { spellId = id, name = n } end end
+    end,
+}
+local function Buff(id) auras[id] = ITEMS[id][7] or ITEMS[id][1]; Fire("UNIT_AURA", "player") end
+bags[0] = {
+    { 13452, 2 }, { 250101, 5 }, { 13447, 1 }, { 250102, 1 }, { 250103, 1 }, { 13510, 1 },
+    { 10307, 5 }, { 13446, 5 }, { 16896, 1 }, { 6948, 1 },
+}
+Fire("BAG_UPDATE_DELAYED")
+assert(Index("SUI Elixir") == 0) -- off by default
+ScarletUI.db.global.elixirMacro = true
+Fire("BAG_UPDATE_DELAYED")
+assert(Body("SUI Food") == "#showtooltip\n/use item:8950") -- the others stay off
+-- The flask first, then the strongest elixirs; the weaker Sages never.
+assert(Body("SUI Elixir") == "#showtooltip\n/use item:13510", Body("SUI Elixir"))
+Buff(13510)
+assert(Body("SUI Elixir") == "#showtooltip\n/use item:13452", Body("SUI Elixir"))
+Buff(13452)
+assert(Body("SUI Elixir") == "#showtooltip\n/use item:13447", Body("SUI Elixir"))
+-- The game refused the Sages: the Grizzly next, the Sages back at the end.
+Fire("UNIT_SPELLCAST_FAILED", "player", "Cast-1", 13447)
+assert(Body("SUI Elixir") == "#showtooltip\n/use item:250102", Body("SUI Elixir"))
+-- Buffs change in combat: nothing read or written until it ends.
+before = writes
+combat = true
+Buff(250102)
+assert(writes == before)
+combat = false
+Fire("PLAYER_REGEN_ENABLED")
+assert(Body("SUI Elixir") == "#showtooltip\n/use item:13447", Body("SUI Elixir"))
+-- The weaker Sages' buff counts for the stronger: every elixir is up.
+Buff(250101)
+local allUp = '#showtooltip\n/run print("Scarlet UI: every elixir and flask in your bags is already active.")'
+assert(Body("SUI Elixir") == allUp, Body("SUI Elixir"))
+-- A buff runs out; a secret answer out of combat leaves the macro alone.
+auras[13510] = nil
+secretAuras = true
+before = writes
+Fire("UNIT_AURA", "player")
+assert(writes == before and Body("SUI Elixir") == allUp)
+secretAuras = false
+Fire("PLAYER_REGEN_ENABLED")
+assert(Body("SUI Elixir") == "#showtooltip\n/use item:13510", Body("SUI Elixir"))
+-- Combat started but no lockdown yet: the buffs wait for combat to end.
+Buff(13510)
+before = writes
+affecting = true
+auras[250101] = nil -- the Sages buff runs out
+Fire("UNIT_AURA", "player")
+assert(writes == before and Body("SUI Elixir") == allUp)
+affecting = false
+Fire("PLAYER_REGEN_ENABLED")
+assert(Body("SUI Elixir") == "#showtooltip\n/use item:13447", Body("SUI Elixir"))
+-- One flask at a time: with Titans up a second flask would replace it, so the
+-- elixir comes first, even once the last Titans is drunk.
+ITEMS[13511] = { "Flask of Distilled Wisdom", 3, 50, "Use: Increases the player's maximum mana by 2000 for 2 hours." }
+bags[0][#bags[0] + 1] = { 13511, 1 }
+Fire("BAG_UPDATE_DELAYED")
+assert(Body("SUI Elixir") == "#showtooltip\n/use item:13447", Body("SUI Elixir"))
+Buff(13447)
+assert(Body("SUI Elixir") == allUp, Body("SUI Elixir"))
+table.remove(bags[0], 6) -- the Titans
+Fire("BAG_UPDATE_DELAYED")
+assert(Body("SUI Elixir") == allUp, Body("SUI Elixir"))
+auras[13510] = nil
+Fire("UNIT_AURA", "player")
+assert(Body("SUI Elixir") == "#showtooltip\n/use item:13511", Body("SUI Elixir"))
+-- No elixir or flask at all.
+bags[0] = { { 10307, 5 }, { 13446, 5 } }
+Fire("BAG_UPDATE_DELAYED")
+assert(Body("SUI Elixir") == '#showtooltip\n/run print("Scarlet UI: no elixir or flask in your bags.")', Body("SUI Elixir"))
+-- Off: buff changes write nothing.
+ScarletUI.db.global.elixirMacro = false
+bags[0] = { { 13452, 1 } }
+auras = {}
+before = writes
+Fire("UNIT_AURA", "player")
+Fire("BAG_UPDATE_DELAYED")
+assert(writes == before)
+
 -- The setting defaults off.
 LibStub = function() return {} end
 dofile("Modules/Database.lua")
 assert(ScarletUI.defaults.global.consumableMacros == false)
 assert(ScarletUI.defaults.global.bandageMacro == false)
+assert(ScarletUI.defaults.global.elixirMacro == false)
 
-C_Item, C_TooltipInfo, C_Spell, C_Container, C_Timer, LibStub = nil, nil, nil, nil, nil, nil
+C_Item, C_TooltipInfo, C_Spell, C_Container, C_Timer, LibStub, C_UnitAuras, issecretvalue = nil, nil, nil, nil, nil, nil, nil, nil
 GetMacroInfo, GetMacroBody, EditMacro, DeleteMacro, GetNumMacros, CreateMacro, CreateFrame = nil, nil, nil, nil, nil, nil, nil
-GetNumSkillLines, GetSkillLineInfo, GetInstanceInfo = nil, nil, nil
-print("PASS: consumable macros pick conjured then the best restore the level allows, skip buff food, pick bandages First Aid and the battleground allow, wait out combat, never rewrite unchanged text, and report a full macro list")
+GetNumSkillLines, GetSkillLineInfo, GetInstanceInfo, UnitAffectingCombat = nil, nil, nil, nil
+print("PASS: consumable macros pick conjured then the best restore the level allows, skip buff food, pick bandages First Aid and the battleground allow, drink the next elixir whose buff is not up, wait out combat, never rewrite unchanged text, and report a full macro list")

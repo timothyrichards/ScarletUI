@@ -75,6 +75,8 @@ ScarletUI.defaults = {
         consumableMacros = false,
         -- The SUI Bandage macro, beside them.
         bandageMacro = false,
+        -- The SUI Elixir macro, beside them.
+        elixirMacro = false,
         weaponReminderModule = {
             enabled = true,
             -- The enhancement picked for each hand, keyed by inventory slot.
