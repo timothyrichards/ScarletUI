@@ -1,8 +1,10 @@
 local GetItemInfo = C_Item.GetItemInfo or GetItemInfo
 local GetItemInfoInstant = C_Item.GetItemInfoInstant or GetItemInfoInstant
 
--- Enum.ItemClass values (Profession is Retail only) and Enum.ItemWeaponSubclass.Fishingpole
-local CONSUMABLE, WEAPON, REAGENT, TRADESKILL, QUEST, PROFESSION, FISHING_POLE = 0, 2, 5, 7, 12, 19, 20
+-- Enum.ItemClass values (Profession is Retail only), Enum.ItemWeaponSubclass.Fishingpole,
+-- and Enum.ItemMiscellaneousSubclass.Reagent
+local CONSUMABLE, WEAPON, REAGENT, TRADESKILL, QUEST, MISCELLANEOUS, PROFESSION = 0, 2, 5, 7, 12, 15, 19
+local FISHING_POLE, MISC_REAGENT = 20, 1
 
 -- Classic profession tools kept in bags; nothing in the item API marks them as tools.
 -- ponytail: hand-kept list; add IDs here when a tool still gets highlighted.
@@ -37,9 +39,10 @@ local tools = {
 }
 
 local function IsIgnored(bag, slot, itemID, classID, subclassID, isCraftingReagent)
-    -- Reagents: spell reagents (Reagent class), Trade Goods, and crafting reagents of other classes such as gems.
+    -- Reagents: spell reagents (the Reagent class, or Miscellaneous > Reagent where Classic clients file
+    -- Runes, Symbols, candles and Soul Shards), Trade Goods, and crafting reagents of other classes such as gems.
     if classID == CONSUMABLE or classID == QUEST or classID == PROFESSION or classID == TRADESKILL
-        or classID == REAGENT or isCraftingReagent or tools[itemID] or (classID == WEAPON and subclassID == FISHING_POLE) then
+        or classID == REAGENT or (classID == MISCELLANEOUS and subclassID == MISC_REAGENT) or isCraftingReagent or tools[itemID] or (classID == WEAPON and subclassID == FISHING_POLE) then
         return true
     end
     -- Catches quest starters filed under other item classes.
