@@ -10,16 +10,20 @@
 
 -- One entry per release a player would notice, newest first: a few short
 -- lines written for players. tools/release.py warns when the version it
--- releases has none.
+-- releases has none. An entry about a setting names its settings page
+-- (`page`, an option group path, as in SURPRISES) and gets a button that opens
+-- it, beside its first line; a line about another setting can be
+-- `{ "text", page = path }` instead. Where this client lacks the page the line
+-- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
-    { version = "1.34.0", lines = {
-        "New SUI Elixir macro, next to the potion and bandage macros: each press drinks the next flask or elixir in your bags whose buff you don't have, and tells you when they are all active. Turn it on with Elixir Macro on the Reminders page in /sui.",
+    { version = "1.34.0", page = "remindersSettings", lines = {
+        "New SUI Elixir macro, next to the potion and bandage macros: each press drinks the next flask or elixir in your bags whose buff you don't have, and tells you when they are all active. Turn it on with Elixir Macro on the Reminders page.",
     } },
-    { version = "1.33.0", lines = {
-        "New SUI Bandage macro, next to the potion macros: it uses the best bandage in your bags that your First Aid skill allows, on yourself. Battleground bandages count only inside their battleground. Turn it on with Bandage Macro on the Reminders page in /sui.",
+    { version = "1.33.0", page = "remindersSettings", lines = {
+        "New SUI Bandage macro, next to the potion macros: it uses the best bandage in your bags that your First Aid skill allows, on yourself. Battleground bandages count only inside their battleground. Turn it on with Bandage Macro on the Reminders page.",
     } },
-    { version = "1.32.0", lines = {
-        "This window. After an update Scarlet UI lists what changed, once per account. /sui whatsnew brings it back, and the box below turns it off.",
+    { version = "1.32.0", page = "generalSettings.shortcuts", lines = {
+        "This window. After an update Scarlet UI lists what changed, once per account. The What's New button in the settings brings it back, and the box below turns it off.",
     } },
 }
 
@@ -176,6 +180,17 @@ local function Next(kind, y, x)
     return region
 end
 
+-- A text with a button opening `page`, at `y`; returns its height.
+local function Link(y, x, text, page, button)
+    local row = Next("link", y, x)
+    row.page = page
+    row.label:SetText(text)
+    row.button:SetText(button)
+    local height = math.max(26, 4 + row.label:GetStringHeight()) + 10
+    row:SetSize(WIDTH - 72 - (x or 0), height)
+    return height
+end
+
 local function Render(surprises, notes, auto)
     used = { header = 0, line = 0, link = 0 }
     intro:SetText(auto and "Scarlet UI was updated. Here is what changed since you last saw this window."
@@ -185,23 +200,24 @@ local function Render(surprises, notes, auto)
         Next("header", y):SetText("Things Scarlet UI does that you may not know about")
         y = y + 22
         for _, s in ipairs(surprises) do
-            local row = Next("link", y)
-            row.page = s.page
-            row.label:SetText(s.text)
-            row.button:SetText(s.button)
-            local height = math.max(26, 4 + row.label:GetStringHeight()) + 10
-            row:SetSize(WIDTH - 72, height)
-            y = y + height
+            y = y + Link(y, nil, s.text, s.page, s.button)
         end
         y = y + 8
     end
     for _, entry in ipairs(notes) do
         Next("header", y):SetText("Version " .. entry.version)
         y = y + 22
-        for _, text in ipairs(entry.lines) do
-            local line = Next("line", y, 12)
-            line:SetText("- " .. text)
-            y = y + line:GetStringHeight() + 6
+        for i, text in ipairs(entry.lines) do
+            local page = type(text) == "table" and text.page or i == 1 and entry.page
+            text = "- " .. (type(text) == "table" and text[1] or text)
+            local name = page and ScarletUI:SettingsLinkName(page)
+            if name then
+                y = y + Link(y, 12, text, page, name) - 4
+            else
+                local line = Next("line", y, 12)
+                line:SetText(text)
+                y = y + line:GetStringHeight() + 6
+            end
         end
         y = y + 8
     end
