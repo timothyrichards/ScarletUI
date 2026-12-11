@@ -184,6 +184,7 @@ end
 local function Link(y, x, text, page, button)
     local row = Next("link", y, x)
     row.page = page
+    row.label:SetWidth(WIDTH - 224 - (x or 0)) -- a 12px gap to the button, indented or not
     row.label:SetText(text)
     row.button:SetText(button)
     local height = math.max(26, 4 + row.label:GetStringHeight()) + 10
