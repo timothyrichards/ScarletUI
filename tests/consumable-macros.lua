@@ -1,10 +1,10 @@
 -- Run from the addon root: lua tests/consumable-macros.lua
--- SUI Food, Water, Health and Mana macros point at the best item in the bags.
+-- SUI Food, Water, Health, Mana and Bandage macros point at the best item in the bags.
 local printed = {}
 ScarletUI = { db = { global = { consumableMacros = true } } }
 function ScarletUI:Print(text) printed[#printed + 1] = text end
 
--- Items: { name, subclass, required level, use text, conjured }. Class 0 (Consumable).
+-- Items: { name, subclass, required level, use text, conjured, First Aid }. Class 0 (Consumable).
 local ITEMS = {
     [8079] = { "Conjured Crystal Water", 5, 55, "Use: Restores 4200 mana over 30 sec.", true },
     [18300] = { "Hyjal Nectar", 5, 55, "Use: Restores 4200 mana over 30 sec." },
@@ -29,7 +29,13 @@ local ITEMS = {
     [13444] = { "Major Mana Potion", 1, 49, "Use: Restores 1350 to 2250 mana." },
     [8008] = { "Mana Ruby", 0, 48, "Use: Restores 1000 to 1200 mana.", true },
     [3825] = { "Elixir of Fortitude", 2, 25, "Use: Increases the player's maximum health by 120 for 1 hour." },
-    [14530] = { "Heavy Runecloth Bandage", 7, 0, "Use: Heals 2000 damage over 8 sec." },
+    -- Bandages (subclass 7), with the First Aid skill they ask for.
+    [14530] = { "Heavy Runecloth Bandage", 7, 0, "Use: Heals 2000 damage over 8 sec.", nil, 225 },
+    [14529] = { "Runecloth Bandage", 7, 0, "Use: Heals 1360 damage over 8 sec.", nil, 200 },
+    [6450] = { "Silk Bandage", 7, 0, "Use: Heals 400 damage over 8 sec.", nil, 80 },
+    [19066] = { "Warsong Gulch Runecloth Bandage", 7, 20, "Use: Heals 2008 damage over 8 sec.", nil, 225 },
+    [63391] = { "Baradin's Wardens Bandage", 7, 0, "Use: Heals 35,000 damage over 8 sec.", nil, 500 },
+    [6452] = { "Anti-Venom", 7, 0, "Use: Target is cured of poisons up to level 25.", nil, 80 },
     [6948] = { "Hearthstone", 0, 0, nil },
     -- Not heals: mana that costs health, and a heal that puts you to sleep.
     [12662] = { "Demonic Rune", 0, 40, "Use: Restores 900 to 1500 mana at the cost of 600 to 1000 health." },
@@ -55,6 +61,7 @@ C_TooltipInfo = { GetItemByID = function(id)
     local lines = { { leftText = item[1] } }
     if item[5] then lines[#lines + 1] = { leftText = "Conjured Item" } end
     lines[#lines + 1] = { leftText = "Requires Level " .. item[3] }
+    if item[6] then lines[#lines + 1] = { leftText = ("Requires First Aid (%d)"):format(item[6]) } end
     if item[4] then lines[#lines + 1] = { leftText = bare[id] and "Use: " or item[4] } end
     return { lines = lines }
 end }
@@ -74,6 +81,12 @@ C_Container = {
 }
 local level, combat = 50, false
 UnitLevel = function() return level end
+-- The Classic skill list: { name, header, expanded, rank }.
+local skills = { { "Secondary Skills", true, true }, { "First Aid", false, nil, 210 } }
+GetNumSkillLines = function() return #skills end
+GetSkillLineInfo = function(i) return unpack(skills[i]) end
+local mapID = 0
+GetInstanceInfo = function() return "Somewhere", "none", 0, "", 5, 0, false, mapID end
 InCombatLockdown = function() return combat end
 
 -- Character macros.
@@ -298,6 +311,71 @@ slotsFree = true
 Fire("BAG_UPDATE_DELAYED")
 assert(Body("SUI Water"):find("no drink") and #mine == 1)
 
+-- The skill line a bandage asks for, in any client's word order.
+assert(select(2, M.RequiredSkill("Requires First Aid (225)")) == 225)
+assert(M.RequiredSkill("Requires Level 45") == nil)
+ITEM_MIN_SKILL = "%2$d %1$s benötigt"
+assert(M.RequiredSkill("225 Erste Hilfe benötigt") == "Erste Hilfe")
+assert(select(2, M.RequiredSkill("225 Erste Hilfe benötigt")) == 225)
+ITEM_MIN_SKILL = nil
+
+-- SUI Bandage has its own switch: the bandage that heals the most that First
+-- Aid allows, on yourself. A potion, a soulstone or an anti-venom is no bandage.
+bags[0] = { { 14530, 5 }, { 14529, 5 }, { 6450, 5 }, { 6452, 5 }, { 13446, 5 }, { 16896, 1 }, { 63391, 5 } }
+before = writes
+Fire("BAG_UPDATE_DELAYED")
+assert(Index("SUI Bandage") == 0) -- off by default
+ScarletUI.db.global.bandageMacro = true
+Fire("BAG_UPDATE_DELAYED")
+assert(Body("SUI Bandage") == "#showtooltip\n/use [@player] item:14529", Body("SUI Bandage"))
+assert(Body("SUI Health") == "#showtooltip\n/use item:13446", Body("SUI Health")) -- no bandage
+-- A skill-up in combat waits for it to end.
+before = writes
+skills[2][4] = 225
+combat = true
+Fire("SKILL_LINES_CHANGED")
+assert(writes == before)
+combat = false
+Fire("PLAYER_REGEN_ENABLED")
+assert(Body("SUI Bandage") == "#showtooltip\n/use [@player] item:14530", Body("SUI Bandage"))
+-- A Warsong Gulch bandage counts only inside Warsong Gulch.
+bags[0][#bags[0] + 1] = { 19066, 5 }
+Fire("BAG_UPDATE_DELAYED")
+assert(Body("SUI Bandage") == "#showtooltip\n/use [@player] item:14530", Body("SUI Bandage"))
+mapID = 489
+Fire("PLAYER_ENTERING_WORLD")
+assert(Body("SUI Bandage") == "#showtooltip\n/use [@player] item:19066", Body("SUI Bandage"))
+mapID = 0
+Fire("PLAYER_ENTERING_WORLD")
+assert(Body("SUI Bandage") == "#showtooltip\n/use [@player] item:14530", Body("SUI Bandage"))
+-- First Aid hidden under a collapsed header: the skill can't be told, so it
+-- doesn't hold a bandage back.
+skills = { { "Secondary Skills", true, false } }
+skills[1][4] = nil
+bags[0] = { { 6450, 5 }, { 14530, 1 } }
+Fire("BAG_UPDATE_DELAYED")
+assert(Body("SUI Bandage") == "#showtooltip\n/use [@player] item:14530", Body("SUI Bandage"))
+-- No First Aid at all: no bandage works.
+skills = { { "Secondary Skills", true, true }, { "Cooking", false, nil, 300 } }
+Fire("BAG_UPDATE_DELAYED")
+assert(Body("SUI Bandage") == '#showtooltip\n/run print("Scarlet UI: no bandage you can use in your bags.")', Body("SUI Bandage"))
+-- Clients with GetProfessions (Mists) read First Aid there.
+GetProfessions = function() return nil, nil, nil, nil, nil, 7 end
+GetProfessionInfo = function(i) if i == 7 then return "First Aid", nil, 100 end end
+Fire("BAG_UPDATE_DELAYED")
+assert(Body("SUI Bandage") == "#showtooltip\n/use [@player] item:6450", Body("SUI Bandage"))
+GetProfessions, GetProfessionInfo = nil, nil
+-- Bandage on, the rest off: only SUI Bandage is kept up to date.
+skills = { { "First Aid", false, nil, 300 } }
+ScarletUI.db.global.consumableMacros = false
+local food = Body("SUI Food")
+Fire("BAG_UPDATE_DELAYED")
+assert(Body("SUI Bandage") == "#showtooltip\n/use [@player] item:14530" and Body("SUI Food") == food)
+ScarletUI.db.global.bandageMacro = false
+ScarletUI.db.global.consumableMacros = true
+bags[0] = { { 8950, 1 } }
+Fire("BAG_UPDATE_DELAYED")
+
 -- Off: macros are left as they are.
 ScarletUI.db.global.consumableMacros = false
 bags[0] = {}
@@ -309,7 +387,9 @@ assert(writes == before and Body("SUI Food") == "#showtooltip\n/use item:8950")
 LibStub = function() return {} end
 dofile("Modules/Database.lua")
 assert(ScarletUI.defaults.global.consumableMacros == false)
+assert(ScarletUI.defaults.global.bandageMacro == false)
 
 C_Item, C_TooltipInfo, C_Spell, C_Container, C_Timer, LibStub = nil, nil, nil, nil, nil, nil
 GetMacroInfo, GetMacroBody, EditMacro, DeleteMacro, GetNumMacros, CreateMacro, CreateFrame = nil, nil, nil, nil, nil, nil, nil
-print("PASS: consumable macros pick conjured then the best restore the level allows, skip buff food, wait out combat, never rewrite unchanged text, and report a full macro list")
+GetNumSkillLines, GetSkillLineInfo, GetInstanceInfo = nil, nil, nil
+print("PASS: consumable macros pick conjured then the best restore the level allows, skip buff food, pick bandages First Aid and the battleground allow, wait out combat, never rewrite unchanged text, and report a full macro list")
