@@ -19,6 +19,8 @@ local ITEMS = {
     [250103] = { "Elixir of Holy Power", 2, 60 },
     [13511] = { "Flask of Distilled Wisdom", 3, 50 },
     [9155] = { "Arcane Elixir", 2, 37 },
+    -- An elixir by subclass with no buff worth a reminder.
+    [8529] = { "Noggenfogger Elixir", 2, 35 },
     -- No elixirs: a scroll (subclass 4) and a potion.
     [10307] = { "Scroll of Stamina IV", 4, 40 },
     [13446] = { "Major Healing Potion", 1, 45 },
@@ -190,6 +192,22 @@ loading[9155] = nil
 mock.fire("GET_ITEM_INFO_RECEIVED", 9155, true)
 assert(icon.shown and icon.itemID == 9155)
 
+-- Noggenfogger is never offered: alone it shows nothing, beside a real elixir
+-- only that one, and with that one's buff up the icon hides.
+auras = {}
+bags = { 8529 }
+mock.fire("BAG_UPDATE_DELAYED")
+assert(not icon.shown)
+bags = { 8529, 9155 }
+mock.fire("BAG_UPDATE_DELAYED")
+assert(icon.shown and icon.itemID == 9155 and List() == "9155", List())
+Buff(9155)
+assert(not icon.shown)
+auras = { [13447] = "Elixir of the Sages" }
+bags = { 13447, 9155 }
+mock.fire("BAG_UPDATE_DELAYED")
+assert(icon.shown and icon.itemID == 9155)
+
 -- Hidden while dead, with no elixir in the bags, and when switched off.
 dead = true; mock.fire("PLAYER_DEAD"); assert(not icon.shown)
 dead = false; mock.fire("PLAYER_UNGHOST"); assert(icon.shown)
@@ -203,4 +221,4 @@ option.set(nil, true); assert(icon.shown)
 -- No SUI Elixir macro switch any more.
 assert(page.args.elixirMacro == nil)
 
-print("PASS: the elixir reminder shows the next elixir or flask whose buff is missing, a flask first and never a second while one is up, skips weaker copies of a buff and refused elixirs, waits out combat before reading buffs, and has its own switch")
+print("PASS: the elixir reminder shows the next elixir or flask whose buff is missing, a flask first and never a second while one is up, skips weaker copies of a buff, refused elixirs and utility ones like Noggenfogger, waits out combat before reading buffs, and has its own switch")

@@ -697,10 +697,29 @@ function ScarletUI:SetupWeaponReminder()
     icon.Update()
 end
 
--- Elixirs and flasks are told by their item subclass alone, and whether one is
--- up by its use spell (GetItemSpell) among the player's auras: by spell ID, or
--- by that spell's name, which ranks of one buff share.
+-- Elixirs and flasks are told by their item subclass, less the utility ones
+-- below, and whether one is up by its use spell (GetItemSpell) among the
+-- player's auras: by spell ID, or by that spell's name, which ranks of one
+-- buff share.
 local CONSUMABLE, ELIXIR, FLASK = 0, 2, 3
+
+-- Elixirs and flasks with no stat or combat buff, never offered. Nothing in
+-- the item data tells them apart, so they are listed by item ID.
+local NOT_BUFFS = {
+    [8529] = true,  -- Noggenfogger Elixir
+    [5996] = true,  -- Elixir of Water Breathing
+    [18294] = true, -- Elixir of Greater Water Breathing
+    [8827] = true,  -- Elixir of Water Walking
+    [9197] = true,  -- Elixir of Dream Vision
+    [3828] = true,  -- Elixir of Detect Lesser Invisibility
+    [9154] = true,  -- Elixir of Detect Undead
+    [9233] = true,  -- Elixir of Detect Demon
+    [10592] = true, -- Catseye Elixir
+    [6662] = true,  -- Elixir of Giant Growth
+    [3386] = true,  -- Elixir of Poison Resistance
+    [22823] = true, -- Elixir of Camouflage
+    [13506] = true, -- Flask of Petrification
+}
 
 -- [item ID] = { spell, buff, flask, level, ilvl } for an elixir or flask, or
 -- false for anything else. Not stored while the item's data is still loading.
@@ -708,7 +727,7 @@ local elixirInfo = {}
 local function ElixirInfo(itemID)
     if elixirInfo[itemID] ~= nil then return elixirInfo[itemID] end
     local _, _, _, _, _, classID, subclassID = GetItemInfoInstant(itemID)
-    if classID ~= CONSUMABLE or subclassID ~= ELIXIR and subclassID ~= FLASK then
+    if NOT_BUFFS[itemID] or classID ~= CONSUMABLE or subclassID ~= ELIXIR and subclassID ~= FLASK then
         elixirInfo[itemID] = false
         return false
     end
