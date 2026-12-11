@@ -75,12 +75,14 @@ ScarletUI.defaults = {
         consumableMacros = false,
         -- The SUI Bandage macro, beside them.
         bandageMacro = false,
-        -- The SUI Elixir macro, beside them.
-        elixirMacro = false,
         weaponReminderModule = {
             enabled = true,
             -- The enhancement picked for each hand, keyed by inventory slot.
             items = {},
+        },
+        -- Elixirs and flasks whose buff is missing; `item` is the one picked to show.
+        elixirReminderModule = {
+            enabled = true,
         },
         -- Class buff reminders, keyed by the buff's key in Reminders.lua.
         classBuffReminders = {

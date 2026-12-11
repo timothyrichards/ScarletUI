@@ -17,6 +17,10 @@
 -- Weapon enhancements, Era, TBC, and Forever: sharpening stones, weightstones,
 -- oils, and poisons, for a main- or off-hand weapon with no temporary enchant.
 --
+-- Elixirs and flasks, every client: the next one in the bags whose buff is
+-- missing, a flask first, never a second flask while one is up. Buffs are read
+-- out of combat only.
+--
 -- Camp items, Forever only: a second page of the bar, one icon per profession
 -- for the campfire kits and camp items in the bags. A switch at the front of
 -- the bar flips between the pages.
@@ -689,6 +693,164 @@ function ScarletUI:SetupWeaponReminder()
 
     function self:PlaceWeaponReminder() icon.Place() end
     function self:UpdateWeaponReminder() icon.Update() end
+    icon.Place()
+    icon.Update()
+end
+
+-- Elixirs and flasks are told by their item subclass alone, and whether one is
+-- up by its use spell (GetItemSpell) among the player's auras: by spell ID, or
+-- by that spell's name, which ranks of one buff share.
+local CONSUMABLE, ELIXIR, FLASK = 0, 2, 3
+
+-- [item ID] = { spell, buff, flask, level, ilvl } for an elixir or flask, or
+-- false for anything else. Not stored while the item's data is still loading.
+local elixirInfo = {}
+local function ElixirInfo(itemID)
+    if elixirInfo[itemID] ~= nil then return elixirInfo[itemID] end
+    local _, _, _, _, _, classID, subclassID = GetItemInfoInstant(itemID)
+    if classID ~= CONSUMABLE or subclassID ~= ELIXIR and subclassID ~= FLASK then
+        elixirInfo[itemID] = false
+        return false
+    end
+    local name, _, _, ilvl, level = GetItemInfo(itemID)
+    if not name then return nil end -- loading
+    local spellName, spellID = GetItemSpell(itemID)
+    elixirInfo[itemID] = spellID and {
+        spell = spellID, buff = spellName or spellID, flask = subclassID == FLASK,
+        level = level or 0, ilvl = ilvl or 0,
+    } or false
+    return elixirInfo[itemID]
+end
+
+-- Whether an elixir's buff is up: true, false, or nil when it can't be told
+-- (a secret answer). Asked out of combat only.
+local function ElixirUp(elixir)
+    local aura = C_UnitAuras.GetPlayerAuraBySpellID(elixir.spell)
+    if IsSecret(aura) then return nil end
+    if aura then return true end
+    local byName = C_UnitAuras.GetAuraDataBySpellName
+    aura = byName and type(elixir.buff) == "string" and byName("player", elixir.buff)
+    if IsSecret(aura) then return nil end
+    return aura and true or false
+end
+
+-- Strongest first: the required level, then the item level, then the item ID.
+local function Stronger(a, b)
+    if a.level ~= b.level then return a.level > b.level end
+    if a.ilvl ~= b.ilvl then return a.ilvl > b.ilvl end
+    return a.id < b.id
+end
+
+-- The item IDs to drink among `elixirs` ({ id, buff, flask, level, ilvl,
+-- active, refused }), next first: of those giving the same buff only the
+-- strongest counts, and none whose buff is up. Only one flask is active at a
+-- time (a second replaces it), so none while one is up (`flaskUp`: one not in
+-- the list). Not refused first, then flasks, then the strongest.
+-- ponytail: elixirs that overwrite each other (battle and guardian on later
+-- clients) can take turns being shown; remember what was drunk if that matters.
+local function MissingElixirs(elixirs, flaskUp)
+    local strongest = {}
+    for _, item in ipairs(elixirs) do
+        local other = strongest[item.buff]
+        if not other or Stronger(item, other) then strongest[item.buff] = item end
+        flaskUp = flaskUp or item.flask and item.active
+    end
+    local list = {}
+    for _, item in pairs(strongest) do
+        if not (item.active or item.flask and flaskUp) then list[#list + 1] = item end
+    end
+    table.sort(list, function(a, b)
+        if a.refused ~= b.refused then return not a.refused end
+        if a.flask ~= b.flask then return a.flask end
+        return Stronger(a, b)
+    end)
+    for index, item in ipairs(list) do list[index] = item.id end
+    return list
+end
+
+-- The next elixir or flask in the bags whose buff is missing; drinking it
+-- shows the one after. Elixirs the game refused (a stronger buff is up) go to
+-- the back of the line until their buff is seen.
+function ScarletUI:SetupElixirReminder()
+    if self.elixirReminderFrame then
+        -- Setup reruns after a settings reset.
+        self:PlaceElixirReminder()
+        self:UpdateElixirReminder()
+        return
+    end
+    if not (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID) then return end
+
+    -- Elixirs refused, and those whose item data was loading at the last look,
+    -- by item ID.
+    local refused, loading = {}, {}
+    local icon = CreateReminder({
+        name = "ScarletUIElixirReminder",
+        label = "Elixir",
+        hint = "Right-click to drink. Left-click to choose another.",
+        pickHint = "Click to pick this. Click it again to show the next one.",
+        Settings = function() return self.db.global.elixirReminderModule end,
+        Find = function(settings)
+            -- Forever can answer a plain nil for an aura while the player is
+            -- in combat but not yet locked down: wait for combat to end.
+            if issecretvalue and UnitAffectingCombat("player") then return end
+            local level = UnitLevel("player")
+            loading = {}
+            local ids = FindItems(function(itemID)
+                local info = ElixirInfo(itemID)
+                if info == nil then loading[itemID] = true end
+                return info and info.level <= level and 0
+            end)
+            local elixirs, inBags = {}, {}
+            for _, itemID in ipairs(ids) do
+                local info = elixirInfo[itemID]
+                local up = ElixirUp(info)
+                if up == nil then return end
+                if up then refused[itemID] = nil end
+                elixirs[#elixirs + 1] = {
+                    id = itemID, buff = info.buff, flask = info.flask, level = info.level, ilvl = info.ilvl,
+                    active = up, refused = refused[itemID] or false,
+                }
+                inBags[itemID] = true
+            end
+            -- A flask seen this session can be up with none left in the bags.
+            local flaskUp = false
+            for itemID, info in pairs(elixirInfo) do
+                if info and info.flask and not inBags[itemID] then
+                    local up = ElixirUp(info)
+                    if up == nil then return end
+                    flaskUp = flaskUp or up
+                end
+            end
+            local items = MissingElixirs(elixirs, flaskUp)
+            local shown = items[1]
+            for _, itemID in ipairs(items) do
+                if itemID == settings.item then shown = itemID end
+            end
+            return items, shown, shown and "/use item:" .. shown
+        end,
+        -- Clicking the picked one again goes back to the next in line.
+        Pick = function(settings, itemID)
+            settings.item = settings.item ~= itemID and itemID or nil
+        end,
+        events = { "PLAYER_LEVEL_UP", "GET_ITEM_INFO_RECEIVED" },
+        unitEvents = { "UNIT_AURA", "UNIT_SPELLCAST_FAILED" },
+        OnEvent = function(event, arg, _, spellID)
+            -- Only an item that was loading at the last look.
+            if event == "GET_ITEM_INFO_RECEIVED" then return IsSecret(arg) or not loading[arg] end
+            if event ~= "UNIT_SPELLCAST_FAILED" then return end
+            -- The player's own casts are not secret; checked all the same.
+            if IsSecret(spellID) then return true end
+            local any = false
+            for itemID, info in pairs(elixirInfo) do
+                if info and info.spell == spellID then refused[itemID], any = true, true end
+            end
+            return not any
+        end,
+    })
+    self.elixirReminderFrame = icon
+
+    function self:PlaceElixirReminder() icon.Place() end
+    function self:UpdateElixirReminder() icon.Update() end
     icon.Place()
     icon.Update()
 end
