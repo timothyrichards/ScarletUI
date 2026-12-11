@@ -1,16 +1,23 @@
--- Consumable macros: Scarlet UI keeps four general macros pointed at the best
+-- Consumable macros: Scarlet UI keeps general macros pointed at the best
 -- item in the bags, so one button eats or drinks the right thing.
 --
---   SUI Food    the best food
---   SUI Water   the best drink
---   SUI Health  the best healthstone or healing potion, never food
---   SUI Mana    the best mana potion or mana gem, never drink
+--   SUI Food     the best food
+--   SUI Water    the best drink
+--   SUI Health   the best healthstone or healing potion, never food
+--   SUI Mana     the best mana potion or mana gem, never drink
+--   SUI Bandage  the best bandage, on yourself (its own switch)
 --
 -- Best means conjured first, then the most health (or mana) restored, then the
 -- highest required level, then the smaller stack. Only items the character's
--- level allows count. Food or drink that does more than restore (Well Fed,
--- a stat buff, a holiday drink's extra) is never used: the Food Buff reminder
--- covers buff food, and the macros only eat and drink to restore.
+-- level allows count. A bandage counts only when the character's First Aid
+-- reaches the skill its tooltip asks for, and a battleground bandage only
+-- inside its battleground. Bandages are told by their item subclass alone, so
+-- nothing else can be one; what one heals is the largest number in its use
+-- text ("Heals 2000 damage over 8 sec.").
+--
+-- Food or drink that does more than restore (Well Fed, a stat buff, a holiday
+-- drink's extra) is never used: the Food Buff reminder covers buff food, and
+-- the macros only eat and drink to restore.
 --
 -- No item table: what an item restores is read from its "Use:" tooltip line
 -- (the number before the client's word for health or mana, or before "life",
@@ -19,17 +26,19 @@
 -- clients whose healthstone text names neither word. Outgrown's
 -- food data was generated from Forever's client tables only, so it is not used.
 --
--- Macros are rewritten on bag changes, level-ups and leaving combat. EditMacro
+-- Macros are rewritten on bag changes, level-ups, skill-ups, loading screens
+-- and leaving combat. EditMacro
 -- and CreateMacro are blocked in combat, so a change waits for combat to end,
 -- and a macro whose text is unchanged is never written.
 local Macros = {}
 ScarletUI.ConsumableMacros = Macros
 
 local ICON = "INV_Misc_QuestionMark" -- #showtooltip replaces it
-local CONSUMABLE, FOOD_AND_DRINK = 0, 5
+local CONSUMABLE, FOOD_AND_DRINK, BANDAGE = 0, 5, 7
 -- Consumable subclasses a restore can come from: generic, potion, food and
--- drink, other. Elixirs, flasks, scrolls, enhancements and bandages never.
-local SUBCLASSES = { [0] = true, [1] = true, [5] = true, [8] = true }
+-- drink, bandage (SUI Bandage only), other. Elixirs, flasks, scrolls and
+-- enhancements never.
+local SUBCLASSES = { [0] = true, [1] = true, [5] = true, [7] = true, [8] = true }
 local RETRIES, RETRY_DELAY = 5, 1 -- while an item's data is still loading
 -- Items whose text names a health or mana amount but which are no safe heal,
 -- listed by ID so every client language leaves them out:
@@ -40,12 +49,27 @@ local RETRIES, RETRY_DELAY = 5, 1 -- while an item's data is still loading
 --   conjured, so they would come first in both macros.
 --   Heroic Potion (a temporary health buff) and the Troll's Blood potions
 --   ("Regenerate 20 health every 5 sec for 1 hour"): buffs, not heals.
+--   Anti-Venoms and the Battle Pet Bandage: in case a client files them as
+--   bandages, a poison cure ("poisons up to level 25") and a pet heal.
 local NEVER = {}
 for _, id in ipairs({
     12662, 20520, 12190, 20002, 22836, 40081, 76092,
     5232, 16892, 16893, 16895, 16896, 22116, 36895,
     22837, 3382, 3388, 3826, 20004,
+    6452, 6453, 19440, 86143,
 }) do NEVER[id] = true end
+-- Battleground bandages, usable only inside: [item ID] = { instance map ID
+-- (GetInstanceInfo's 8th return), ... }. Warsong Gulch is 489 (2106 on later
+-- clients), Arathi Basin 529 (2107), Alterac Valley 30. Tol Barad's bandages
+-- (Cataclysm and Mists) get no map: whether the peninsula counts as Tol Barad
+-- isn't known, so they are never picked.
+local WSG, AB, AV = { [489] = true, [2106] = true }, { [529] = true, [2107] = true }, { [30] = true }
+local ZONE = {
+    [19066] = WSG, [19067] = WSG, [19068] = WSG,
+    [20065] = AB, [20066] = AB, [20067] = AB, [20232] = AB, [20234] = AB, [20235] = AB,
+    [20237] = AB, [20243] = AB, [20244] = AB,
+    [19307] = AV, [63391] = {}, [64995] = {},
+}
 -- Healthstones, every rank and Improved Healthstone version: Minor, Lesser,
 -- plain, Greater, Major, Master, Demonic and Fel, and the later single
 -- Healthstone (5512) and Demonic Healthstone.
@@ -56,13 +80,20 @@ for _, id in ipairs({
     224464,
 }) do HEALTHSTONES[id] = true end
 
--- stat: what the item restores; food: food and drink (true) or everything else
--- (false); none: what the macro says when the bags hold nothing for it.
+-- stat: what the item restores (heal: a bandage's); food: food and drink
+-- (true) or everything else (false); none: what the macro says when the bags
+-- hold nothing for it; option: its switch in db.global and /sui; target: the
+-- unit conditional its /use carries. Potions only ever affect the drinker, so
+-- they carry none; a bandage would go on a friendly target, so SUI Bandage
+-- names the player.
+local CONSUMABLE_OPTION = { key = "consumableMacros", label = "Consumable Macros" }
 Macros.MACROS = {
-    { name = "SUI Food", stat = "health", food = true, none = "food" },
-    { name = "SUI Water", stat = "mana", food = true, none = "drink" },
-    { name = "SUI Health", stat = "health", food = false, none = "healthstone or healing potion" },
-    { name = "SUI Mana", stat = "mana", food = false, none = "mana potion or mana gem" },
+    { name = "SUI Food", stat = "health", food = true, none = "food", option = CONSUMABLE_OPTION },
+    { name = "SUI Water", stat = "mana", food = true, none = "drink", option = CONSUMABLE_OPTION },
+    { name = "SUI Health", stat = "health", food = false, none = "healthstone or healing potion", option = CONSUMABLE_OPTION },
+    { name = "SUI Mana", stat = "mana", food = false, none = "mana potion or mana gem", option = CONSUMABLE_OPTION },
+    { name = "SUI Bandage", stat = "heal", food = false, none = "bandage you can use", target = "[@player] ",
+        option = { key = "bandageMacro", label = "Bandage Macro" } },
 }
 
 -- A number as the client writes it, thousands separators dropped: "150,000"
@@ -87,6 +118,15 @@ function Macros.Amount(text, word)
     return last and Number(last)
 end
 
+-- The largest number in a text, thousands separators dropped.
+-- ponytail: a later bandage healing "10% of your maximum health" ranks as 10;
+-- read the word after the number if retail bandages ever matter.
+function Macros.Largest(text)
+    local most = 0
+    for number in text:gmatch("%d[%d,.]*") do most = math.max(most, Number(number) or 0) end
+    return most
+end
+
 -- The health a use text restores: the number before the client's word for
 -- health, or before "life" ("Use: Instantly restores 1,440 life." on a
 -- healthstone). A healthstone whose text names neither word (another client
@@ -95,9 +135,7 @@ end
 function Macros.Health(text, itemID)
     local amount = Macros.Amount(text, HEALTH or "health") or Macros.Amount(text, "life")
     if amount or not HEALTHSTONES[itemID] then return amount or 0 end
-    local most = 1
-    for number in (text or ""):gmatch("%d[%d,.]*") do most = math.max(most, Number(number) or 0) end
-    return most
+    return math.max(1, Macros.Largest(text or ""))
 end
 
 -- Whether a food or drink use text does more than restore `health` and `mana`.
@@ -151,11 +189,11 @@ end
 
 -- The macro text for one spec, given its picked item (nil if none).
 function Macros.Body(spec, item)
-    if item then return ("#showtooltip\n/use item:%d"):format(item.id) end
+    if item then return ("#showtooltip\n/use %sitem:%d"):format(spec.target or "", item.id) end
     return ('#showtooltip\n/run print("Scarlet UI: no %s in your bags.")'):format(spec.none)
 end
 
--- The bodies of all four macros for a list of bag items.
+-- The bodies of all the macros for a list of bag items.
 function Macros.Bodies(items)
     local bodies = {}
     for _, spec in ipairs(Macros.MACROS) do
@@ -196,14 +234,31 @@ local function TooltipLines(itemID)
     return lines
 end
 
+-- "Requires First Aid (225)" as a pattern capturing the skill and the rank,
+-- from the client's own ITEM_MIN_SKILL ("Requires %s (%d)", or with
+-- positional %1$s and %2$d).
+local function SkillPattern()
+    local format = (ITEM_MIN_SKILL or "Requires %s (%d)"):gsub("%%%d?%$?s", "\1"):gsub("%%%d?%$?d", "\2")
+    format = format:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0")
+    return "^" .. format:gsub("\1", "(.-)"):gsub("\2", "(%%d+)") .. "$"
+end
+
+-- The skill and rank a tooltip line asks for, or nil.
+function Macros.RequiredSkill(text)
+    local a, b = text:match(SkillPattern())
+    if tonumber(a) then a, b = b, a end -- a language naming the rank first
+    if b then return a, tonumber(b) end
+end
+
 local function WellFedName()
     local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(19705)
         or GetSpellInfo and GetSpellInfo(19705)
     return name and name:lower()
 end
 
--- [item ID] = { food, health, mana, conjured, level }, or false for an item no
--- macro uses. Not stored while the item's data is still loading.
+-- [item ID] = { food, health, mana, heal, conjured, level, skill, rank }, or
+-- false for an item no macro uses. Not stored while the item's data is still
+-- loading.
 local known = {}
 local function Info(itemID)
     if known[itemID] ~= nil then return known[itemID] end
@@ -218,14 +273,23 @@ local function Info(itemID)
         known[itemID] = false
         return false
     end
-    local use, conjured = nil, false
+    local use, conjured, skill, rank = nil, false, nil, nil
     local trigger = ITEM_SPELL_TRIGGER_ONUSE or "Use:"
     for _, text in ipairs(TooltipLines(itemID)) do
         if text == (ITEM_CONJURED or "Conjured Item") then conjured = true end
         if not use and text:sub(1, #trigger) == trigger then use = text end
+        if not skill then skill, rank = Macros.RequiredSkill(text) end
     end
     -- No use line yet, or only its "Use:" while the spell's text loads.
     if not use or not use:sub(#trigger + 1):find("%S") then return nil end
+    if subclassID == BANDAGE then
+        local heal = Macros.Largest(use:sub(#trigger + 1))
+        known[itemID] = heal > 0 and {
+            food = false, health = 0, mana = 0, heal = heal, conjured = conjured,
+            level = level or 0, skill = skill, rank = rank,
+        }
+        return known[itemID]
+    end
     local food = subclassID == FOOD_AND_DRINK
     local info = {
         food = food,
@@ -247,6 +311,40 @@ local function Info(itemID)
     return info
 end
 
+-- The character's rank in the skill named `name` (First Aid, as a bandage's
+-- tooltip names it), or nil when it can't be told: a collapsed header in the
+-- Classic skill list hides the skills under it.
+local function SkillRank(name)
+    if GetProfessions and GetProfessionInfo then
+        for _, index in pairs({ GetProfessions() }) do
+            local skill, _, rank = GetProfessionInfo(index)
+            if skill == name then return rank end
+        end
+    end
+    if GetNumSkillLines and GetSkillLineInfo then
+        local hidden = false
+        for i = 1, GetNumSkillLines() do
+            local skill, header, expanded, rank = GetSkillLineInfo(i)
+            if header then
+                hidden = hidden or not expanded
+            elseif skill == name then
+                return rank
+            end
+        end
+        if hidden then return nil end
+    end
+    return 0
+end
+
+-- Whether the character can use a bandage here: its First Aid skill (when
+-- known) and, for a battleground bandage, the battleground.
+local function Usable(itemID, info, ranks, mapID)
+    if ZONE[itemID] and not ZONE[itemID][mapID or -1] then return false end
+    if not info.skill then return true end
+    if ranks[info.skill] == nil then ranks[info.skill] = SkillRank(info.skill) or false end
+    return ranks[info.skill] == false or ranks[info.skill] >= info.rank
+end
+
 -- The usable restoring items in the bags, one entry per item ID with its
 -- count, and whether any item's data was still loading.
 local playerLevel
@@ -263,15 +361,16 @@ local function BagItems()
         end
     end
     local level = playerLevel or UnitLevel("player")
-    local items, loading = {}, false
+    local items, loading, ranks = {}, false, {}
+    local mapID = GetInstanceInfo and select(8, GetInstanceInfo())
     for _, itemID in ipairs(order) do
         local info = Info(itemID)
         if info == nil then
             loading = true
-        elseif info and info.level <= level then
+        elseif info and info.level <= level and (not info.heal or Usable(itemID, info, ranks, mapID)) then
             items[#items + 1] = {
                 id = itemID, count = counts[itemID], food = info.food, health = info.health,
-                mana = info.mana, conjured = info.conjured, level = info.level,
+                mana = info.mana, heal = info.heal, conjured = info.conjured, level = info.level,
             }
         end
     end
@@ -279,10 +378,10 @@ local function BagItems()
 end
 
 local warned = {}
-local function Full(name)
+local function Full(name, option)
     if warned[name] then return end
     warned[name] = true
-    ScarletUI:Print(("No free general macro slot for %s. Delete a general macro, or turn off Consumable Macros in /sui (Reminders page)."):format(name))
+    ScarletUI:Print(("No free general macro slot for %s. Delete a general macro, or turn off %s in /sui (Reminders page)."):format(name, option.label))
 end
 
 -- The first macro named `name` among indices first..last, or nil.
@@ -294,7 +393,7 @@ end
 
 -- The macros are general (account-wide); whichever character is logged in
 -- rewrites them from its own bags.
-local function Write(name, body)
+local function Write(name, body, option)
     local general, perCharacter = GetNumMacros()
     local index = Find(name, 1, general)
     if index then
@@ -302,9 +401,9 @@ local function Write(name, body)
     else
         -- MAX_ACCOUNT_MACROS comes with the load-on-demand macro window, so it
         -- may be missing; then the client's own answer to CreateMacro decides.
-        if MAX_ACCOUNT_MACROS and general >= MAX_ACCOUNT_MACROS then return Full(name) end
+        if MAX_ACCOUNT_MACROS and general >= MAX_ACCOUNT_MACROS then return Full(name, option) end
         local ok, created = pcall(CreateMacro, name, ICON, body, nil)
-        if not ok or not created or created == 0 then return Full(name) end
+        if not ok or not created or created == 0 then return Full(name, option) end
         warned[name] = nil
     end
     -- v1.15.0 made character macros of these. With the general one in place,
@@ -318,7 +417,8 @@ end
 
 local pending, ready, retries, retrying = false, false, 0, false
 function ScarletUI:UpdateConsumableMacros()
-    if not (ready and self.db.global.consumableMacros) then return end
+    local db = self.db.global
+    if not (ready and (db.consumableMacros or db.bandageMacro)) then return end
     if InCombatLockdown() then
         pending = true
         return
@@ -326,7 +426,9 @@ function ScarletUI:UpdateConsumableMacros()
     pending = false
     local items, loading = BagItems()
     local bodies = Macros.Bodies(items)
-    for _, spec in ipairs(Macros.MACROS) do Write(spec.name, bodies[spec.name]) end
+    for _, spec in ipairs(Macros.MACROS) do
+        if db[spec.option.key] then Write(spec.name, bodies[spec.name], spec.option) end
+    end
     -- Some item's tooltip or level was not loaded yet: look again shortly, a
     -- few times; the next bag change starts over.
     if not loading then
@@ -344,12 +446,16 @@ function ScarletUI:SetupConsumableMacros()
     if self.consumableMacrosFrame then return end
     local frame = CreateFrame("Frame")
     self.consumableMacrosFrame = frame
-    for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED", "PLAYER_REGEN_ENABLED", "PLAYER_LEVEL_UP" }) do
+    for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED", "PLAYER_REGEN_ENABLED", "PLAYER_LEVEL_UP", "SKILL_LINES_CHANGED" }) do
         frame:RegisterEvent(event)
     end
     frame:SetScript("OnEvent", function(_, event, arg)
-        if event == "PLAYER_ENTERING_WORLD" then
-            if ready then return end
+        if event == "PLAYER_ENTERING_WORLD" and ready then
+            -- A loading screen: into or out of a battleground, whose own
+            -- bandages count only inside.
+            retries = 0
+            self:UpdateConsumableMacros()
+        elseif event == "PLAYER_ENTERING_WORLD" then
             -- Character macros may still be loading at the first world entry;
             -- writing before they are would create duplicates.
             C_Timer.After(2, function()

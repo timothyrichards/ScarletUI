@@ -12,6 +12,9 @@
 -- lines written for players. tools/release.py warns when the version it
 -- releases has none.
 local NOTES = {
+    { version = "1.33.0", lines = {
+        "New SUI Bandage macro, next to the potion macros: it uses the best bandage in your bags that your First Aid skill allows, on yourself. Battleground bandages count only inside their battleground. Turn it on with Bandage Macro on the Reminders page in /sui.",
+    } },
     { version = "1.32.0", lines = {
         "This window. After an update Scarlet UI lists what changed, once per account. /sui whatsnew brings it back, and the box below turns it off.",
     } },

@@ -478,6 +478,12 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
                 width = 1.5,
                 order = 3,
             }, function() self:UpdateConsumableMacros() end),
+            bandageMacro = Toggle(database, "bandageMacro", {
+                name = "Bandage Macro",
+                desc = "Keep a general (account-wide) macro, SUI Bandage, pointed at the bandage in your bags that heals the most that your First Aid skill and level allow, used on yourself. Battleground bandages count only inside their battleground. Updated when your bags change, after combat; turning this off leaves the macro as it is.",
+                width = 1.5,
+                order = 3.5,
+            }, function() self:UpdateConsumableMacros() end),
         },
     }
     -- A switch per class buff of the player's class, shown once a rank is known.

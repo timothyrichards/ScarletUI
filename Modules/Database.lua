@@ -73,6 +73,8 @@ ScarletUI.defaults = {
         },
         -- SUI Food, Water, Health and Mana macros (ConsumableMacros.lua).
         consumableMacros = false,
+        -- The SUI Bandage macro, beside them.
+        bandageMacro = false,
         weaponReminderModule = {
             enabled = true,
             -- The enhancement picked for each hand, keyed by inventory slot.
