@@ -99,7 +99,10 @@ print("PASS: native Classic and modern bag/bank item levels, events, empty slots
 -- Items are { sell price, class, subclass, is crafting reagent }.
 local items = { [1] = { 3, 15 }, [2] = { 10, 15 }, [3] = { 0, 15 }, [4] = { 1, 0 }, [5] = { 1, 12 },
     [6] = { 1, 15 }, [7] = { 1, 2, 20 }, [8] = { 1, 19 }, [9] = { 1, 4 }, [10] = { 1, 7 },
-    [11] = { 1, 3, nil, true }, [12] = { 1, 5 }, [17031] = { 1, 15, 1 }, [2901] = { 1, 15 } }
+    [11] = { 1, 3, nil, true }, [12] = { 1, 5 }, [17031] = { 1, 15, 1 }, [2901] = { 1, 15 },
+    [14] = { 1, 15, 0 }, [15] = { 1, 15, 0 } }
+-- Item 14 has a Use effect (a Cozy Sleeping Bag), 15 has none.
+C_Item.GetItemSpell = function(id) if id == 14 or id == 4 then return "Unfurl", 1 end end
 local stacks = { { itemID = 1, stackCount = 5 }, { itemID = 2, stackCount = 1 } }
 C_Container.GetContainerItemInfo = function(bag, slot) return stacks[slot] end
 C_Container.GetContainerItemQuestInfo = function(bag, slot)
@@ -202,6 +205,16 @@ for id, kind in pairs({ [3] = "Unsellable item", [4] = "Consumable", [5] = "Ques
     stacks[2] = { itemID = id, stackCount = 1 }
     ScarletUI:UpdateCheapestItem()
     assert(pricey.cheapestGlow.shown and not cheap.cheapestGlow.shown, kind .. " was highlighted")
+end
+-- A soulbound item with a Use effect that isn't a consumable is kept; unbound, gray (junk),
+-- or without a Use effect it is still highlighted.
+for _, case in ipairs({ { 14, true, 3, false, "Soulbound Use item" }, { 14, nil, 3, true, "Unbound Use item" },
+    { 14, true, 0, true, "Soulbound gray Use item" }, { 15, true, 3, true, "Soulbound item without Use" },
+    { 4, true, 1, false, "Soulbound consumable" } }) do
+    stacks[2] = { itemID = case[1], stackCount = 1, isBound = case[2], quality = case[3] }
+    ScarletUI:UpdateCheapestItem()
+    assert(cheap.cheapestGlow.shown == case[4] and pricey.cheapestGlow.shown ~= case[4],
+        case[5] .. (case[4] and " was not highlighted" or " was highlighted"))
 end
 ScarletUI.db.global.highlightCheapestItem = false
 ScarletUI:UpdateCheapestItem()

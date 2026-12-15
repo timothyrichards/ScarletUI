@@ -1,5 +1,6 @@
 local GetItemInfo = C_Item.GetItemInfo or GetItemInfo
 local GetItemInfoInstant = C_Item.GetItemInfoInstant or GetItemInfoInstant
+local GetItemSpell = C_Item.GetItemSpell or GetItemSpell
 
 -- Enum.ItemClass values (Profession is Retail only), Enum.ItemWeaponSubclass.Fishingpole,
 -- and Enum.ItemMiscellaneousSubclass.Reagent
@@ -38,11 +39,17 @@ local tools = {
     [40893] = true, -- Bladed Pickaxe
 }
 
-local function IsIgnored(bag, slot, itemID, classID, subclassID, isCraftingReagent)
+local function IsIgnored(bag, slot, info, classID, subclassID, isCraftingReagent)
+    local itemID = info.itemID
     -- Reagents: spell reagents (the Reagent class, or Miscellaneous > Reagent where Classic clients file
     -- Runes, Symbols, candles and Soul Shards), Trade Goods, and crafting reagents of other classes such as gems.
     if classID == CONSUMABLE or classID == QUEST or classID == PROFESSION or classID == TRADESKILL
         or classID == REAGENT or (classID == MISCELLANEOUS and subclassID == MISC_REAGENT) or isCraftingReagent or tools[itemID] or (classID == WEAPON and subclassID == FISHING_POLE) then
+        return true
+    end
+    -- Soulbound items with a Use effect that isn't used up (consumables are skipped above) are kept
+    -- for good, such as a sleeping bag. Gray (poor) items are still junk.
+    if info.isBound and info.quality ~= 0 and GetItemSpell(itemID) then
         return true
     end
     -- Catches quest starters filed under other item classes.
@@ -160,7 +167,8 @@ end
 
 -- The `count` stacks with the lowest vendor value (sell price x count), as a set of bag * 100 + slot.
 -- Ties go to the earlier bag and slot. Unsellable items, consumables, spell and crafting reagents,
--- quest items, profession tools, equipment set items, and the player's exclusions are ignored.
+-- quest items, profession tools, soulbound Use items, equipment set items, and the player's
+-- exclusions are ignored.
 -- Nil if an item's info hasn't loaded yet: leaving it out could highlight a stack worth more,
 -- so the highlight waits for GET_ITEM_INFO_RECEIVED (ItemLevel.lua) to run the update again.
 -- An item the server says can't load is skipped, so it can't hold the highlight off for good.
@@ -184,7 +192,7 @@ function ScarletUI:FindCheapestBagItems(count)
                 if not sellPrice then
                     if not unloadable[info.itemID] then return end
                 elseif sellPrice > 0
-                    and not IsIgnored(bag, slot, info.itemID, classID, subclassID, isCraftingReagent) then
+                    and not IsIgnored(bag, slot, info, classID, subclassID, isCraftingReagent) then
                     candidates[#candidates + 1] = { value = sellPrice * info.stackCount, key = bag * 100 + slot }
                 end
             end
