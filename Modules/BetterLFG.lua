@@ -800,6 +800,7 @@ local function Setup()
         if name and file then
             classes[#classes + 1] = {
                 text = name,
+                file = file,
                 checked = function() return Settings().excludedClasses[file] end,
                 toggle = function()
                     local excluded = Settings().excludedClasses
@@ -809,6 +810,26 @@ local function Setup()
         end
     end
     table.sort(classes, function(x, y) return x.text < y.text end)
+    -- All, on top: ticked while every class is; ticking it ticks them all,
+    -- unticking clears them. Not a saved key.
+    local files = {}
+    for _, class in ipairs(classes) do files[#files + 1] = class.file end
+    local function allChecked()
+        local excluded = Settings().excludedClasses
+        for _, file in ipairs(files) do
+            if not excluded[file] then return false end
+        end
+        return true
+    end
+    table.insert(classes, 1, {
+        text = "All",
+        checked = allChecked,
+        toggle = function()
+            local excluded = Settings().excludedClasses
+            local on = not allChecked() or nil
+            for _, file in ipairs(files) do excluded[file] = on end
+        end,
+    })
     AddFilter(Dropdown(160, classes, function()
         local n = 0
         for _ in pairs(Settings().excludedClasses) do n = n + 1 end

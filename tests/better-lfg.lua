@@ -667,7 +667,8 @@ assert(pad[1] == 0 and pad[2] == 8)
 -- saved selection is back, and the button counts it.
 local names = {}
 for _, b in ipairs(options(classFilter)) do names[#names + 1] = b.label:GetText() end
-assert(table.concat(names, " ") == "Druid Hunter Mage Paladin Priest Rogue Shaman Warlock Warrior")
+assert(table.concat(names, " ") == "All Druid Hunter Mage Paladin Priest Rogue Shaman Warlock Warrior")
+assert(not checked(option(classFilter, "All")))
 assert(classFilter:GetText() == "Exclude classes (1)" and checked(option(classFilter, "Shaman")))
 click(option(classFilter, "Shaman"))
 assert(classFilter:GetText() == "Exclude classes" and not checked(option(classFilter, "Shaman")))
@@ -695,6 +696,37 @@ assert(list() == "6 [P] 3 [G] 15 11")
 click(option(classFilter, "Paladin"))
 Update()
 assert(list() == "6 [P] 3 1 [G] 15 11")
+-- All, on top: ticking it ticks every class, saved by class (All is not a
+-- key); the button counts the classes, and every other group and player is hidden.
+click(option(classFilter, "All"))
+Update()
+local ticked = 0
+for _, b in ipairs(options(classFilter)) do if checked(b) then ticked = ticked + 1 end end
+assert(ticked == 10 and checked(option(classFilter, "All")))
+assert(classFilter:GetText() == "Exclude classes (9)" and S().excludedClasses.DRUID and S().excludedClasses.WARRIOR)
+assert(S().excludedClasses.All == nil and S().excludedClasses.ALL == nil)
+assert(list() == "6") -- your own listing stays
+-- Unticking one class unticks All and keeps the rest.
+click(option(classFilter, "Mage"))
+assert(not checked(option(classFilter, "All")) and checked(option(classFilter, "Druid")))
+assert(classFilter:GetText() == "Exclude classes (8)" and S().excludedClasses.MAGE == nil)
+-- Ticking All with some ticked ticks the rest.
+click(option(classFilter, "All"))
+assert(checked(option(classFilter, "All")) and checked(option(classFilter, "Mage")))
+assert(classFilter:GetText() == "Exclude classes (9)")
+-- Unticking All clears them all.
+click(option(classFilter, "All"))
+Update()
+for _, b in ipairs(options(classFilter)) do assert(not checked(b)) end
+assert(classFilter:GetText() == "Exclude classes" and next(S().excludedClasses) == nil)
+assert(list() == "6 [P] 3 1 [G] 15 11")
+-- Ticking the last class one at a time ticks All too.
+for _, b in ipairs(options(classFilter)) do
+    if b.label:GetText() ~= "All" then click(b) end
+end
+assert(checked(option(classFilter, "All")) and classFilter:GetText() == "Exclude classes (9)")
+click(option(classFilter, "All"))
+assert(next(S().excludedClasses) == nil)
 
 -- The level filter, Any level as saved: one option ticked at a time. Max
 -- level only hides the level 58 healer (3) on the next frame, and is saved;
