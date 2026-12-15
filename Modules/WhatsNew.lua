@@ -16,6 +16,9 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.35.5", page = "bagModuleSettings", lines = {
+        "Highlight Cheapest Item no longer outlines soulbound items with a Use effect that aren't used up, such as a sleeping bag. Gray junk is still outlined.",
+    } },
     { version = "1.35.4", lines = {
         "Better LFG: the Exclude classes filter has an All option at the top that ticks or clears every class at once.",
     } },
