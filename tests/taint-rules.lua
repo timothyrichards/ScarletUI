@@ -16,6 +16,13 @@ local function IsOwn(name)
 end
 
 local PROTECTED = { ClearOutfit = true, ChangeToOutfit = true, CastSpellByName = true, SetActiveSpecGroup = true, UseContainerItem = true }
+-- Write Blizzard's chat frame tables (channelList, messageTypeList) or make the chat
+-- frames write ChatTypeInfo from our call, or run our code inside the chat message
+-- handler: every later message then runs tainted, and on Forever each one errors in
+-- instances (HistoryKeeper.lua:9). Use the C chat window settings, or our own frame.
+local CHAT = { ChatFrame_AddMessageGroup = true, ChatFrame_RemoveMessageGroup = true, ChatFrame_RemoveAllMessageGroups = true,
+    ChatFrame_AddChannel = true, ChatFrame_RemoveChannel = true, ChatFrame_RemoveAllChannels = true,
+    ChatFrame_AddMessageEventFilter = true, SetChatColorNameByClass = true }
 local function IsMenu(s)
     return s:match("^UIDropDownMenu") or s:match("^EasyMenu") or s:match("^UnitPopup_")
 end
@@ -78,6 +85,7 @@ local function Check(f, report)
     for _, s in pairs(f.k) do
         if PROTECTED[s] then report("protected call", s) end
         if IsMenu(s) then report("menu API", s) end
+        if CHAT[s] then report("chat taint", s) end
     end
     local fromGlobal = {} -- register -> global name it was loaded from
     local i = 1
@@ -126,6 +134,7 @@ assert(Keys(Scan("-- CastSpellByName in a comment\nlocal f = CreateFrame('Frame'
     == "x: menu API UIDropDownMenuTemplate\nx: protected call UseContainerItem")
 assert(Keys(Scan("PartyFrame:SetParent(UIParent)\nlocal f = CreateFrame('Frame')\nf:SetParent(PartyFrame)\nScarletUIFrame:SetParent(UIParent)", "x"))
     == "x: reparent PartyFrame")
+assert(Keys(Scan("ChatFrame_RemoveChannel(ChatFrame1, 'Trade')\nRemoveChatWindowChannel(1, 'Trade')", "x")) == "x: chat taint ChatFrame_RemoveChannel")
 
 -- Every .lua file any TOC loads.
 local files, seen = {}, {}

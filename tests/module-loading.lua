@@ -243,17 +243,22 @@ assert(message == "Blizzard Edit Mode is unavailable on this client.")
 -- Chat tabs and font size still work without legacy position settings or frames.
 dofile("Modules/Chat.lua")
 CHAT_FRAMES, NUM_CHAT_WINDOWS = { "ChatFrame1" }, 1
-ChatFrame1 = { name = "General", GetID = function() return 1 end }
+local function ChatFrame(name, id)
+    return { name = name, GetID = function() return id end, GetFont = function(f) return "font", f.fontSize end }
+end
+ChatFrame1 = ChatFrame("General", 1)
 FCF_OpenNewWindow = function(name)
     local id = #CHAT_FRAMES + 1
     local key = "ChatFrame" .. id
-    _G[key] = { name = name, GetID = function() return id end }
+    _G[key] = ChatFrame(name, id)
     table.insert(CHAT_FRAMES, key)
+    return _G[key], id
 end
 GetChatWindowInfo = function(id) return _G[CHAT_FRAMES[id]].name end
 FCF_SetChatWindowFontSize = function(_, frame, size) frame.fontSize = size end
-ChatFrame_RemoveMessageGroup, ChatFrame_RemoveAllMessageGroups = noop, noop
-ChatFrame_AddMessageGroup, ChatFrame_AddChannel = noop, noop
+AddChatWindowMessages, RemoveChatWindowMessages, AddChatWindowChannel, RemoveChatWindowChannel = noop, noop, noop, noop
+local chatReloads = 0
+ScarletUI.ShowReloadDialog = function() chatReloads = chatReloads + 1 end
 local dockSelections = 0
 FCFDock_SelectWindow = function() dockSelections = dockSelections + 1 end
 C_Timer = { NewTimer = function(_, callback) callback() end }
@@ -266,7 +271,8 @@ end
 -- Reruns with every tab present leave the dock selection alone (it taints chat).
 assert(dockSelections == 1)
 ScarletUI:SetupChat()
-assert(dockSelections == 1)
+assert(dockSelections == 1 and chatReloads == 1)
+ScarletUI.ShowReloadDialog = nil
 
 -- Action bar toggles: a first character seeds them on logout, an alt receives them on login.
 dofile("Modules/ActionBars.lua")

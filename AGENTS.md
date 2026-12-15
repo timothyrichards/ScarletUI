@@ -105,7 +105,11 @@ item-level overlays and the independent CVar controls when changing related code
   menus only through `Menu.ModifyMenu`, never `UIDropDownMenu`/`UnitPopup` hooks.
 - Don't add rows to `PAPERDOLL_STATCATEGORIES` (taints `CharacterFrame:OnShow`).
   Don't call dock, tab, or edit-box functions from `UPDATE_FLOATING_CHAT_WINDOWS`
-  unless something changed (the taint reaches the chat edit box).
+  unless something changed (the taint reaches the chat edit box). Never call the
+  `ChatFrame_*` group/channel functions, `SetChatColorNameByClass`, or add a chat
+  message filter: they taint the chat message handler, and on Forever every chat
+  message then errors in instances. Change chat windows only through the C
+  settings (`AddChatWindowChannel`, ...) and ask for a reload.
 - Secure frames (reminder icons, the fishing button, transmog overlays) change
   only out of combat. They hide or come off in `PLAYER_REGEN_DISABLED`, which fires
   before the lockdown; nothing on them is shown, hidden, moved, or given attributes
@@ -227,7 +231,8 @@ fails if a subcommand has no line there).
 `tests/taint-rules.lua` reads the bytecode of every TOC-loaded file and fails on
 writing a global (or a field of a global table) that isn't ours, on references to
 `ClearOutfit`, `ChangeToOutfit`, `CastSpellByName`, `SetActiveSpecGroup`, or
-`UseContainerItem`, on `UIDropDownMenu*`, `EasyMenu`, or `UnitPopup_*`, and on
+`UseContainerItem`, on `UIDropDownMenu*`, `EasyMenu`, or `UnitPopup_*`, on the
+chat-taint functions above (`CHAT`), and on
 `SetParent` called on a Blizzard global (`PartyFrame:SetParent(...)`). Hook
 Blizzard code with `hooksecurefunc` or `HookScript` instead. A safe hit goes in its
 `ALLOWED` table with a comment saying why.
