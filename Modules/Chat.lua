@@ -1,3 +1,13 @@
+-- Blizzard's chat frames keep Lua tables (channelList, messageTypeList) that their
+-- message handler reads for every chat message, and ChatTypeInfo, whose
+-- colorNameByClass it reads for every sender name. The ChatFrame_* group and channel
+-- functions write those tables; SetChatColorNameByClass makes the chat frames write
+-- ChatTypeInfo inside our call. Done from addon code, every later message runs
+-- tainted, and on Forever a tainted handler can't read the chat history table in
+-- instances ("HistoryKeeper.lua:9: attempted to index a table that cannot be accessed
+-- while tainted"), so the message never shows. So this module changes only the
+-- client's chat window settings (the C functions below), only when a tab is opened,
+-- and asks for a reload so Blizzard rebuilds its tables from them untainted.
 function ScarletUI:SetupChat()
     local chatModule = self.db.global.chatModule;
     if not chatModule.enabled then
@@ -8,21 +18,29 @@ function ScarletUI:SetupChat()
     self:SetupChatTabs()
     self:GuardChatEditBoxes()
 
+    -- Names colored by class in every chat type: a CVar the chat code reads per message,
+    -- so nothing of Blizzard's is written. "0" and "1" are the player's own choice.
+    local override = GetCVar("chatClassColorOverride")
+    if override and override ~= "0" and override ~= "1" then
+        SetCVar("chatClassColorOverride", "0")
+    end
+
     if not self.chatEventRegistered then
         self.chatEventRegistered = true
-        -- This event fires often, so SetupChat reruns a lot. Don't call dock, tab or
-        -- edit-box functions (FCFDock_SelectWindow, voice transcription updates) from
-        -- it unless something changed: their taint reaches the chat edit box, which
-        -- ChatFrameUtil.InsertLink reads before Shift-clicking a map pin calls the
-        -- protected CopyToClipboard.
+        -- This event fires often (loading screens), so SetupChat reruns a lot. With
+        -- every tab present it only reads, and sets the font when it differs.
         self:RegisterEventHandler("UPDATE_FLOATING_CHAT_WINDOWS", function()
             ScarletUI:SetupChat()
         end)
-        self:RegisterEventHandler("UPDATE_CHAT_COLOR_NAME_BY_CLASS", function(_, chatType, set)
-            if not set then SetChatColorNameByClass(chatType, true) end
-        end)
     end
 end
+
+-- The tabs Scarlet UI opens, with what each one shows; General stops showing it.
+local TABS = {
+    { key = "loot", name = "Loot", groups = { "LOOT" }, channels = {} },
+    { key = "trade", name = "Trade", groups = {}, channels = { "Trade", "Services" } },
+    { key = "lfg", name = "LFG", groups = {}, channels = { "LookingForGroup" }, heavy = true },
+}
 
 function ScarletUI:SetupChatTabs()
     local module = self.db.global.chatModule;
@@ -32,80 +50,31 @@ function ScarletUI:SetupChatTabs()
         return
     end
 
-    -- Open new tabs if they dont exist
+    -- Open missing tabs. FCF_OpenNewWindow is the one Blizzard function used that writes
+    -- the new frame's tables; the reload asked for below rebuilds them untainted.
     local opened = false
-    if tabs.loot and not self:ChatTabExists(_G.CHAT_FRAMES, "Loot") then
-        FCF_OpenNewWindow("Loot")
-        opened = true
-    end
-    if tabs.trade and not self:ChatTabExists(_G.CHAT_FRAMES, "Trade") then
-        FCF_OpenNewWindow("Trade")
-        opened = true
-    end
-    if tabs.lfg and not self.lightWeightMode then
-        if not self:ChatTabExists(_G.CHAT_FRAMES, "LFG") then
-            FCF_OpenNewWindow("LFG")
-            opened = true
+    for _, tab in ipairs(TABS) do
+        if tabs[tab.key] and not (tab.heavy and self.lightWeightMode)
+            and not self:ChatTabExists(_G.CHAT_FRAMES, tab.name) then
+            local _, id = FCF_OpenNewWindow(tab.name, true) -- true: no default groups
+            if id then
+                opened = true
+                for _, group in ipairs(tab.groups) do AddChatWindowMessages(id, group) end
+                for _, channel in ipairs(tab.channels) do AddChatWindowChannel(id, channel) end
+                -- Window 1 is General.
+                for _, group in ipairs(tab.groups) do RemoveChatWindowMessages(1, group) end
+                for _, channel in ipairs(tab.channels) do RemoveChatWindowChannel(1, channel) end
+            end
         end
     end
 
-    -- Rename and color all tabs
+    -- Font size: FCF_SetChatWindowFontSize only calls SetFont (Blizzard's secure
+    -- wrapper) and SetChatWindowSize, but skip it when the size already matches.
     for _, name in ipairs(_G.CHAT_FRAMES) do
         local frame = _G[name]
-        local id = frame:GetID()
-
-        -- Set chat font size
-        FCF_SetChatWindowFontSize(nil, frame, module.fontSize)
-
-        if frame.name == 'General' then
-            if tabs.loot then
-                ChatFrame_RemoveMessageGroup(frame, "LOOT")
-            end
-            if tabs.trade then
-                if ChatFrame_RemoveChannel then
-                    ChatFrame_RemoveChannel(frame, 'Trade')
-                    ChatFrame_RemoveChannel(frame, 'Services')
-                elseif RemoveChatWindowChannel then
-                    RemoveChatWindowChannel(id, 'Trade')
-                    RemoveChatWindowChannel(id, 'Services')
-                end
-            end
-            if tabs.lfg then
-                if ChatFrame_RemoveChannel then
-                    ChatFrame_RemoveChannel(frame, 'LookingForGroup')
-                elseif RemoveChatWindowChannel then
-                    RemoveChatWindowChannel(id, 'LookingForGroup')
-                end
-            end
-            ChatFrame_RemoveMessageGroup(frame, 'IGNORED')
-        elseif frame.name == 'Loot' then
-            ChatFrame_RemoveAllMessageGroups(frame)
-            C_Timer.NewTimer(0.1, function()
-                ChatFrame_AddMessageGroup(frame, "LOOT")
-            end)
-        elseif frame.name == 'Trade' then
-            ChatFrame_RemoveAllMessageGroups(frame)
-            C_Timer.NewTimer(0.1, function()
-                if ChatFrame_AddChannel then
-                    ChatFrame_AddChannel(frame, 'Trade')
-                elseif AddChatWindowChannel then
-                    AddChatWindowChannel(id, 'Trade')
-                end
-                if ChatFrame_AddChannel then
-                    ChatFrame_AddChannel(frame, 'Services')
-                elseif AddChatWindowChannel then
-                    AddChatWindowChannel(id, 'Services')
-                end
-            end)
-        elseif frame.name == 'LFG' then
-            ChatFrame_RemoveAllMessageGroups(frame)
-            C_Timer.NewTimer(0.1, function()
-                if ChatFrame_AddChannel then
-                    ChatFrame_AddChannel(frame, 'LookingForGroup')
-                elseif AddChatWindowChannel then
-                    AddChatWindowChannel(id, 'LookingForGroup')
-                end
-            end)
+        local _, height = frame:GetFont()
+        if not height or math.floor(height + 0.5) ~= module.fontSize then
+            FCF_SetChatWindowFontSize(nil, frame, module.fontSize)
         end
     end
 
@@ -113,7 +82,9 @@ function ScarletUI:SetupChatTabs()
     -- from addon code taints the dock; tab clicks spread that to the chat edit box,
     -- and Shift-clicking a map pin then can't call CopyToClipboard.
     if opened then
+        RemoveChatWindowMessages(1, "IGNORED") -- General
         FCFDock_SelectWindow(_G.GENERAL_CHAT_DOCK, _G.ChatFrame1)
+        self:ShowReloadDialog()
     end
 end
 
