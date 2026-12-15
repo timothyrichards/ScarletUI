@@ -16,6 +16,10 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.35.6", page = "chatModuleSettings", lines = {
+        "Fixed chat errors in dungeons and raids (HistoryKeeper.lua) that stopped channel messages from showing.",
+        "Manage Chat now asks for a reload after it opens a new Loot, Trade or LFG tab; the tab fills in after the reload.",
+    } },
     { version = "1.35.5", page = "bagModuleSettings", lines = {
         "Highlight Cheapest Item no longer outlines soulbound items with a Use effect that aren't used up, such as a sleeping bag. Gray junk is still outlined.",
     } },
