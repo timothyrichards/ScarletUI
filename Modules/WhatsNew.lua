@@ -16,6 +16,9 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.35.7", lines = {
+        "Fixed a Lua error (ItemLevel.lua) when inspecting some players, where the item level and enchant text now stay blank instead of erroring.",
+    } },
     { version = "1.35.6", page = "chatModuleSettings", lines = {
         "Fixed chat errors in dungeons and raids (HistoryKeeper.lua) that stopped channel messages from showing.",
         "Manage Chat now asks for a reload after it opens a new Loot, Trade or LFG tab; the tab fills in after the reload.",
