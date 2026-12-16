@@ -235,6 +235,14 @@ IsPlayerSpell = function() return false end
 ScarletUI:UpdateEnchantTexts("Character", "player")
 assert(not Label("Character", "Finger0").shown, "rings need Enchanting in TBC")
 print("PASS: TBC rings for enchanters, scopes, inspect window")
+-- Forever: another unit's links can be secrets in combat; they are never parsed.
+local SECRET = {}
+issecretvalue = function(value) return value == SECRET end
+Equip("target", { Back = SECRET })
+ScarletUI:UpdateEnchantTexts("Inspect", "target")
+assert(not Label("Inspect", "Back").shown, "secret link labelled")
+issecretvalue = nil
+print("PASS: secret inspect links skipped")
 
 -- Mists and Retail have no ranged slot: both weapons' text still goes under them.
 version = { "MOP", 50504 }

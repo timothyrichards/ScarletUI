@@ -3,6 +3,9 @@ local GetContainerItemLink = C_Container.GetContainerItemLink or GetContainerIte
 local GetItemInfo = C_Item.GetItemInfo or GetItemInfo
 local GetDetailedItemLevelInfo = C_Item.GetDetailedItemLevelInfo or GetDetailedItemLevelInfo
 local GetInspectItemLevel = C_PaperDollInfo and C_PaperDollInfo.GetInspectItemLevel
+-- Forever can hand back another unit's class, links or average as secrets (some units, in
+-- combat, before inspect data loads): never compare or parse those, treat them as unknown.
+local IsSecret = issecretvalue or function() return false end
 
 local function GetItemLevel(itemLink)
     return (GetDetailedItemLevelInfo and GetDetailedItemLevelInfo(itemLink)) or select(4, GetItemInfo(itemLink))
@@ -99,6 +102,7 @@ local function SetItemSetOutline(button, link, sets)
 end
 
 local function ItemLevelText(itemLink, itemLocation, itemButton, hide, sets)
+    if IsSecret(itemLink) then itemLink = nil end
     SetItemSetOutline(itemButton, itemLink, sets)
     if not hide and itemLink then
         local _, _, itemQuality, itemLevel, _, itemType = GetItemInfo(itemLink)
@@ -136,11 +140,14 @@ local function ItemLevelText(itemLink, itemLocation, itemButton, hide, sets)
 end
 ScarletUI.ItemLevelText = ItemLevelText -- also labels the cached bank viewer (BankCache.lua)
 
+-- nil when the class or a link is secret.
 local function calculateUnitItemLevel(unit)
     local totalItemLevel = 0
     local itemCount = 0
-    local isHunter = (select(2, UnitClass(unit)) == "HUNTER")
+    local _, class = UnitClass(unit)
     local mainHandItemLink = GetInventoryItemLink(unit, GetInventorySlotInfo("MainHandSlot"))
+    if IsSecret(class) or IsSecret(mainHandItemLink) then return nil end
+    local isHunter = class == "HUNTER"
     local mainHandItemLevel = mainHandItemLink and GetItemLevel(mainHandItemLink) or 0
     local versionText, interfaceVersion = ScarletUI:GetWoWVersion()
 
@@ -150,6 +157,7 @@ local function calculateUnitItemLevel(unit)
         -- Skip MainHand and SecondaryHand slots if the player is a hunter and has a ranged weapon equipped
         if isHunter and interfaceVersion < 50000 then
             local rangedItemLink = GetInventoryItemLink(unit, GetInventorySlotInfo("RangedSlot"))
+            if IsSecret(rangedItemLink) then return nil end
 
             if rangedItemLink and (slotName == "MainHand" or slotName == "SecondaryHand") then
                 skipSlot = true
@@ -164,6 +172,7 @@ local function calculateUnitItemLevel(unit)
         if not skipSlot then
             local slotID = GetInventorySlotInfo(slotName .. "Slot")
             local itemLink = GetInventoryItemLink(unit, slotID)
+            if IsSecret(itemLink) then return nil end
             if itemLink then
                 local itemLevel = GetItemLevel(itemLink) or 0
                 totalItemLevel = totalItemLevel + itemLevel
@@ -244,7 +253,7 @@ function ScarletUI:InspectFrameItemLevel()
 
     -- Prefer the native average; 0 means inspect data has not loaded, so use the formula
     local averageItemLevel = GetInspectItemLevel and GetInspectItemLevel(unit)
-    if not averageItemLevel or averageItemLevel == 0 then
+    if not averageItemLevel or IsSecret(averageItemLevel) or averageItemLevel == 0 then
         averageItemLevel = calculateUnitItemLevel(unit)
     end
 
@@ -261,7 +270,7 @@ function ScarletUI:InspectFrameItemLevel()
         end
     end
 
-    self.inspectFrameItemLevelText:SetText("Item Level: " .. math.floor(averageItemLevel))
+    self.inspectFrameItemLevelText:SetText(averageItemLevel and "Item Level: " .. math.floor(averageItemLevel) or "")
 
     local versionText, interfaceVersion = ScarletUI:GetWoWVersion()
     for _, slotName in ipairs(slots) do
