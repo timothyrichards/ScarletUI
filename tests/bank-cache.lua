@@ -22,6 +22,20 @@ time = function() return now end
 UnitClass = function() return "Paladin", "PALADIN" end
 UnitFactionGroup = function() return "Horde" end
 issecretvalue = nil
+-- Forever's legacy talent trees: Well Rested (node 2, spell 201) at legacy.rank
+-- in the adventure tree; no config while legacy.loaded is false, no nodes
+-- while legacy.nodes is false. Every definition has an empty override name, as
+-- the client returns for talents named by their spell.
+local legacy = { rank = 5, loaded = true, nodes = true }
+Constants = { LegacyConsts = { LEGACY_TREE_ADVENTURE_ID = 1188, LEGACY_TREE_PROGRESSION_ID = 1189, LEGACY_TREE_PROFESSIONS_ID = 1187 } }
+C_Traits = {
+    GetConfigIDByTreeID = function(tree) return legacy.loaded and tree * 10 or nil end,
+    GetTreeNodes = function(tree) return not legacy.nodes and {} or tree == 1188 and { 1, 2 } or { 3 } end,
+    GetNodeInfo = function(_, node) return { entryIDs = { node * 100 }, activeRank = node == 2 and legacy.rank or 1 } end,
+    GetEntryInfo = function(_, entry) return { definitionID = entry + 1 } end,
+    GetDefinitionInfo = function(definition) return { spellID = definition, overrideName = "" } end,
+}
+C_Spell = { GetSpellName = function(spellID) return spellID == 201 and "Well Rested" or "Other Talent" end }
 -- The logged-in character, read by the character snapshot.
 local player = { level = 42, money = 123456, zone = "Orgrimmar", xp = 300, xpMax = 1000, rested = 450, resting = true }
 UnitLevel = function() return player.level end
@@ -49,6 +63,12 @@ dofile("Modules/BankCache.lua")
 dofile("Modules/CraftProfit.lua") -- its money format
 dofile("Modules/XPPerHour.lua") -- its max-level check
 local BankCache = ScarletUI.BankCache
+-- Well Rested's rank: an early read with configs but no nodes yet finds
+-- nothing and keeps looking; the empty override name falls back to the spell's.
+legacy.nodes = false
+assert(BankCache.WellRestedRank() == nil)
+legacy.nodes = true
+assert(BankCache.WellRestedRank() == 5)
 ScarletUI.db = {
     global = { bankCacheModule = { enabled = true, tooltip = true } },
     keys = { char = "Scarlet - Realm", realm = "Realm" },
@@ -299,6 +319,20 @@ pct, gain = Rested({ resting = true, time = H8 }, 0) -- clock skew: no negative 
 assert(Near(pct, 0) and Near(gain, 0))
 assert(Rested({ rested = 100, time = 0, maxLevel = true }, H8) == nil)
 assert(BankCache.Rested({ rested = 100, time = 0, xpMax = 0 }, H8) == nil and BankCache.Rested({ time = 0 }, H8) == nil)
+-- Well Rested: 4% faster and a 4% higher cap per rank (5/5: 1.2 times, 180%);
+-- rank 0 is the same as a save without a rank; online stays the game's number.
+pct, gain = Rested({ rested = 100, resting = true, time = 0, wellRested = 5 }, H8)
+assert(Near(pct, 16) and Near(gain, 6))
+pct, gain = Rested({ rested = 100, resting = false, time = 0, wellRested = 5 }, H8)
+assert(Near(pct, 11.5) and Near(gain, 1.5))
+pct, gain = Rested({ rested = 1700, resting = true, time = 0, wellRested = 5 }, 10 * H8)
+assert(Near(pct, 180) and Near(gain, 10))
+pct, gain = Rested({ rested = 1400, resting = true, time = 0, wellRested = 0 }, 10 * H8)
+assert(Near(pct, 150) and Near(gain, 10))
+pct, gain = Rested({ rested = 100, resting = true, time = 0, wellRested = 0 }, H8)
+assert(Near(pct, 15) and Near(gain, 5))
+pct, gain = Rested({ rested = 100, resting = true, time = 0, wellRested = 5 }, H8, true)
+assert(Near(pct, 10) and Near(gain, 0))
 
 -- Money: gold and silver, or silver and copper; nil counts as nothing.
 assert(BankCache.Money(123456) == "12|cffffd700g|r 34|cffc7c7cfs|r")
@@ -330,7 +364,7 @@ RunTimers()
 local me = ScarletUI.db.global.characterCache["Scarlet - Realm"]
 assert(me.time == 3000 and me.realm == "Realm" and me.level == 42 and me.money == 123456 and me.zone == "Orgrimmar")
 assert(me.class == "PALADIN" and me.className == "Paladin" and me.faction == "Horde" and me.xpMax == 1000)
-assert(me.rested == 450 and me.resting == true and me.maxLevel == false)
+assert(me.rested == 450 and me.resting == true and me.maxLevel == false and me.wellRested == 5)
 assert(me.bags.counts[2589] == 4 and #me.bags.items == 2 and me.bags.size == 16)
 assert(#me.equipped == 5 and me.equipped[1].size == 16 and me.equipped[2].link == Link(14046) and me.equipped[3].link == nil)
 for _, event in ipairs({ "PLAYER_MONEY", "PLAYER_XP_UPDATE", "UPDATE_EXHAUSTION", "PLAYER_UPDATE_RESTING", "PLAYER_LEVEL_UP", "ZONE_CHANGED_NEW_AREA" }) do
@@ -346,6 +380,16 @@ RunTimers()
 me = ScarletUI.db.global.characterCache["Scarlet - Realm"]
 assert(me.money == 99 and me.bags.counts[4306] == nil and me.time == 3100)
 assert(ScarletUI.db.global.bankCache["Scarlet - Realm"] == bankBefore)
+-- A legacy talent change saves the new Well Rested rank; trees not loaded yet
+-- keep the saved one.
+legacy.rank = 3
+Fire("TRAIT_CONFIG_UPDATED")
+RunTimers()
+assert(ScarletUI.db.global.characterCache["Scarlet - Realm"].wellRested == 3)
+legacy.loaded = false
+ScarletUI:SnapshotCharacter()
+assert(ScarletUI.db.global.characterCache["Scarlet - Realm"].wellRested == 3)
+legacy.loaded = true
 -- Logout saves the time at once (no timer runs then) and reads nothing else:
 -- Forever reads 0 gold, XP, and rest while logging out, which zeroed every
 -- alt's gold in the character viewer.
@@ -354,6 +398,7 @@ player.money, player.xp, player.xpMax, player.rested, player.resting = 0, 0, 0, 
 Logout()
 me = ScarletUI.db.global.characterCache["Scarlet - Realm"]
 assert(#timers == 0 and me.time == 3200 and me.money == 99 and me.xpMax == 1000 and me.rested == 450 and me.resting == true)
+assert(me.wellRested == 3)
 player.money, player.xp, player.xpMax, player.rested, player.resting = 99, 300, 1000, 450, true
 -- 0 gold before the client knows the money keeps the saved gold; after
 -- PLAYER_MONEY this session, 0 is real.

@@ -2,7 +2,7 @@
 -- the bank is open, so each character's bank is saved when seen
 -- (db.global.bankCache, keyed by AceDB's character key) and shown later in a
 -- viewer (/sui bank) and as bank counts on item tooltips. Bags, money, level,
--- rested XP, and zone are saved at login, logout, and on change
+-- rested XP, Forever's Well Rested rank, and zone are saved at login, logout, and on change
 -- (db.global.characterCache) and shown in the same viewer. Retail and Forever
 -- keep the bank in purchased tabs
 -- (C_Bank.FetchPurchasedBankTabIDs; Forever's are bank bags, and its bag -1 is
@@ -186,6 +186,49 @@ function BankCache.ReadEquipped(containers)
     return list
 end
 
+-- Forever's "Well Rested" legacy talent: its active rank (0-5), found by name
+-- in the legacy talent trees, or nil on clients without them or before they load.
+-- ponytail: matched by the English name, so other locales read nil (no bonus);
+-- match its spell ID instead if that matters.
+local wellRested -- { tree, node } once found, false when the loaded trees lack it
+-- A trait definition's name: its override unless empty (Blizzard's
+-- TalentUtil.GetTalentName skips "" too), else its spell's.
+local function DefinitionName(definition)
+    local override = definition.overrideName
+    if override and not IsSecret(override) and override ~= "" then return override end
+    return definition.spellID and C_Spell and C_Spell.GetSpellName(definition.spellID)
+end
+function BankCache.WellRestedRank()
+    local legacy = C_Traits and C_Traits.GetConfigIDByTreeID and Constants and Constants.LegacyConsts
+    if not legacy or wellRested == false then return end
+    if wellRested then
+        local config = C_Traits.GetConfigIDByTreeID(wellRested[1])
+        local info = config and C_Traits.GetNodeInfo(config, wellRested[2])
+        return info and info.activeRank
+    end
+    local named = 0 -- trees with a readable name: an early read may have none yet
+    local trees = { legacy.LEGACY_TREE_ADVENTURE_ID, legacy.LEGACY_TREE_PROGRESSION_ID, legacy.LEGACY_TREE_PROFESSIONS_ID }
+    for _, tree in ipairs(trees) do
+        local config = C_Traits.GetConfigIDByTreeID(tree)
+        local treeNamed = false
+        for _, node in ipairs(config and C_Traits.GetTreeNodes(tree) or {}) do
+            local info = C_Traits.GetNodeInfo(config, node)
+            for _, entryID in ipairs(info and info.entryIDs or {}) do
+                local entry = C_Traits.GetEntryInfo(config, entryID)
+                local definition = entry and entry.definitionID and C_Traits.GetDefinitionInfo(entry.definitionID)
+                local name = definition and DefinitionName(definition)
+                if not IsSecret(name) and name then treeNamed = true end
+                if not IsSecret(name) and name == "Well Rested" then
+                    wellRested = { tree, node }
+                    return info.activeRank
+                end
+            end
+        end
+        if treeNamed then named = named + 1 end
+    end
+    if named == #trees then wellRested = false end
+end
+
 -- The logged-in character's summary; maxLevel means it cannot gain XP. A value the client keeps secret (Forever)
 -- or has not loaded (an empty zone name) keeps the `previous` saved one, and so
 -- does 0 gold over saved gold unless `moneyChanged` (PLAYER_MONEY this session):
@@ -198,10 +241,12 @@ function BankCache.ReadCharacter(previous, moneyChanged)
         level = UnitLevel("player"), money = GetMoney(), zone = GetRealZoneText(),
         xp = UnitXP("player"), xpMax = UnitXPMax("player"), rested = GetXPExhaustion(), resting = IsResting(),
         maxLevel = ScarletUI.XPDisabled(), -- XPPerHour.lua's check
+        wellRested = BankCache.WellRestedRank(),
     }
     for field, value in pairs(read) do
         if IsSecret(value) or value == "" then read[field] = previous[field] end
     end
+    if read.wellRested == nil then read.wellRested = previous.wellRested end
     if read.money == 0 and not moneyChanged then read.money = previous.money or 0 end
     -- Tested only now: a secret value cannot be.
     read.rested, read.resting, read.maxLevel = read.rested or 0, read.resting and true or false, read.maxLevel and true or false
@@ -210,17 +255,22 @@ end
 
 -- Rested XP as a percent of the saved level, projected from the last save to
 -- `now` unless `online`: 5% of the level per 8 hours resting, a quarter of that
--- outside, up to 150%. Returns percent, percent gained since the save; nil at
--- max level or without a level size.
--- ponytail: Forever's rate is assumed to match Classic's; unchecked in game.
-local RESTED_PER_SECOND, RESTED_CAP = 0.05 / (8 * 3600), 1.5
+-- outside, up to 150%, each raised 4% per saved Well Rested rank (none when
+-- unsaved). Returns percent, percent gained since the save; nil at max level
+-- or without a level size.
+-- ponytail: Forever's base rate is assumed to match Classic's; unchecked in game.
+-- ponytail: 4% a rank is 20% at 5/5 split evenly, and "cap increased by 20%" is
+-- read as 150% x 1.2 = 180%; the other reading is 150% + 20 points = 170%.
+-- A capped 5/5 character's rested percent in game tells which.
+local RESTED_PER_SECOND, RESTED_CAP, WELL_RESTED_PER_RANK = 0.05 / (8 * 3600), 1.5, 0.04
 function BankCache.Rested(entry, now, online)
     local max = entry.xpMax
     if entry.maxLevel or not max or max <= 0 then return end
     local rested, projected = entry.rested or 0, entry.rested or 0
     if not online and entry.time then
-        local rate = RESTED_PER_SECOND * (entry.resting and 1 or 0.25)
-        projected = math.max(rested, math.min(RESTED_CAP * max, rested + math.max(0, now - entry.time) * rate * max))
+        local bonus = 1 + WELL_RESTED_PER_RANK * (entry.wellRested or 0)
+        local rate = RESTED_PER_SECOND * bonus * (entry.resting and 1 or 0.25)
+        projected = math.max(rested, math.min(RESTED_CAP * bonus * max, rested + math.max(0, now - entry.time) * rate * max))
     end
     return projected / max * 100, (projected - rested) / max * 100
 end
@@ -526,6 +576,10 @@ function ScarletUI:SetupBankCache()
     -- have no Equipment Manager, and unknown events error on register.
     if C_EquipmentSet and C_EquipmentSet.GetEquipmentSetIDs then
         self:RegisterEventHandler("EQUIPMENT_SETS_CHANGED", Character)
+    end
+    -- A legacy talent change (Well Rested's rank) commits a trait config.
+    if C_Traits and Constants and Constants.LegacyConsts then
+        self:RegisterEventHandler("TRAIT_CONFIG_UPDATED", Character)
     end
     -- The logout time is what the rested projection counts from. AceDB strips
     -- default-only tables (such as bankCacheModule) on PLAYER_LOGOUT before our
