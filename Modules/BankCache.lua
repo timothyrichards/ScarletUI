@@ -191,6 +191,13 @@ end
 -- ponytail: matched by the English name, so other locales read nil (no bonus);
 -- match its spell ID instead if that matters.
 local wellRested -- { tree, node } once found, false when the loaded trees lack it
+-- A trait definition's name: its override unless empty (Blizzard's
+-- TalentUtil.GetTalentName skips "" too), else its spell's.
+local function DefinitionName(definition)
+    local override = definition.overrideName
+    if override and not IsSecret(override) and override ~= "" then return override end
+    return definition.spellID and C_Spell and C_Spell.GetSpellName(definition.spellID)
+end
 function BankCache.WellRestedRank()
     local legacy = C_Traits and C_Traits.GetConfigIDByTreeID and Constants and Constants.LegacyConsts
     if not legacy or wellRested == false then return end
@@ -199,26 +206,27 @@ function BankCache.WellRestedRank()
         local info = config and C_Traits.GetNodeInfo(config, wellRested[2])
         return info and info.activeRank
     end
-    local loaded = 0
+    local named = 0 -- trees with a readable name: an early read may have none yet
     local trees = { legacy.LEGACY_TREE_ADVENTURE_ID, legacy.LEGACY_TREE_PROGRESSION_ID, legacy.LEGACY_TREE_PROFESSIONS_ID }
     for _, tree in ipairs(trees) do
         local config = C_Traits.GetConfigIDByTreeID(tree)
-        if config then loaded = loaded + 1 end
+        local treeNamed = false
         for _, node in ipairs(config and C_Traits.GetTreeNodes(tree) or {}) do
             local info = C_Traits.GetNodeInfo(config, node)
             for _, entryID in ipairs(info and info.entryIDs or {}) do
                 local entry = C_Traits.GetEntryInfo(config, entryID)
                 local definition = entry and entry.definitionID and C_Traits.GetDefinitionInfo(entry.definitionID)
-                local name = definition and (definition.overrideName
-                    or definition.spellID and C_Spell and C_Spell.GetSpellName(definition.spellID))
+                local name = definition and DefinitionName(definition)
+                if not IsSecret(name) and name then treeNamed = true end
                 if not IsSecret(name) and name == "Well Rested" then
                     wellRested = { tree, node }
                     return info.activeRank
                 end
             end
         end
+        if treeNamed then named = named + 1 end
     end
-    if loaded == #trees then wellRested = false end
+    if named == #trees then wellRested = false end
 end
 
 -- The logged-in character's summary; maxLevel means it cannot gain XP. A value the client keeps secret (Forever)

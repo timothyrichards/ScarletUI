@@ -23,15 +23,17 @@ UnitClass = function() return "Paladin", "PALADIN" end
 UnitFactionGroup = function() return "Horde" end
 issecretvalue = nil
 -- Forever's legacy talent trees: Well Rested (node 2, spell 201) at legacy.rank
--- in the adventure tree; no config while legacy.loaded is false.
-local legacy = { rank = 5, loaded = true }
+-- in the adventure tree; no config while legacy.loaded is false, no nodes
+-- while legacy.nodes is false. Every definition has an empty override name, as
+-- the client returns for talents named by their spell.
+local legacy = { rank = 5, loaded = true, nodes = true }
 Constants = { LegacyConsts = { LEGACY_TREE_ADVENTURE_ID = 1188, LEGACY_TREE_PROGRESSION_ID = 1189, LEGACY_TREE_PROFESSIONS_ID = 1187 } }
 C_Traits = {
     GetConfigIDByTreeID = function(tree) return legacy.loaded and tree * 10 or nil end,
-    GetTreeNodes = function(tree) return tree == 1188 and { 1, 2 } or { 3 } end,
+    GetTreeNodes = function(tree) return not legacy.nodes and {} or tree == 1188 and { 1, 2 } or { 3 } end,
     GetNodeInfo = function(_, node) return { entryIDs = { node * 100 }, activeRank = node == 2 and legacy.rank or 1 } end,
     GetEntryInfo = function(_, entry) return { definitionID = entry + 1 } end,
-    GetDefinitionInfo = function(definition) return { spellID = definition } end,
+    GetDefinitionInfo = function(definition) return { spellID = definition, overrideName = "" } end,
 }
 C_Spell = { GetSpellName = function(spellID) return spellID == 201 and "Well Rested" or "Other Talent" end }
 -- The logged-in character, read by the character snapshot.
@@ -61,6 +63,12 @@ dofile("Modules/BankCache.lua")
 dofile("Modules/CraftProfit.lua") -- its money format
 dofile("Modules/XPPerHour.lua") -- its max-level check
 local BankCache = ScarletUI.BankCache
+-- Well Rested's rank: an early read with configs but no nodes yet finds
+-- nothing and keeps looking; the empty override name falls back to the spell's.
+legacy.nodes = false
+assert(BankCache.WellRestedRank() == nil)
+legacy.nodes = true
+assert(BankCache.WellRestedRank() == 5)
 ScarletUI.db = {
     global = { bankCacheModule = { enabled = true, tooltip = true } },
     keys = { char = "Scarlet - Realm", realm = "Realm" },
