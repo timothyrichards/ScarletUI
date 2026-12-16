@@ -16,6 +16,9 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.35.8", page = "bankCacheSettings", lines = {
+        "Characters: the rested XP shown for offline characters now counts the Well Rested legacy talent, which fills rested XP faster and raises its cap. Log in once on each character so its rank is saved.",
+    } },
     { version = "1.35.7", lines = {
         "Fixed a Lua error (ItemLevel.lua) when inspecting some players, where the item level and enchant text now stay blank instead of erroring.",
     } },
