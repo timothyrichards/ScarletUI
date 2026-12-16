@@ -311,6 +311,7 @@ function ScarletUI:UpdateEnchantTexts(prefix, unit, retries)
             local text, color
             if enabled then
                 local link = GetInventoryItemLink(unit, GetInventorySlotInfo(slot .. "Slot"))
+                if issecretvalue and issecretvalue(link) then link = nil end -- another unit's, in combat
                 local enchantID = EnchantText.EnchantID(link)
                 if enchantID then
                     text, color = ReadEnchant(link, enchantID), GREEN

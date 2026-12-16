@@ -347,6 +347,32 @@ C_PaperDollInfo = nil
 dofile("Modules/ItemLevel.lua")
 print("PASS: native inspect item level with formula fallback")
 
+-- Forever: another unit's class, links or native average can be secrets (in combat, before
+-- inspect data loads). Comparing, parsing or adding them errors; the average goes blank.
+local SECRET = setmetatable({}, { __add = function() error("arithmetic on a secret") end })
+issecretvalue = function(value) return value == SECRET end
+dofile("Modules/ItemLevel.lua")
+local class, links, levels = UnitClass, GetInventoryItemLink, C_Item.GetDetailedItemLevelInfo
+ScarletUI.inspectFrameItemLevelText:SetText("Item Level: 99") -- the last unit's
+UnitClass = function() return "Hunter", SECRET end
+ScarletUI:InspectFrameItemLevel()
+assert(ScarletUI.inspectFrameItemLevelText.text == "", "Average from a secret class")
+UnitClass = class
+GetInventoryItemLink = function() return SECRET end
+C_Item.GetDetailedItemLevelInfo = function() return SECRET end
+ScarletUI.db.global.itemSetOutline = true -- would parse the link for its item ID
+ScarletUI:InspectFrameItemLevel()
+assert(ScarletUI.inspectFrameItemLevelText.text == "", "Average from secret links")
+assert(not InspectMainHandSlot.itemLevel.shown, "Secret link labelled")
+GetInventoryItemLink, C_Item.GetDetailedItemLevelInfo = links, levels
+C_PaperDollInfo = { GetInspectItemLevel = function() return SECRET end }
+dofile("Modules/ItemLevel.lua")
+ScarletUI:InspectFrameItemLevel()
+assert(ScarletUI.inspectFrameItemLevelText.text == "Item Level: 3", "Secret native average not skipped")
+C_PaperDollInfo, issecretvalue, ScarletUI.db.global.itemSetOutline = nil, nil, nil
+dofile("Modules/ItemLevel.lua")
+print("PASS: secret inspect class, links and native average are never compared or parsed")
+
 -- Forever shows the average under the level text without touching Blizzard's stat list.
 local levelInfo = button()
 CharacterLevelText = { GetParent = function() return levelInfo end }
