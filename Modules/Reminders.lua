@@ -28,6 +28,10 @@
 -- Class buffs, every client: the player's own class buffs, cast from the icon
 -- (a spell, not an item) while the buff is missing on the player, or for group
 -- buffs on a party or raid member in range.
+--
+-- Conjured food and water, mages: the highest known rank of Conjure Food or
+-- Conjure Water, cast from the icon while the bags hold fewer stacks of what
+-- it makes than the setting asks for.
 local WELL_FED = {
     1248406, 1248420, 1248421, 1248422, 1248688, 1249519, 1249520,
     1249521, 1249523, 1249907, 1249926, 1249927, 1294007, 1319310,
@@ -1262,4 +1266,107 @@ function ScarletUI:SetupClassBuffs()
     end
     icons[1].Place()
     self:UpdateClassBuffs()
+end
+
+-- Mage conjuring, every client whose mages know the spells: an icon that casts
+-- the highest rank of Conjure Food or Conjure Water the player knows while the
+-- bags hold fewer stacks than its setting asks for (`db.global.conjureReminders`,
+-- 0 turns it off). Only the item that rank makes counts, a partial stack as its
+-- fraction; lower ranks' leftovers don't. Each rank is { spell ID, item ID },
+-- lowest first.
+-- ponytail: hand-kept. Spell IDs and their order are from WhatsTraining's
+-- Forever (Camelot), Vanilla and TBC trainer data (December 2026): Forever
+-- trains Food to 10145 and Water to 10139 (10140 from a quest), and adds no
+-- rank of its own; 28612, 33717, 37420 and 27090 are TBC's, harmless where a
+-- client lacks them. Items 5349, 1113, 2288, 2136 and 8079 were checked against
+-- item names in local Forever and Era saved variables; the rest are from memory
+-- of the Classic and TBC items, unchecked in game. Mists and Retail mages have
+-- Conjure Refreshment instead, so they get no icon.
+local CONJURE = {
+    { key = "food", label = "Food", ranks = {
+        { 587, 5349 },    -- Conjured Muffin
+        { 597, 1113 },    -- Conjured Bread
+        { 990, 1114 },    -- Conjured Rye
+        { 6129, 1487 },   -- Conjured Pumpernickel
+        { 10144, 8075 },  -- Conjured Sourdough
+        { 10145, 8076 },  -- Conjured Sweet Roll
+        { 28612, 22895 }, -- Conjured Cinnamon Roll
+        { 33717, 22019 }, -- Conjured Croissant
+    } },
+    { key = "water", label = "Water", ranks = {
+        { 5504, 5350 },   -- Conjured Water
+        { 5505, 2288 },   -- Conjured Fresh Water
+        { 5506, 2136 },   -- Conjured Purified Water
+        { 6127, 3772 },   -- Conjured Spring Water
+        { 10138, 8077 },  -- Conjured Mineral Water
+        { 10139, 8078 },  -- Conjured Sparkling Water
+        { 10140, 8079 },  -- Conjured Crystal Water
+        { 37420, 30703 }, -- Conjured Glacier Water
+        { 27090, 22018 }, -- Conjured Mountain Spring Water
+    } },
+}
+
+local function CreateConjure(conjure)
+    local spells, itemOf = {}, {}
+    for index, rank in ipairs(conjure.ranks) do
+        spells[index], itemOf[rank[1]] = rank[1], rank[2]
+    end
+    local function Wanted() return ScarletUI.db.global.conjureReminders[conjure.key] end
+    -- The item whose stack size was still loading at the last look.
+    local loading
+    local icon = CreateReminder({
+        name = "ScarletUIConjure" .. conjure.label,
+        label = conjure.label,
+        spell = true,
+        -- The Reminders page's switch only turns toggles off, so it is asked here.
+        Settings = function()
+            return { enabled = Wanted() > 0 and ScarletUI:IsSettingsPageEnabled("remindersSettings") }
+        end,
+        Find = function()
+            loading = nil
+            local spellID = HighestKnown(spells)
+            if not spellID then return end
+            local itemID = itemOf[spellID]
+            local count, stack = GetItemCount(itemID), select(8, GetItemInfo(itemID))
+            -- Unreadable counts as enough, so the reminder stays quiet.
+            if IsSecret(count) or IsSecret(stack) then return end
+            if not stack then
+                loading = itemID
+                return
+            end
+            local have, wanted = (count or 0) / math.max(stack, 1), Wanted()
+            if have >= wanted then return end
+            -- Rounded down, so it never reads as the target while short of it.
+            return nil, spellID, "player", ("Right-click to cast %s. %s / %d stacks."):format(
+                SpellName(spellID), math.floor(have * 10) / 10, wanted)
+        end,
+        events = { "SPELLS_CHANGED", "GET_ITEM_INFO_RECEIVED" },
+        OnEvent = function(event, itemID)
+            -- Only the item that was loading at the last look.
+            if event == "GET_ITEM_INFO_RECEIVED" then return IsSecret(itemID) or itemID ~= loading end
+        end,
+    })
+    icon.conjure = conjure
+    -- Whether the player knows a rank: its setting shows only then.
+    function icon.Known() return HighestKnown(spells) ~= nil end
+    return icon
+end
+
+function ScarletUI:SetupConjureReminders()
+    if self.conjureFrames then
+        -- Setup reruns after a settings reset.
+        self:UpdateConjureReminders()
+        return
+    end
+    if select(2, UnitClass("player")) ~= "MAGE" then return end
+
+    local icons = {}
+    for _, conjure in ipairs(CONJURE) do icons[#icons + 1] = CreateConjure(conjure) end
+    self.conjureFrames = icons
+
+    function self:UpdateConjureReminders()
+        for _, icon in ipairs(icons) do icon.Update() end
+    end
+    icons[1].Place()
+    self:UpdateConjureReminders()
 end

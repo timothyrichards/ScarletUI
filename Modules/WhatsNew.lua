@@ -16,6 +16,9 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.36.0", page = "remindersSettings", lines = {
+        "Mages: two new icons on the reminder bar cast your highest rank of Conjure Food and Conjure Water while your bags hold fewer stacks than you want, and hide once you have enough. Set how many stacks with Conjured Food Stacks (1 by default) and Conjured Water Stacks (3 by default) on the Reminders page; 0 turns one off. Only food and water from your current rank count.",
+    } },
     { version = "1.35.8", page = "bankCacheSettings", lines = {
         "Characters: the rested XP shown for offline characters now counts the Well Rested legacy talent, which fills rested XP faster and raises its cap. Log in once on each character so its rank is saved.",
     } },
