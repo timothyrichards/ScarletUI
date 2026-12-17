@@ -125,7 +125,7 @@ local function Fakes()
     C_NamePlate = { GetNamePlates = Const({}), GetNamePlateForUnit = noop }
     C_SpecializationInfo = { GetActiveSpecGroup = Const(1), GetCombatConfigIDForSpecGroup = noop }
     -- Enough for the talent build guide to set up (its card shows on Forever).
-    C_Traits = { GetTreeNodes = Const({}), GetGroupDisplayInfoByTreeID = Const({}) }
+    C_Traits = { GetTreeNodes = Const({}), GetGroupDisplayInfoByTreeID = Const({}), GetTreeCurrencyInfo = Const({}) }
     C_TooltipInfo = { GetBagItem = noop, GetInventoryItem = noop, GetHyperlink = noop }
     TooltipDataProcessor = { AddTooltipPostCall = noop }
     EventRegistry = { RegisterCallback = noop, TriggerEvent = noop }
