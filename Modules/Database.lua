@@ -50,6 +50,7 @@ ScarletUI.defaults = {
         bankCacheModule = {
             enabled = true,
             tooltip = true,
+            restedReminder = true,
         },
         -- Off by default: /sui and the minimap icon are the usual ways in.
         gameMenuButtons = {

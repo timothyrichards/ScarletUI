@@ -3,7 +3,8 @@
 -- (db.global.bankCache, keyed by AceDB's character key) and shown later in a
 -- viewer (/sui bank) and as bank counts on item tooltips. Bags, money, level,
 -- rested XP, Forever's Well Rested rank, and zone are saved at login, logout, and on change
--- (db.global.characterCache) and shown in the same viewer. Retail and Forever
+-- (db.global.characterCache) and shown in the same viewer, and at login a chat
+-- line lists the other characters with rested XP to use. Retail and Forever
 -- keep the bank in purchased tabs
 -- (C_Bank.FetchPurchasedBankTabIDs; Forever's are bank bags, and its bag -1 is
 -- the keyring, not a bank container); Era, TBC, and Mists in the bank container
@@ -256,8 +257,8 @@ end
 -- Rested XP as a percent of the saved level, projected from the last save to
 -- `now` unless `online`: 5% of the level per 8 hours resting, a quarter of that
 -- outside, up to 150%, each raised 4% per saved Well Rested rank (none when
--- unsaved). Returns percent, percent gained since the save; nil at max level
--- or without a level size.
+-- unsaved). Returns percent, percent gained since the save, and whether it is
+-- at the cap; nil at max level or without a level size.
 -- ponytail: Forever's base rate is assumed to match Classic's; unchecked in game.
 -- ponytail: 4% a rank is 20% at 5/5 split evenly, and "cap increased by 20%" is
 -- read as 150% x 1.2 = 180%; the other reading is 150% + 20 points = 170%.
@@ -272,7 +273,42 @@ function BankCache.Rested(entry, now, online)
         local rate = RESTED_PER_SECOND * bonus * (entry.resting and 1 or 0.25)
         projected = math.max(rested, math.min(RESTED_CAP * bonus * max, rested + math.max(0, now - entry.time) * rate * max))
     end
-    return projected / max * 100, (projected - rested) / max * 100
+    local cap = RESTED_CAP * (1 + WELL_RESTED_PER_RANK * (entry.wellRested or 0)) * max
+    return projected / max * 100, (projected - rested) / max * 100, projected >= cap
+end
+
+-- The login reminder's rows: each saved character but `current` (every one is
+-- on this account: db.global is per account) that can still gain XP and has
+-- rested XP of at least half a level now (offline projection), most rested
+-- first, as "Name, level 34: 150% of a level (full)". At most RESTED_ROWS rows,
+-- then "+N more". Characters off `realm` get "(realm)". Empty when none qualify.
+local RESTED_WORTH, RESTED_ROWS = 50, 5 -- percent of a level; rows shown
+function BankCache.RestedLines(characters, current, realm, now)
+    local rows = {}
+    for _, c in ipairs(characters) do
+        if c.key ~= current and c.info then
+            local percent, _, full = BankCache.Rested(c.info, now)
+            if percent and percent >= RESTED_WORTH then
+                rows[#rows + 1] = { c = c, percent = percent, full = full }
+            end
+        end
+    end
+    table.sort(rows, function(a, b)
+        if a.percent ~= b.percent then return a.percent > b.percent end
+        return a.c.key < b.c.key
+    end)
+    local lines = {}
+    for i = 1, math.min(#rows, RESTED_ROWS) do
+        local c, info = rows[i].c, rows[i].c.info
+        local name = c.label
+        local color = RAID_CLASS_COLORS and RAID_CLASS_COLORS[info.class]
+        if color then name = ("|cff%02x%02x%02x%s|r"):format(color.r * 255, color.g * 255, color.b * 255, name) end
+        if c.realm ~= realm then name = name .. " (" .. tostring(c.realm) .. ")" end
+        lines[i] = ("%s, level %s: %d%% of a level%s"):format(name, tostring(info.level or "?"),
+            math.floor(rows[i].percent + 0.5), rows[i].full and " (full)" or "")
+    end
+    if #rows > RESTED_ROWS then lines[#lines + 1] = ("+%d more"):format(#rows - RESTED_ROWS) end
+    return lines
 end
 
 -- Copper as coloured gold, silver, and copper (Craft Profit's format).
@@ -496,6 +532,24 @@ function ScarletUI:SnapshotCharacter(atLogout)
     if viewer and viewer:IsShown() then viewer:Refresh() end
 end
 
+-- Once per login (not /reload), a chat message listing the other characters
+-- with rested XP to use (BankCache.RestedLines); in combat it waits until
+-- combat ends. Nothing when none qualify.
+local restedWaiting
+function ScarletUI:ShowRestedReminder()
+    local settings = self.db.global.bankCacheModule
+    restedWaiting = nil
+    if not (settings.enabled and settings.restedReminder) then return end
+    if self:InCombat() then
+        restedWaiting = true
+        return
+    end
+    local db = self.db
+    local characters = BankCache.Characters(db.global.bankCache, db.keys.realm, db.keys.char, db.global.characterCache, true)
+    local lines = BankCache.RestedLines(characters, db.keys.char, db.keys.realm, time())
+    if #lines > 0 then self:Print("Rested XP to use:\n  " .. table.concat(lines, "\n  ")) end
+end
+
 function ScarletUI:ScheduleCharacterSnapshot()
     if pendingCharacter then return end
     pendingCharacter = true
@@ -586,6 +640,12 @@ function ScarletUI:SetupBankCache()
     -- handlers run; this fires first.
     self.db.RegisterCallback("ScarletUI-BankCache", "OnDatabaseShutdown", function() self:SnapshotCharacter(true) end)
     Character()
+    self:RegisterEventHandler("PLAYER_ENTERING_WORLD", function(_, isInitialLogin)
+        if isInitialLogin then C_Timer.After(3, function() self:ShowRestedReminder() end) end
+    end)
+    self:RegisterEventHandler("PLAYER_REGEN_ENABLED", function()
+        if restedWaiting then self:ShowRestedReminder() end
+    end)
 end
 
 -- Viewer: the saved bags and bank of any character, as item icons. The
