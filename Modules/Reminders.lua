@@ -1278,10 +1278,13 @@ end
 -- Forever (Camelot), Vanilla and TBC trainer data (December 2026): Forever
 -- trains Food to 10145 and Water to 10139 (10140 from a quest), and adds no
 -- rank of its own; 28612, 33717, 37420 and 27090 are TBC's, harmless where a
--- client lacks them. Items 5349, 1113, 2288, 2136 and 8079 were checked against
--- item names in local Forever and Era saved variables; the rest are from memory
--- of the Classic and TBC items, unchecked in game. Mists and Retail mages have
--- Conjure Refreshment instead, so they get no icon.
+-- client lacks them. TBC trains 37420 at level 65 after 10140, and its Ritual
+-- of Refreshment needs 27090 and 33717, the top ranks; the mana costs agree
+-- (10140 780, 37420 845, 27090 885). Each spell's item is from its Wowhead
+-- Classic or TBC page (December 2026); 5349, 1113, 2288, 2136 and 8079 also
+-- match item names in local Forever and Era saved variables. Not checked in
+-- game. Mists and Retail mages have Conjure Refreshment instead, so they get
+-- no icon.
 local CONJURE = {
     { key = "food", label = "Food", ranks = {
         { 587, 5349 },    -- Conjured Muffin
@@ -1301,8 +1304,8 @@ local CONJURE = {
         { 10138, 8077 },  -- Conjured Mineral Water
         { 10139, 8078 },  -- Conjured Sparkling Water
         { 10140, 8079 },  -- Conjured Crystal Water
-        { 37420, 30703 }, -- Conjured Glacier Water
-        { 27090, 22018 }, -- Conjured Mountain Spring Water
+        { 37420, 30703 }, -- Conjured Mountain Spring Water (level 65)
+        { 27090, 22018 }, -- Conjured Glacier Water (level 70)
     } },
 }
 

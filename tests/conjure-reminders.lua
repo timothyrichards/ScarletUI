@@ -12,7 +12,7 @@ UnitIsDeadOrGhost = function() return false end
 IsControlKeyDown = function() return false end
 
 local NAMES = { [587] = "Conjure Food", [597] = "Conjure Food", [5504] = "Conjure Water",
-    [5505] = "Conjure Water", [5506] = "Conjure Water" }
+    [5505] = "Conjure Water", [5506] = "Conjure Water", [37420] = "Conjure Water", [27090] = "Conjure Water" }
 local known = { [587] = true, [597] = true, [5504] = true, [5505] = true }
 C_Spell = {
     GetSpellName = function(id) return NAMES[id] end,
@@ -21,7 +21,8 @@ C_Spell = {
 IsPlayerSpell = function(id) return known[id] == true end
 
 -- Bag counts by item ID; stack sizes by item ID (nil while loading).
-local counts, stacks = {}, { [1113] = 20, [2288] = 20, [2136] = 20, [5349] = 20, [5350] = 20 }
+local counts, stacks = {}, { [1113] = 20, [2288] = 20, [2136] = 20, [5349] = 20, [5350] = 20, [30703] = 20,
+    [22018] = 20 }
 -- Read once, on load: `secretCounts` makes every count secret.
 local secretCounts = false
 GetItemCount = function(id) return secretCounts and SECRET or counts[id] or 0 end
@@ -119,6 +120,18 @@ assert(not water.shown and not food.shown)
 pageOn = true
 ScarletUI:UpdateConjureReminders()
 assert(water.shown)
+-- TBC's top ranks, learned out of ID order: 27090 (Glacier Water, level 70)
+-- is above 37420 (Mountain Spring Water, level 65), and only its water counts.
+known[37420] = true
+mock.fire("SPELLS_CHANGED")
+assert(water.shown and water.attributes.spell == 37420)
+known[27090], counts[30703] = true, 60
+mock.fire("SPELLS_CHANGED")
+assert(water.shown and water.attributes.spell == 27090 and water.hint:find("0 / 3", 1, true))
+counts[22018] = 60
+mock.fire("BAG_UPDATE_DELAYED")
+assert(not water.shown)
+known[37420], known[27090] = nil, nil
 -- No rank known: no icon, no setting.
 known[5504], known[5505], known[5506] = nil, nil, nil
 mock.fire("SPELLS_CHANGED")
