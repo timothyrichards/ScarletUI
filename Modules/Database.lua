@@ -27,6 +27,8 @@ ScarletUI.defaults = {
         -- Item IDs the cheapest-item highlight never picks.
         cheapestItemExclusions = {},
         hideMicroMenuArt = true,
+        -- The talent window's Talent Build button and highlights (TalentBuild.lua).
+        talentBuild = true,
         -- The What's new window after an update (WhatsNew.lua); the version
         -- last shown is whatsNewSeen, which has no default.
         whatsNew = true,
@@ -164,6 +166,8 @@ ScarletUI.defaults = {
         },
         -- Equipment set name per talent spec group (1 primary, 2 secondary).
         specGearSets = {},
+        -- Wowhead Forever talent-calc link per spec group (1 primary, 2 secondary), as pasted.
+        talentBuilds = {},
         editMode = {
             promptedVersions = {},
             declinedVersions = {},

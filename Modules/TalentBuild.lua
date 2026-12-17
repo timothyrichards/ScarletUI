@@ -1,0 +1,488 @@
+-- Talent build guide, Forever only. A Talent Build button on the talent window
+-- takes a link from Wowhead's Forever talent calculator, saved per character
+-- and specialization tab in db.char.talentBuilds[spec group]. The talents the
+-- build wants that aren't learned to its rank yet get a border of our own over
+-- Blizzard's button, and the next one to learn stands out.
+--
+-- The link, as far as it is read here (Wowhead documents none of it):
+--   wowhead.com/<version>/talent-calc/<class>/<build>[/<order>]
+--   <version>  "forever" or "forever-ptr"; other versions number talents differently.
+--   <class>    the class file name in lower case ("warlock").
+--   <build>    optional lowercase letters (not identified, ignored), then one
+--              digit per talent: the rank picked. Up to three trees, split by
+--              "-", left to right as the calculator draws them; within a tree
+--              row by row, left to right. Trailing zeros are dropped. Anything
+--              after the digits (such as "_t0") is ignored.
+--   <order>    the learning order, one point per level from 10: a digit 0-2
+--              switches tree; a lowercase letter is one rank of talent N in
+--              that tree, an uppercase one the rest of its ranks up to the
+--              build's. N counts like the build's digits, lettered
+--              abcdefghjkmnpqrstvwxyz (no i, l, o or u). Checked against a
+--              51-point warlock link; the letters past t (talent 17 and up)
+--              are a guess. An order that doesn't add up to the build exactly
+--              is dropped and the build shows without it.
+-- The digits map to the client's own talent nodes by position: each tree is a
+-- node group the window draws a header for, ordered left to right by its
+-- nodes' posX, its nodes by posY then posX. A link with more digits than a
+-- tree has nodes, or a rank past a node's maximum, is refused.
+local LETTERS = "abcdefghjkmnpqrstvwxyz"
+local LETTER_INDEX = {}
+for i = 1, #LETTERS do LETTER_INDEX[LETTERS:sub(i, i)] = i end
+local FIRST_LEVEL = 10 -- the level the order's first point is spent at
+local ROWS = 8 -- steps listed beside the window
+
+local NOT_A_LINK = "That isn't a link from Wowhead's Forever talent calculator (wowhead.com/forever/talent-calc)."
+local NO_POINTS = "That link has no talents picked."
+local MISMATCH = "This link doesn't match your talent trees. It may be from an older version of the calculator."
+local ORDER_BROKEN = "This link's talent order couldn't be read, so only the build is shown."
+local NO_ORDER = "This link has no talent order: talents with a green border can take a point now."
+
+-- The order segment as { {tree, index, rank}, ... }, or nil when it doesn't
+-- add up to the build exactly.
+local function ParseOrder(text, trees)
+    local order, taken, tree = {}, { {}, {}, {} }, 1
+    for c in text:gmatch(".") do
+        local digit = tonumber(c)
+        local index = LETTER_INDEX[c:lower()]
+        if digit then
+            if digit > 2 then return end
+            tree = digit + 1
+        elseif index then
+            local target = trees[tree][index] or 0
+            local have = taken[tree][index] or 0
+            local to = c:match("%l") and have + 1 or target
+            if have >= target or to > target then return end
+            for rank = have + 1, to do order[#order + 1] = { tree, index, rank } end
+            taken[tree][index] = to
+        else
+            return
+        end
+    end
+    for t = 1, 3 do
+        for index, rank in pairs(trees[t]) do
+            if (taken[t][index] or 0) ~= rank then return end
+        end
+    end
+    return order
+end
+
+-- Reads a pasted link. Pure: no game API. Returns { class = "warlock", trees
+-- = { {2,5,...}, {...}, {...} }, order = steps or nil, orderBroken = true when
+-- the link had an order that couldn't be read }, or nil and a message.
+function ScarletUI.ParseTalentLink(link)
+    if type(link) ~= "string" then return nil, NOT_A_LINK end
+    local version, class, build, orderText = link:match(
+        "wowhead%.com/([%w%-]+)/talent%-calc/(%a+)/([^/?#%s]+)/?([^/?#%s]*)")
+    if not version then
+        if link:match("wowhead%.com/forever[%w%-]*/talent%-calc/%a+/?$") then return nil, NO_POINTS end
+        return nil, NOT_A_LINK
+    end
+    if version ~= "forever" and version ~= "forever-ptr" then return nil, NOT_A_LINK end
+    local digits = build:match("^%l*([%d%-]+)")
+    if not digits then return nil, "That link's talents couldn't be read." end
+    local trees, points, parts = { {}, {}, {} }, 0, 0
+    for part in (digits .. "-"):gmatch("([^%-]*)%-") do
+        parts = parts + 1
+        if parts > 3 then return nil, "That link's talents couldn't be read." end
+        for i = 1, #part do
+            local rank = tonumber(part:sub(i, i))
+            trees[parts][i] = rank
+            points = points + rank
+        end
+    end
+    if points == 0 then return nil, NO_POINTS end
+    -- Drop the zeros: trees[t][i] is the rank wanted, nil for none.
+    for _, tree in ipairs(trees) do
+        for i, rank in pairs(tree) do if rank == 0 then tree[i] = nil end end
+    end
+    local result = { class = class:lower(), trees = trees }
+    if orderText ~= "" then
+        result.order = ParseOrder(orderText, trees)
+        result.orderBroken = result.order == nil
+    end
+    return result
+end
+
+-- The client's talent nodes per tree, left to right ({ {info, ...}, ... }), or
+-- nil, or "secret" when a rank can't be read.
+local function TreeNodes(configID)
+    local config = configID and C_Traits.GetConfigInfo(configID)
+    local treeID = config and config.treeIDs and config.treeIDs[1]
+    if not treeID then return end
+    local trees, byGroup = {}, {}
+    for _, display in ipairs(C_Traits.GetGroupDisplayInfoByTreeID(treeID) or {}) do
+        byGroup[display.groupID] = {}
+        trees[#trees + 1] = byGroup[display.groupID]
+    end
+    for _, nodeID in ipairs(C_Traits.GetTreeNodes(treeID) or {}) do
+        local info = C_Traits.GetNodeInfo(configID, nodeID)
+        if info and info.ID ~= 0 and info.isVisible then
+            if issecretvalue and (issecretvalue(info.currentRank) or issecretvalue(info.canPurchaseRank)) then
+                return "secret"
+            end
+            for _, group in ipairs(info.groupIDs or {}) do
+                if byGroup[group] then table.insert(byGroup[group], info) break end
+            end
+        end
+    end
+    local function Left(nodes)
+        local x = math.huge
+        for _, info in ipairs(nodes) do x = math.min(x, info.posX) end
+        return x
+    end
+    for _, nodes in ipairs(trees) do
+        table.sort(nodes, function(a, b)
+            if a.posY ~= b.posY then return a.posY < b.posY end
+            return a.posX < b.posX
+        end)
+        nodes.left = Left(nodes)
+    end
+    table.sort(trees, function(a, b) return a.left < b.left end)
+    return trees
+end
+
+local function ClassName(file)
+    return LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[file] or file:sub(1, 1) .. file:sub(2):lower()
+end
+
+-- Whether a parsed build fits this character: true, or a message. trees (from
+-- TreeNodes) is optional; without it only the class is checked.
+function ScarletUI.CheckTalentBuild(build, classFile, trees)
+    if build.class:upper() ~= classFile then
+        return "That build is for a " .. ClassName(build.class:upper()) .. ". This character is a " .. ClassName(classFile) .. "."
+    end
+    if type(trees) == "table" then
+        for t = 1, 3 do
+            local nodes = trees[t] or {}
+            for index, rank in pairs(build.trees[t]) do
+                if not nodes[index] or rank > nodes[index].maxRanks then return MISMATCH end
+            end
+        end
+    end
+    return true
+end
+
+-- Name and icon of a node's talent, from the client.
+local spellCache = {}
+local function Spell(configID, info)
+    local cached = spellCache[info.ID]
+    if cached then return cached[1], cached[2] end
+    local entry = info.entryIDs and info.entryIDs[1]
+    local entryInfo = entry and C_Traits.GetEntryInfo(configID, entry)
+    local definition = entryInfo and C_Traits.GetDefinitionInfo(entryInfo.definitionID)
+    local spellID = definition and definition.spellID
+    local name = spellID and C_Spell.GetSpellName(spellID)
+    if not name then return "?", nil end
+    spellCache[info.ID] = { name, C_Spell.GetSpellTexture(spellID) }
+    return spellCache[info.ID][1], spellCache[info.ID][2]
+end
+
+local GOLD, DIM, GREEN = { 1, 0.82, 0 }, { 0.8, 0.65, 0.1, 0.55 }, { 0.2, 1, 0.2 }
+
+function ScarletUI:SetupTalentBuild()
+    if self.talentBuildSupported or self:GetWoWVersion() ~= "FOREVER" or not (EventUtil and C_Traits
+        and C_Traits.GetTreeNodes and C_Traits.GetGroupDisplayInfoByTreeID and C_SpecializationInfo
+        and C_SpecializationInfo.GetCombatConfigIDForSpecGroup) then
+        return
+    end
+    self.talentBuildSupported = true
+
+    EventUtil.ContinueOnAddOnLoaded("Blizzard_PlayerSpells", function()
+        local talents = PlayerSpellsFrame and PlayerSpellsFrame.TalentsFrame
+        if not (talents and talents.GetTab and talents.GetTalentButtonByNodeID and talents.SearchBox) then return end
+
+        -- Everything is ours, on a holder parented to PlayerSpellsFrame (as
+        -- SpecGearSets). Blizzard's frames are only read and anchored to.
+        local holder = CreateFrame("Frame", nil, PlayerSpellsFrame)
+        self.talentBuildHolder = holder
+
+        local button = CreateFrame("Button", nil, holder, "UIPanelButtonTemplate")
+        button:SetSize(100, 22)
+        button:SetText("Talent Build")
+        button:SetPoint("RIGHT", talents.SearchBox, "LEFT", -8, 0)
+        button:SetFrameLevel(talents.SearchBox:GetFrameLevel())
+        button:SetScript("OnEnter", function()
+            GameTooltip:SetOwner(button, "ANCHOR_BOTTOM")
+            GameTooltip:SetText("Talent Build")
+            GameTooltip:AddLine("Paste a link from Wowhead's Forever talent calculator. The talents it wants are highlighted, and the next one to learn stands out. Each specialization tab keeps its own build.",
+                1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        self.talentBuildButton = button
+
+        -- The paste popup.
+        local popup = CreateFrame("Frame", nil, holder)
+        popup:SetSize(380, 112)
+        popup:SetPoint("TOPRIGHT", button, "BOTTOMRIGHT", 0, -4)
+        popup:SetFrameStrata("DIALOG")
+        popup:EnableMouse(true)
+        popup:Hide()
+        local bg = popup:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints()
+        bg:SetColorTexture(0, 0, 0, 0.85)
+        CreateFrame("Frame", nil, popup, "DialogBorderDarkTemplate")
+        local title = popup:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        title:SetPoint("TOPLEFT", 14, -12)
+        title:SetText("Wowhead Forever talent calculator link")
+        local close = CreateFrame("Button", nil, popup, "UIPanelCloseButton")
+        close:SetPoint("TOPRIGHT", -2, -2)
+        close:SetScript("OnClick", function() popup:Hide() end)
+        local edit = CreateFrame("EditBox", nil, popup, "InputBoxTemplate")
+        edit:SetSize(350, 20)
+        edit:SetPoint("TOPLEFT", 18, -32)
+        edit:SetAutoFocus(false)
+        edit:SetMaxLetters(500)
+        local status = popup:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        status:SetPoint("TOPLEFT", 14, -58)
+        status:SetPoint("TOPRIGHT", -14, -58)
+        status:SetJustifyH("LEFT")
+        local save = CreateFrame("Button", nil, popup, "UIPanelButtonTemplate")
+        save:SetSize(80, 22)
+        save:SetPoint("BOTTOMRIGHT", -14, 10)
+        save:SetText("Save")
+        local clear = CreateFrame("Button", nil, popup, "UIPanelButtonTemplate")
+        clear:SetSize(80, 22)
+        clear:SetPoint("RIGHT", save, "LEFT", -6, 0)
+        clear:SetText("Clear")
+        self.talentBuildPopup, self.talentBuildEdit, self.talentBuildStatus = popup, edit, status
+
+        local function SetStatus(text, good)
+            status:SetText(text)
+            if good then status:SetTextColor(0.2, 1, 0.2) else status:SetTextColor(1, 0.3, 0.3) end
+        end
+        local function TabName() return talents:GetTab() == 2 and "Secondary" or "Primary" end
+        local function Save()
+            local link = strtrim(edit:GetText() or "")
+            local build, problem = ScarletUI.ParseTalentLink(link)
+            if build then
+                local trees = TreeNodes(C_SpecializationInfo.GetCombatConfigIDForSpecGroup(talents:GetTab()))
+                local ok = ScarletUI.CheckTalentBuild(build, select(2, UnitClass("player")), trees)
+                if ok ~= true then problem = ok end
+            end
+            if problem then return SetStatus(problem) end
+            self.db.char.talentBuilds[talents:GetTab()] = link
+            edit:ClearFocus()
+            if build.orderBroken then
+                SetStatus(ORDER_BROKEN)
+            elseif not build.order then
+                SetStatus("Saved for " .. TabName() .. ". " .. NO_ORDER, true)
+            else
+                SetStatus("Saved for " .. TabName() .. ".", true)
+            end
+            ScarletUI:UpdateTalentBuild()
+        end
+        save:SetScript("OnClick", Save)
+        edit:SetScript("OnEnterPressed", Save)
+        edit:SetScript("OnEscapePressed", function() popup:Hide() end)
+        clear:SetScript("OnClick", function()
+            self.db.char.talentBuilds[talents:GetTab()] = nil
+            edit:SetText("")
+            SetStatus("Cleared the build for " .. TabName() .. ".", true)
+            ScarletUI:UpdateTalentBuild()
+        end)
+        popup:SetScript("OnShow", function()
+            edit:SetText(self.db.char.talentBuilds[talents:GetTab()] or "")
+            SetStatus("")
+        end)
+        button:SetScript("OnClick", function() popup:SetShown(not popup:IsShown()) end)
+
+        -- Click-through overlays: plain frames with no mouse, so clicks reach
+        -- the talent buttons under them.
+        local overlays, used = {}, 0
+        local function Overlay()
+            used = used + 1
+            local o = overlays[used]
+            if o then return o end
+            o = CreateFrame("Frame", nil, holder)
+            -- One 2-pixel edge per side, just outside the button.
+            o.edges = {}
+            for i, spec in ipairs({
+                { "BOTTOMLEFT", "TOPLEFT", -2, "BOTTOMRIGHT", "TOPRIGHT", 2, "SetHeight" },
+                { "TOPLEFT", "BOTTOMLEFT", -2, "TOPRIGHT", "BOTTOMRIGHT", 2, "SetHeight" },
+                { "TOPRIGHT", "TOPLEFT", 0, "BOTTOMRIGHT", "BOTTOMLEFT", 0, "SetWidth" },
+                { "TOPLEFT", "TOPRIGHT", 0, "BOTTOMLEFT", "BOTTOMRIGHT", 0, "SetWidth" },
+            }) do
+                local edge = o:CreateTexture(nil, "OVERLAY")
+                edge:SetPoint(spec[1], o, spec[2], spec[3], 0)
+                edge:SetPoint(spec[4], o, spec[5], spec[6], 0)
+                edge[spec[7]](edge, 2)
+                o.edges[i] = edge
+            end
+            o.badge = o:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+            o.badge:SetPoint("TOPLEFT", 1, -1)
+            o.goal = o:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+            o.goal:SetPoint("BOTTOMLEFT", 1, 1)
+            o.pulse = o:CreateAnimationGroup()
+            o.pulse:SetLooping("BOUNCE")
+            local fade = o.pulse:CreateAnimation("Alpha")
+            fade:SetFromAlpha(1)
+            fade:SetToAlpha(0.35)
+            fade:SetDuration(0.6)
+            overlays[used] = o
+            return o
+        end
+        self.talentBuildOverlays = overlays
+
+        -- The upcoming steps, beside the window.
+        -- ponytail: can go off-screen when the window sits at the right edge;
+        -- clamp it or move it inside the window if that bothers anyone.
+        local panel = CreateFrame("Frame", nil, holder)
+        panel:SetSize(230, 40)
+        panel:SetPoint("TOPLEFT", PlayerSpellsFrame, "TOPRIGHT", 4, -60)
+        panel:Hide()
+        local panelBg = panel:CreateTexture(nil, "BACKGROUND")
+        panelBg:SetAllPoints()
+        panelBg:SetColorTexture(0, 0, 0, 0.75)
+        CreateFrame("Frame", nil, panel, "DialogBorderDarkTemplate")
+        local panelTitle = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        panelTitle:SetPoint("TOPLEFT", 12, -10)
+        panelTitle:SetText("Talent Build")
+        local note = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        note:SetPoint("TOPLEFT", 12, -28)
+        note:SetWidth(206)
+        note:SetJustifyH("LEFT")
+        local rows = {}
+        for i = 1, ROWS do
+            local row = CreateFrame("Frame", nil, panel)
+            row:SetSize(206, 18)
+            row:SetPoint("TOPLEFT", 12, -28 - (i - 1) * 20)
+            row.icon = row:CreateTexture(nil, "ARTWORK")
+            row.icon:SetSize(16, 16)
+            row.icon:SetPoint("LEFT")
+            row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            row.text:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
+            row.text:SetPoint("RIGHT")
+            row.text:SetJustifyH("LEFT")
+            rows[i] = row
+        end
+        self.talentBuildPanel, self.talentBuildRows, self.talentBuildNote = panel, rows, note
+
+        local function ShowNote(text, r, g, b)
+            for _, row in ipairs(rows) do row:Hide() end
+            note:SetText(text)
+            note:SetTextColor(r or 1, g or 1, b or 1)
+            note:Show()
+            panel:SetHeight(40 + note:GetStringHeight())
+            panel:Show()
+        end
+
+        -- Hides the overlays past the first `keep`. The ones kept aren't
+        -- hidden in between, so the next talent's pulse runs on.
+        local function Release(keep)
+            for i = keep + 1, #overlays do overlays[i].pulse:Stop(); overlays[i]:Hide() end
+        end
+        local function HideHighlights()
+            Release(0)
+            panel:Hide()
+        end
+
+        local parsed = {} -- link -> ParseTalentLink's result or false
+        local function Refresh()
+            local db = self.db
+            used = 0
+            if not (db.global.talentBuild and talents:IsVisible() and not talents:IsInspecting()) then
+                popup:Hide()
+                button:Hide()
+                HideHighlights()
+                return
+            end
+            button:Show()
+            local tab = talents:GetTab()
+            local link = db.char.talentBuilds[tab]
+            if not link then return HideHighlights() end
+            if parsed[link] == nil then parsed[link] = ScarletUI.ParseTalentLink(link) or false end
+            local build = parsed[link]
+            local configID = C_SpecializationInfo.GetCombatConfigIDForSpecGroup(tab)
+            local trees = build and TreeNodes(configID)
+            if trees == "secret" then return end -- keep what's shown
+            if not trees then return HideHighlights() end
+            local ok = ScarletUI.CheckTalentBuild(build, select(2, UnitClass("player")), trees)
+            if ok ~= true then
+                Release(0)
+                return ShowNote(ok, 1, 0.3, 0.3)
+            end
+
+            -- first: the node of the first step not taken; levels: each node's next level.
+            local function Node(t, index) return trees[t][index] end
+            local first, levels = nil, {}
+            if build.order then
+                local listed = 0
+                for i, step in ipairs(build.order) do
+                    local info = Node(step[1], step[2])
+                    if info.currentRank < step[3] then
+                        first = first or info
+                        levels[info] = levels[info] or FIRST_LEVEL + i - 1
+                        if listed < ROWS then
+                            listed = listed + 1
+                            local row = rows[listed]
+                            local name, icon = Spell(configID, info)
+                            local text = ("Lv %d  %s %d/%d"):format(FIRST_LEVEL + i - 1, name, step[3], build.trees[step[1]][step[2]])
+                            if listed == 1 and info.canPurchaseRank then text = text .. "  - now" end
+                            row.icon:SetTexture(icon)
+                            row.text:SetText(text)
+                            if listed == 1 then row.text:SetTextColor(unpack(GOLD)) else row.text:SetTextColor(1, 1, 1) end
+                            row:Show()
+                        end
+                    end
+                end
+                if listed == 0 then
+                    ShowNote("Build complete.", unpack(GREEN))
+                else
+                    note:Hide()
+                    for i = listed + 1, ROWS do rows[i]:Hide() end
+                    panel:SetHeight(40 + listed * 20)
+                    panel:Show()
+                end
+            else
+                ShowNote(NO_ORDER)
+            end
+
+            for t = 1, 3 do
+                for index, target in pairs(build.trees[t]) do
+                    local info = Node(t, index)
+                    local talentButton = info.currentRank < target and talents:GetTalentButtonByNodeID(info.ID)
+                    if talentButton and talentButton:IsVisible() then
+                        local o = Overlay()
+                        o:ClearAllPoints()
+                        o:SetAllPoints(talentButton)
+                        o:SetFrameLevel(talentButton:GetFrameLevel() + 5)
+                        local color
+                        if build.order then
+                            color = info == first and GOLD or DIM
+                        else
+                            color = info.canPurchaseRank and GREEN or DIM
+                        end
+                        for _, edge in ipairs(o.edges) do edge:SetColorTexture(unpack(color)) end
+                        o.badge:SetText(levels[info] and tostring(levels[info]) or "")
+                        o.goal:SetText(">" .. target)
+                        o.goal:SetTextColor(unpack(GOLD))
+                        if info ~= first then
+                            o.pulse:Stop()
+                        elseif not o.pulse:IsPlaying() then
+                            o.pulse:Play()
+                        end
+                        o:Show()
+                    end
+                end
+            end
+            Release(used)
+        end
+        self.talentBuildRefresh = Refresh
+
+        -- ponytail: polls ~50 GetNodeInfo 5x/s while the window is open; switch
+        -- to TRAIT_* events if it shows up in profiling.
+        local elapsed = 0
+        holder:SetScript("OnUpdate", function(_, delta)
+            elapsed = elapsed + delta
+            if elapsed < 0.2 then return end
+            elapsed = 0
+            Refresh()
+        end)
+        Refresh()
+    end)
+end
+
+function ScarletUI:UpdateTalentBuild()
+    if self.talentBuildRefresh then self.talentBuildRefresh() end
+end

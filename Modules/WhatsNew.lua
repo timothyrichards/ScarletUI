@@ -16,6 +16,9 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.38.0", page = "generalSettings.interface.talents", lines = {
+        "Talent build guide: paste a link from Wowhead's Forever talent calculator into the new Talent Build button on the talent window. The talents the build wants are highlighted, the next one to learn stands out, and a list beside the window shows the levels to come. Each specialization tab keeps its own build. Turn it off with Talent Build Guide on the Interface page.",
+    } },
     { version = "1.37.2", page = "bankCacheSettings", lines = {
         "The rested XP reminder window now lists every character with rested XP to use instead of stopping at five. A long list scrolls. Turn it off with Rested XP Reminder on the Characters page.",
     } },

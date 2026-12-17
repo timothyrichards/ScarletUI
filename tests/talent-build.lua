@@ -1,0 +1,318 @@
+-- Run from the addon root: lua tests/talent-build.lua
+-- The talent build guide (Modules/TalentBuild.lua): reading a Wowhead Forever
+-- talent-calc link into a build and its learning order, mapping its digits to
+-- the client's talent nodes by position, and the highlights over the talent
+-- window: only build talents below their rank, the next step the first one
+-- not taken, click-through overlays of our own, no hooks or writes on
+-- Blizzard's frames. The example link lives only here.
+local mock = dofile("tests/mock.lua")
+local function noop() end
+
+local EXAMPLE = "https://www.wowhead.com/forever/talent-calc/warlock/vgakgd25500323135201351-00050002-03_t0/0Cbbb1DH0FjGbbKaqRaStMHN2bbb"
+local NO_ORDER_LINK = "https://www.wowhead.com/forever/talent-calc/warlock/vgakgd25500323135201351-00050002-03_t0"
+
+local version = "FOREVER"
+ScarletUI = {
+    GetWoWVersion = function() return version end,
+    db = { global = { talentBuild = true }, char = { talentBuilds = {} } },
+}
+dofile("Modules/TalentBuild.lua")
+local Parse, Check = ScarletUI.ParseTalentLink, ScarletUI.CheckTalentBuild
+
+local function Same(a, b, what)
+    for i = 1, math.max(#a, #b) do
+        assert((a[i] or 0) == (b[i] or 0), what .. ": position " .. i .. " is " .. tostring(a[i]) .. ", wanted " .. tostring(b[i]))
+    end
+end
+
+-- 1. The example: 41/7/3, 51 steps from level 10.
+local build = assert(Parse(EXAMPLE))
+assert(build.class == "warlock" and not build.orderBroken)
+Same(build.trees[1], { 2, 5, 5, 0, 0, 3, 2, 3, 1, 3, 5, 2, 0, 1, 3, 5, 1 }, "tree 1")
+Same(build.trees[2], { 0, 0, 0, 5, 0, 0, 0, 2 }, "tree 2")
+Same(build.trees[3], { 0, 3 }, "tree 3")
+local order = build.order
+assert(order and #order == 51, "51 steps")
+local function Step(i, tree, index, rank)
+    local s = order[i]
+    assert(s[1] == tree and s[2] == index and s[3] == rank,
+        ("step %d is %d/%d/%d, wanted %d/%d/%d"):format(i, s[1], s[2], s[3], tree, index, rank))
+end
+for r = 1, 5 do Step(r, 1, 3, r) end
+for r = 1, 3 do Step(5 + r, 1, 2, r) end
+for r = 1, 5 do Step(8 + r, 2, 4, r) end
+for r = 1, 2 do Step(13 + r, 2, 8, r) end
+for r = 1, 3 do Step(15 + r, 1, 6, r) end
+for r = 1, 3 do Step(48 + r, 3, 2, r) end
+local steps = { {}, {}, {} }
+for _, s in ipairs(order) do steps[s[1]][s[2]] = (steps[s[1]][s[2]] or 0) + 1 end
+for t = 1, 3 do Same(steps[t], build.trees[t], "steps per talent in tree " .. t) end
+
+-- 2. Other shapes of the same link.
+local plain = assert(Parse(NO_ORDER_LINK))
+assert(plain.order == nil and not plain.orderBroken)
+Same(plain.trees[1], build.trees[1], "no-order tree 1")
+assert(Parse(EXAMPLE:gsub("/forever/", "/forever-ptr/")).order)
+assert(#Parse(EXAMPLE:gsub("^https://", "")).order == 51)
+assert(#Parse("  " .. EXAMPLE .. "  ").order == 51)
+
+-- 3. Another class parses, and is refused for this character.
+local mage = assert(Parse(EXAMPLE:gsub("/warlock/", "/mage/")))
+local message = Check(mage, "WARLOCK")
+assert(type(message) == "string" and message:find("Mage") and message:find("Warlock"), tostring(message))
+LOCALIZED_CLASS_NAMES_MALE = { MAGE = "Magier", WARLOCK = "Hexenmeister" }
+assert(Check(mage, "WARLOCK"):find("Magier"))
+assert(Check(build, "WARLOCK") == true)
+
+-- 4. Garbage gives nil and a message, never an error.
+for _, bad in ipairs({
+    "", "hello", 42,
+    "https://www.wowhead.com/classic/talent-calc/warlock/25500323135201351-00050002-03",
+    "https://www.wowhead.com/forever/talent-calc/warlock/abc",
+    "https://www.wowhead.com/forever/talent-calc/warlock/1-1-1-1",
+    "https://www.wowhead.com/forever/talent-calc/warlock/000-0",
+    "https://www.wowhead.com/forever/talent-calc/warlock",
+    "https://www.wowhead.com/forever/talent-calc/warlock/",
+}) do
+    local result, why = Parse(bad)
+    assert(result == nil and type(why) == "string" and why ~= "", "accepted " .. tostring(bad))
+end
+-- A bad order keeps the build and drops the order.
+for _, bad in ipairs({ "!!!", "0Z", "0C", "0cccccc", "3C", "0Cbbb1DH0FjGbbKaqRaStMHN2bb" }) do
+    local result = assert(Parse(NO_ORDER_LINK .. "/" .. bad))
+    assert(result.order == nil and result.orderBroken, "kept order " .. bad)
+    Same(result.trees[1], build.trees[1], "tree 1 with bad order " .. bad)
+end
+
+-- 5. The client's talent trees: three node groups whose headers are listed in
+-- another order than they're drawn, nodes listed shuffled, four to a row.
+local SIZES = { 17, 19, 16 }
+local LEFT = { 0, 1000, 2000 } -- tree t's x offset
+local GROUP = { 11, 22, 33 }
+local ranks, purchasable = {}, {}
+local listed = {}
+for t = 1, 3 do
+    for n = 1, SIZES[t] do listed[#listed + 1] = t * 100 + n end
+end
+for i = #listed, 2, -1 do -- a fixed shuffle
+    local j = (i * 7) % i + 1
+    listed[i], listed[j] = listed[j], listed[i]
+end
+listed[#listed + 1] = 999 -- a hidden node
+C_Traits = {
+    GetConfigInfo = function(configID) return configID and { treeIDs = { 500 + configID } } or nil end,
+    GetGroupDisplayInfoByTreeID = function() return { { groupID = GROUP[2] }, { groupID = 99 }, { groupID = GROUP[3] }, { groupID = GROUP[1] } } end,
+    GetTreeNodes = function() return listed end,
+    GetNodeInfo = function(_, id)
+        if id == 999 then return { ID = id, isVisible = false, posX = 0, posY = 0, groupIDs = { GROUP[1] } } end
+        local t, n = math.floor(id / 100), id % 100
+        return {
+            ID = id, isVisible = true, maxRanks = 5, currentRank = ranks[id] or 0, canPurchaseRank = purchasable[id] or false,
+            posX = LEFT[t] + ((n - 1) % 4) * 60, posY = math.floor((n - 1) / 4) * 60,
+            groupIDs = { GROUP[t] }, entryIDs = { id },
+        }
+    end,
+    GetEntryInfo = function(_, entry) return { definitionID = entry } end,
+    GetDefinitionInfo = function(definition) return { spellID = definition } end,
+}
+C_Spell = { GetSpellName = function(id) return "Talent" .. id end, GetSpellTexture = function(id) return id end }
+C_SpecializationInfo = { GetCombatConfigIDForSpecGroup = function(group) return group end }
+UnitClass = function() return "Warlock", "WARLOCK" end
+
+-- 6. Forever's talent window, guarded: any write to it would taint it.
+local hooked = {}
+local hook = hooksecurefunc
+hooksecurefunc = function(target, ...) hooked[#hooked + 1] = target; return hook(target, ...) end
+GameTooltip = { SetOwner = noop, SetText = noop, AddLine = noop, Show = noop, Hide = noop }
+EventUtil = { ContinueOnAddOnLoaded = function(_, fn) fn() end }
+PlayerSpellsFrame = CreateFrame("Frame", "PlayerSpellsFrame", UIParent)
+local talents = CreateFrame("Frame", nil, PlayerSpellsFrame)
+talents.SearchBox = CreateFrame("EditBox", nil, talents)
+local tab, inspecting = 1, false
+local buttons = {}
+for t = 1, 3 do
+    for n = 1, SIZES[t] do buttons[t * 100 + n] = CreateFrame("Button", nil, talents) end
+end
+function talents:GetTab() return tab end
+function talents:IsInspecting() return inspecting end
+function talents:GetTalentButtonByNodeID(id) return buttons[id] end
+local function Guard(t)
+    local meta = getmetatable(t)
+    return setmetatable(t, { __index = meta.__index,
+        __newindex = function(_, k) error("wrote a Blizzard frame field " .. tostring(k), 2) end })
+end
+PlayerSpellsFrame.TalentsFrame = talents
+Guard(talents); Guard(PlayerSpellsFrame); Guard(talents.SearchBox)
+for _, b in pairs(buttons) do Guard(b) end
+
+-- The size check. The position mapping itself (rows, then columns; trees by
+-- their x position, not their header order) shows in the highlights below.
+local nodeTrees = { {}, {}, {} }
+for t = 1, 3 do
+    for n = 1, SIZES[t] do nodeTrees[t][n] = { maxRanks = 5 } end
+end
+assert(Check(build, "WARLOCK", nodeTrees) == true)
+local tooMany = assert(Parse("wowhead.com/forever/talent-calc/warlock/0-0-00000000000000001"))
+assert(Check(tooMany, "WARLOCK", nodeTrees):find("doesn't match"), "a digit past the tree's nodes")
+nodeTrees[1][2].maxRanks = 3
+assert(Check(build, "WARLOCK", nodeTrees):find("doesn't match"), "a rank past the node's maximum")
+
+version = "FOREVER"
+ScarletUI:SetupTalentBuild()
+assert(ScarletUI.talentBuildSupported and ScarletUI.talentBuildButton)
+local db = ScarletUI.db
+local button, popup, edit, status = ScarletUI.talentBuildButton, ScarletUI.talentBuildPopup, ScarletUI.talentBuildEdit, ScarletUI.talentBuildStatus
+local overlays, panel, rows = ScarletUI.talentBuildOverlays, ScarletUI.talentBuildPanel, ScarletUI.talentBuildRows
+
+local function Refresh() ScarletUI:UpdateTalentBuild() end
+-- Shown overlays by node ID.
+local function Shown()
+    local byNode = {}
+    for _, o in ipairs(overlays) do
+        if o.shown then
+            local node
+            for id, b in pairs(buttons) do if o.allPoints == b then node = id end end
+            assert(node, "an overlay not on a talent button")
+            byNode[node] = o
+        end
+    end
+    return byNode
+end
+local function Count(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end
+local function IsGold(o) return o.edges[1].color[1] == 1 and o.edges[1].color[2] == 0.82 end
+local function IsGreen(o) return o.edges[1].color[1] == 0.2 and o.edges[1].color[2] == 1 end
+
+-- No saved link: only the button.
+Refresh()
+assert(button.shown and not panel.shown and Count(Shown()) == 0)
+
+-- Save from the popup: the example, for the Primary tab.
+button.scripts.OnClick(button)
+assert(popup.shown)
+edit:SetText(EXAMPLE)
+edit.scripts.OnEnterPressed(edit)
+assert(db.char.talentBuilds[1] == EXAMPLE and db.char.talentBuilds[2] == nil)
+assert(status.text:find("Primary"), status.text)
+local shown = Shown()
+-- Every build talent is below its rank: 14 + 2 + 1 talents.
+assert(Count(shown) == 17, Count(shown))
+assert(IsGold(shown[103]) and shown[103].badge.text == "10" and shown[103].goal.text == ">5")
+assert(not IsGold(shown[102]) and shown[102].badge.text == "15")
+assert(shown[204].badge.text == "18" and shown[302].badge.text == "58")
+assert(shown[104] == nil and shown[201] == nil, "talents outside the build stay as they are")
+assert(panel.shown and rows[1].shown and rows[1].text.text == "Lv 10  Talent103 1/5", rows[1].text.text)
+assert(rows[8].shown and rows[2].text.text == "Lv 11  Talent103 2/5")
+-- Click-through, ours, over the button.
+for _, o in pairs(shown) do
+    assert(o.parent == ScarletUI.talentBuildHolder and not o.mouse and next(o.scripts) == nil)
+    assert(o.level > 10 and o.badge and o.goal)
+end
+-- The next talent's pulse runs on across refreshes instead of restarting.
+local pulse, plays = shown[103].pulse, 0
+function pulse:Play() self.playing = true; plays = plays + 1 end
+function pulse:Stop() self.playing = false end
+function pulse:IsPlaying() return self.playing end
+Refresh(); Refresh()
+assert(plays == 1 and Shown()[103] == shown[103], "pulse restarted")
+-- The first row says "now" when a point can go there.
+purchasable[103] = true
+Refresh()
+assert(rows[1].text.text == "Lv 10  Talent103 1/5  - now")
+
+-- Points spent: the next step is the first one not taken, even out of order.
+ranks[103], ranks[102] = 2, 5
+Refresh()
+shown = Shown()
+assert(IsGold(shown[103]) and shown[103].badge.text == "12", "2 of 5 taken: next is the third rank at 12")
+assert(shown[102] == nil, "a talent at its rank stays as it is")
+assert(rows[1].text.text == "Lv 12  Talent103 3/5  - now", rows[1].text.text)
+ranks[103] = 5
+ranks[104] = 2 -- outside the build
+Refresh()
+shown = Shown()
+assert(IsGold(shown[204]) and shown[104] == nil and shown[103] == nil)
+-- Points past the order don't matter: the order skips what's taken.
+assert(rows[1].text.text == "Lv 18  Talent204 1/5", rows[1].text.text)
+
+-- Inspecting, another tab, the setting off: nothing; the other tab is separate.
+inspecting = true
+Refresh()
+assert(not button.shown and Count(Shown()) == 0 and not panel.shown)
+inspecting = false
+tab = 2
+Refresh()
+assert(button.shown and Count(Shown()) == 0 and not panel.shown, "the Secondary tab has no build")
+db.global.talentBuild = false
+Refresh()
+assert(not button.shown and Count(Shown()) == 0)
+db.global.talentBuild = true
+
+-- Secondary tab: the build without an order; green follows canPurchaseRank.
+button.scripts.OnClick(button)
+if not popup.shown then button.scripts.OnClick(button) end
+edit:SetText(NO_ORDER_LINK)
+edit.scripts.OnEnterPressed(edit)
+assert(db.char.talentBuilds[2] == NO_ORDER_LINK and db.char.talentBuilds[1] == EXAMPLE)
+assert(status.text:find("no talent order"), status.text)
+ranks[103], ranks[104], ranks[102] = nil, nil, nil
+purchasable[103], purchasable[102] = true, false
+Refresh()
+shown = Shown()
+assert(Count(shown) == 17 and IsGreen(shown[103]) and not IsGreen(shown[102]) and shown[103].badge.text == "")
+assert(ScarletUI.talentBuildNote.shown and ScarletUI.talentBuildNote.text:find("green border"))
+
+-- Errors in the popup save nothing.
+for _, case in ipairs({
+    { (EXAMPLE:gsub("/warlock/", "/mage/")), "Magier" },
+    { "hello", "isn't a link" },
+    { "wowhead.com/forever/talent-calc/warlock/0-0-00000000000000001", "doesn't match" },
+}) do
+    edit:SetText(case[1])
+    edit.scripts.OnEnterPressed(edit)
+    assert(status.text:find(case[2]), status.text)
+    assert(db.char.talentBuilds[2] == NO_ORDER_LINK)
+end
+-- A link whose order can't be read is saved, and says so.
+edit:SetText(NO_ORDER_LINK .. "/0Z")
+edit.scripts.OnEnterPressed(edit)
+assert(db.char.talentBuilds[2] == NO_ORDER_LINK .. "/0Z" and status.text:find("couldn't be read"), status.text)
+
+-- Clear removes this tab's build only.
+local clear
+for _, f in ipairs(mock.frames) do if f.parent == popup and f.text == "Clear" then clear = f end end
+clear.scripts.OnClick(clear)
+assert(db.char.talentBuilds[2] == nil and db.char.talentBuilds[1] == EXAMPLE)
+assert(Count(Shown()) == 0)
+
+-- The poll runs the refresh every 0.2 seconds.
+tab = 1
+local holder = ScarletUI.talentBuildHolder
+holder.scripts.OnUpdate(holder, 0.1)
+assert(Count(Shown()) == 0, "throttled")
+holder.scripts.OnUpdate(holder, 0.1)
+assert(Count(Shown()) > 0)
+
+-- A secret rank keeps what's shown, without comparing it.
+ranks[103] = mock.SECRET
+holder.scripts.OnUpdate(holder, 0.2)
+assert(Count(Shown()) > 0)
+ranks[103] = nil
+
+assert(#hooked == 0, "no hooks")
+
+-- 7. Other clients set up nothing.
+for _, client in ipairs(mock.CLIENTS) do
+    if client ~= "FOREVER" then
+        version = client
+        ScarletUI.talentBuildSupported = nil
+        ScarletUI:SetupTalentBuild()
+        assert(not ScarletUI.talentBuildSupported, client)
+    end
+end
+version = "FOREVER"
+ScarletUI.talentBuildSupported = nil
+C_Traits.GetGroupDisplayInfoByTreeID = nil
+ScarletUI:SetupTalentBuild()
+assert(not ScarletUI.talentBuildSupported, "a Forever client without the API")
+
+print("PASS: talent build links, order, mapping and highlights")
