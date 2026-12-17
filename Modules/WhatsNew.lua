@@ -16,6 +16,9 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.39.0", page = "remindersSettings", lines = {
+        "Warlocks: two new icons on the reminder bar cast your highest rank of Create Healthstone and Create Soulstone while you carry no Healthstone or Soulstone, and hide once you have one. They only show while you have a Soul Shard to make it with. Turn them off with Healthstone and Soulstone on the Reminders page.",
+    } },
     { version = "1.38.2", page = "generalSettings.interface.talents", lines = {
         "Talent build guide: quieter talent window. The level and rank numbers on the talents are gone. The next one to learn glows gold (one for each unspent point), the next three steps get a small numbered dot (1, 2, 3, as in the list), and the other build talents only a thin dim border, so you can tell your next step without reading the list.",
         "The list beside the window now numbers the steps in order instead of guessing levels, and says \"now\" only when you have an unspent point for that talent.",

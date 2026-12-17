@@ -463,7 +463,7 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
         type = "group",
         hidden = function()
             return not (self.xpFoodFrame or self.weaponReminderFrame or self.elixirReminderFrame or self.campReminderFrames
-                or self.classBuffFrames or self.conjureFrames)
+                or self.classBuffFrames or self.conjureFrames or self.warlockStoneFrames)
         end,
         order = order,
         args = {
@@ -544,6 +544,17 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
                 icon.Update()
             end,
         }
+    end
+    -- A warlock's Healthstone and Soulstone, shown once a rank is known.
+    for index, icon in ipairs(self.warlockStoneFrames or {}) do
+        local label = icon.stone.label
+        page.args["warlockStone" .. label] = Toggle(database.warlockStoneReminders, icon.stone.key, {
+            name = label,
+            desc = "Show an icon while your bags hold no " .. label .. " of any rank and at least one Soul Shard. Right-click it to cast the highest rank of Create " .. label .. " you know. Without a Soul Shard it stays hidden. Hidden in combat; drag any reminder icon to move them all, Ctrl-click one to reset their position.",
+            hidden = function() return not icon.Known() end,
+            width = 1.5,
+            order = 2.95 + index / 100,
+        }, function() icon.Update() end)
     end
     return page
 end

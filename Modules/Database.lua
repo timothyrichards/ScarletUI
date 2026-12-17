@@ -96,6 +96,11 @@ ScarletUI.defaults = {
             food = 1,
             water = 3,
         },
+        -- A warlock's Healthstone and Soulstone reminders.
+        warlockStoneReminders = {
+            healthstone = true,
+            soulstone = true,
+        },
         -- Forever's camp items, the second page of the reminders bar.
         campReminderModule = {
             enabled = true,
