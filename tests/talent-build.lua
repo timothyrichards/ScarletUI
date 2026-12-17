@@ -293,6 +293,7 @@ edit:SetText(EXAMPLE)
 edit.scripts.OnEnterPressed(edit)
 assert(db.char.talentBuilds[1] == EXAMPLE and db.char.talentBuilds[2] == nil)
 assert(status.text:find("Primary"), status.text)
+assert(not popup.shown, "a saved build closes the popup")
 local shown = Shown()
 -- Every build talent is below its rank: 14 + 2 + 1 talents.
 assert(Count(shown) == 17, Count(shown))
@@ -370,6 +371,7 @@ ranks[204], ranks[208] = nil, nil
 
 -- A tab switch with the popup open refills it for the new tab, so Save and
 -- Clear act on the build shown.
+button.scripts.OnClick(button)
 assert(popup.shown and edit.text == EXAMPLE)
 tab = 2
 Refresh()
@@ -413,6 +415,7 @@ edit:SetText(NO_ORDER_LINK)
 edit.scripts.OnEnterPressed(edit)
 assert(db.char.talentBuilds[2] == NO_ORDER_LINK and db.char.talentBuilds[1] == EXAMPLE)
 assert(status.text:find("no talent order"), status.text)
+assert(not popup.shown, "saved without an order closes too; the panel shows the hint")
 ranks[103], ranks[104], ranks[102] = nil, nil, nil
 purchasable[103], purchasable[102] = true, false
 Refresh()
@@ -425,7 +428,9 @@ assert(IsGreen(shown[103]) and IsDim(shown[102]) and Next(shown) == "")
 assert(Badges(shown) == "", "no order, no numbers")
 assert(ScarletUI.talentBuildNote.shown and ScarletUI.talentBuildNote.text:find("green border"))
 
--- Errors in the popup save nothing.
+-- Errors in the popup save nothing and keep it open with the message.
+button.scripts.OnClick(button)
+assert(popup.shown)
 for _, case in ipairs({
     { (EXAMPLE:gsub("/warlock/", "/mage/")), "Magier" },
     { "hello", "isn't a link" },
@@ -433,13 +438,14 @@ for _, case in ipairs({
 }) do
     edit:SetText(case[1])
     edit.scripts.OnEnterPressed(edit)
-    assert(status.text:find(case[2]), status.text)
+    assert(popup.shown and status.text:find(case[2]), status.text)
     assert(db.char.talentBuilds[2] == NO_ORDER_LINK)
 end
 -- A link whose order can't be read is saved, and says so.
 edit:SetText(NO_ORDER_LINK .. "/0Z")
 edit.scripts.OnEnterPressed(edit)
 assert(db.char.talentBuilds[2] == NO_ORDER_LINK .. "/0Z" and status.text:find("couldn't be read"), status.text)
+assert(popup.shown, "a broken order keeps the popup open with its warning")
 
 -- Clear removes this tab's build only.
 clear = nil
