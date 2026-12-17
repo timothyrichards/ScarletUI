@@ -250,16 +250,14 @@ function ScarletUI:SetupTalentBuild()
         button:SetScript("OnLeave", function() GameTooltip:Hide() end)
         self.talentBuildButton = button
 
-        -- The paste popup.
+        -- The paste popup. The dialog border template brings its own dark fill,
+        -- inset to sit inside the border; a full-size fill would bleed past it.
         local popup = CreateFrame("Frame", nil, holder)
         popup:SetSize(380, 112)
         popup:SetPoint("TOPRIGHT", button, "BOTTOMRIGHT", 0, -4)
         popup:SetFrameStrata("DIALOG")
         popup:EnableMouse(true)
         popup:Hide()
-        local bg = popup:CreateTexture(nil, "BACKGROUND")
-        bg:SetAllPoints()
-        bg:SetColorTexture(0, 0, 0, 0.85)
         CreateFrame("Frame", nil, popup, "DialogBorderDarkTemplate")
         local title = popup:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         title:SetPoint("TOPLEFT", 14, -12)
@@ -412,9 +410,6 @@ function ScarletUI:SetupTalentBuild()
         panel:SetSize(230, 40)
         panel:SetPoint("TOPLEFT", PlayerSpellsFrame, "TOPRIGHT", 4, -60)
         panel:Hide()
-        local panelBg = panel:CreateTexture(nil, "BACKGROUND")
-        panelBg:SetAllPoints()
-        panelBg:SetColorTexture(0, 0, 0, 0.75)
         CreateFrame("Frame", nil, panel, "DialogBorderDarkTemplate")
         local panelTitle = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         panelTitle:SetPoint("TOPLEFT", 12, -10)
