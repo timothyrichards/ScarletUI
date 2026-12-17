@@ -16,6 +16,9 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.38.1", lines = {
+        "Talent build guide: Warlock links from Wowhead's Forever talent calculator are no longer refused as not matching your talent trees. When a link really doesn't match, the message now names the tree and what's wrong.",
+    } },
     { version = "1.38.0", page = "generalSettings.interface.talents", lines = {
         "Talent build guide: paste a link from Wowhead's Forever talent calculator into the new Talent Build button on the talent window. The talents the build wants are highlighted, the next one to learn stands out, and a list beside the window shows the levels to come. Each specialization tab keeps its own build. Turn it off with Talent Build Guide on the Interface page.",
     } },

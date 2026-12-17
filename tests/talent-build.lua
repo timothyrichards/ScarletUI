@@ -84,10 +84,65 @@ for _, bad in ipairs({ "!!!", "0Z", "0C", "0cccccc", "3C", "0Cbbb1DH0FjGbbKaqRaS
     Same(result.trees[1], build.trees[1], "tree 1 with bad order " .. bad)
 end
 
--- 5. The client's talent trees: three node groups whose headers are listed in
--- another order than they're drawn, nodes listed shuffled, four to a row.
+-- 5. Forever's real trees (game data, tests/talent-trees-forever.lua), as a
+-- level 10 character sees them: nothing learned, nothing purchasable, every
+-- node in its tree group and its tier groups. Affliction's Amplify Curse sits
+-- at posY 3320, its row at 3330: it must still count third in its row.
+local REAL = dofile("tests/talent-trees-forever.lua")
+local function RealTrees(class)
+    local data = REAL[class]
+    local byID, ids = {}, {}
+    for _, n in ipairs(data.nodes) do byID[n[1]] = n; ids[#ids + 1] = n[1] end
+    C_Traits = {
+        GetConfigInfo = function() return { treeIDs = { data.treeID } } end,
+        GetGroupDisplayInfoByTreeID = function() return data.groups end,
+        GetTreeNodes = function() return ids end,
+        GetNodeInfo = function(_, id)
+            local n = byID[id]
+            return { ID = id, isVisible = true, posX = n[2], posY = n[3], maxRanks = n[4], spellID = n[5],
+                groupIDs = n[6], currentRank = 0, canPurchaseRank = false }
+        end,
+    }
+    return assert(ScarletUI.TalentTreeNodes(1))
+end
+local lock = RealTrees("warlock")
+assert(lock[1].name == "Affliction" and lock[2].name == "Demonology" and lock[3].name == "Destruction")
+assert(#lock[1] == 17 and #lock[2] == 19 and #lock[3] == 16)
+local maxRanks = {}
+for i, info in ipairs(lock[1]) do maxRanks[i] = info.maxRanks end
+Same(maxRanks, { 2, 5, 5, 2, 2, 3, 2, 3, 1, 3, 5, 2, 1, 1, 3, 5, 1 }, "Affliction's ranks")
+assert(lock[1][9].spellID == 18288, "Amplify Curse third in its row")
+assert(Check(build, "WARLOCK", lock) == true)
+-- The order's first steps land on the right talents.
+for i, spell in ipairs({ 17810, 17810, 17810, 17810, 17810, 18174, 18174, 18174, -- Improved Corruption, Suppression
+    18769, 18769, 18769, 18769, 18769, 1225214, 1225214, 403511, 403511, 403511 }) do -- Unholy Power, Demonic Energies, Improved Drains
+    local s = order[i]
+    assert(lock[s[1]][s[2]].spellID == spell, "step " .. i .. " is spell " .. lock[s[1]][s[2]].spellID)
+end
+-- Two other classes: 10/0/41 frost mage, 11/0/40 retribution paladin; the
+-- 41st point is the bottom talent.
+for _, case in ipairs({
+    { "mage", "MAGE", "wowhead.com/forever/talent-calc/mage/vgakgd050203--253532333121331001", 18 },
+    { "paladin", "PALADIN", "wowhead.com/forever/talent-calc/paladin/vgakgd050150--55233321201301351", 17 },
+}) do
+    local trees, other = RealTrees(case[1]), assert(Parse(case[3]))
+    assert(Check(other, case[2], trees) == true, case[1])
+    local bottom = 0
+    for _, info in ipairs(trees[3]) do bottom = math.max(bottom, info.posY) end
+    assert(#trees[3] == case[4] and trees[3][case[4]].posY == bottom, case[1] .. ": last talent not the bottom one")
+end
+-- A mismatch says which tree and why.
+local mage = RealTrees("mage")
+message = Check(assert(Parse("wowhead.com/forever/talent-calc/mage/vgakgd050303")), "MAGE", mage)
+assert(message:find("Arcane: talent 4 is rank 3 in the link, its maximum is 2", 1, true), message)
+message = Check(assert(Parse("wowhead.com/forever/talent-calc/warlock/vgakgd255003231352013510")), "WARLOCK", lock)
+assert(message:find("Affliction: link has 18 talents, the game shows 17", 1, true), message)
+
+-- 6. The client's talent trees: three node groups whose headers are listed in
+-- another order than they're drawn, nodes listed shuffled, four to a row,
+-- some a few units off their row's posY as in the game.
 local SIZES = { 17, 19, 16 }
-local LEFT = { 0, 1000, 2000 } -- tree t's x offset
+local LEFT = { 0, 4000, 8000 } -- tree t's x offset
 local GROUP = { 11, 22, 33 }
 local ranks, purchasable = {}, {}
 local listed = {}
@@ -108,7 +163,7 @@ C_Traits = {
         local t, n = math.floor(id / 100), id % 100
         return {
             ID = id, isVisible = true, maxRanks = 5, currentRank = ranks[id] or 0, canPurchaseRank = purchasable[id] or false,
-            posX = LEFT[t] + ((n - 1) % 4) * 60, posY = math.floor((n - 1) / 4) * 60,
+            posX = LEFT[t] + ((n - 1) % 4) * 600, posY = 2130 + math.floor((n - 1) / 4) * 600 - (n % 3) * 10,
             groupIDs = { GROUP[t] }, entryIDs = { id },
         }
     end,
@@ -119,7 +174,7 @@ C_Spell = { GetSpellName = function(id) return "Talent" .. id end, GetSpellTextu
 C_SpecializationInfo = { GetCombatConfigIDForSpecGroup = function(group) return group end }
 UnitClass = function() return "Warlock", "WARLOCK" end
 
--- 6. Forever's talent window, guarded: any write to it would taint it.
+-- 7. Forever's talent window, guarded: any write to it would taint it.
 local hooked = {}
 local hook = hooksecurefunc
 hooksecurefunc = function(target, ...) hooked[#hooked + 1] = target; return hook(target, ...) end
@@ -256,6 +311,16 @@ inspecting = false
 tab = 2
 Refresh()
 assert(button.shown and Count(Shown()) == 0 and not panel.shown, "the Secondary tab has no build")
+-- A second tab the character never set up has no config: still the button.
+local ConfigFor = C_SpecializationInfo.GetCombatConfigIDForSpecGroup
+C_SpecializationInfo.GetCombatConfigIDForSpecGroup = function(group) return group == 1 and 1 or nil end
+Refresh()
+assert(button.shown and Count(Shown()) == 0 and not panel.shown, "no config")
+db.char.talentBuilds[2] = NO_ORDER_LINK
+Refresh()
+assert(button.shown and Count(Shown()) == 0 and not panel.shown, "no config, a saved build")
+db.char.talentBuilds[2] = nil
+C_SpecializationInfo.GetCombatConfigIDForSpecGroup = ConfigFor
 db.global.talentBuild = false
 Refresh()
 assert(not button.shown and Count(Shown()) == 0)
@@ -314,7 +379,7 @@ ranks[103] = nil
 
 assert(#hooked == 0, "no hooks")
 
--- 7. Other clients set up nothing.
+-- 8. Other clients set up nothing.
 for _, client in ipairs(mock.CLIENTS) do
     if client ~= "FOREVER" then
         version = client
