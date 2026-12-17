@@ -280,9 +280,9 @@ end
 -- The login reminder's rows: each saved character but `current` (every one is
 -- on this account: db.global is per account) that can still gain XP and has
 -- rested XP of at least half a level now (offline projection), most rested
--- first, as "Name, level 34: 150% of a level (full)". At most RESTED_ROWS rows,
--- then "+N more". Characters off `realm` get "(realm)". Empty when none qualify.
-local RESTED_WORTH, RESTED_ROWS = 50, 5 -- percent of a level; rows shown
+-- first, as "Name, level 34: 150% of a level (full)", every one listed.
+-- Characters off `realm` get "(realm)". Empty when none qualify.
+local RESTED_WORTH = 50 -- percent of a level
 function BankCache.RestedLines(characters, current, realm, now)
     local rows = {}
     for _, c in ipairs(characters) do
@@ -298,7 +298,7 @@ function BankCache.RestedLines(characters, current, realm, now)
         return a.c.key < b.c.key
     end)
     local lines = {}
-    for i = 1, math.min(#rows, RESTED_ROWS) do
+    for i = 1, #rows do
         local c, info = rows[i].c, rows[i].c.info
         local name = c.label
         local color = RAID_CLASS_COLORS and RAID_CLASS_COLORS[info.class]
@@ -307,7 +307,6 @@ function BankCache.RestedLines(characters, current, realm, now)
         lines[i] = ("%s, level %s: %d%% of a level%s"):format(name, tostring(info.level or "?"),
             math.floor(rows[i].percent + 0.5), rows[i].full and " (full)" or "")
     end
-    if #rows > RESTED_ROWS then lines[#lines + 1] = ("+%d more"):format(#rows - RESTED_ROWS) end
     return lines
 end
 
@@ -534,7 +533,9 @@ end
 
 -- The login reminder's window: small, near the top, movable; the X or Escape
 -- closes it. Plain frames only, built like the What's new window; nothing in
--- it is secure, so it can stay up through combat.
+-- it is secure, so it can stay up through combat. One row per line, sized to
+-- them; past RESTED_VISIBLE rows the list scrolls inside the window.
+local RESTED_VISIBLE, RESTED_ROW, RESTED_BAR = 20, 16, 24 -- rows, row height, scroll bar room
 local restedWindow, restedRows = nil, {}
 local function ShowRestedWindow(lines)
     local f = restedWindow
@@ -556,18 +557,30 @@ local function ShowRestedWindow(lines)
         if f.CloseButton then f.CloseButton:SetScript("OnClick", function() f:Hide() end) end
         if f.SetTitle then f:SetTitle("Rested XP to use") else f.TitleText:SetText("Rested XP to use") end
         if f.SetPortraitToAsset then f:SetPortraitToAsset(PORTRAIT) else SetPortraitToTexture(f.portrait, PORTRAIT) end
+        -- ScrollFrameTemplate has the thin modern bar; older clients lack it.
+        local ok, scroll = pcall(CreateFrame, "ScrollFrame", nil, f, "ScrollFrameTemplate")
+        if not ok then scroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate") end
+        scroll:SetPoint("TOPLEFT", 72, -34) -- right of the portrait
+        f.scroll, f.content = scroll, CreateFrame("Frame", nil, scroll)
+        scroll:SetScrollChild(f.content)
     end
     local width = 0
     for i, line in ipairs(lines) do
-        local row = restedRows[i] or f:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+        local row = restedRows[i] or f.content:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
         restedRows[i] = row
-        row:SetPoint("TOPLEFT", 72, -34 - (i - 1) * 16) -- right of the portrait
+        row:SetPoint("TOPLEFT", 0, -(i - 1) * RESTED_ROW)
         row:SetText(line)
         row:Show()
         width = math.max(width, row:GetStringWidth())
     end
     for i = #lines + 1, #restedRows do restedRows[i]:Hide() end
-    f:SetSize(math.max(240, 72 + width + 20), math.max(80, 34 + #lines * 16 + 14))
+    local shown, scrolls = math.min(#lines, RESTED_VISIBLE), #lines > RESTED_VISIBLE
+    f.content:SetSize(width, #lines * RESTED_ROW)
+    f.scroll:SetSize(width, shown * RESTED_ROW)
+    f.scroll:SetVerticalScroll(0)
+    f.scroll:EnableMouseWheel(scrolls)
+    if type(f.scroll.ScrollBar) == "table" then f.scroll.ScrollBar:SetShown(scrolls) end
+    f:SetSize(math.max(240, 72 + width + 20 + (scrolls and RESTED_BAR or 0)), math.max(80, 34 + shown * RESTED_ROW + 14))
     f:Show()
     f:Raise()
 end

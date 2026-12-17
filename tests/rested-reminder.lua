@@ -1,8 +1,8 @@
 -- Run from the addon root: lua tests/rested-reminder.lua
 -- Login rested XP reminder: which other characters are listed (projected
 -- offline rested XP of at least half a level, below the cap), in what order,
--- capped at five rows; shown once per login, after combat, in a small window
--- (no chat message).
+-- every one as a row; shown once per login, after combat, in a small window
+-- (no chat message) sized to its rows, scrolling past 20.
 local mock = dofile("tests/mock.lua")
 RAID_CLASS_COLORS = { MAGE = { r = 0.25, g = 0.78, b = 0.92 } }
 UISpecialFrames = {}
@@ -55,11 +55,11 @@ assert(lines[2] == "|cff3fc6eaMage|r, level 12: 150% of a level", lines[2])
 assert(lines[3] == "Away (Other), level 30: 100% of a level", lines[3])
 assert(lines[4] == "Grown, level 30: 50% of a level", lines[4])
 
--- Five rows at most, then "+N more"; ties by name.
+-- Every one listed, no "+N more"; ties by name.
 for i = 1, 4 do summaries["Extra" .. i .. " - Realm"] = Info(700, { realm = "Realm" }) end
 characters = BankCache.Characters(nil, "Realm", "Me - Realm", summaries, true)
 lines = BankCache.RestedLines(characters, "Me - Realm", "Realm", NOW)
-assert(#lines == 6 and lines[4] == "Extra1, level 30: 70% of a level" and lines[5] == "Extra2, level 30: 70% of a level" and lines[6] == "+3 more", lines[6])
+assert(#lines == 8 and lines[4] == "Extra1, level 30: 70% of a level" and lines[7] == "Extra4, level 30: 70% of a level" and lines[8] == "Grown, level 30: 50% of a level", lines[8])
 
 -- Nobody qualifies: nothing.
 assert(#BankCache.RestedLines({}, "Me - Realm", "Realm", NOW) == 0)
@@ -81,18 +81,23 @@ ScarletUI:SetupBankCache()
 local function Fire(event, ...)
     for _, fn in ipairs(handlers[event] or {}) do fn(event, ...) end
 end
--- The window's shown rows, top to bottom, and the window; nil when hidden.
+-- The window's shown rows, top to bottom, the window, and its scroll frame;
+-- nil when hidden. The rows sit in the scroll frame's child.
 local function Window()
     local window
     for _, f in ipairs(mock.frames) do
         if f.name == "ScarletUIRested" then window = f end
     end
     if not (window and window.shown) then return end
+    local scroll
+    for _, f in ipairs(mock.frames) do
+        if f.kind == "ScrollFrame" and f.parent == window then scroll = f end
+    end
     local rows = {}
     for _, r in ipairs(mock.frames) do
-        if r.isRegion and r.parent == window and r.shown then rows[#rows + 1] = r.text end
+        if r.isRegion and r.parent == scroll.scrollChild and r.shown then rows[#rows + 1] = r.text end
     end
-    return rows, window
+    return rows, window, scroll
 end
 Fire("PLAYER_ENTERING_WORLD", false, true) -- /reload
 mock.wait(5)
@@ -103,18 +108,30 @@ mock.wait(5)
 assert(not Window())
 mock.combat(false)
 Fire("PLAYER_REGEN_ENABLED")
-local rows, window = Window()
-assert(rows and #rows == 6 and rows[1] == "Full, level 30: 180% of a level (full)" and rows[6] == "+3 more", rows and rows[1])
+local rows, window, scroll = Window()
+assert(rows and #rows == 8 and rows[1] == "Full, level 30: 180% of a level (full)" and rows[8] == "Grown, level 30: 50% of a level", rows and rows[1])
 assert(window.strata == "HIGH" and window.template == "PortraitFrameTemplate" and not window.secure)
 assert(UISpecialFrames[1] == "ScarletUIRested") -- Escape closes it
 -- Sized to its rows: the widest plus the portrait and margins.
 local widest = 0
 for _, row in ipairs(rows) do widest = math.max(widest, #row * mock.charWidth) end
-assert(window.width == 72 + widest + 20 and window.height == 34 + 6 * 16 + 14, window.width .. "x" .. window.height)
+assert(window.width == 72 + widest + 20 and window.height == 34 + 8 * 16 + 14, window.width .. "x" .. window.height)
+assert(scroll.height == 8 * 16 and scroll.scrollChild.height == 8 * 16) -- no scrolling
 window:Hide()
 Fire("PLAYER_REGEN_ENABLED") -- only once
 assert(not Window())
 assert(#printed == 0) -- no chat message
+-- Past 20 rows the window stops growing and the rows scroll inside it.
+for i = 5, 20 do summaries["Extra" .. i .. " - Realm"] = Info(700, { realm = "Realm" }) end
+ScarletUI:ShowRestedReminder()
+rows, window, scroll = Window()
+assert(rows and #rows == 24, rows and #rows)
+assert(window.height == 34 + 20 * 16 + 14, window.height)
+assert(scroll.height == 20 * 16 and scroll.scrollChild.height == 24 * 16)
+widest = 0
+for _, row in ipairs(rows) do widest = math.max(widest, #row * mock.charWidth) end
+assert(window.width == 72 + widest + 20 + 24, window.width) -- room for the bar
+window:Hide()
 settings.restedReminder = false
 Fire("PLAYER_ENTERING_WORLD", true, false)
 mock.wait(5)
