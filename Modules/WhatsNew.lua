@@ -16,6 +16,9 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.39.3", lines = {
+        "Talent build guide: Save now closes the link popup once your build is saved. If the link can't be used, the popup stays open with the reason so you can fix it.",
+    } },
     { version = "1.39.2", lines = {
         "Raid frames (WoW Forever): fixed party frames sometimes not showing at all after joining a party or a group change in combat. If it ever happens again, the frames now try to bring themselves back once combat ends.",
         "The raid frames' warning about missing frames no longer shows when you are alone in a group, and it now names your group type and size.",

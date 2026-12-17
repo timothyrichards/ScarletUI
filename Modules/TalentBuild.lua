@@ -308,6 +308,9 @@ function ScarletUI:SetupTalentBuild()
                 SetStatus("Saved for " .. TabName() .. ".", true)
             end
             ScarletUI:UpdateTalentBuild()
+            -- Saved: close. A broken order stays open so its warning is read;
+            -- the no-order hint shows in the panel anyway.
+            if not build.orderBroken then popup:Hide() end
         end
         save:SetScript("OnClick", Save)
         edit:SetScript("OnEnterPressed", Save)
