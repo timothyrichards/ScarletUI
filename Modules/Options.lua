@@ -448,7 +448,7 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
         type = "group",
         hidden = function()
             return not (self.xpFoodFrame or self.weaponReminderFrame or self.elixirReminderFrame or self.campReminderFrames
-                or self.classBuffFrames)
+                or self.classBuffFrames or self.conjureFrames)
         end,
         order = order,
         args = {
@@ -509,6 +509,26 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
             width = 1.5,
             order = 2 + index / 10,
         }, function() icon.Update() end)
+    end
+    -- A mage's stacks of conjured food and water, shown once a rank is known.
+    for index, icon in ipairs(self.conjureFrames or {}) do
+        local key, what = icon.conjure.key, icon.conjure.label:lower()
+        page.args["conjure" .. icon.conjure.label] = {
+            name = "Conjured " .. icon.conjure.label .. " Stacks",
+            desc = "Show an icon while your bags hold fewer stacks of conjured " .. what .. " than this. Right-click it to cast the highest rank of Conjure " .. icon.conjure.label .. " you know; its tooltip shows how many stacks you have. Only the " .. what .. " your current rank makes counts, a part stack as its share; leftovers from lower ranks don't. 0 turns it off. Hidden in combat; drag any reminder icon to move them all, Ctrl-click one to reset their position.",
+            type = "range",
+            min = 0,
+            max = 10,
+            step = 1,
+            width = 1.5,
+            order = 2.9 + index / 100,
+            hidden = function() return not icon.Known() end,
+            get = function(_) return database.conjureReminders[key] end,
+            set = function(_, val)
+                database.conjureReminders[key] = val
+                icon.Update()
+            end,
+        }
     end
     return page
 end

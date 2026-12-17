@@ -237,6 +237,8 @@ function ScarletUI:SetSettingsPageEnabled(page, on)
         end
         masters[page.id] = restore
     end
+    -- The conjure reminders are numbers, not toggles: they ask the switch themselves.
+    if self.UpdateConjureReminders then self:UpdateConjureReminders() end
     self:RefreshSettings()
 end
 

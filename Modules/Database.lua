@@ -88,6 +88,11 @@ ScarletUI.defaults = {
         classBuffReminders = {
             ["*"] = { enabled = true },
         },
+        -- Stacks of a mage's conjured food and water wanted in the bags; 0 is off.
+        conjureReminders = {
+            food = 1,
+            water = 3,
+        },
         -- Forever's camp items, the second page of the reminders bar.
         campReminderModule = {
             enabled = true,
