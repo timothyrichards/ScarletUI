@@ -16,6 +16,9 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.37.2", page = "bankCacheSettings", lines = {
+        "The rested XP reminder window now lists every character with rested XP to use instead of stopping at five. A long list scrolls. Turn it off with Rested XP Reminder on the Characters page.",
+    } },
     { version = "1.37.1", page = "bankCacheSettings", lines = {
         "The rested XP reminder at login is now a small window instead of a chat message. Drag it out of the way, or close it with the X or Escape. Turn it off with Rested XP Reminder on the Characters page.",
     } },
