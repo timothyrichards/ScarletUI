@@ -1395,10 +1395,9 @@ end
 -- talent picks the item), so every Healthstone item counts: the plain one of
 -- each rank and the two improved ones, which Wowhead's Forever pages list too.
 -- Soul Shard 6265 is the reagent on every one of those spell pages. Not
--- checked in game. Mists and Retail warlocks have no Create Soulstone and no
--- shard item (shards are a power there), so they get no icon.
+-- checked in game. From Cataclysm on (Mists, Retail) shards are a power, not
+-- an item, so those clients get no icons, whatever spells they know.
 local SOUL_SHARD = 6265
-local CREATE_SOULSTONE = 693
 local WARLOCK_STONES = {
     { key = "healthstone", label = "Healthstone",
         spells = { 6201, 6202, 5699, 11729, 11730, 27230 },
@@ -1455,7 +1454,8 @@ function ScarletUI:SetupWarlockStones()
         self:UpdateWarlockStones()
         return
     end
-    if select(2, UnitClass("player")) ~= "WARLOCK" or not SpellName(CREATE_SOULSTONE) then return end
+    local _, interface = self:GetWoWVersion()
+    if select(2, UnitClass("player")) ~= "WARLOCK" or interface >= 40000 then return end
 
     local icons = {}
     for _, stone in ipairs(WARLOCK_STONES) do icons[#icons + 1] = CreateWarlockStone(stone) end

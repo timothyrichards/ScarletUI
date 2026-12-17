@@ -3,6 +3,8 @@
 -- Healthstone or Create Soulstone while the bags hold no stone of that kind,
 -- of any rank, and at least one Soul Shard.
 local mock = dofile("tests/mock.lua")
+local interface = mock.PROFILES.FOREVER.interface
+GetBuildInfo = function() return "mock", "0", "Dec 1 2026", interface end
 GameTooltip = CreateFrame("GameTooltip", "GameTooltip")
 
 local SECRET = mock.SECRET
@@ -140,9 +142,22 @@ for key in pairs(ScarletUI:GetRemindersSettingsPage(ScarletUI.db.global, 1).args
     assert(not key:find("^warlockStone"), key)
 end
 
--- A client without Create Soulstone (Mists, Retail: shards are a power): none either.
-class, NAMES[693] = "WARLOCK", nil
-ScarletUI:SetupWarlockStones()
-assert(ScarletUI.warlockStoneFrames == nil)
+-- TBC has them too.
+class = "WARLOCK"
+for _, id in ipairs({ "TBC", "VANILLA" }) do
+    interface = mock.PROFILES[id].interface
+    dofile("Modules/Helpers.lua") -- forgets the client it saw
+    ScarletUI.warlockStoneFrames = nil
+    ScarletUI:SetupWarlockStones()
+    assert(ScarletUI.warlockStoneFrames, id)
+end
+-- Mists and Retail, where shards are a power: none, though they know the spells.
+for _, id in ipairs({ "MOP", "RETAIL" }) do
+    interface = mock.PROFILES[id].interface
+    dofile("Modules/Helpers.lua")
+    ScarletUI.warlockStoneFrames = nil
+    ScarletUI:SetupWarlockStones()
+    assert(ScarletUI.warlockStoneFrames == nil, id)
+end
 
 print("PASS: warlock stone reminders cast the highest known rank, hide while any stone of their kind is in the bags or no Soul Shard is, turn off with their switches, wait for combat to end, and stay away from other classes and clients")
