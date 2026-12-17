@@ -3,8 +3,8 @@
 -- (db.global.bankCache, keyed by AceDB's character key) and shown later in a
 -- viewer (/sui bank) and as bank counts on item tooltips. Bags, money, level,
 -- rested XP, Forever's Well Rested rank, and zone are saved at login, logout, and on change
--- (db.global.characterCache) and shown in the same viewer, and at login a chat
--- line lists the other characters with rested XP to use. Retail and Forever
+-- (db.global.characterCache) and shown in the same viewer, and at login a small
+-- window lists the other characters with rested XP to use. Retail and Forever
 -- keep the bank in purchased tabs
 -- (C_Bank.FetchPurchasedBankTabIDs; Forever's are bank bags, and its bag -1 is
 -- the keyring, not a bank container); Era, TBC, and Mists in the bank container
@@ -532,9 +532,49 @@ function ScarletUI:SnapshotCharacter(atLogout)
     if viewer and viewer:IsShown() then viewer:Refresh() end
 end
 
--- Once per login (not /reload), a chat message listing the other characters
--- with rested XP to use (BankCache.RestedLines); in combat it waits until
--- combat ends. Nothing when none qualify.
+-- The login reminder's window: small, near the top, movable; the X or Escape
+-- closes it. Plain frames only, built like the What's new window; nothing in
+-- it is secure, so it can stay up through combat.
+local restedWindow, restedRows = nil, {}
+local function ShowRestedWindow(lines)
+    local f = restedWindow
+    if not f then
+        f = CreateFrame("Frame", "ScarletUIRested", UIParent, "PortraitFrameTemplate")
+        restedWindow = f
+        f:SetPoint("TOP", 0, -120)
+        f:SetFrameStrata("HIGH")
+        f:SetToplevel(true)
+        f:SetClampedToScreen(true)
+        f:EnableMouse(true)
+        f:SetMovable(true)
+        f:RegisterForDrag("LeftButton")
+        f:SetScript("OnDragStart", f.StartMoving)
+        f:SetScript("OnDragStop", f.StopMovingOrSizing)
+        f:Hide()
+        tinsert(UISpecialFrames, "ScarletUIRested") -- Escape closes it
+        -- The template's X calls HideUIPanel, which refuses addon code in combat.
+        if f.CloseButton then f.CloseButton:SetScript("OnClick", function() f:Hide() end) end
+        if f.SetTitle then f:SetTitle("Rested XP to use") else f.TitleText:SetText("Rested XP to use") end
+        if f.SetPortraitToAsset then f:SetPortraitToAsset(PORTRAIT) else SetPortraitToTexture(f.portrait, PORTRAIT) end
+    end
+    local width = 0
+    for i, line in ipairs(lines) do
+        local row = restedRows[i] or f:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+        restedRows[i] = row
+        row:SetPoint("TOPLEFT", 72, -34 - (i - 1) * 16) -- right of the portrait
+        row:SetText(line)
+        row:Show()
+        width = math.max(width, row:GetStringWidth())
+    end
+    for i = #lines + 1, #restedRows do restedRows[i]:Hide() end
+    f:SetSize(math.max(240, 72 + width + 20), math.max(80, 34 + #lines * 16 + 14))
+    f:Show()
+    f:Raise()
+end
+
+-- Once per login (not /reload), a window listing the other characters with
+-- rested XP to use (BankCache.RestedLines); in combat it waits until combat
+-- ends. Nothing when none qualify.
 local restedWaiting
 function ScarletUI:ShowRestedReminder()
     local settings = self.db.global.bankCacheModule
@@ -547,7 +587,7 @@ function ScarletUI:ShowRestedReminder()
     local db = self.db
     local characters = BankCache.Characters(db.global.bankCache, db.keys.realm, db.keys.char, db.global.characterCache, true)
     local lines = BankCache.RestedLines(characters, db.keys.char, db.keys.realm, time())
-    if #lines > 0 then self:Print("Rested XP to use:\n  " .. table.concat(lines, "\n  ")) end
+    if #lines > 0 then ShowRestedWindow(lines) end
 end
 
 function ScarletUI:ScheduleCharacterSnapshot()

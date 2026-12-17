@@ -958,7 +958,7 @@ function ScarletUI:GetBankCacheSettingsPage(database, order)
             }),
             restedReminder = Toggle(settings, "restedReminder", {
                 name = "Rested XP Reminder",
-                desc = "When you log in, list in chat your other characters below the level cap with at least half a level of rested XP, most rested first.",
+                desc = "When you log in, show a small window listing your other characters below the level cap with at least half a level of rested XP, most rested first.",
                 width = 1.5,
                 order = 2,
                 disabled = Off,

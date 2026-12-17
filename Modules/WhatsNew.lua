@@ -16,8 +16,11 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.37.1", page = "bankCacheSettings", lines = {
+        "The rested XP reminder at login is now a small window instead of a chat message. Drag it out of the way, or close it with the X or Escape. Turn it off with Rested XP Reminder on the Characters page.",
+    } },
     { version = "1.37.0", page = "bankCacheSettings", lines = {
-        "When you log in, Scarlet UI lists in chat your other characters below the level cap with at least half a level of rested XP, most rested first, so you know who to play. Turn it off with Rested XP Reminder on the Characters page.",
+        "When you log in, Scarlet UI shows a small window listing your other characters below the level cap with at least half a level of rested XP, most rested first, so you know who to play. Turn it off with Rested XP Reminder on the Characters page.",
     } },
     { version = "1.36.0", page = "remindersSettings", lines = {
         "Mages: two new icons on the reminder bar cast your highest rank of Conjure Food and Conjure Water while your bags hold fewer stacks than you want, and hide once you have enough. Set how many stacks with Conjured Food Stacks (1 by default) and Conjured Water Stacks (3 by default) on the Reminders page; 0 turns one off. Only food and water from your current rank count.",

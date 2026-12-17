@@ -1,9 +1,11 @@
 -- Run from the addon root: lua tests/rested-reminder.lua
 -- Login rested XP reminder: which other characters are listed (projected
 -- offline rested XP of at least half a level, below the cap), in what order,
--- capped at five rows; shown once per login, after combat.
+-- capped at five rows; shown once per login, after combat, in a small window
+-- (no chat message).
 local mock = dofile("tests/mock.lua")
 RAID_CLASS_COLORS = { MAGE = { r = 0.25, g = 0.78, b = 0.92 } }
+UISpecialFrames = {}
 local handlers, printed = {}, {}
 ScarletUI = {
     RegisterEventHandler = function(_, event, fn)
@@ -79,19 +81,41 @@ ScarletUI:SetupBankCache()
 local function Fire(event, ...)
     for _, fn in ipairs(handlers[event] or {}) do fn(event, ...) end
 end
+-- The window's shown rows, top to bottom, and the window; nil when hidden.
+local function Window()
+    local window
+    for _, f in ipairs(mock.frames) do
+        if f.name == "ScarletUIRested" then window = f end
+    end
+    if not (window and window.shown) then return end
+    local rows = {}
+    for _, r in ipairs(mock.frames) do
+        if r.isRegion and r.parent == window and r.shown then rows[#rows + 1] = r.text end
+    end
+    return rows, window
+end
 Fire("PLAYER_ENTERING_WORLD", false, true) -- /reload
 mock.wait(5)
-assert(#printed == 0)
+assert(not Window())
 Fire("PLAYER_ENTERING_WORLD", true, false)
 mock.combat(true)
 mock.wait(5)
-assert(#printed == 0)
+assert(not Window())
 mock.combat(false)
 Fire("PLAYER_REGEN_ENABLED")
-assert(#printed == 1 and printed[1]:find("^Rested XP to use:\n  Full, level 30") and printed[1]:find("\n  %+3 more$"), printed[1])
+local rows, window = Window()
+assert(rows and #rows == 6 and rows[1] == "Full, level 30: 180% of a level (full)" and rows[6] == "+3 more", rows and rows[1])
+assert(window.strata == "HIGH" and window.template == "PortraitFrameTemplate" and not window.secure)
+assert(UISpecialFrames[1] == "ScarletUIRested") -- Escape closes it
+-- Sized to its rows: the widest plus the portrait and margins.
+local widest = 0
+for _, row in ipairs(rows) do widest = math.max(widest, #row * mock.charWidth) end
+assert(window.width == 72 + widest + 20 and window.height == 34 + 6 * 16 + 14, window.width .. "x" .. window.height)
+window:Hide()
 Fire("PLAYER_REGEN_ENABLED") -- only once
-assert(#printed == 1)
+assert(not Window())
+assert(#printed == 0) -- no chat message
 settings.restedReminder = false
 Fire("PLAYER_ENTERING_WORLD", true, false)
 mock.wait(5)
-assert(#printed == 1)
+assert(not Window())
