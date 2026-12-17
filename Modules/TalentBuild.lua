@@ -485,18 +485,37 @@ function ScarletUI:SetupTalentBuild()
                 return ShowNote(ok, 1, 0.3, 0.3)
             end
 
-            -- The window's "Unspent Talents": its own currency, staged changes
-            -- included. canPurchaseRank alone ignores points; Blizzard's
-            -- buttons also check this (TalentFrameBaseMixin:CanAfford).
-            local currency = C_Traits.GetTreeCurrencyInfo(configID, trees.treeID, false)
-            local points = currency and currency[1] and currency[1].quantity
-            if issecretvalue and issecretvalue(points) then return end -- keep what's shown
-            points = points or 0
+            -- Unspent points: canPurchaseRank alone ignores them, so Blizzard's
+            -- buttons also check the tree currency the node costs
+            -- (TalentFrameBaseMixin:CanAfford), staged changes included. The
+            -- window's "Unspent Talents" shows the first one; take the one a
+            -- build talent costs, else that. nil when the client gives none:
+            -- then canPurchaseRank decides alone.
+            local function Node(t, index) return trees[t][index] end
+            local points
+            local currencies = C_Traits.GetTreeCurrencyInfo(configID, trees.treeID, false)
+            if currencies and currencies[1] then
+                local sample -- any build talent: a tree's talents cost the same currency
+                for t = 1, 3 do
+                    local index = next(build.trees[t])
+                    if index then sample = Node(t, index) break end
+                end
+                local costs = sample and C_Traits.GetNodeCost and C_Traits.GetNodeCost(configID, sample.ID)
+                local costID = costs and costs[1] and costs[1].ID
+                local pick = currencies[1]
+                if costID and not (issecretvalue and issecretvalue(costID)) then
+                    for _, currency in ipairs(currencies) do
+                        if currency.traitCurrencyID == costID then pick = currency end
+                    end
+                end
+                points = pick.quantity
+                if issecretvalue and issecretvalue(points) then return end -- keep what's shown
+            end
+            local function CanSpend(info) return info.canPurchaseRank and (points == nil or points > 0) end
 
             -- soon: the nodes of the next steps not taken, one per unspent
             -- point and at least one; a talent counts once. numbers: the
             -- first BADGES steps, a talent its lowest.
-            local function Node(t, index) return trees[t][index] end
             local soon, numbers = {}, {}
             if build.order then
                 local pending = 0 -- steps not taken so far
@@ -504,14 +523,14 @@ function ScarletUI:SetupTalentBuild()
                     local info = Node(step[1], step[2])
                     if info.currentRank < step[3] then
                         pending = pending + 1
-                        local isNext = pending <= math.max(points, 1)
+                        local isNext = pending <= math.max(points or 0, 1)
                         if isNext then soon[info] = true end
                         if pending <= BADGES then numbers[info] = numbers[info] or pending end
                         if pending <= ROWS then
                             local row = rows[pending]
                             local name, icon = Spell(configID, info)
                             local text = ("%d. %s %d/%d"):format(pending, name, step[3], build.trees[step[1]][step[2]])
-                            if pending <= points and info.canPurchaseRank then text = text .. "  - now" end
+                            if CanSpend(info) and (points == nil or pending <= points) then text = text .. "  - now" end
                             row.icon:SetTexture(icon)
                             row.text:SetText(text)
                             row.text:SetTextColor(unpack(isNext and GOLD or WHITE))
@@ -544,7 +563,7 @@ function ScarletUI:SetupTalentBuild()
                         local isNext = soon[info] == true
                         if isNext then
                             Border(o, 3, GOLD)
-                        elseif not build.order and points > 0 and info.canPurchaseRank then
+                        elseif not build.order and CanSpend(info) then
                             Border(o, 2, GREEN)
                         else
                             Border(o, 1, DIM)

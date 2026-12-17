@@ -146,7 +146,7 @@ assert(message:find("Affliction: link has 18 talents, the game shows 17", 1, tru
 local SIZES = { 17, 19, 16 }
 local LEFT = { 0, 4000, 8000 } -- tree t's x offset
 local GROUP = { 11, 22, 33 }
-local ranks, purchasable, unspent = {}, {}, 0
+local ranks, purchasable, unspent, noCurrency = {}, {}, 0, false
 local listed = {}
 for t = 1, 3 do
     for n = 1, SIZES[t] do listed[#listed + 1] = t * 100 + n end
@@ -173,7 +173,13 @@ C_Traits = {
     GetDefinitionInfo = function(definition) return { spellID = definition } end,
     GetTreeCurrencyInfo = function(configID, treeID, excludeStaged)
         assert(treeID == 500 + configID and excludeStaged == false)
-        return { { traitCurrencyID = 1, quantity = unspent } }
+        if noCurrency then return {} end
+        -- Another currency first: the points are the one talents cost.
+        return { { traitCurrencyID = 7, quantity = 99 }, { traitCurrencyID = 2, quantity = unspent } }
+    end,
+    GetNodeCost = function(configID, nodeID)
+        assert(configID and nodeID)
+        return { { ID = 2, amount = 1 } }
     end,
 }
 C_Spell = { GetSpellName = function(id) return "Talent" .. id end, GetSpellTexture = function(id) return id end }
@@ -332,6 +338,11 @@ unspent = 7
 Refresh()
 assert(Next(Shown()) == "102 103" and Row(6) == "6. Talent102 1/5" and IsGoldRow(7) and not IsGoldRow(8), Next(Shown()))
 assert(plays == 1, "the first talent's pulse restarted")
+-- No currency from the client: canPurchaseRank decides alone, one next step.
+unspent, noCurrency = 0, true
+Refresh()
+assert(Row(1) == "1. Talent103 1/5  - now" and Row(2) == "2. Talent103 2/5  - now" and Next(Shown()) == "103", Row(1))
+noCurrency = false
 assert(Badges(Shown()) == "103:1", "badges follow steps, not points")
 unspent = 0
 
