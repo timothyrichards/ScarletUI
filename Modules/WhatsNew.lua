@@ -16,6 +16,9 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.39.1", lines = {
+        "Talent build guide: the dark background of the steps list and the link popup no longer pokes out past their gold border.",
+    } },
     { version = "1.39.0", page = "remindersSettings", lines = {
         "Warlocks: two new icons on the reminder bar cast your highest rank of Create Healthstone and Create Soulstone while you carry no Healthstone or Soulstone, and hide once you have one. They only show while you have a Soul Shard to make it with. Turn them off with Healthstone and Soulstone on the Reminders page.",
     } },
