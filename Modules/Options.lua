@@ -195,6 +195,21 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                             },
                         },
                     },
+                    talents = {
+                        name = "Talents",
+                        type = "group",
+                        inline = true,
+                        order = 4,
+                        hidden = function() return not self.talentBuildSupported end, -- Forever only
+                        args = {
+                            talentBuild = Toggle(database, "talentBuild", {
+                                name = "Talent Build Guide",
+                                desc = "Adds a Talent Build button to the talent window. Paste a link from Wowhead's Forever talent calculator and the talents it wants are highlighted, with the next one to learn and the levels to come.",
+                                width = 1.5,
+                                order = 0,
+                            }, function() self:UpdateTalentBuild() end),
+                        },
+                    },
                 }
             },
             itemLevel = {
