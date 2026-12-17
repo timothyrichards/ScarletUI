@@ -2,9 +2,10 @@
 -- The talent build guide (Modules/TalentBuild.lua): reading a Wowhead Forever
 -- talent-calc link into a build and its learning order, mapping its digits to
 -- the client's talent nodes by position, and the highlights over the talent
--- window: only build talents below their rank, the next step the first one
--- not taken, click-through overlays of our own, no hooks or writes on
--- Blizzard's frames. The example link lives only here.
+-- window: only build talents below their rank, no text on them, the next
+-- steps (one per unspent point) bright and the rest dim, the list numbered by
+-- order with "now" only for an unspent point, click-through overlays of our
+-- own, no hooks or writes on Blizzard's frames. The example link lives only here.
 local mock = dofile("tests/mock.lua")
 local function noop() end
 
@@ -144,7 +145,7 @@ assert(message:find("Affliction: link has 18 talents, the game shows 17", 1, tru
 local SIZES = { 17, 19, 16 }
 local LEFT = { 0, 4000, 8000 } -- tree t's x offset
 local GROUP = { 11, 22, 33 }
-local ranks, purchasable = {}, {}
+local ranks, purchasable, unspent = {}, {}, 0
 local listed = {}
 for t = 1, 3 do
     for n = 1, SIZES[t] do listed[#listed + 1] = t * 100 + n end
@@ -169,6 +170,10 @@ C_Traits = {
     end,
     GetEntryInfo = function(_, entry) return { definitionID = entry } end,
     GetDefinitionInfo = function(definition) return { spellID = definition } end,
+    GetTreeCurrencyInfo = function(configID, treeID, excludeStaged)
+        assert(treeID == 500 + configID and excludeStaged == false)
+        return { { traitCurrencyID = 1, quantity = unspent } }
+    end,
 }
 C_Spell = { GetSpellName = function(id) return "Talent" .. id end, GetSpellTexture = function(id) return id end }
 C_SpecializationInfo = { GetCombatConfigIDForSpecGroup = function(group) return group end }
@@ -234,8 +239,20 @@ local function Shown()
     return byNode
 end
 local function Count(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end
-local function IsGold(o) return o.edges[1].color[1] == 1 and o.edges[1].color[2] == 0.82 end
 local function IsGreen(o) return o.edges[1].color[1] == 0.2 and o.edges[1].color[2] == 1 end
+-- The next step: a thick gold border with the glow. Everything else: thin, dim, no glow.
+local function IsNext(o)
+    return o.edges[1].color[1] == 1 and o.edges[1].color[2] == 0.82 and o.size == 3 and o.glow.shown
+end
+local function IsDim(o) return o.size == 1 and o.edges[1].color[4] <= 0.3 and not o.glow.shown end
+local function Next(byNode)
+    local list = {}
+    for id, o in pairs(byNode) do if IsNext(o) then list[#list + 1] = id end end
+    table.sort(list)
+    return table.concat(list, " ")
+end
+local function Row(i) return rows[i].shown and rows[i].text.text end
+local function IsGoldRow(i) return rows[i].text.textColor[1] == 1 and rows[i].text.textColor[2] == 0.82 end
 
 -- No saved link: only the button.
 Refresh()
@@ -251,16 +268,17 @@ assert(status.text:find("Primary"), status.text)
 local shown = Shown()
 -- Every build talent is below its rank: 14 + 2 + 1 talents.
 assert(Count(shown) == 17, Count(shown))
-assert(IsGold(shown[103]) and shown[103].badge.text == "10" and shown[103].goal.text == ">5")
-assert(not IsGold(shown[102]) and shown[102].badge.text == "15")
-assert(shown[204].badge.text == "18" and shown[302].badge.text == "58")
+assert(Next(shown) == "103" and IsDim(shown[102]) and IsDim(shown[204]))
 assert(shown[104] == nil and shown[201] == nil, "talents outside the build stay as they are")
-assert(panel.shown and rows[1].shown and rows[1].text.text == "Lv 10  Talent103 1/5", rows[1].text.text)
-assert(rows[8].shown and rows[2].text.text == "Lv 11  Talent103 2/5")
--- Click-through, ours, over the button.
+assert(panel.shown and Row(1) == "1. Talent103 1/5", Row(1))
+assert(Row(2) == "2. Talent103 2/5" and rows[8].shown and IsGoldRow(1) and not IsGoldRow(2))
+-- Click-through, ours, over the button, no text on it.
 for _, o in pairs(shown) do
     assert(o.parent == ScarletUI.talentBuildHolder and not o.mouse and next(o.scripts) == nil)
-    assert(o.level > 10 and o.badge and o.goal)
+    assert(o.level > 10)
+end
+for _, f in ipairs(mock.frames) do
+    for _, o in ipairs(overlays) do assert(not (f.parent == o and f.kind == "FontString"), "text on an overlay") end
 end
 -- The next talent's pulse runs on across refreshes instead of restarting.
 local pulse, plays = shown[103].pulse, 0
@@ -269,25 +287,39 @@ function pulse:Stop() self.playing = false end
 function pulse:IsPlaying() return self.playing end
 Refresh(); Refresh()
 assert(plays == 1 and Shown()[103] == shown[103], "pulse restarted")
--- The first row says "now" when a point can go there.
+-- "now" needs an unspent point, not just canPurchaseRank.
 purchasable[103] = true
 Refresh()
-assert(rows[1].text.text == "Lv 10  Talent103 1/5  - now")
+assert(Row(1) == "1. Talent103 1/5", "now with no unspent point: " .. Row(1))
+unspent = 1
+Refresh()
+assert(Row(1) == "1. Talent103 1/5  - now" and Row(2) == "2. Talent103 2/5", Row(2))
+assert(Next(Shown()) == "103")
+-- Three points: three steps, one talent; seven: the next talent too, gold
+-- in the list, but no "now" where no point can go.
+unspent = 3
+Refresh()
+assert(Row(3) == "3. Talent103 3/5  - now" and Row(4) == "4. Talent103 4/5" and IsGoldRow(3) and not IsGoldRow(4))
+assert(Next(Shown()) == "103", Next(Shown()))
+unspent = 7
+Refresh()
+assert(Next(Shown()) == "102 103" and Row(6) == "6. Talent102 1/5" and IsGoldRow(7) and not IsGoldRow(8), Next(Shown()))
+assert(plays == 1, "the first talent's pulse restarted")
+unspent = 0
 
 -- Points spent: the next step is the first one not taken, even out of order.
 ranks[103], ranks[102] = 2, 5
 Refresh()
 shown = Shown()
-assert(IsGold(shown[103]) and shown[103].badge.text == "12", "2 of 5 taken: next is the third rank at 12")
+assert(Next(shown) == "103" and Row(1) == "1. Talent103 3/5", "2 of 5 taken: next is the third rank")
 assert(shown[102] == nil, "a talent at its rank stays as it is")
-assert(rows[1].text.text == "Lv 12  Talent103 3/5  - now", rows[1].text.text)
 ranks[103] = 5
 ranks[104] = 2 -- outside the build
 Refresh()
 shown = Shown()
-assert(IsGold(shown[204]) and shown[104] == nil and shown[103] == nil)
+assert(Next(shown) == "204" and shown[104] == nil and shown[103] == nil)
 -- Points past the order don't matter: the order skips what's taken.
-assert(rows[1].text.text == "Lv 18  Talent204 1/5", rows[1].text.text)
+assert(Row(1) == "1. Talent204 1/5", Row(1))
 
 -- A tab switch with the popup open refills it for the new tab, so Save and
 -- Clear act on the build shown.
@@ -326,7 +358,8 @@ Refresh()
 assert(not button.shown and Count(Shown()) == 0)
 db.global.talentBuild = true
 
--- Secondary tab: the build without an order; green follows canPurchaseRank.
+-- Secondary tab: the build without an order; green follows canPurchaseRank
+-- with an unspent point, and nothing glows.
 button.scripts.OnClick(button)
 if not popup.shown then button.scripts.OnClick(button) end
 edit:SetText(NO_ORDER_LINK)
@@ -337,7 +370,11 @@ ranks[103], ranks[104], ranks[102] = nil, nil, nil
 purchasable[103], purchasable[102] = true, false
 Refresh()
 shown = Shown()
-assert(Count(shown) == 17 and IsGreen(shown[103]) and not IsGreen(shown[102]) and shown[103].badge.text == "")
+assert(Count(shown) == 17 and IsDim(shown[103]) and Next(shown) == "", "green with no unspent point")
+unspent = 1
+Refresh()
+shown = Shown()
+assert(IsGreen(shown[103]) and IsDim(shown[102]) and Next(shown) == "")
 assert(ScarletUI.talentBuildNote.shown and ScarletUI.talentBuildNote.text:find("green border"))
 
 -- Errors in the popup save nothing.
@@ -371,11 +408,15 @@ assert(Count(Shown()) == 0, "throttled")
 holder.scripts.OnUpdate(holder, 0.1)
 assert(Count(Shown()) > 0)
 
--- A secret rank keeps what's shown, without comparing it.
+-- A secret rank or point count keeps what's shown, without comparing it.
 ranks[103] = mock.SECRET
 holder.scripts.OnUpdate(holder, 0.2)
 assert(Count(Shown()) > 0)
 ranks[103] = nil
+unspent = mock.SECRET
+holder.scripts.OnUpdate(holder, 0.2)
+assert(Count(Shown()) > 0)
+unspent = 0
 
 assert(#hooked == 0, "no hooks")
 

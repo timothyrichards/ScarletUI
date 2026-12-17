@@ -1,8 +1,9 @@
 -- Talent build guide, Forever only. A Talent Build button on the talent window
 -- takes a link from Wowhead's Forever talent calculator, saved per character
 -- and specialization tab in db.char.talentBuilds[spec group]. The talents the
--- build wants that aren't learned to its rank yet get a border of our own over
--- Blizzard's button, and the next one to learn stands out.
+-- build wants that aren't learned to its rank yet get a thin, dim border of
+-- our own over Blizzard's button; the next one to learn (one per unspent
+-- point) gets a bright pulsing border with a glow. No text on the buttons.
 --
 -- The link, as far as it is read here (Wowhead documents none of it):
 --   wowhead.com/<version>/talent-calc/<class>/<build>[/<order>]
@@ -13,7 +14,7 @@
 --              "-", left to right as the calculator draws them; within a tree
 --              row by row, left to right. Trailing zeros are dropped. Anything
 --              after the digits (such as "_t0") is ignored.
---   <order>    the learning order, one point per level from 10: a digit 0-2
+--   <order>    the learning order, one point per step: a digit 0-2
 --              switches tree; a lowercase letter is one rank of talent N in
 --              that tree, an uppercase one the rest of its ranks up to the
 --              build's. N counts like the build's digits, lettered
@@ -32,7 +33,6 @@
 local LETTERS = "abcdefghjkmnpqrstvwxyz"
 local LETTER_INDEX = {}
 for i = 1, #LETTERS do LETTER_INDEX[LETTERS:sub(i, i)] = i end
-local FIRST_LEVEL = 10 -- the level the order's first point is spent at
 local ROWS = 8 -- steps listed beside the window
 local ROW_SLACK = 300 -- half the 600 between rows, in node position units
 
@@ -117,7 +117,7 @@ local function TreeNodes(configID)
     local config = configID and C_Traits.GetConfigInfo(configID)
     local treeID = config and config.treeIDs and config.treeIDs[1]
     if not treeID then return end
-    local trees, byGroup = {}, {}
+    local trees, byGroup = { treeID = treeID }, {}
     for _, display in ipairs(C_Traits.GetGroupDisplayInfoByTreeID(treeID) or {}) do
         byGroup[display.groupID] = { name = display.displayName }
         trees[#trees + 1] = byGroup[display.groupID]
@@ -200,12 +200,20 @@ local function Spell(configID, info)
     return spellCache[info.ID][1], spellCache[info.ID][2]
 end
 
-local GOLD, DIM, GREEN = { 1, 0.82, 0 }, { 0.8, 0.65, 0.1, 0.55 }, { 0.2, 1, 0.2 }
+local GOLD, DIM, GREEN, WHITE = { 1, 0.82, 0 }, { 0.8, 0.65, 0.1, 0.3 }, { 0.2, 1, 0.2 }, { 1, 1, 1 }
+-- One edge per side, just outside the button, `size` pixels thick: anchor
+-- points, the x offset in sizes, and the call that sets the thickness.
+local EDGES = {
+    { "BOTTOMLEFT", "TOPLEFT", -1, "BOTTOMRIGHT", "TOPRIGHT", 1, "SetHeight" },
+    { "TOPLEFT", "BOTTOMLEFT", -1, "TOPRIGHT", "BOTTOMRIGHT", 1, "SetHeight" },
+    { "TOPRIGHT", "TOPLEFT", 0, "BOTTOMRIGHT", "BOTTOMLEFT", 0, "SetWidth" },
+    { "TOPLEFT", "TOPRIGHT", 0, "BOTTOMLEFT", "BOTTOMRIGHT", 0, "SetWidth" },
+}
 
 function ScarletUI:SetupTalentBuild()
     if self.talentBuildSupported or self:GetWoWVersion() ~= "FOREVER" or not (EventUtil and C_Traits
         and C_Traits.GetTreeNodes and C_Traits.GetGroupDisplayInfoByTreeID and C_SpecializationInfo
-        and C_SpecializationInfo.GetCombatConfigIDForSpecGroup) then
+        and C_Traits.GetTreeCurrencyInfo and C_SpecializationInfo.GetCombatConfigIDForSpecGroup) then
         return
     end
     self.talentBuildSupported = true
@@ -322,24 +330,14 @@ function ScarletUI:SetupTalentBuild()
             local o = overlays[used]
             if o then return o end
             o = CreateFrame("Frame", nil, holder)
-            -- One 2-pixel edge per side, just outside the button.
             o.edges = {}
-            for i, spec in ipairs({
-                { "BOTTOMLEFT", "TOPLEFT", -2, "BOTTOMRIGHT", "TOPRIGHT", 2, "SetHeight" },
-                { "TOPLEFT", "BOTTOMLEFT", -2, "TOPRIGHT", "BOTTOMRIGHT", 2, "SetHeight" },
-                { "TOPRIGHT", "TOPLEFT", 0, "BOTTOMRIGHT", "BOTTOMLEFT", 0, "SetWidth" },
-                { "TOPLEFT", "TOPRIGHT", 0, "BOTTOMLEFT", "BOTTOMRIGHT", 0, "SetWidth" },
-            }) do
-                local edge = o:CreateTexture(nil, "OVERLAY")
-                edge:SetPoint(spec[1], o, spec[2], spec[3], 0)
-                edge:SetPoint(spec[4], o, spec[5], spec[6], 0)
-                edge[spec[7]](edge, 2)
-                o.edges[i] = edge
-            end
-            o.badge = o:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
-            o.badge:SetPoint("TOPLEFT", 1, -1)
-            o.goal = o:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
-            o.goal:SetPoint("BOTTOMLEFT", 1, 1)
+            for i = 1, #EDGES do o.edges[i] = o:CreateTexture(nil, "OVERLAY") end
+            -- The next talent's soft glow: the action button ring, added.
+            o.glow = o:CreateTexture(nil, "ARTWORK")
+            o.glow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+            o.glow:SetBlendMode("ADD")
+            o.glow:SetVertexColor(1, 0.82, 0, 0.7)
+            o.glow:SetPoint("CENTER")
             o.pulse = o:CreateAnimationGroup()
             o.pulse:SetLooping("BOUNCE")
             local fade = o.pulse:CreateAnimation("Alpha")
@@ -350,6 +348,19 @@ function ScarletUI:SetupTalentBuild()
             return o
         end
         self.talentBuildOverlays = overlays
+        local function Border(o, size, color)
+            if o.size ~= size then
+                o.size = size
+                for i, spec in ipairs(EDGES) do
+                    local edge = o.edges[i]
+                    edge:ClearAllPoints()
+                    edge:SetPoint(spec[1], o, spec[2], spec[3] * size, 0)
+                    edge:SetPoint(spec[4], o, spec[5], spec[6] * size, 0)
+                    edge[spec[7]](edge, size)
+                end
+            end
+            for _, edge in ipairs(o.edges) do edge:SetColorTexture(unpack(color)) end
+        end
 
         -- The upcoming steps, beside the window.
         -- ponytail: can go off-screen when the window sits at the right edge;
@@ -431,29 +442,39 @@ function ScarletUI:SetupTalentBuild()
                 return ShowNote(ok, 1, 0.3, 0.3)
             end
 
-            -- first: the node of the first step not taken; levels: each node's next level.
+            -- The window's "Unspent Talents": its own currency, staged changes
+            -- included. canPurchaseRank alone ignores points; Blizzard's
+            -- buttons also check this (TalentFrameBaseMixin:CanAfford).
+            local currency = C_Traits.GetTreeCurrencyInfo(configID, trees.treeID, false)
+            local points = currency and currency[1] and currency[1].quantity
+            if issecretvalue and issecretvalue(points) then return end -- keep what's shown
+            points = points or 0
+
+            -- soon: the nodes of the next steps not taken, one per unspent
+            -- point and at least one; a talent counts once.
             local function Node(t, index) return trees[t][index] end
-            local first, levels = nil, {}
+            local soon = {}
             if build.order then
-                local listed = 0
-                for i, step in ipairs(build.order) do
+                local pending = 0 -- steps not taken so far
+                for _, step in ipairs(build.order) do
                     local info = Node(step[1], step[2])
                     if info.currentRank < step[3] then
-                        first = first or info
-                        levels[info] = levels[info] or FIRST_LEVEL + i - 1
-                        if listed < ROWS then
-                            listed = listed + 1
-                            local row = rows[listed]
+                        pending = pending + 1
+                        local isNext = pending <= math.max(points, 1)
+                        if isNext then soon[info] = true end
+                        if pending <= ROWS then
+                            local row = rows[pending]
                             local name, icon = Spell(configID, info)
-                            local text = ("Lv %d  %s %d/%d"):format(FIRST_LEVEL + i - 1, name, step[3], build.trees[step[1]][step[2]])
-                            if listed == 1 and info.canPurchaseRank then text = text .. "  - now" end
+                            local text = ("%d. %s %d/%d"):format(pending, name, step[3], build.trees[step[1]][step[2]])
+                            if pending <= points and info.canPurchaseRank then text = text .. "  - now" end
                             row.icon:SetTexture(icon)
                             row.text:SetText(text)
-                            if listed == 1 then row.text:SetTextColor(unpack(GOLD)) else row.text:SetTextColor(1, 1, 1) end
+                            row.text:SetTextColor(unpack(isNext and GOLD or WHITE))
                             row:Show()
                         end
                     end
                 end
+                local listed = math.min(pending, ROWS)
                 if listed == 0 then
                     ShowNote("Build complete.", unpack(GREEN))
                 else
@@ -475,17 +496,17 @@ function ScarletUI:SetupTalentBuild()
                         o:ClearAllPoints()
                         o:SetAllPoints(talentButton)
                         o:SetFrameLevel(talentButton:GetFrameLevel() + 5)
-                        local color
-                        if build.order then
-                            color = info == first and GOLD or DIM
+                        local isNext = soon[info] == true
+                        if isNext then
+                            Border(o, 3, GOLD)
+                        elseif not build.order and points > 0 and info.canPurchaseRank then
+                            Border(o, 2, GREEN)
                         else
-                            color = info.canPurchaseRank and GREEN or DIM
+                            Border(o, 1, DIM)
                         end
-                        for _, edge in ipairs(o.edges) do edge:SetColorTexture(unpack(color)) end
-                        o.badge:SetText(levels[info] and tostring(levels[info]) or "")
-                        o.goal:SetText(">" .. target)
-                        o.goal:SetTextColor(unpack(GOLD))
-                        if info ~= first then
+                        o.glow:SetSize(talentButton:GetWidth() * 1.75, talentButton:GetHeight() * 1.75)
+                        o.glow:SetShown(isNext)
+                        if not isNext then
                             o.pulse:Stop()
                         elseif not o.pulse:IsPlaying() then
                             o.pulse:Play()
