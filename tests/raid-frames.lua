@@ -2558,9 +2558,10 @@ do
     partyConditionFails = false
 end
 
--- A fault found in combat is read again when combat ends: one that went away
--- is noted; one that stays gets the safe recovery, out of combat (the drivers
--- registered again, the layout applied again), and the result is printed.
+-- A fault found in combat is read again when combat ends, and reads still due
+-- when it ends go on after it: a fault that went away is noted; one that
+-- stays gets the safe recovery, out of combat (the drivers registered again,
+-- the layout applied again), and the result is printed.
 do
     local party = ScarletUIPartyHeader
     printed = {}
@@ -2577,8 +2578,8 @@ do
     Fire("PLAYER_REGEN_ENABLED")
     Tick()
     mock.wait(3)
-    assert(#printed == 2 and printed[2] == "Raid frames: the frames that showed no player in combat show again now that"
-        .. " it has ended. /sui raidframes has the details.", printed[2])
+    assert(#printed == 2 and printed[2] == "Raid frames: after combat, the frames that showed no player in combat show"
+        .. " players. /sui raidframes has the details.", printed[2])
     -- Hidden behind our back (a driver that hides it): still hidden after combat, so recovered.
     groupKind, roster.party = nil, {}
     Tick()
@@ -2594,16 +2595,62 @@ do
     Fire("PLAYER_REGEN_ENABLED")
     assert(not Lists(party), "SetVisibility alone changes nothing: our drivers are as they were")
     mock.wait(3)
-    assert(#printed == 4 and printed[4]:find("Raid frames: after combat still no party frame shows a player (home group of 2;", 1, true)
+    assert(#printed == 4 and printed[4]:find("Raid frames: after combat, no party frame shows a player (home group of 2;", 1, true)
         and printed[4]:find("; their visibility and layout were applied again: they show now. /sui", 1, true), printed[4])
     assert(Lists(party) and party.drivers["state-visibility"] == PARTY_SHOWN)
+    -- A group change in combat's last second, the header hidden behind our
+    -- back: combat ends before its reads are done; they go on after it and
+    -- end in the same recovery.
+    groupKind, roster.party = nil, {}
+    Tick()
+    Fire("PLAYER_REGEN_DISABLED")
+    mock.combat(true)
+    RegisterAttributeDriver(party, "state-visibility", "hide")
+    groupKind, roster.party = "party", { "player", "party1", "party2", "party3" }
+    Fire("GROUP_ROSTER_UPDATE")
+    Tick()
+    mock.wait(1.5)
+    assert(#printed == 4, printed[5])
+    mock.combat(false)
+    Fire("PLAYER_REGEN_ENABLED")
+    mock.wait(3)
+    assert(#printed == 5 and printed[5]:find("Raid frames: after combat, no party frame shows a player (home group of 4;", 1, true)
+        and printed[5]:find("applied again: they show now.", 1, true), printed[5])
+    assert(Lists(party))
+    -- A fault that clears in combat (a later group change shows the party):
+    -- nothing to say after combat.
+    groupKind, roster.party = nil, {}
+    Tick()
+    Fire("PLAYER_REGEN_DISABLED")
+    mock.combat(true)
+    groupKind, roster.party = "party", { "player", "party4", "party5", "party6" }
+    Fire("GROUP_ROSTER_UPDATE") -- no update: no player shows
+    mock.wait(3)
+    assert(#printed == 6 and printed[6]:find("(home group of 4; expected ScarletUIPartyHeader: shown true", 1, true), printed[6])
+    roster.party = { "player", "party4", "party5", "party6", "party7" }
+    Fire("GROUP_ROSTER_UPDATE")
+    Tick()
+    mock.wait(3)
+    mock.combat(false)
+    Fire("PLAYER_REGEN_ENABLED")
+    assert(mock.pending() == 0, "no read after combat")
+    assert(#printed == 6, printed[7])
+    -- /sui raidframes lists the faults in combat apart from what happened after it.
+    printed = {}
+    ScarletUI:PrintRaidFramesReport()
+    local text = table.concat(printed, "\n")
+    local faults, after = text:find("not showing:", 1, true), text:find("\n- After combat, no party frame shows a player (home group of 2;", 1, true)
+    assert(faults and after and faults < after, text)
+    assert(text:find("\n- After combat, the frames that showed no player in combat show players.", 1, true), text)
+    assert(not text:find("  - after combat", 1, true), text)
+    printed = { "", "", "", "", "", "" }
     for name in pairs(calls) do assert(not name:find("protected in combat"), name) end
     -- No fault in combat: nothing is read after it.
     Fire("PLAYER_REGEN_DISABLED")
     mock.combat(true)
     mock.combat(false)
     Fire("PLAYER_REGEN_ENABLED")
-    assert(mock.pending() == 0 and #printed == 4, printed[5])
+    assert(mock.pending() == 0 and #printed == 6, printed[7])
     groupKind, roster.party = nil, {}
     Tick()
 end

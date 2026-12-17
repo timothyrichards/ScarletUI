@@ -318,7 +318,7 @@ local pending = {} -- buttons changed in combat: SetUnit again when it ends
 local recolor = {} -- buttons whose health color waited for a secret: redrawn when combat ends
 local seen = {}    -- error text -> times seen
 local report = { off = {}, other = {}, blocked = {}, blockedOrder = {}, combatChanges = 0, redone = 0, checks = 0,
-    notShown = {} }
+    notShown = {}, afterCombat = {} }
 local headers, layoutPending, waiting, status, handlersRegistered
 local partyHolder, raidHolder, followPending -- see Place and FollowWoW
 local where        -- our entry point that is running: named in failure reports
@@ -1322,10 +1322,11 @@ local function GroupKind() return IsInRaid() and "raid" or IsInGroup() and "part
 --   apart: the state drivers and headers update on their own ticks. A later
 --   group change starts the reads over for the new group, and a group that
 --   changed since its event waits for that event's check.
--- A fault seen in combat is read again once combat ends; if it is still
--- there, the safe recovery runs, out of combat: the drivers registered again
--- and the layout applied again (each header's own update), and the result
--- is printed. The headers' own update, never ours, shows the buttons.
+-- A fault seen in combat is read again once combat ends, and reads still
+-- due when it ends go on after it; a fault still there then gets the safe
+-- recovery, out of combat: the drivers registered again and the layout
+-- applied again (each header's own update), and the result is printed. The
+-- headers' own update, never ours, shows the buttons.
 local CHECK_READS = 3
 local function OnScreen(frame)
     local left, bottom, width, height = frame:GetRect()
@@ -1364,20 +1365,24 @@ local function NotShown(kind, members)
         :format(kind, instance and "instance" or "home", members, header:GetName(), tostring(header:IsShown()),
             tostring(header:IsVisible()), tostring(button and button:IsShown()), tostring(button and button:GetAttribute("unit")))
 end
-local function Note(text) -- printed once a session, and listed by /sui raidframes
-    if report.notShown[text] then return end
-    report.notShown[text] = true
-    report.notShown[#report.notShown + 1] = text
+-- Printed once a session, and listed by /sui raidframes: report.notShown
+-- (faults in combat) or report.afterCombat.
+local function Note(list, text)
+    if list[text] then return end
+    list[text] = true
+    list[#list + 1] = text
     ScarletUI:Print("Raid frames: " .. text .. " /sui raidframes has the details.")
 end
--- checkGroup: GroupNow() at the group change being checked. faulted: a check
--- in combat found no player showing; read again when combat ends.
+-- checkGroup: GroupNow() at the group change being checked. faulted: the
+-- last check in combat found no player showing; read again when combat ends.
+-- A check runs only from a group change in combat (or that re-read), so one
+-- that runs after combat is reads still due when it ended.
 local checkPending, checkGroup, checkReads, faulted
 local CheckEntry
 local function CheckShown()
     checkPending = nil
+    if not headers then return end
     local after = not InCombatLockdown()
-    if not headers or after and not faulted then return end
     local kind, members = GroupKind(), GetNumGroupMembers()
     if driven == "hide" or not UIParent:IsVisible() or kind == "solo" or members <= 1
         or kind == "raid" and driven == "party" or GroupNow() ~= checkGroup then
@@ -1391,25 +1396,25 @@ local function CheckShown()
         C_Timer.After(1, CheckEntry)
         return
     end
+    local seen = faulted
     if not after then
         report.checks = report.checks + 1
-        if problem then
-            faulted = true
-            Note("after a group change in combat, " .. problem)
-        end
+        faulted = problem and true or nil
+        if problem then Note(report.notShown, "after a group change in combat, " .. problem) end
         return
     end
     faulted = nil
+    if not seen then report.checks = report.checks + 1 end -- reads for a group change late in combat
     if not problem then
-        Note("the frames that showed no player in combat show again now that it has ended.")
+        if seen then Note(report.afterCombat, "after combat, the frames that showed no player in combat show players.") end
         return
     end
     driven = nil
     SetVisibility()
     ScarletUI:ApplyRaidFrameLayout()
     local still = NotShown(kind, members)
-    Note("after combat still " .. problem:gsub("%.$", "") .. "; their visibility and layout were applied again: "
-        .. (still and "still none shows." or "they show now."))
+    Note(report.afterCombat, "after combat, " .. problem:gsub("%.$", "") .. "; their visibility and layout were applied"
+        .. " again: " .. (still and "still none shows." or "they show now."))
 end
 CheckEntry = Entry("combat group check", CheckShown)
 local function ScheduleCheck()
@@ -1709,4 +1714,5 @@ function ScarletUI:PrintRaidFramesReport()
             .. (report.notShown[1] and ", not showing:" or ", a player showed on screen each time."))
     end
     for _, problem in ipairs(report.notShown) do self:Print("  - " .. problem) end
+    for _, text in ipairs(report.afterCombat) do self:Print("- " .. text:gsub("^a", "A", 1)) end
 end
