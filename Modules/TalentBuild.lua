@@ -281,10 +281,14 @@ function ScarletUI:SetupTalentBuild()
             SetStatus("Cleared the build for " .. TabName() .. ".", true)
             ScarletUI:UpdateTalentBuild()
         end)
-        popup:SetScript("OnShow", function()
-            edit:SetText(self.db.char.talentBuilds[talents:GetTab()] or "")
+        -- Filled for the tab shown, and again when the tab changes under it.
+        local filledTab
+        local function Fill()
+            filledTab = talents:GetTab()
+            edit:SetText(self.db.char.talentBuilds[filledTab] or "")
             SetStatus("")
-        end)
+        end
+        popup:SetScript("OnShow", Fill)
         button:SetScript("OnClick", function() popup:SetShown(not popup:IsShown()) end)
 
         -- Click-through overlays: plain frames with no mouse, so clicks reach
@@ -389,6 +393,7 @@ function ScarletUI:SetupTalentBuild()
             end
             button:Show()
             local tab = talents:GetTab()
+            if popup:IsShown() and filledTab ~= tab then Fill() end
             local link = db.char.talentBuilds[tab]
             if not link then return HideHighlights() end
             if parsed[link] == nil then parsed[link] = ScarletUI.ParseTalentLink(link) or false end

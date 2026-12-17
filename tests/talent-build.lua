@@ -234,6 +234,20 @@ assert(IsGold(shown[204]) and shown[104] == nil and shown[103] == nil)
 -- Points past the order don't matter: the order skips what's taken.
 assert(rows[1].text.text == "Lv 18  Talent204 1/5", rows[1].text.text)
 
+-- A tab switch with the popup open refills it for the new tab, so Save and
+-- Clear act on the build shown.
+assert(popup.shown and edit.text == EXAMPLE)
+tab = 2
+Refresh()
+assert(edit.text == "" and status.text == "", "popup kept the other tab's link")
+local clear
+for _, f in ipairs(mock.frames) do if f.parent == popup and f.text == "Clear" then clear = f end end
+clear.scripts.OnClick(clear)
+assert(db.char.talentBuilds[1] == EXAMPLE, "Clear on Secondary kept Primary's build")
+tab = 1
+Refresh()
+assert(edit.text == EXAMPLE)
+
 -- Inspecting, another tab, the setting off: nothing; the other tab is separate.
 inspecting = true
 Refresh()
@@ -278,7 +292,7 @@ edit.scripts.OnEnterPressed(edit)
 assert(db.char.talentBuilds[2] == NO_ORDER_LINK .. "/0Z" and status.text:find("couldn't be read"), status.text)
 
 -- Clear removes this tab's build only.
-local clear
+clear = nil
 for _, f in ipairs(mock.frames) do if f.parent == popup and f.text == "Clear" then clear = f end end
 clear.scripts.OnClick(clear)
 assert(db.char.talentBuilds[2] == nil and db.char.talentBuilds[1] == EXAMPLE)
