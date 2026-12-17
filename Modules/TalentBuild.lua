@@ -23,17 +23,22 @@
 --              is dropped and the build shows without it.
 -- The digits map to the client's own talent nodes by position: each tree is a
 -- node group the window draws a header for, ordered left to right by its
--- nodes' posX, its nodes by posY then posX. A link with more digits than a
--- tree has nodes, or a rank past a node's maximum, is refused.
+-- nodes' posX, its nodes row by row, then by posX. Blizzard's window places
+-- each button at posX/10, posY/10 pixels and has no grid, so a row is nodes
+-- within ROW_SLACK of the row's top one: rows are 600 apart, and a node can
+-- sit a few units off (a Forever warlock talent is at 3320, its row at 3330).
+-- Checked against all 27 Forever trees. A link with more digits than a tree
+-- has nodes, or a rank past a node's maximum, is refused.
 local LETTERS = "abcdefghjkmnpqrstvwxyz"
 local LETTER_INDEX = {}
 for i = 1, #LETTERS do LETTER_INDEX[LETTERS:sub(i, i)] = i end
 local FIRST_LEVEL = 10 -- the level the order's first point is spent at
 local ROWS = 8 -- steps listed beside the window
+local ROW_SLACK = 300 -- half the 600 between rows, in node position units
 
 local NOT_A_LINK = "That isn't a link from Wowhead's Forever talent calculator (wowhead.com/forever/talent-calc)."
 local NO_POINTS = "That link has no talents picked."
-local MISMATCH = "This link doesn't match your talent trees. It may be from an older version of the calculator."
+local MISMATCH = "This link doesn't match your talent trees (%s). It may be from an older version of the calculator."
 local ORDER_BROKEN = "This link's talent order couldn't be read, so only the build is shown."
 local NO_ORDER = "This link has no talent order: talents with a green border can take a point now."
 
@@ -67,8 +72,9 @@ local function ParseOrder(text, trees)
 end
 
 -- Reads a pasted link. Pure: no game API. Returns { class = "warlock", trees
--- = { {2,5,...}, {...}, {...} }, order = steps or nil, orderBroken = true when
--- the link had an order that couldn't be read }, or nil and a message.
+-- = { {2,5,...}, {...}, {...} }, counts = digits per tree, order = steps or
+-- nil, orderBroken = true when the link had an order that couldn't be read },
+-- or nil and a message.
 function ScarletUI.ParseTalentLink(link)
     if type(link) ~= "string" then return nil, NOT_A_LINK end
     local version, class, build, orderText = link:match(
@@ -80,10 +86,11 @@ function ScarletUI.ParseTalentLink(link)
     if version ~= "forever" and version ~= "forever-ptr" then return nil, NOT_A_LINK end
     local digits = build:match("^%l*([%d%-]+)")
     if not digits then return nil, "That link's talents couldn't be read." end
-    local trees, points, parts = { {}, {}, {} }, 0, 0
+    local trees, counts, points, parts = { {}, {}, {} }, { 0, 0, 0 }, 0, 0
     for part in (digits .. "-"):gmatch("([^%-]*)%-") do
         parts = parts + 1
         if parts > 3 then return nil, "That link's talents couldn't be read." end
+        counts[parts] = #part
         for i = 1, #part do
             local rank = tonumber(part:sub(i, i))
             trees[parts][i] = rank
@@ -95,7 +102,7 @@ function ScarletUI.ParseTalentLink(link)
     for _, tree in ipairs(trees) do
         for i, rank in pairs(tree) do if rank == 0 then tree[i] = nil end end
     end
-    local result = { class = class:lower(), trees = trees }
+    local result = { class = class:lower(), trees = trees, counts = counts }
     if orderText ~= "" then
         result.order = ParseOrder(orderText, trees)
         result.orderBroken = result.order == nil
@@ -103,15 +110,16 @@ function ScarletUI.ParseTalentLink(link)
     return result
 end
 
--- The client's talent nodes per tree, left to right ({ {info, ...}, ... }), or
--- nil, or "secret" when a rank can't be read.
+-- The client's talent nodes per tree, left to right ({ {info, ...,
+-- name = header}, ... }), or nil, or "secret" when a rank can't be read. Every
+-- node the window shows counts, whatever the level or points spent.
 local function TreeNodes(configID)
     local config = configID and C_Traits.GetConfigInfo(configID)
     local treeID = config and config.treeIDs and config.treeIDs[1]
     if not treeID then return end
     local trees, byGroup = {}, {}
     for _, display in ipairs(C_Traits.GetGroupDisplayInfoByTreeID(treeID) or {}) do
-        byGroup[display.groupID] = {}
+        byGroup[display.groupID] = { name = display.displayName }
         trees[#trees + 1] = byGroup[display.groupID]
     end
     for _, nodeID in ipairs(C_Traits.GetTreeNodes(treeID) or {}) do
@@ -131,8 +139,14 @@ local function TreeNodes(configID)
         return x
     end
     for _, nodes in ipairs(trees) do
+        table.sort(nodes, function(a, b) return a.posY < b.posY end)
+        local row, top = {}, nil
+        for _, info in ipairs(nodes) do
+            if not top or info.posY - top > ROW_SLACK then top = info.posY end
+            row[info] = top
+        end
         table.sort(nodes, function(a, b)
-            if a.posY ~= b.posY then return a.posY < b.posY end
+            if row[a] ~= row[b] then return row[a] < row[b] end
             return a.posX < b.posX
         end)
         nodes.left = Left(nodes)
@@ -140,6 +154,7 @@ local function TreeNodes(configID)
     table.sort(trees, function(a, b) return a.left < b.left end)
     return trees
 end
+ScarletUI.TalentTreeNodes = TreeNodes -- for the tests
 
 local function ClassName(file)
     return LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[file] or file:sub(1, 1) .. file:sub(2):lower()
@@ -154,8 +169,16 @@ function ScarletUI.CheckTalentBuild(build, classFile, trees)
     if type(trees) == "table" then
         for t = 1, 3 do
             local nodes = trees[t] or {}
+            local name = nodes.name or ("tree " .. t)
+            local count = build.counts[t]
+            if count > #nodes then
+                return MISMATCH:format(("%s: link has %d talents, the game shows %d"):format(name, count, #nodes))
+            end
             for index, rank in pairs(build.trees[t]) do
-                if not nodes[index] or rank > nodes[index].maxRanks then return MISMATCH end
+                if rank > nodes[index].maxRanks then
+                    return MISMATCH:format(("%s: talent %d is rank %d in the link, its maximum is %d"):format(
+                        name, index, rank, nodes[index].maxRanks))
+                end
             end
         end
     end
