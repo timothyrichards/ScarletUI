@@ -32,6 +32,10 @@
 -- Conjured food and water, mages: the highest known rank of Conjure Food or
 -- Conjure Water, cast from the icon while the bags hold fewer stacks of what
 -- it makes than the setting asks for.
+--
+-- Healthstone and Soulstone, warlocks: the highest known rank of Create
+-- Healthstone or Create Soulstone, cast from the icon while the bags hold no
+-- stone of that kind and at least one Soul Shard.
 local WELL_FED = {
     1248406, 1248420, 1248421, 1248422, 1248688, 1249519, 1249520,
     1249521, 1249523, 1249907, 1249926, 1249927, 1294007, 1319310,
@@ -1372,4 +1376,94 @@ function ScarletUI:SetupConjureReminders()
     end
     icons[1].Place()
     self:UpdateConjureReminders()
+end
+
+-- Warlock stones, every client whose warlocks make them from Soul Shards: an
+-- icon that casts the highest rank of Create Healthstone or Create Soulstone
+-- the player knows while the bags hold no stone of that kind, of any rank.
+-- Each cast costs a Soul Shard, so without one in the bags the icon hides, as
+-- a class buff's does without the mana. Switches in
+-- `db.global.warlockStoneReminders`. Each has its spells, lowest rank first,
+-- and every item that counts as its stone.
+-- ponytail: hand-kept. Spell IDs and their order are from WhatsTraining's
+-- Forever (Camelot), Vanilla and TBC trainer data (December 2026): each rank
+-- requires the one before, Forever trains Healthstone to 11730 and Soulstone
+-- to 20757, and 27230 and 27238 are TBC's, harmless where a client lacks them.
+-- Items are from Wowhead's Forever and TBC spell and item pages (December
+-- 2026; wago.tools refused the fetch). Each Create Soulstone page names its
+-- item. Create Healthstone's effect is a script (the Improved Healthstone
+-- talent picks the item), so every Healthstone item counts: the plain one of
+-- each rank and the two improved ones, which Wowhead's Forever pages list too.
+-- Soul Shard 6265 is the reagent on every one of those spell pages. Not
+-- checked in game. From Cataclysm on (Mists, Retail) shards are a power, not
+-- an item, so those clients get no icons, whatever spells they know.
+local SOUL_SHARD = 6265
+local WARLOCK_STONES = {
+    { key = "healthstone", label = "Healthstone",
+        spells = { 6201, 6202, 5699, 11729, 11730, 27230 },
+        items = {
+            5512, 19004, 19005, -- Minor Healthstone
+            5511, 19006, 19007, -- Lesser Healthstone
+            5509, 19008, 19009, -- Healthstone
+            5510, 19010, 19011, -- Greater Healthstone
+            9421, 19012, 19013, -- Major Healthstone
+            22103, 22104, 22105, -- Master Healthstone (TBC)
+        } },
+    { key = "soulstone", label = "Soulstone",
+        spells = { 693, 20752, 20755, 20756, 20757, 27238 },
+        items = {
+            5232,  -- Minor Soulstone
+            16892, -- Lesser Soulstone
+            16893, -- Soulstone
+            16895, -- Greater Soulstone
+            16896, -- Major Soulstone
+            22116, -- Master Soulstone (TBC)
+        } },
+}
+
+local function CreateWarlockStone(stone)
+    local icon = CreateReminder({
+        name = "ScarletUIWarlock" .. stone.label,
+        label = stone.label,
+        spell = true,
+        Settings = function() return { enabled = ScarletUI.db.global.warlockStoneReminders[stone.key] } end,
+        Find = function()
+            local spellID = HighestKnown(stone.spells)
+            if not spellID then return end
+            -- Unreadable counts as having the stone, or no shard, so it stays quiet.
+            for _, itemID in ipairs(stone.items) do
+                local count = GetItemCount(itemID)
+                if IsSecret(count) or (count or 0) > 0 then return end
+            end
+            local shards = GetItemCount(SOUL_SHARD)
+            if IsSecret(shards) or (shards or 0) == 0 then return end
+            return nil, spellID, "player", ("Right-click to cast %s. Uses a Soul Shard; you have %d."):format(
+                SpellName(spellID), shards)
+        end,
+        events = { "SPELLS_CHANGED" },
+    })
+    icon.stone = stone
+    -- Whether the player knows a rank: its switch shows only then.
+    function icon.Known() return HighestKnown(stone.spells) ~= nil end
+    return icon
+end
+
+function ScarletUI:SetupWarlockStones()
+    if self.warlockStoneFrames then
+        -- Setup reruns after a settings reset.
+        self:UpdateWarlockStones()
+        return
+    end
+    local _, interface = self:GetWoWVersion()
+    if select(2, UnitClass("player")) ~= "WARLOCK" or interface >= 40000 then return end
+
+    local icons = {}
+    for _, stone in ipairs(WARLOCK_STONES) do icons[#icons + 1] = CreateWarlockStone(stone) end
+    self.warlockStoneFrames = icons
+
+    function self:UpdateWarlockStones()
+        for _, icon in ipairs(icons) do icon.Update() end
+    end
+    icons[1].Place()
+    self:UpdateWarlockStones()
 end
