@@ -17,7 +17,7 @@
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
     { version = "1.38.2", page = "generalSettings.interface.talents", lines = {
-        "Talent build guide: quieter talent window. The numbers on the talents are gone, the other build talents get a thin dim border, and the next one to learn glows gold (one for each unspent point), so you can tell your next step without reading the list.",
+        "Talent build guide: quieter talent window. The level and rank numbers on the talents are gone. The next one to learn glows gold (one for each unspent point), the next three steps get a small numbered dot (1, 2, 3, as in the list), and the other build talents only a thin dim border, so you can tell your next step without reading the list.",
         "The list beside the window now numbers the steps in order instead of guessing levels, and says \"now\" only when you have an unspent point for that talent.",
     } },
     { version = "1.38.1", lines = {

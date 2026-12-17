@@ -3,7 +3,9 @@
 -- and specialization tab in db.char.talentBuilds[spec group]. The talents the
 -- build wants that aren't learned to its rank yet get a thin, dim border of
 -- our own over Blizzard's button; the next one to learn (one per unspent
--- point) gets a bright pulsing border with a glow. No text on the buttons.
+-- point) gets a bright pulsing border with a glow. The next three steps get
+-- a numbered dot (1 to 3, as in the list beside the window), a talent its
+-- lowest number; no other text on the buttons.
 --
 -- The link, as far as it is read here (Wowhead documents none of it):
 --   wowhead.com/<version>/talent-calc/<class>/<build>[/<order>]
@@ -201,6 +203,12 @@ local function Spell(configID, info)
 end
 
 local GOLD, DIM, GREEN, WHITE = { 1, 0.82, 0 }, { 0.8, 0.65, 0.1, 0.3 }, { 0.2, 1, 0.2 }, { 1, 1, 1 }
+local DARK = { 0.08, 0.06, 0.02 }
+local BADGES = 3 -- steps numbered on the buttons
+-- The step dots: step 1 gold with a dark rim and digit, 2 and 3 smaller,
+-- dark with a gold rim and digit. Diameter, rim, fill, digit.
+local BADGE_STYLE = { { 17, DARK, GOLD, DARK }, { 14, GOLD, DARK, GOLD } }
+local CIRCLE = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 -- One edge per side, just outside the button, `size` pixels thick: anchor
 -- points, the x offset in sizes, and the call that sets the thickness.
 local EDGES = {
@@ -338,12 +346,33 @@ function ScarletUI:SetupTalentBuild()
             o.glow:SetBlendMode("ADD")
             o.glow:SetVertexColor(1, 0.82, 0, 0.7)
             o.glow:SetPoint("CENTER")
+            -- The step dot, on the border at the top-right corner: a rim
+            -- circle, a fill circle inside it, a digit.
+            local badge = CreateFrame("Frame", nil, o)
+            badge:SetPoint("CENTER", o, "TOPRIGHT", 2, 2)
+            for _, key in ipairs({ "rim", "fill" }) do
+                local circle = badge:CreateTexture(nil, "ARTWORK", nil, key == "rim" and 1 or 2)
+                circle:SetPoint("CENTER")
+                local mask = badge:CreateMaskTexture()
+                mask:SetTexture(CIRCLE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+                mask:SetAllPoints(circle)
+                circle:AddMaskTexture(mask)
+                badge[key] = circle
+            end
+            badge.digit = badge:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            badge.digit:SetPoint("CENTER", 0.5, 0)
+            badge.digit:SetShadowOffset(0, 0)
+            o.badge = badge
+            -- The pulse fades the border and glow, not the dot, which stays readable.
             o.pulse = o:CreateAnimationGroup()
             o.pulse:SetLooping("BOUNCE")
-            local fade = o.pulse:CreateAnimation("Alpha")
-            fade:SetFromAlpha(1)
-            fade:SetToAlpha(0.35)
-            fade:SetDuration(0.6)
+            for _, region in ipairs({ o.glow, unpack(o.edges) }) do
+                local fade = o.pulse:CreateAnimation("Alpha")
+                fade:SetTarget(region)
+                fade:SetFromAlpha(1)
+                fade:SetToAlpha(0.35)
+                fade:SetDuration(0.6)
+            end
             overlays[used] = o
             return o
         end
@@ -360,6 +389,20 @@ function ScarletUI:SetupTalentBuild()
                 end
             end
             for _, edge in ipairs(o.edges) do edge:SetColorTexture(unpack(color)) end
+        end
+        local function Badge(o, number)
+            local badge = o.badge
+            if not number then return badge:Hide() end
+            local size, rim, fill, digit = unpack(BADGE_STYLE[number == 1 and 1 or 2])
+            badge:SetSize(size, size)
+            badge:SetFrameLevel(o:GetFrameLevel() + 1)
+            badge.rim:SetSize(size, size)
+            badge.rim:SetColorTexture(unpack(rim))
+            badge.fill:SetSize(size - 3, size - 3)
+            badge.fill:SetColorTexture(unpack(fill))
+            badge.digit:SetText(tostring(number))
+            badge.digit:SetTextColor(unpack(digit))
+            badge:Show()
         end
 
         -- The upcoming steps, beside the window.
@@ -451,9 +494,10 @@ function ScarletUI:SetupTalentBuild()
             points = points or 0
 
             -- soon: the nodes of the next steps not taken, one per unspent
-            -- point and at least one; a talent counts once.
+            -- point and at least one; a talent counts once. numbers: the
+            -- first BADGES steps, a talent its lowest.
             local function Node(t, index) return trees[t][index] end
-            local soon = {}
+            local soon, numbers = {}, {}
             if build.order then
                 local pending = 0 -- steps not taken so far
                 for _, step in ipairs(build.order) do
@@ -462,6 +506,7 @@ function ScarletUI:SetupTalentBuild()
                         pending = pending + 1
                         local isNext = pending <= math.max(points, 1)
                         if isNext then soon[info] = true end
+                        if pending <= BADGES then numbers[info] = numbers[info] or pending end
                         if pending <= ROWS then
                             local row = rows[pending]
                             local name, icon = Spell(configID, info)
@@ -506,6 +551,7 @@ function ScarletUI:SetupTalentBuild()
                         end
                         o.glow:SetSize(talentButton:GetWidth() * 1.75, talentButton:GetHeight() * 1.75)
                         o.glow:SetShown(isNext)
+                        Badge(o, numbers[info])
                         if not isNext then
                             o.pulse:Stop()
                         elseif not o.pulse:IsPlaying() then

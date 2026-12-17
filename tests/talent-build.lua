@@ -2,8 +2,9 @@
 -- The talent build guide (Modules/TalentBuild.lua): reading a Wowhead Forever
 -- talent-calc link into a build and its learning order, mapping its digits to
 -- the client's talent nodes by position, and the highlights over the talent
--- window: only build talents below their rank, no text on them, the next
--- steps (one per unspent point) bright and the rest dim, the list numbered by
+-- window: only build talents below their rank, the next steps (one per
+-- unspent point) bright and the rest dim, dots numbering the next three steps
+-- (a talent its lowest number) and no other text, the list numbered by
 -- order with "now" only for an unspent point, click-through overlays of our
 -- own, no hooks or writes on Blizzard's frames. The example link lives only here.
 local mock = dofile("tests/mock.lua")
@@ -252,6 +253,27 @@ local function Next(byNode)
     return table.concat(list, " ")
 end
 local function Row(i) return rows[i].shown and rows[i].text.text end
+-- The step dots shown, as "node:number" by number. Step 1 is filled gold
+-- with a dark digit, 2 and 3 dark with a gold digit.
+local function Badges(byNode)
+    local list = {}
+    for id, o in pairs(byNode) do
+        local b = o.badge
+        if b.shown then
+            local n = tonumber(b.digit.text)
+            assert(n and n >= 1 and n <= 3, "badge text " .. tostring(b.digit.text))
+            local gold = n == 1 and b.fill or b.digit
+            local dark = n == 1 and b.digit or b.fill
+            local goldColor, darkColor = gold.color or gold.textColor, dark.color or dark.textColor
+            assert(goldColor[1] == 1 and goldColor[2] == 0.82 and darkColor[1] < 0.2, "badge " .. n .. " colors")
+            assert(not b.mouse and next(b.scripts) == nil and b.parent == o, "badge not click-through")
+            list[n] = id .. ":" .. n
+        end
+    end
+    local out = {}
+    for n = 1, 3 do out[#out + 1] = list[n] end
+    return table.concat(out, " ")
+end
 local function IsGoldRow(i) return rows[i].text.textColor[1] == 1 and rows[i].text.textColor[2] == 0.82 end
 
 -- No saved link: only the button.
@@ -278,8 +300,13 @@ for _, o in pairs(shown) do
     assert(o.level > 10)
 end
 for _, f in ipairs(mock.frames) do
-    for _, o in ipairs(overlays) do assert(not (f.parent == o and f.kind == "FontString"), "text on an overlay") end
+    for _, o in ipairs(overlays) do
+        assert(not (f.parent == o and f.kind == "FontString"), "text on an overlay")
+        assert(not (f.parent == o.badge and f.kind == "FontString" and f ~= o.badge.digit), "more text on a badge")
+    end
 end
+-- Steps 1 to 5 are all one talent: one dot, its lowest number.
+assert(Badges(shown) == "103:1", Badges(shown))
 -- The next talent's pulse runs on across refreshes instead of restarting.
 local pulse, plays = shown[103].pulse, 0
 function pulse:Play() self.playing = true; plays = plays + 1 end
@@ -305,6 +332,7 @@ unspent = 7
 Refresh()
 assert(Next(Shown()) == "102 103" and Row(6) == "6. Talent102 1/5" and IsGoldRow(7) and not IsGoldRow(8), Next(Shown()))
 assert(plays == 1, "the first talent's pulse restarted")
+assert(Badges(Shown()) == "103:1", "badges follow steps, not points")
 unspent = 0
 
 -- Points spent: the next step is the first one not taken, even out of order.
@@ -320,6 +348,14 @@ shown = Shown()
 assert(Next(shown) == "204" and shown[104] == nil and shown[103] == nil)
 -- Points past the order don't matter: the order skips what's taken.
 assert(Row(1) == "1. Talent204 1/5", Row(1))
+-- Three steps on three talents: dots 1, 2, 3, matching the list.
+ranks[204], ranks[208] = 4, 1
+Refresh()
+shown = Shown()
+assert(Badges(shown) == "204:1 208:2 106:3", Badges(shown))
+assert(Row(1) == "1. Talent204 5/5" and Row(2) == "2. Talent208 2/2" and Row(3) == "3. Talent106 1/3", Row(3))
+assert(Next(shown) == "204" and IsDim(shown[208]))
+ranks[204], ranks[208] = nil, nil
 
 -- A tab switch with the popup open refills it for the new tab, so Save and
 -- Clear act on the build shown.
@@ -375,6 +411,7 @@ unspent = 1
 Refresh()
 shown = Shown()
 assert(IsGreen(shown[103]) and IsDim(shown[102]) and Next(shown) == "")
+assert(Badges(shown) == "", "no order, no numbers")
 assert(ScarletUI.talentBuildNote.shown and ScarletUI.talentBuildNote.text:find("green border"))
 
 -- Errors in the popup save nothing.
