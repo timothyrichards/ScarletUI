@@ -159,7 +159,13 @@ GetNumGroupMembers = function()
     return n
 end
 IsInRaid = function() return groupKind == "raid" end
-IsInGroup = function() return groupKind ~= nil end
+-- instanceGroup: the group is an instance one (LE_PARTY_CATEGORY_INSTANCE).
+local instanceGroup
+LE_PARTY_CATEGORY_INSTANCE = 2
+IsInGroup = function(category)
+    if category == LE_PARTY_CATEGORY_INSTANCE then return groupKind ~= nil and instanceGroup or false end
+    return groupKind ~= nil
+end
 local function Number(unit) return tonumber(unit:match("%d+")) or -1 end
 -- As Blizzard's: groupFilter keeps a raid group's members; groupBy
 -- ASSIGNEDROLE orders them by groupingOrder, unknown roles last, then by unit
@@ -270,12 +276,14 @@ end
 -- The state driver: it resolves a driver at once, and again on each tick,
 -- securely (its OnAttributeChanged and OnUpdate), showing or hiding the frame
 -- and setting statehidden, which updates a shown header.
-local drivers = {}
+-- partyConditionFails: the client's [group:party] false in a party, as in
+-- the reports of 2026-12-16 and 2026-12-17 (why is unknown).
+local drivers, partyConditionFails = {}, false
 local function Resolve(frame, values)
     for clause in values:gmatch("[^;]+") do
         local group, action = clause:match("^%s*%[group:(%a+)%]%s*(%a+)")
         if not group then action = clause:match("^%s*(%a+)") end
-        if not group or group == "raid" and groupKind == "raid" or group == "party" and groupKind then
+        if not group or group == "raid" and groupKind == "raid" or group == "party" and groupKind and not partyConditionFails then
             if action == "show" then frame:Show() else frame:Hide() end
             frame:SetAttribute("statehidden", action ~= "show" or nil)
             return
@@ -289,6 +297,12 @@ RegisterAttributeDriver = function(frame, attribute, values)
 end
 local function Tick()
     for frame, values in pairs(drivers) do mock.secure(Resolve, frame, values) end
+end
+-- A header shows a player: shown, its first button shown with a unit. An
+-- empty header may be shown: it lists nobody outside its group kind.
+local function Lists(header)
+    local button = header:GetAttribute("child1")
+    return header:IsVisible() and button ~= nil and button:IsShown() and button:GetAttribute("unit") ~= nil
 end
 C_XMLUtil = { GetTemplateInfo = function(name) return { name = name } end }
 
@@ -727,8 +741,8 @@ assert(raid:GetAttribute("showRaid") and raid:GetAttribute("groupBy") == "GROUP"
 assert(raid:GetAttribute("unitsPerColumn") == 5 and raid:GetAttribute("sortMethod") == nil)
 assert(party:GetAttribute("child5") and not party:GetAttribute("child6") and raid:GetAttribute("child40"))
 assert(party:GetAttribute("startingIndex") == 1 and raid:GetAttribute("startingIndex") == 1)
-assert(party.drivers["state-visibility"] == "[group:raid] hide; [group:party] show; hide")
-assert(raid.drivers["state-visibility"] == "[group:raid] show; hide")
+assert(party.drivers["state-visibility"] == "[group:raid] hide; show")
+assert(raid.drivers["state-visibility"] == "show")
 local button = party:GetAttribute("child2")
 assert(button.groupType == CompactRaidGroupTypeEnum.Party and raid:GetAttribute("child1").groupType == CompactRaidGroupTypeEnum.Raid)
 assert(button.clicks[1] == "AnyUp" and button:GetAttribute("*type1") == "target" and button:GetAttribute("*type2") == "togglemenu")
@@ -744,7 +758,7 @@ for k = 1, 8 do
     assert(group:GetAttribute("sortMethod") == nil and group:GetAttribute("maxColumns") == 1)
     assert(group:GetAttribute("child5") and not group:GetAttribute("child6") and group:GetAttribute("startingIndex") == 1)
     assert(group:GetAttribute("child1").groupType == CompactRaidGroupTypeEnum.Raid and not group:GetAttribute("showRaid"))
-    assert(group.drivers["state-visibility"] == "[group:raid] show; hide")
+    assert(group.drivers["state-visibility"] == "show")
 end
 assert(button.optionTable ~= DefaultCompactUnitFrameOptions and button.optionTable.displayHealPrediction == true)
 assert(#blizzardCalls == 2, "only the two reparents touch Blizzard's frames")
@@ -823,7 +837,7 @@ looks.PartyFrame.GetPoint = { "TOPLEFT", manager, "TOPRIGHT", 30, -170 }
 -- selected, dragged and set up there; ours hide by their drivers. Closed:
 -- Blizzard's hide with Edit Mode's window, ours show again, placed from the
 -- point Edit Mode saved. Nothing calls Blizzard's frames but reads.
-local PARTY_SHOWN, RAID_SHOWN = "[group:raid] hide; [group:party] show; hide", "[group:raid] show; hide"
+local PARTY_SHOWN, RAID_SHOWN = "[group:raid] hide; show", "show"
 local function Ours(drivers)
     for _, header in ipairs({ party, raid, unpack(groups) }) do
         local expected = drivers == "hide" and "hide" or header == party and PARTY_SHOWN or RAID_SHOWN
@@ -850,7 +864,7 @@ mock.wait(0)
 assert(not party.shown and holders[1]:IsVisible())
 ExitEditMode()
 assert(not holders[1]:IsVisible() and not holders[2]:IsVisible(), "Blizzard's hidden again")
-assert(Ours("group") and party.shown and not raid.shown)
+assert(Ours("group") and party.shown and not Lists(raid))
 mock.wait(0)
 HolderAt(party, 150, 530)
 -- Combat starting with Edit Mode open: ours show before the lockdown and stay
@@ -937,7 +951,8 @@ SetEditMode("Raid", "RowSize", 5)
 ScarletUI:ApplyRaidFrameLayout()
 
 -- In combat the change waits for combat to end.
-party.shown, party.updates = true, 0
+local raidShown = raid.shown
+party.shown, party.updates, raid.shown = true, 0, false
 mock.combat(true)
 SetEditMode("Party", "UseHorizontalGroups", 1)
 ScarletUI:ApplyRaidFrameLayout()
@@ -947,7 +962,7 @@ mock.combat(false)
 Fire("PLAYER_REGEN_ENABLED")
 assert(party:GetAttribute("point") == "LEFT" and party.updates == 1, "one update by the header, as it is shown")
 assert(raid.updates == raidUpdates, "a hidden header updates when it shows")
-party.shown = false
+party.shown, raid.shown = false, raidShown
 SetEditMode("Party", "UseHorizontalGroups", 0)
 ScarletUI:ApplyRaidFrameLayout()
 
@@ -2166,7 +2181,7 @@ GroupsShow(1, { "raid3,raid2,raid1,raid5,raid4", "raid8,raid6,raid10,raid7,raid9
 groupKind, roster.party = "party", { "player", "party1", "party2" }
 roles.player, roles.party1, roles.party2 = "DAMAGER", "HEALER", "TANK"
 Tick()
-assert(ScarletUIPartyHeader.shown and not ScarletUIRaidHeader.shown)
+assert(ScarletUIPartyHeader.shown and not Lists(ScarletUIRaidHeader))
 assert(ScarletUIPartyHeader:GetAttribute("groupBy") == nil and Shows("ScarletUIPartyHeader", 5) == "player,party1,party2")
 EditModeChange("Party", "SortPlayersBy", SORT.Role)
 assert(ScarletUIPartyHeader:GetAttribute("groupBy") == "ASSIGNEDROLE" and Shows("ScarletUIPartyHeader", 5) == "party2,party1,player")
@@ -2347,6 +2362,10 @@ do
     dofile("Modules/RaidFrames.lua")
     ScarletUI.db.global.raidFrames.enabled = true
     groupKind, roster.party, roster.raid = nil, {}, {}
+    -- The reports' fault: the client's [group:party] false in a real party.
+    -- Up to v1.39.1 the party's driver hid the header then: the first join of
+    -- the session, in combat, below showed no party frame.
+    partyConditionFails = true
     printed, errors = {}, #mock.errors
     for name in pairs(calls) do if name:find("protected in combat") then calls[name] = nil end end
     -- Alone, Blizzard's party frame sits on the hidden raid manager, which has
@@ -2360,7 +2379,7 @@ do
     ScarletUI:SetupRaidFrames()
     local party, raid = ScarletUIPartyHeader, ScarletUIRaidHeader
     HolderAt(party, 50, 430)
-    assert(not party.shown and not raid.shown)
+    assert(not Lists(party) and not Lists(raid))
     local function Button(header, i) return header:GetAttribute("child" .. i) end
     local function Change()
         Fire("GROUP_ROSTER_UPDATE")
@@ -2393,26 +2412,88 @@ do
     -- Leaving hides them.
     groupKind, roster.party, roster.raid = nil, {}, {}
     Change()
-    assert(not party.shown and not raid.shown and not ScarletUIRaidGroup1.shown)
-    -- Back in a party: had the header stayed hidden, the check says so once.
+    assert(not Lists(party) and not Lists(raid) and not Lists(ScarletUIRaidGroup1))
+    -- Back in a party, the driver slow to tick: an early read is tried again,
+    -- and once it shows the party, no warning.
     groupKind, roster.party = "party", { "player", "party1" }
     Fire("GROUP_ROSTER_UPDATE") -- no driver tick yet
     mock.wait(1)
-    assert(#printed == 1 and printed[1]:find("no party frame shows a player (ScarletUIPartyHeader: shown false", 1, true), printed[1])
+    assert(#printed == 0 and not Lists(party), printed[1])
     Tick()
+    mock.wait(5)
+    assert(#printed == 0, printed[1])
+    -- A group of one (forming while an invite is pending, the others left, an
+    -- instance or follower group of one): the driver's [group:party] wants
+    -- another member, so the party header hides by design, in a raid of one too.
+    groupKind, roster.party = nil, {}
+    Change()
+    for _, kind in ipairs({ "party", "raid" }) do
+        groupKind, roster.party, roster.raid = kind, { "player" }, { "raid1" }
+        Fire("GROUP_ROSTER_UPDATE") -- the header stays hidden
+        mock.wait(5)
+        assert(#printed == 0, printed[1])
+        groupKind, roster.party, roster.raid = nil, {}, {}
+        Change()
+    end
+    -- The group changes before the check, with its event still to come: that
+    -- event's check reads the new group.
+    groupKind, roster.party = "party", { "player", "party1" }
+    Fire("GROUP_ROSTER_UPDATE")
+    groupKind, roster.raid = "raid", { "raid1", "raid2" }
+    mock.wait(5)
+    assert(#printed == 0, printed[1])
+    Change()
+    mock.wait(5)
+    assert(#printed == 0 and Lists(raid), printed[1])
+    -- A later group change starts the reads over: a party, at once a raid
+    -- that the driver shows.
+    groupKind, roster.party = nil, {}
+    Change()
+    groupKind, roster.party = "party", { "player", "party1" }
+    Fire("GROUP_ROSTER_UPDATE")
+    mock.wait(0.5)
+    groupKind, roster.raid = "raid", { "raid1", "raid2" }
+    Change()
+    mock.wait(5)
+    assert(#printed == 0, printed[1])
+    groupKind, roster.raid = nil, {}
+    Change()
+    -- Had the header really stayed hidden, the check says so once, after its
+    -- reads, with the group and the header it needs.
+    groupKind, roster.party = "party", { "player", "party1" }
+    Fire("GROUP_ROSTER_UPDATE") -- no driver tick
+    mock.wait(2)
+    assert(#printed == 0, "tried again first")
+    mock.wait(1)
+    assert(#printed == 1 and printed[1] == "Raid frames: after a group change in combat, no party frame shows a player"
+        .. " (home group of 2; expected ScarletUIPartyHeader: shown true, visible true; first button shown false, unit nil)."
+        .. " /sui raidframes has the details.", printed[1])
+    Tick()
+    -- An instance group says so.
+    instanceGroup = true
+    groupKind, roster.party = nil, {}
+    Change()
+    groupKind, roster.party = "party", { "player", "party1", "party2" }
+    Fire("GROUP_ROSTER_UPDATE")
+    mock.wait(3)
+    assert(#printed == 2 and printed[2]:find("(instance group of 3; expected ScarletUIPartyHeader: shown true", 1, true), printed[2])
+    instanceGroup = nil
+    roster.party = { "player", "party1" }
+    Change()
+    mock.wait(3)
     -- Off screen is named too.
     local first = Button(party, 1)
     first.GetRect = function() return 5000, 300, 72, 36 end
     Fire("GROUP_ROSTER_UPDATE")
-    mock.wait(1)
-    assert(#printed == 2 and printed[2]:find("ScarletUIPartyHeader's first button is off screen, at 5000, 300.", 1, true), printed[2])
+    mock.wait(3)
+    assert(#printed == 3 and printed[3]:find("ScarletUIPartyHeader's first button is off screen, at 5000, 300.", 1, true), printed[3])
     first.GetRect = nil
     -- The UI hidden (Alt-Z): nothing visible, no warning.
     UIParent.shown = false
     Fire("GROUP_ROSTER_UPDATE")
-    mock.wait(1)
+    mock.wait(3)
     UIParent.shown = true
-    assert(#printed == 2, printed[3])
+    assert(#printed == 3, printed[4])
     for name in pairs(calls) do assert(not name:find("protected in combat"), name) end
     -- Combat ends: ours stay where they were placed.
     mock.combat(false)
@@ -2421,7 +2502,7 @@ do
     assert(party.shown and Button(party, 2).unit == "party1" and #mock.errors == errors, tostring(mock.errors[#mock.errors]))
     printed = {}
     ScarletUI:PrintRaidFramesReport()
-    assert(Printed("- Frames checked a second after a group change in combat: 4x, not showing:"))
+    assert(Printed("- Frames checked a second after a group change in combat: 9x, not showing:"))
     -- Out of combat, joining places them at once.
     groupKind, roster.party = nil, {}
     looks.PartyFrame.GetPoint = { "TOPLEFT", hidden, "TOPRIGHT", 30, -170 }
@@ -2442,16 +2523,89 @@ do
     Fire("PLAYER_REGEN_DISABLED")
     mock.combat(true)
     printed = {}
-    groupKind, roster.raid = "raid", { "raid1" }
-    Fire("GROUP_ROSTER_UPDATE") -- no driver tick yet
-    mock.wait(1)
-    assert(#printed == 1 and printed[1]:find("no raid frame shows a player (ScarletUIRaidGroup1:", 1, true), printed[1])
+    groupKind, roster.raid = "raid", { "raid1", "raid2" }
+    Fire("GROUP_ROSTER_UPDATE") -- no driver tick
+    mock.wait(3)
+    assert(#printed == 1 and printed[1]:find("no raid frame shows a player (home group of 2; expected ScarletUIRaidGroup1:", 1, true),
+        printed[1])
     groupKind, roster.raid = nil, {}
     Tick()
     mock.combat(false)
     Fire("PLAYER_REGEN_ENABLED")
+    -- In a raid, the raid manager's hide switch hides ours on purpose: no
+    -- warning, though nothing shows. (Edit Mode hides them only out of
+    -- combat: combat starting shows them, SetVisibility.)
+    printed = {}
+    GetCVar = function(name) if name == "raidOptionIsShown" then return "0" end end
+    Fire("CVAR_UPDATE", "raidOptionIsShown", "0")
+    mock.wait(0)
+    Fire("PLAYER_REGEN_DISABLED")
+    mock.combat(true)
+    groupKind, roster.raid = "raid", { "raid1", "raid2" }
+    Change()
+    assert(not raid.shown and not party.shown and not ScarletUIRaidGroup1.shown)
+    mock.wait(3)
+    assert(#printed == 0, printed[1])
+    groupKind, roster.raid = nil, {}
+    Change()
+    mock.combat(false)
+    Fire("PLAYER_REGEN_ENABLED")
+    GetCVar = function() return nil end
+    Fire("CVAR_UPDATE", "raidOptionIsShown", "1")
+    mock.wait(0)
     SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.CombineGroupsVertical)
     ScarletUI:ApplyRaidFrameLayout()
+    partyConditionFails = false
+end
+
+-- A fault found in combat is read again when combat ends: one that went away
+-- is noted; one that stays gets the safe recovery, out of combat (the drivers
+-- registered again, the layout applied again), and the result is printed.
+do
+    local party = ScarletUIPartyHeader
+    printed = {}
+    groupKind, roster.party, roster.raid = nil, {}, {}
+    Tick()
+    -- Gone by itself: the header listed nobody in combat (no update), then did.
+    Fire("PLAYER_REGEN_DISABLED")
+    mock.combat(true)
+    groupKind, roster.party = "party", { "player", "party1", "party3" }
+    Fire("GROUP_ROSTER_UPDATE")
+    mock.wait(3)
+    assert(#printed == 1 and printed[1]:find("no party frame shows a player (home group of 3;", 1, true), printed[1])
+    mock.combat(false)
+    Fire("PLAYER_REGEN_ENABLED")
+    Tick()
+    mock.wait(3)
+    assert(#printed == 2 and printed[2] == "Raid frames: the frames that showed no player in combat show again now that"
+        .. " it has ended. /sui raidframes has the details.", printed[2])
+    -- Hidden behind our back (a driver that hides it): still hidden after combat, so recovered.
+    groupKind, roster.party = nil, {}
+    Tick()
+    Fire("PLAYER_REGEN_DISABLED")
+    mock.combat(true)
+    RegisterAttributeDriver(party, "state-visibility", "hide")
+    groupKind, roster.party = "party", { "player", "party2" }
+    Fire("GROUP_ROSTER_UPDATE")
+    Tick()
+    mock.wait(3)
+    assert(#printed == 3 and printed[3]:find("(home group of 2; expected ScarletUIPartyHeader: shown false", 1, true), printed[3])
+    mock.combat(false)
+    Fire("PLAYER_REGEN_ENABLED")
+    assert(not Lists(party), "SetVisibility alone changes nothing: our drivers are as they were")
+    mock.wait(3)
+    assert(#printed == 4 and printed[4]:find("Raid frames: after combat still no party frame shows a player (home group of 2;", 1, true)
+        and printed[4]:find("; their visibility and layout were applied again: they show now. /sui", 1, true), printed[4])
+    assert(Lists(party) and party.drivers["state-visibility"] == PARTY_SHOWN)
+    for name in pairs(calls) do assert(not name:find("protected in combat"), name) end
+    -- No fault in combat: nothing is read after it.
+    Fire("PLAYER_REGEN_DISABLED")
+    mock.combat(true)
+    mock.combat(false)
+    Fire("PLAYER_REGEN_ENABLED")
+    assert(mock.pending() == 0 and #printed == 4, printed[5])
+    groupKind, roster.party = nil, {}
+    Tick()
 end
 
 -- Already in a party when combat starts: the header alone shows its buttons.

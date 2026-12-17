@@ -1175,7 +1175,7 @@ end
 -- left.
 -- Which groups are used changes with the roster, so this runs again a frame
 -- after a group or pet header changes size (OnSizeChanged: a roster change,
--- or the state driver showing them when a party becomes a raid), out of
+-- or the raid listed when a party becomes a raid), out of
 -- combat only (the headers are anchored to each other and to the box). In
 -- combat no code runs: each header is anchored by the corner, so a group
 -- that fills grows away from it and pushes the groups after it on; its
@@ -1263,18 +1263,31 @@ local function ScheduleFit() -- one fit for a burst of size changes
     end
 end
 
--- Ours show by group, by their state drivers. Edit Mode shows Blizzard's in their place (HideBlizzard), so ours hide while
+-- Ours show by their state drivers and their own update (below). Edit Mode shows Blizzard's in their place (HideBlizzard), so ours hide while
 -- it is open: Edit Mode's EditMode.Enter and EditMode.Exit callbacks. Drivers
 -- change only out of combat: combat starting with Edit Mode open shows ours
 -- (PLAYER_REGEN_DISABLED fires before the lockdown), and its end hides them
 -- again if Edit Mode is still open.
--- The party header would also show your subgroup in a raid.
+-- Who shows is the headers' own business: their secure update lists the
+-- party by IsInGroup and GetNumSubgroupMembers, the raid by IsInRaid
+-- (GetGroupHeaderType, SecureGroupHeaders.lua:261), and nobody alone (no
+-- showSolo), so the drivers only keep the party header hidden in a raid,
+-- where it would list your subgroup. Up to v1.39.1 the party's driver was
+-- "[group:raid] hide; [group:party] show; hide" and the raid's "[group:raid]
+-- show; hide": in a party (IsInGroup true, IsInRaid false) the party header
+-- stayed hidden and no party frame showed (2026-12-16, 2026-12-17). Nothing
+-- else hides it: Blizzard's state driver resolves every 0.2 seconds and on
+-- each roster change (SecureStateDriver.lua:119, :196), and our drivers stay
+-- "hide" only while Edit Mode is open. So [group:party], a client-side macro
+-- condition whose rule Blizzard's Lua doesn't show and no Blizzard code
+-- uses, was false in that party; why (an instance group, a group still
+-- forming) is not known.
 -- The raid manager's hide switch (RaidFrameHiddenModeToggleMixin:OnClick,
 -- Blizzard_CompactRaidFrameManager.lua:1389) flips raidOptionIsShown, which
 -- Blizzard_CUFProfiles hands to the manager (:995): it hides the raid
 -- container, not the party frames (:1027). Ours: the raid headers, groups
 -- and pets hide by their drivers, out of combat (FollowWoW, on CVAR_UPDATE).
-local VISIBILITY = { "[group:raid] hide; [group:party] show; hide", "[group:raid] show; hide" }
+local VISIBILITY = { "[group:raid] hide; show", "show" }
 local driven -- "group", "party" (the raid hidden) or "hide": what our drivers do now
 local function SetVisibility(combatStarting)
     if not headers or InCombatLockdown() then return end
@@ -1294,10 +1307,26 @@ local function GroupKind() return IsInRaid() and "raid" or IsInGroup() and "part
 
 -- In combat no code of ours can show or place the frames: the headers'
 -- own update does, from their state drivers and the roster. A second after
--- a group change in combat we check that the frames your group needs show a
--- player on screen; what failed is printed once and kept for /sui
--- raidframes, so a report from the game says whether the header stayed
--- hidden, listed nobody or sits off screen. Reads only.
+-- a group change in combat we check that a player shows on screen in any of
+-- our player headers (party, raid or a raid group: a party that just became
+-- a raid, or the other way, may show either); what failed is printed once and
+-- kept for /sui raidframes, with the group, its size and the header its kind
+-- needs, so a report from the game says whether the header stayed hidden,
+-- listed nobody or sits off screen. In combat it only reads. No warning where nothing
+-- shows by design:
+-- * Edit Mode open (driven "hide"), the raid manager's hide switch in a raid
+--   (driven "party"), the UI hidden (Alt-Z), raid frames off (no headers).
+-- * A group of one (forming while your invite is pending, the others left, an
+--   instance or follower group of one): nobody else to show.
+-- * A read that finds nothing is tried again, up to CHECK_READS a second
+--   apart: the state drivers and headers update on their own ticks. A later
+--   group change starts the reads over for the new group, and a group that
+--   changed since its event waits for that event's check.
+-- A fault seen in combat is read again once combat ends; if it is still
+-- there, the safe recovery runs, out of combat: the drivers registered again
+-- and the layout applied again (each header's own update), and the result
+-- is printed. The headers' own update, never ours, shows the buttons.
+local CHECK_READS = 3
 local function OnScreen(frame)
     local left, bottom, width, height = frame:GetRect()
     if not left then return true end -- not laid out yet: can't tell
@@ -1306,50 +1335,87 @@ local function OnScreen(frame)
     return left * scale < screenWidth and bottom * scale < screenHeight
         and (left + width) * scale > 0 and (bottom + height) * scale > 0, left * scale, bottom * scale
 end
-local checkPending
-local function CheckShown()
-    checkPending = nil
-    -- With the UI hidden (Alt-Z) nothing is visible: nothing to tell.
-    if not headers or not InCombatLockdown() or driven == "hide" or not UIParent:IsVisible() then return end
-    local list, kind = {}, GroupKind()
-    if kind == "raid" and driven == "group" then
-        for i = 2, 10 do list[#list + 1] = headers[i] end
-    elseif kind == "party" then
-        list[1] = headers[1]
-    else
-        return
-    end
-    report.checks = report.checks + 1
+local function GroupNow() return GroupKind() .. " " .. GetNumGroupMembers() end
+-- nil if a player shows on screen, else what is wrong, in one line.
+local function NotShown(kind, members)
     local problem
-    for _, header in ipairs(list) do
+    for i = 1, 10 do
+        local header = headers[i]
         local button = header:GetAttribute("child1")
         if button and button:IsVisible() and button:GetAttribute("unit") then
             local onScreen, x, y = OnScreen(button)
             if onScreen then return end
-            problem = ("%s's first button is off screen, at %.0f, %.0f."):format(header:GetName(), x, y)
+            problem = problem or ("%s's first button is off screen, at %.0f, %.0f."):format(header:GetName(), x, y)
         end
     end
-    if not problem then
-        -- The first header that lists anyone: with separate groups the raid
-        -- header has no showRaid and is empty by design.
-        local header = list[1]
-        for _, candidate in ipairs(list) do
-            if candidate:GetAttribute("showRaid") or candidate:GetAttribute("showParty") then header = candidate break end
+    if problem then return problem end
+    -- The header the group's kind needs: with separate groups the raid header
+    -- has no showRaid and is empty by design, so the first raid one that lists anyone.
+    local header = headers[1]
+    if kind == "raid" then
+        header = headers[2]
+        for i = 2, 10 do
+            if headers[i]:GetAttribute("showRaid") then header = headers[i] break end
         end
-        local button = header:GetAttribute("child1")
-        problem = ("no %s frame shows a player (%s: shown %s, visible %s; first button shown %s, unit %s).")
-            :format(kind, header:GetName(), tostring(header:IsShown()), tostring(header:IsVisible()),
-                tostring(button and button:IsShown()), tostring(button and button:GetAttribute("unit")))
     end
-    if not report.notShown[problem] then
-        report.notShown[problem] = true
-        report.notShown[#report.notShown + 1] = problem
-        ScarletUI:Print("Raid frames: after a group change in combat, " .. problem .. " /sui raidframes has the details.")
-    end
+    local button = header:GetAttribute("child1")
+    local instance = LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE)
+    return ("no %s frame shows a player (%s group of %d; expected %s: shown %s, visible %s; first button shown %s, unit %s).")
+        :format(kind, instance and "instance" or "home", members, header:GetName(), tostring(header:IsShown()),
+            tostring(header:IsVisible()), tostring(button and button:IsShown()), tostring(button and button:GetAttribute("unit")))
 end
-local CheckEntry = Entry("combat group check", CheckShown)
+local function Note(text) -- printed once a session, and listed by /sui raidframes
+    if report.notShown[text] then return end
+    report.notShown[text] = true
+    report.notShown[#report.notShown + 1] = text
+    ScarletUI:Print("Raid frames: " .. text .. " /sui raidframes has the details.")
+end
+-- checkGroup: GroupNow() at the group change being checked. faulted: a check
+-- in combat found no player showing; read again when combat ends.
+local checkPending, checkGroup, checkReads, faulted
+local CheckEntry
+local function CheckShown()
+    checkPending = nil
+    local after = not InCombatLockdown()
+    if not headers or after and not faulted then return end
+    local kind, members = GroupKind(), GetNumGroupMembers()
+    if driven == "hide" or not UIParent:IsVisible() or kind == "solo" or members <= 1
+        or kind == "raid" and driven == "party" or GroupNow() ~= checkGroup then
+        if after then faulted = nil end
+        return
+    end
+    local problem = NotShown(kind, members)
+    checkReads = checkReads - 1
+    if problem and checkReads > 0 then
+        checkPending = true
+        C_Timer.After(1, CheckEntry)
+        return
+    end
+    if not after then
+        report.checks = report.checks + 1
+        if problem then
+            faulted = true
+            Note("after a group change in combat, " .. problem)
+        end
+        return
+    end
+    faulted = nil
+    if not problem then
+        Note("the frames that showed no player in combat show again now that it has ended.")
+        return
+    end
+    driven = nil
+    SetVisibility()
+    ScarletUI:ApplyRaidFrameLayout()
+    local still = NotShown(kind, members)
+    Note("after combat still " .. problem:gsub("%.$", "") .. "; their visibility and layout were applied again: "
+        .. (still and "still none shows." or "they show now."))
+end
+CheckEntry = Entry("combat group check", CheckShown)
 local function ScheduleCheck()
-    if headers and not checkPending then
+    if not headers then return end
+    checkGroup, checkReads = GroupNow(), CHECK_READS -- the reads start over for the new group
+    if not checkPending then
         checkPending = true
         C_Timer.After(1, CheckEntry)
     end
@@ -1361,6 +1427,7 @@ local OnCombatEnd = Entry("combat end", function()
         ScarletUI:SetupRaidFrames()
     end
     SetVisibility()
+    if faulted then ScheduleCheck() end
     for button in pairs(pending) do
         pending[button] = nil
         report.redone = report.redone + 1
