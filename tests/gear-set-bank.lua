@@ -274,11 +274,20 @@ G.Step()
 G.Stop("combat started")
 assert(not G.Running() and printed[#printed]:match("1 item left in your bank: combat started%.$"), printed[#printed])
 
--- The buttons: on Blizzard's set pane, over the bottom of its set list, and
--- shown only with the bank open; the tooltip names the count. Nothing is
--- written into the pane but what CreateFrame does. This pane is Mists' and
--- Retail's (Equip and Save above the list); Forever's is checked after.
-mock.templates.UIPanelButtonTemplate = function(f) function f:SetEnabled(on) self.enabled = on end end
+-- The row buttons: one pair per set row of Blizzard's list, our own frames
+-- parented to the rows and anchored left of the tick, shown only with the
+-- bank open; each acts on its row's set as it is now, so they follow a scroll.
+-- Nothing is written into the pane or its rows but what CreateFrame does. The
+-- rows are pooled GearSetButtonTemplate buttons with setID and Check, the
+-- same on Forever, Mists and Retail (Mists and Retail add a "New set" row
+-- with no setID).
+local Frame = getmetatable(mock.Frame("Frame"))
+local index = Frame.__index
+local extra = {
+    SetEnabled = function(self, on) self.enabled = on end,
+    SetDesaturated = function(self, on) self.desaturated = on end,
+}
+Frame.__index = function(f, key) return extra[key] or index(f, key) end
 local tooltip = {}
 GameTooltip = {
     SetOwner = function() tooltip = {} end,
@@ -288,67 +297,128 @@ GameTooltip = {
 }
 local pane = mock.Frame("Frame")
 pane.ScrollBox = mock.Frame("Frame", nil, pane)
+local rows = {}
+for i = 1, 3 do
+    local row = mock.Frame("Button", nil, pane.ScrollBox, "GearSetButtonTemplate")
+    row.Check = mock.Frame("Texture", nil, row)
+    row.clicks = 0
+    row.scripts.OnClick = function() row.clicks = row.clicks + 1 end
+    rows[i] = row
+end
+rows[1].setID, rows[2].setID = 1, 2 -- rows[3] is the "New set" row
+function pane.ScrollBox:ForEachFrame(fn) for _, row in ipairs(rows) do fn(row) end end
 PaperDollFrame = { EquipmentManagerPane = pane }
-pane.selectedSetID = 1
-local paneFields = {}
-for k in pairs(pane) do paneFields[k] = true end
+pane.selectedSetID = nil
+local function Fields(t) local out = {} for k in pairs(t) do out[k] = true end return out end
+local paneFields, rowFields = Fields(pane), Fields(rows[1])
+
 World()
+sets[2] = { name = "Prot", slots = { [1] = "helm", [16] = "junk3" } } -- worn helm, a bank item
+ScarletUI.gearSetBankEvents = nil
 ScarletUI:SetupGearSetBank()
-assert(not ScarletUI.gearSetBankButtons, "buttons before the bank opened")
+assert(not ScarletUI.gearSetBankRows, "buttons before the bank opened")
 -- A Warband-only banker (Retail): the character bank can't be seen, so no buttons.
 local containersOf = ScarletUI.BankCache.Containers
 ScarletUI.BankCache.Containers = function() end
 mock.fire("BANKFRAME_OPENED")
-assert(not ScarletUI.gearSetBankButtons, "buttons at a Warband-only banker")
+assert(not ScarletUI.gearSetBankRows, "buttons at a Warband-only banker")
 mock.fire("BANKFRAME_CLOSED")
 ScarletUI.BankCache.Containers = containersOf
 mock.fire("BANKFRAME_OPENED")
-local toBags, toBank = ScarletUI.gearSetBankButtons[1], ScarletUI.gearSetBankButtons[2]
-assert(toBags.text == "To Bags" and toBank.text == "To Bank")
-local holder = toBags.parent
-assert(holder.parent == pane and holder.shown, "the holder shows on the pane")
-local p = holder.points[1]
-assert(p[1] == "BOTTOMLEFT" and p[2] == pane.ScrollBox and p[3] == "BOTTOMLEFT", "row along the list's bottom")
-assert(toBags.template == "UIPanelButtonTemplate" and toBags.width == 87 and toBags.height == 22, "Equip's style")
-assert(holder:GetFrameLevel() > pane.ScrollBox:GetFrameLevel() + 3, "row under the list's rows")
-holder.scripts.OnUpdate(holder, 1)
-assert(toBags.enabled and toBank.enabled, "both directions have items")
-toBags.scripts.OnEnter(toBags)
+local pairsOf = ScarletUI.gearSetBankRows
+local holder
+for _, f in ipairs(mock.frames) do if f.parent == pane and f.scripts.OnUpdate then holder = f end end
+assert(holder and holder.shown, "our frame on the pane")
+local function Tick(delta) holder.scripts.OnUpdate(holder, delta or 1) end
+Tick()
+
+-- One pair per row, on the row, left of the tick, To Bags then To Bank.
+for i, row in ipairs(rows) do
+    local pair = pairsOf[row]
+    assert(pair and #pair == 2, "a pair on row " .. i)
+    assert(select("#", row:GetChildren()) == 2, "exactly one pair on row " .. i)
+    assert(pair[1].parent == row and pair[2].parent == row, "parented to the row")
+    assert(pair[1].toBank == false and pair[2].toBank == true)
+    local p = pair[2].points[1]
+    assert(p[1] == "RIGHT" and p[2] == row.Check and p[3] == "LEFT" and p[4] == -2 and p[5] == 5, "To Bank left of the tick")
+    p = pair[1].points[1]
+    assert(p[1] == "RIGHT" and p[2] == pair[2] and p[3] == "LEFT", "To Bags left of To Bank")
+    assert(pair[1].width == 16 and pair[1].height == 16)
+end
+local ret, prot, newSet = pairsOf[rows[1]], pairsOf[rows[2]], pairsOf[rows[3]]
+assert(ret[1].shown and ret[2].shown and prot[1].shown and prot[2].shown, "set rows show their buttons")
+assert(not newSet[1].shown and not newSet[2].shown, "the New set row has none")
+assert(ret[1].icon.file:find("Bag") and ret[2].icon.file:find("Coin"), "the icons")
+
+-- Enabled or dimmed per row's set, with the count in the tooltip.
+assert(ret[1].enabled and ret[2].enabled, "Ret has items both ways")
+assert(prot[1].enabled and not prot[2].enabled and prot[2].icon.desaturated, "Prot has nothing in the bags: dimmed")
+ret[1].scripts.OnEnter(ret[1])
+assert(tooltip[1] == "Ret: To Bags", tooltip[1])
 assert(tooltip[2] == "Moves the 2 items of Ret in your bank to your bags. Worn items stay on.", tooltip[2])
-Put(2, 2, 996, "junk4")
-toBags.scripts.OnEnter(toBags)
-assert(tooltip[3] == "Only 1 fit, the free slots in your bags that take gear.", tostring(tooltip[3]))
-mock.combat(true)
-holder.scripts.OnUpdate(holder, 1)
-assert(not toBags.enabled, "enabled in combat")
-mock.combat(false)
-pane.selectedSetID = nil
-holder.scripts.OnUpdate(holder, 1)
-assert(not toBags.enabled, "enabled with no set selected")
-toBags.scripts.OnEnter(toBags)
-assert(tooltip[2] == "Select a gear set first.")
-pane.selectedSetID = 1
-toBank.scripts.OnClick(toBank)
+prot[2].scripts.OnEnter(prot[2])
+assert(tooltip[1] == "Prot: To Bank" and tooltip[2] == "Nothing to move: no items of Prot are in your bags.", tooltip[2])
+prot[1].scripts.OnEnter(prot[1])
+assert(tooltip[2] == "Moves the 1 item of Prot in your bank to your bags. Worn items stay on.", tooltip[2])
+
+-- A scroll: Blizzard's initializer gives the pooled rows other sets. The pairs
+-- follow at once (the next frame, without waiting for a recount).
+rows[1].setID, rows[2].setID = 2, 1
+Tick(0.01)
+assert(pairsOf[rows[1]] == ret, "the row keeps its pair")
+assert(ret[1].enabled and not ret[2].enabled, "row 1 now shows Prot's state")
+assert(prot[2].enabled, "row 2 now shows Ret's state")
+ret[1].scripts.OnEnter(ret[1])
+assert(tooltip[1] == "Prot: To Bags", tooltip[1])
+rows[3].setID, rows[2].setID = 1, nil -- scrolled down: the New set row came last, row 3 shows Ret
+Tick(0.01)
+assert(newSet[1].shown and newSet[2].enabled and not prot[1].shown, "the pairs follow a scroll")
+local children = 0
+for _, f in ipairs(mock.frames) do if f.parent == rows[1] or f.parent == rows[2] or f.parent == rows[3] then children = children + 1 end end
+assert(children == 3 + 6, "no new buttons on a scroll") -- the three ticks, three pairs
+
+-- A click moves the row's set as it is now, and nothing else: no selection,
+-- no equip, Blizzard's row script not run.
+rows[1].setID, rows[2].setID, rows[3].setID = 1, 2, nil
+Tick(0.01)
+prot[1].scripts.OnClick(prot[1])
 assert(G.Running(), "the click started a move")
-holder.scripts.OnUpdate(holder, 1)
-assert(not toBank.enabled, "enabled while a move runs")
+Run(2, false)
+assert(printed[#printed] == "Moved 1 item of Prot to your bags.", printed[#printed])
+assert(pane.selectedSetID == nil and rows[2].clicks == 0, "the click selected the set")
+-- While a move runs, in combat, or with nothing left: dimmed.
+ret[2].scripts.OnClick(ret[2])
+assert(G.Running())
+Tick()
+assert(not ret[1].enabled and not ret[2].enabled, "enabled while a move runs")
+G.Stop("test")
+mock.combat(true)
+Tick()
+assert(not ret[1].enabled, "enabled in combat")
+mock.combat(false)
+Tick()
+assert(not prot[1].enabled, "Prot's item already moved")
+
+-- A deleted set: its row hides its buttons until Blizzard reuses the row.
+sets[2] = nil
+Tick(0.01)
+assert(not prot[1].shown and not prot[2].shown, "buttons on a deleted set's row")
+
+-- The bank closing hides every button and stops a move.
+ret[1].scripts.OnClick(ret[1])
+assert(G.Running())
 mock.fire("BANKFRAME_CLOSED")
-assert(not holder.shown and not G.Running(), "the bank closing hides the buttons and stops the move")
+assert(not holder.shown and not G.Running(), "the bank closing stops the move")
+for _, pair in pairs(pairsOf) do assert(not pair[1].shown and not pair[2].shown, "buttons with the bank closed") end
 assert(printed[#printed]:match("the bank closed%.$"), printed[#printed])
 for k in pairs(pane) do assert(paneFields[k] or k == "selectedSetID", "wrote pane field " .. tostring(k)) end
+for k in pairs(rows[1]) do assert(rowFields[k] or k == "setID", "wrote row field " .. tostring(k)) end
+mock.fire("BANKFRAME_OPENED")
+assert(holder.shown, "the bank opening again shows them")
 
--- Forever's pane: New Set, then Equip | Save at the bottom; the row sits just
--- above New Set in their style.
-local forever = mock.Frame("Frame")
-forever.ScrollBox = mock.Frame("Frame", nil, forever)
-forever.NewSet = mock.Frame("Button", nil, forever)
-PaperDollFrame = { EquipmentManagerPane = forever }
-ScarletUI.gearSetBankEvents = nil
+-- A list without ForEachFrame gets no buttons and no error.
+PaperDollFrame = { EquipmentManagerPane = { ScrollBox = mock.Frame("Frame") } }
+ScarletUI.gearSetBankEvents, ScarletUI.gearSetBankRows = nil, nil
 ScarletUI:SetupGearSetBank()
 mock.fire("BANKFRAME_OPENED")
-toBags = ScarletUI.gearSetBankButtons[1]
-holder = toBags.parent
-p = holder.points[1]
-assert(holder.parent == forever and holder.shown, "the holder shows on Forever's pane")
-assert(p[1] == "BOTTOM" and p[2] == forever.NewSet and p[3] == "TOP", "row above New Set")
-assert(toBags.template == "SharedButtonSmallTemplate" and toBags.width == 99 and toBags.height == 28, "Forever's Equip style")
+assert(not ScarletUI.gearSetBankRows, "buttons without a reachable list")
