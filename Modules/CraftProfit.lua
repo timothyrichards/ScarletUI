@@ -238,6 +238,9 @@ local function CreateList(parent, strata)
         for _, name in ipairs(ProfessionNames()) do
             root:CreateRadio(name, function() return name == Cache().selected end, function()
                 Cache().selected = name
+                -- A pick before the opened profession's first scan holds too.
+                local open = T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
+                scanned = open and open.professionName or scanned
                 Refresh()
             end)
         end

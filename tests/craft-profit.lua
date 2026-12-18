@@ -80,3 +80,12 @@ assert(db.char.craftProfit.professions.Mining.recipes[1].name == "Mining recipe"
 -- Opening the window again picks the profession it opens.
 Event("TRADE_SKILL_SHOW")
 assert(Selected() == "Mining", Selected())
+
+-- A pick made while the opened profession's recipes are still loading holds.
+local GetAllRecipeIDs = C_TradeSkillUI.GetAllRecipeIDs
+C_TradeSkillUI.GetAllRecipeIDs = function() return {} end
+Event("TRADE_SKILL_SHOW")
+Menu().Blacksmithing()
+C_TradeSkillUI.GetAllRecipeIDs = GetAllRecipeIDs
+Event("TRADE_SKILL_LIST_UPDATE")
+assert(Selected() == "Blacksmithing", Selected())
