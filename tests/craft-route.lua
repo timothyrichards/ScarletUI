@@ -132,6 +132,12 @@ buys, crafts = CP.Shopping({ { recipe = helm, crafts = 5 } }, function(id) retur
     function(id) return id == 4 and 15 or 0 end)
 assert(#crafts == 0)
 
+-- A note's tooltip ranks what holds recipes back, most first, ties by key, capped.
+local top, more = CP.Ranked({ [7] = 3, [5] = 1, [9] = 2, [6] = 1 }, 3)
+assert(#top == 3 and top[1].key == 7 and top[1].n == 3 and top[2].key == 9 and top[3].key == 5 and more == 1)
+top, more = CP.Ranked({ a = 1 }, 15)
+assert(#top == 1 and more == 0)
+
 -- The module in a fake Forever client -------------------------------------
 UISpecialFrames, SlashCmdList = {}, {}
 Enum = {}
@@ -152,7 +158,8 @@ C_Item = {
     GetItemInfo = function(id)
         local name = NAMES[id]
         if not name then return nil end
-        return name, nil, nil, nil, nil, nil, nil, nil, nil, nil, (id == 201 or id == 202) and 10 or 1
+        return name, nil, nil, nil, nil, nil, nil, nil, nil, nil, (id == 201 or id == 202) and 10 or 1, nil, nil,
+            id == 302 and 1 or 0 -- 302 binds on pickup
     end,
     GetItemInfoInstant = function(id) return id, nil, nil, nil, 134400 end,
     GetItemCount = function(id) return id == 100 and 3 or 0 end,
@@ -245,7 +252,17 @@ assert(rows[4].entry.kind == "buy" and rows[4].cols[2].text == "have 3" and rows
 assert(rows[4].cols[4].text == CP.Money(1350))
 assert(list.total.text:find(CP.Money(1500 - 150 + 5000), 1, true), list.total.text)
 assert(list.total.text:find(CP.Money(1350 + 5000), 1, true), "spend now = shopping + recipe")
-assert(list.notes.text:find("estimates"))
+local function Notes()
+    local notes = {}
+    for _, row in ipairs(Rows()) do
+        if row.entry.kind == "note" then notes[#notes + 1] = row end
+    end
+    return notes
+end
+-- Notes are ordinary one-line rows after the list, never one wrapping block.
+assert(list.notes == nil)
+local notes = Notes()
+assert(#notes == 1 and notes[1].name.text == "Craft counts (~) are estimates" and rows[#rows] == notes[1])
 
 -- Counting auction sales makes Copper Mace pay for itself, so learning Iron Mace no longer saves anything.
 db.global.craftProfit.routeAuction = true
@@ -270,8 +287,9 @@ assert(rows[1].cols[2].text == "trainer" and rows[1].cols[4].text == CP.Money(20
 rows[1].scripts.OnClick(rows[1], "RightButton")
 rows = Rows()
 assert(rows[1].entry.kind == "step" and rows[1].name.text == "Copper Mace")
-local reset = rows[#rows]
-assert(reset.entry.kind == "reset")
+local reset
+for _, row in ipairs(rows) do reset = row.entry.kind == "reset" and row or reset end
+assert(reset)
 reset.scripts.OnClick(reset, "LeftButton")
 assert(Rows()[1].name.text == "Learn Iron Mace")
 -- Left-click opens a learned recipe only.
@@ -284,3 +302,108 @@ rows = Rows()
 assert(#rows == 1 and rows[1].name.text == "Copper Mace" and list.headers[1].text == "Recipe")
 assert(list.headers[5].text == "Return" and list.headers[4].arrow.shown and list.headers[4].button.shown,
     "the profit list's sort (Profit, the default) comes back")
+
+-- Notes: counts, never lists ------------------------------------------------
+local tip
+GameTooltip.SetOwner = function() tip = {} end
+GameTooltip.AddLine = function(_, text) tip[#tip + 1] = text end
+GameTooltip.AddDoubleLine = function(_, left, right) tip[#tip + 1] = left .. ": " .. right end
+GameTooltip.Show = function() end
+local function TipHas(text)
+    for _, line in ipairs(tip) do if line == text then return true end end
+end
+
+-- 300 Lava Core and 301 Fiery Core have no price; 302 Bound Core binds on pickup;
+-- 303 Ghost Ore and 401 Ore 1 haven't loaded; 402..420 Ore 2..20 have no price.
+NAMES[300], NAMES[301], NAMES[302] = "Lava Core", "Fiery Core", "Bound Core"
+for i = 2, 20 do NAMES[400 + i] = "Ore " .. i end
+NAMES[901] = "Plans: Far Helm"
+C_TooltipInfo.GetItemByID = function(id)
+    if id == 901 then return { lines = { { leftText = "Requires Blacksmithing (280)" } } } end
+    return id == 900 and { lines = { { leftText = "Plans: Iron Mace" }, { leftText = "Requires Blacksmithing (250)" } } }
+end
+local EXTRA = {
+    [3] = { "Lava Helm", { 300 } }, [4] = { "Lava Boots", { 300 } }, [5] = { "Lava Belt", { 300, 301 } },
+    [6] = { "Fire Belt", { 301 } },
+    [7] = { "Bound Helm", { 302 } },                    -- binds on pickup, none held: not counted
+    [8] = { "Ghost Helm", { 303 } },
+    [9] = { "Old Helm", { 300 }, grey = 250 },          -- grey at 250, below skill: not counted
+    [30] = { "Mystery Helm", { 100 }, learned = false }, -- no learn price or level
+    [31] = { "Far Helm", { 300 }, learned = false },     -- learned at 280, past the target: not counted
+}
+for i = 1, 20 do EXTRA[9 + i] = { "Ore Helm " .. i, { 400 + i } } end
+local ids = { 1, 2 }
+for id in pairs(EXTRA) do ids[#ids + 1] = id end
+local oldInfo, oldSchematic = C_TradeSkillUI.GetRecipeInfo, C_TradeSkillUI.GetRecipeSchematic
+C_TradeSkillUI.GetAllRecipeIDs = function() return ids end
+C_TradeSkillUI.GetRecipeInfo = function(id)
+    local r = EXTRA[id]
+    if not r then return oldInfo(id) end
+    return { name = r[1], learned = r.learned ~= false, maxTrivialLevel = r.grey or 300, numSkillUps = 1,
+        relativeDifficulty = r.learned ~= false and ((r.grey or 300) > 255 and 2 or 3) or nil }
+end
+C_TradeSkillUI.GetRecipeSchematic = function(id)
+    local r = EXTRA[id]
+    if not r then return oldSchematic(id) end
+    local slots = {}
+    for _, item in ipairs(r[2]) do slots[#slots + 1] = { reagents = { { itemID = item } }, quantityRequired = 1 } end
+    return { outputItemID = 500 + id, reagentSlotSchematics = slots }
+end
+list.mode.scripts.OnClick(list.mode) -- back to the route
+mock.fire("TRADE_SKILL_LIST_UPDATE")
+mock.wait(1)
+
+notes = Notes()
+local texts = {}
+for _, row in ipairs(notes) do texts[#texts + 1] = row.name.text end
+assert(texts[1] == "1 unlearned recipe has no known price or learn level", texts[1])
+assert(texts[2] == "Visit your trainer (Unavailable ticked) and recipe vendors")
+-- Lava Helm, Lava Boots, Lava Belt, Fire Belt, Ghost Helm and the 20 Ore Helms.
+assert(texts[3] == "25 recipes left out: a material has no price", texts[3])
+assert(texts[4] == "Craft counts (~) are estimates" and #texts == 4)
+
+-- The tooltip names the materials, most first, 15 at most; one not loaded yet shows no raw id.
+local leftOut = notes[3]
+leftOut.scripts.OnEnter(leftOut)
+assert(tip[1] == texts[3] and tip[3] == "Lava Core: 3 recipes" and tip[4] == "Fiery Core: 2 recipes", tip[3])
+local lines = 0
+for _, line in ipairs(tip) do
+    if line:find(": 1 recipe$") then lines = lines + 1 end
+    assert(not line:find("item %d"), line)
+end
+assert(lines == 13 and TipHas("+8 more"), lines) -- 23 materials: 2 above, 13 of the singles, 8 cut
+assert(TipHas("Loading...: 1 recipe"))
+-- The name arrives: the open tooltip redraws with it.
+NAMES[401] = "Ore 1"
+mock.fire("GET_ITEM_INFO_RECEIVED", 401, true)
+mock.wait(1)
+assert(TipHas("Ore 1: 1 recipe"))
+-- The server doesn't know Ghost Ore: Ghost Helm can't matter and leaves the count.
+mock.fire("GET_ITEM_INFO_RECEIVED", 303, false)
+mock.wait(1)
+assert(Notes()[3].name.text == "24 recipes left out: a material has no price" and TipHas("+7 more"))
+leftOut.scripts.OnLeave(leftOut)
+
+-- The unlearned note's tooltip names the recipe and the hint.
+notes = Notes()
+notes[1].scripts.OnEnter(notes[1])
+assert(TipHas("Mystery Helm"))
+notes[1].scripts.OnLeave(notes[1])
+
+-- Every kind of note fits one row: a capped profession with no unlearned recipes, a recipe
+-- not read, grey levels off and trainer recipes the game doesn't list; then one stuck at 100.
+local profs = db.char.craftProfit.professions
+profs.Mining = { skill = 300, max = 300, time = os.time(), greyOff = 1200,
+    recipes = { { id = 99, name = "Smelt Ghost", reagents = {}, yield = 1 } } }
+profs.Herbalism = { skill = 100, max = 150, time = os.time(), recipes = {} }
+db.global.craftProfit.learn["Ghost Pick"] = { prof = "Mining", cost = 1, skill = 1, time = 0 }
+local seen = {}
+for _, name in ipairs({ "Blacksmithing", "Mining", "Herbalism" }) do
+    db.char.craftProfit.selected = name
+    list.mode.scripts.OnClick(list.mode); list.mode.scripts.OnClick(list.mode)
+    for _, row in ipairs(Notes()) do
+        seen[#seen + 1] = row.name.text
+        assert(#row.name.text <= 60 and not row.name.text:find("\n"), row.name.text)
+    end
+end
+assert(#seen == 4 + 6 + 3, #seen)
