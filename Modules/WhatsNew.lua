@@ -16,6 +16,10 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.46.0", page = "generalSettings.addonList", lines = {
+        "AddOn List: a new panel beside the game's AddOn List shows how much CPU each of your add-ons uses, heaviest first, so you no longer have to hover them one by one. It shows the same Current, Average and Peak figures as the list's own tooltips and updates every second.",
+        "Click a column name to sort by it. Add-ons using nothing are counted at the bottom. Turn it off with CPU by AddOn on the Layout page.",
+    } },
     { version = "1.45.0", lines = {
         "Craft Profit: a new Level route button plans the cheapest way to level the shown profession. Type a target skill and it lists which recipes to craft over which skill levels, about how many crafts each takes, and what each step costs.",
         "The route can include recipes you haven't learned yet, counting what learning them costs: a trainer's fee or a merchant's price once you've visited them, otherwise the recipe's auction price, with how old that price is. Visit your trainer with Unavailable ticked so it sees every recipe.",
