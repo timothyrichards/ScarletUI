@@ -487,7 +487,11 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
                 hidden = function() return not self.flaskReminderFrame end,
                 width = 1.5,
                 order = 1.4,
-            }, function() self:UpdateFlaskReminder() end),
+            }, function()
+                self:UpdateFlaskReminder()
+                -- Elixirs wait for a flask only while its icon is on.
+                self:UpdateElixirReminder()
+            end),
             elixir = Toggle(database.elixirReminderModule, "enabled", {
                 name = "Elixirs",
                 desc = "Show an icon while your bags hold an elixir whose buff you don't have, strongest first. Of two that give the same buff only the stronger counts. One the game refuses moves to the back of the line. Where a flask replaces elixirs (Burning Crusade and later), it waits while a flask is active or the flask icon shows. Right-click the icon to drink it; left-click it to choose which one it shows. Hidden in combat; drag any reminder icon to move them all, Ctrl-click one to reset their position.",

@@ -275,5 +275,25 @@ assert(not flask.shown and icon.shown and icon.itemID == 13452)
 auras = { [13510] = "Flask of the Titans" }
 mock.fire("UNIT_AURA", "player")
 assert(not flask.shown and not icon.shown)
+-- With the Flasks switch off a flask in the bags doesn't hold the elixirs back;
+-- an active one still does.
+auras = {}
+bags = { 13452, 13510 }
+mock.fire("BAG_UPDATE_DELAYED")
+assert(flask.shown and not icon.shown)
+flaskOption.set(nil, false)
+assert(not flask.shown and icon.shown and icon.itemID == 13452)
+Buff(13510)
+assert(not flask.shown and not icon.shown)
+flaskOption.set(nil, true)
+
+-- Reset Defaults: both switches are back on, and the elixir one is not copied
+-- onto the flask one again at the next setup.
+ScarletUI.db.global.flaskReminderModule, ScarletUI.db.global.elixirReminderModule = { enabled = true }, { enabled = true }
+ScarletUI:SetupFlaskReminder()
+ScarletUI.db.global.elixirReminderModule.enabled = false
+ScarletUI.db.global.flaskReminderFrame, ScarletUI.flaskReminderFrame = nil, nil -- as at the next login
+ScarletUI:SetupFlaskReminder()
+assert(ScarletUI.db.global.flaskReminderModule.enabled == true)
 
 print("PASS: flasks and elixirs have an icon each showing the next one whose buff is missing, never a second flask while one is up, skip weaker copies of a buff, refused elixirs and utility ones like Noggenfogger, wait out combat before reading buffs, have their own switches, and on TBC and later never ask for a flask and an elixir together")

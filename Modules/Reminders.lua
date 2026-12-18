@@ -899,7 +899,8 @@ local function Drinkable(flask, loading)
     local flasks = MissingElixirs(kinds[true], up[true])
     if exclusive and up[false] then flasks = {} end
     if flask then return flasks end
-    if exclusive and (up[true] or #flasks > 0) then return {} end
+    -- A flask to drink holds the elixirs back only while its icon is switched on.
+    if exclusive and (up[true] or #flasks > 0 and ScarletUI.db.global.flaskReminderModule.enabled) then return {} end
     return MissingElixirs(kinds[false], false)
 end
 
@@ -950,6 +951,14 @@ local function CreateDrinkReminder(flask)
 end
 
 function ScarletUI:SetupFlaskReminder()
+    -- Flasks were on the elixir icon: its switch carries over once. After a
+    -- reset (the icon is already there) both are at their defaults: nothing to
+    -- carry, and nothing to carry at the next login either.
+    local settings = self.db.global.flaskReminderModule
+    if not settings.split then
+        if not self.flaskReminderFrame then settings.enabled = self.db.global.elixirReminderModule.enabled end
+        settings.split = true
+    end
     if self.flaskReminderFrame then
         -- Setup reruns after a settings reset.
         self:PlaceFlaskReminder()
@@ -957,9 +966,6 @@ function ScarletUI:SetupFlaskReminder()
         return
     end
     if not (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID) then return end
-    -- Flasks were on the elixir icon: its switch carries over once.
-    local settings = self.db.global.flaskReminderModule
-    if not settings.split then settings.enabled, settings.split = self.db.global.elixirReminderModule.enabled, true end
     local icon = CreateDrinkReminder(true)
     self.flaskReminderFrame = icon
     function self:PlaceFlaskReminder() icon.Place() end
