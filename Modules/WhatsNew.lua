@@ -16,6 +16,9 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.42.3", lines = {
+        "Shorter tooltips and option descriptions.",
+    } },
     { version = "1.42.2", lines = {
         "Gear sets: each set in the Equipment Manager now has its own two small buttons while the bank is open, beside the set's name: the bag takes that set's items out of the bank, the coins put the ones in your bags away. No need to select the set first, and clicking them never equips it.",
         "Hover a button to see how many items it will move. A dimmed button has nothing to move.",
