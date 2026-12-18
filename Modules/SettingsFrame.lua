@@ -73,8 +73,8 @@ local NAV = {
         desc = "Profitable recipes, and one key for fishing." },
     { header = "Setup" },
     { "CVarModuleSettings", name = "Game Settings", split = true },
-    { "editModeSettings", "generalSettings.moveFrames", name = "Layout",
-        desc = "Scarlet UI's Edit Mode layout, and frames you can move." },
+    { "editModeSettings", "generalSettings.moveFrames", "generalSettings.addonList", name = "Layout",
+        desc = "Scarlet UI's Edit Mode layout, frames you can move, and the AddOn List's CPU panel." },
     { "generalSettings.shortcuts", "generalSettings.reset", name = "Scarlet UI",
         desc = "Ways to open Scarlet UI, what's new, and starting over." },
 }

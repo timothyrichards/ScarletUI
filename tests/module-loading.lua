@@ -112,7 +112,7 @@ end
 local calls = {}
 local setupMethods = { "SetupDebugFrame", "SetupActionBarToggles", "SetupBagSort", "SetupBankCache", "SetupTracking", "SetupChat", "SetupCVars",
     "SetupItemLevels",
-    "SetupTidyIcons", "SetupSpellCostPercent", "SetupZoneLevels", "SetupFiveSecondRule", "SetupQuestXPBar", "SetupXPPerHour", "SetupFishing", "SetupXPFood", "SetupWeaponReminder", "SetupFlaskReminder", "SetupElixirReminder", "SetupCampReminders", "SetupClassBuffs", "SetupConjureReminders", "SetupWarlockStones", "SetupConsumableMacros", "SetupSpecGearSets", "SetupGearSetBank", "SetupTalentBuild", "SetupStatDisplay", "SetupSealSlots", "SetupCraftProfit", "SetupTransmogTab", "SetupGameMenuButtons",
+    "SetupTidyIcons", "SetupSpellCostPercent", "SetupZoneLevels", "SetupFiveSecondRule", "SetupQuestXPBar", "SetupXPPerHour", "SetupFishing", "SetupXPFood", "SetupWeaponReminder", "SetupFlaskReminder", "SetupElixirReminder", "SetupCampReminders", "SetupClassBuffs", "SetupConjureReminders", "SetupWarlockStones", "SetupConsumableMacros", "SetupSpecGearSets", "SetupGearSetBank", "SetupTalentBuild", "SetupStatDisplay", "SetupSealSlots", "SetupCraftProfit", "SetupTransmogTab", "SetupGameMenuButtons", "SetupAddonCPU",
     "SetupFrameTweaks", "SetupMinimapIcon", "SetupWelcome", "SetupWhatsNew" }
 for _, name in ipairs(setupMethods) do
     ScarletUI[name] = function() calls[name] = true end
