@@ -1,26 +1,27 @@
 -- Gear set bank transfer, on clients with the Equipment Manager (Mists,
--- Forever, Retail). While the bank is open, two buttons on the character
--- window's gear set pane move Blizzard's selected set: To Bags takes every item
--- of the set that sits in the bank (main bank, bank bags or bank tabs) to the
--- bags, To Bank puts every item of the set that sits in the bags into the bank.
--- Worn items stay worn. One pair acting on the selected set rather than a
--- button per row: the rows are pooled scroll box frames we would have to hook
--- or parent into, and the pane's own Equip and Save buttons already act on the
--- selected set the same way.
+-- Forever, Retail). While the bank is open, each set's row in the character
+-- window's gear set pane carries two small buttons: To Bags takes every item of
+-- that set that sits in the bank (main bank, bank bags or bank tabs) to the
+-- bags, To Bank puts every item of it that sits in the bags into the bank.
+-- Worn items stay worn.
 -- Where an item is comes from C_EquipmentSet.GetItemLocations, unpacked by
 -- Blizzard's EquipmentManager_GetLocationData, never a search by name. Items
 -- only go into empty slots of plain bags (bag family 0), one move at a time:
 -- each move waits for the cursor to be empty and both slots to be unlocked, so
 -- a slow server never has two in flight. Nothing is swapped, dropped or
 -- deleted; when the other side is full the rest stays put and chat says how
--- many. Moving is off in combat. Nothing of Blizzard's is written or hooked:
--- the buttons sit on a frame of ours parented to the pane, which shows and
--- hides with it, and the selection is read from the pane's selectedSetID.
--- The pane has no free height, so the row lies over the bottom of the set
--- list (the scroll box clips its rows; Blizzard's frames stay as they are):
--- on Forever just above New Set, Equip and Save, in their 99x28 style; on
--- Mists and Retail, whose Equip and Save sit above the list, along the list's
--- bottom edge in their 87x22 style.
+-- many. Moving is off in combat.
+-- The rows: on all three clients the list is a WowScrollBoxList of pooled
+-- GearSetButtonTemplate rows, each with its set in row.setID and the equipped
+-- tick in row.Check (Forever: Camelot/PaperDollFrame.xml; Mists: Cata's;
+-- Retail: Mainline's). Nothing of Blizzard's is hooked or written: our buttons
+-- are our own frames parented to the rows (so the scroll box clips them and
+-- they hide with a released row) and anchored left of the tick, raised a
+-- little so Blizzard's hover-only Edit and Delete buttons under the tick stay
+-- clear. A frame of ours on the pane walks the rows with the scroll box's
+-- public ForEachFrame every frame while the pane and bank are open, so a row
+-- reused for another set, a new, renamed or deleted set, carries the right
+-- buttons; a click reads the row's setID at that moment.
 local GearSetBank = {}
 ScarletUI.GearSetBank = GearSetBank
 
@@ -168,84 +169,114 @@ function ScarletUI:SetupGearSetBank()
         and EquipmentManager_GetLocationData and C_Container) then
         return
     end
+    -- The destination's icon: a bag (the backpack's portrait), and gold coins for the bank.
+    local ICONS = { [false] = "Interface\\Icons\\INV_Misc_Bag_08", [true] = "Interface\\Icons\\INV_Misc_Coin_02" }
+    local SIZE = 16
     local holder
-    local function SelectedSet()
-        local pane = PaperDollFrame.EquipmentManagerPane
-        local setID = pane.selectedSetID
-        local name = setID and C_EquipmentSet.GetEquipmentSetInfo(setID)
+    local rowButtons = {} -- Blizzard's row frame -> our pair { toBags, toBank, setID = shown set }
+
+    -- The set of the row a button sits on, read now.
+    local function SetOf(button)
+        local setID = button:GetParent().setID
+        if setID == nil or IsSecret(setID) then return end
+        local name = C_EquipmentSet.GetEquipmentSetInfo(setID)
         if name then return setID, name end
     end
 
+    local function Usable(button, setID)
+        return not run and not InCombatLockdown() and #GearSetBank.Plan(setID, button.toBank) > 0
+    end
+
+    local function Paint(button, on)
+        button:SetEnabled(on)
+        button.icon:SetDesaturated(not on)
+        button.icon:SetAlpha(on and 1 or 0.4)
+    end
+
     local function ShowTooltip(button)
+        local setID, name = SetOf(button)
+        if not setID then return end
+        local from, to = Side(not button.toBank), Side(button.toBank)
         GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
-        GameTooltip:SetText(button.toBank and "Gear Set to Bank" or "Gear Set to Bags")
-        local setID, name = SelectedSet()
-        if not setID then
-            GameTooltip:AddLine("Select a gear set first.", 1, 1, 1, true)
+        GameTooltip:SetText(name .. (button.toBank and ": To Bank" or ": To Bags"))
+        local items = GearSetBank.Plan(setID, button.toBank)
+        if #items == 0 then
+            GameTooltip:AddLine("Nothing to move: no items of " .. name .. " are in " .. from .. ".", 1, 1, 1, true)
         else
-            local items = GearSetBank.Plan(setID, button.toBank)
-            local from, to = Side(not button.toBank), Side(button.toBank)
-            if #items == 0 then
-                GameTooltip:AddLine("No items of " .. name .. " are in " .. from .. ".", 1, 1, 1, true)
-            else
-                GameTooltip:AddLine("Moves the " .. Items(#items) .. " of " .. name .. " in " .. from .. " to " .. to
-                    .. ". Worn items stay on.", 1, 1, 1, true)
-                local free = #GearSetBank.Free(button.toBank)
-                if free < #items then
-                    GameTooltip:AddLine("Only " .. free .. " fit, the free slots in " .. to .. " that take gear.",
-                        1, 0.3, 0.3, true)
-                end
+            GameTooltip:AddLine("Moves the " .. Items(#items) .. " of " .. name .. " in " .. from .. " to " .. to
+                .. ". Worn items stay on.", 1, 1, 1, true)
+            local free = #GearSetBank.Free(button.toBank)
+            if free < #items then
+                GameTooltip:AddLine("Only " .. free .. " fit, the free slots in " .. to .. " that take gear.",
+                    1, 0.3, 0.3, true)
             end
         end
+        if run then GameTooltip:AddLine("Wait for the move in progress to finish.", 1, 0.3, 0.3, true) end
         if InCombatLockdown() then GameTooltip:AddLine("Not in combat.", 1, 0.3, 0.3, true) end
         GameTooltip:Show()
     end
 
-    local function MakeButtons()
-        local pane = PaperDollFrame and PaperDollFrame.EquipmentManagerPane
-        if not pane then return end
-        holder = CreateFrame("Frame", nil, pane)
-        -- Above the list's rows, which sit a few levels under the pane.
-        holder:SetFrameLevel(pane:GetFrameLevel() + 10)
-        local template, width, height = "UIPanelButtonTemplate", 87, 22
-        if pane.NewSet then
-            template, width, height = "SharedButtonSmallTemplate", 99, 28
-            holder:SetPoint("BOTTOM", pane.NewSet, "TOP")
-        else
-            holder:SetPoint("BOTTOMLEFT", pane.ScrollBox, "BOTTOMLEFT", 0, 2)
-        end
-        holder:SetSize(width * 2 + (pane.NewSet and 1 or 0), height)
-        local buttons = {}
+    local function MakePair(row)
+        local pair = {}
         for i, toBank in ipairs({ false, true }) do
-            local button = CreateFrame("Button", nil, holder, template)
+            local button = CreateFrame("Button", nil, row)
             button.toBank = toBank
-            button:SetSize(width, height)
-            button:SetText(toBank and "To Bank" or "To Bags")
-            button:SetPoint(i == 1 and "LEFT" or "RIGHT")
+            button:SetSize(SIZE, SIZE)
+            button.icon = button:CreateTexture(nil, "ARTWORK")
+            button.icon:SetAllPoints()
+            button.icon:SetTexture(ICONS[toBank])
+            button.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            button:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
             if button.SetMotionScriptsWhileDisabled then button:SetMotionScriptsWhileDisabled(true) end
             button:SetScript("OnClick", function(self)
-                local setID = SelectedSet()
+                local setID = SetOf(self)
                 if setID then GearSetBank.Start(setID, self.toBank) end
+                ShowTooltip(self)
             end)
             button:SetScript("OnEnter", ShowTooltip)
             button:SetScript("OnLeave", function() GameTooltip:Hide() end)
-            buttons[i] = button
+            button:Hide()
+            pair[i] = button
         end
-        -- Enabled when a set is selected with items to move, out of combat and
-        -- with no move running. ponytail: polls 5 times a second while the
-        -- pane and bank are open; the pane's selection has no event.
+        pair[2]:SetPoint("RIGHT", row.Check, "LEFT", -2, 5)
+        pair[1]:SetPoint("RIGHT", pair[2], "LEFT", -2, 0)
+        rowButtons[row] = pair
+        return pair
+    end
+
+    -- Binds a row's pair to the row's set; counts (enabled or dimmed) are
+    -- read again 5 times a second, or at once when the row's set changed.
+    local recount
+    local function Bind(row)
+        local pair = rowButtons[row] or MakePair(row)
+        local setID = SetOf(pair[1])
+        local changed = pair.setID ~= setID
+        pair.setID = setID
+        for _, button in ipairs(pair) do
+            button:SetShown(setID ~= nil)
+            if setID and (changed or recount) then Paint(button, Usable(button, setID)) end
+        end
+    end
+
+    local function MakeHolder()
+        local pane = PaperDollFrame and PaperDollFrame.EquipmentManagerPane
+        local box = pane and pane.ScrollBox
+        if not (box and box.ForEachFrame) then return end
+        holder = CreateFrame("Frame", nil, pane)
         local elapsed = 1
         holder:SetScript("OnUpdate", function(_, delta)
             elapsed = elapsed + delta
-            if elapsed < 0.2 then return end
-            elapsed = 0
-            local setID = SelectedSet()
-            for _, button in ipairs(buttons) do
-                button:SetEnabled(setID ~= nil and not run and not InCombatLockdown()
-                    and #GearSetBank.Plan(setID, button.toBank) > 0)
+            recount = elapsed >= 0.2
+            if recount then elapsed = 0 end
+            box:ForEachFrame(Bind)
+        end)
+        holder:SetScript("OnHide", function()
+            for _, pair in pairs(rowButtons) do
+                pair.setID = nil
+                for _, button in ipairs(pair) do button:Hide() end
             end
         end)
-        self.gearSetBankButtons = buttons
+        self.gearSetBankRows = rowButtons
         return holder
     end
 
@@ -254,7 +285,7 @@ function ScarletUI:SetupGearSetBank()
     events:SetScript("OnEvent", function(_, event)
         if event == "BANKFRAME_OPENED" then
             -- Not at a Warband-only banker (Retail), where the character bank can't be seen.
-            if ScarletUI.BankCache.Containers() and (holder or MakeButtons()) then holder:Show() end
+            if ScarletUI.BankCache.Containers() and (holder or MakeHolder()) then holder:Show() end
         elseif event == "BANKFRAME_CLOSED" then
             if holder then holder:Hide() end
             GearSetBank.Stop("the bank closed")
