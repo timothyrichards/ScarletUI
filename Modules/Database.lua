@@ -83,7 +83,11 @@ ScarletUI.defaults = {
             -- The enhancement picked for each hand, keyed by inventory slot.
             items = {},
         },
-        -- Elixirs and flasks whose buff is missing; `item` is the one picked to show.
+        -- Flasks, and elixirs, whose buff is missing; `item` is the one picked
+        -- to show. `split` once the flask switch took the elixir one's value.
+        flaskReminderModule = {
+            enabled = true,
+        },
         elixirReminderModule = {
             enabled = true,
         },

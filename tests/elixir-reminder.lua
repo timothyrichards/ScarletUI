@@ -1,7 +1,10 @@
 -- Run from the addon root: lua tests/elixir-reminder.lua
--- Elixir reminder: an icon for the next elixir or flask in the bags whose buff
--- is missing; right-click drinks it.
+-- Flask and elixir reminders: an icon each for the next flask or elixir in the
+-- bags whose buff is missing; right-click drinks it. They stack on Era and
+-- Forever; on TBC and later a flask replaces elixirs, so the bar asks for one.
 local mock = dofile("tests/mock.lua")
+-- Forever: flasks and elixirs stack. The TBC rule is checked at the end.
+GetBuildInfo = function() return "mock", "0", "Dec 1 2026", 16001 end
 GameTooltip = CreateFrame("GameTooltip", "GameTooltip")
 local SECRET = mock.SECRET
 
@@ -68,26 +71,35 @@ UnitIsDeadOrGhost = function() return dead end
 UnitAffectingCombat = function() return InCombatLockdown() or affecting end
 IsControlKeyDown = function() return false end
 
-ScarletUI = { db = { global = { xpFoodModule = {}, elixirReminderModule = { enabled = true } } } }
+ScarletUI = { db = { global = { xpFoodModule = {}, flaskReminderModule = {}, elixirReminderModule = { enabled = false } } } }
 dofile("Modules/Helpers.lua")
 dofile("Modules/Reminders.lua")
 LibStub = function() return {} end
 dofile("Modules/Options.lua")
 
 bags = { 13452, 250101, 13447, 250102, 250103, 13510, 10307, 13446 }
+ScarletUI:SetupFlaskReminder()
 ScarletUI:SetupElixirReminder()
-local icon = ScarletUIElixirReminder
-local settings = ScarletUI.db.global.elixirReminderModule
-local function Drinks() return icon.attributes.macrotext2 end
+local flask, icon = ScarletUIFlaskReminder, ScarletUIElixirReminder
+local settings, flaskSettings = ScarletUI.db.global.elixirReminderModule, ScarletUI.db.global.flaskReminderModule
+-- Flasks were on the elixir icon: its switch (off here) carried over once.
+assert(flaskSettings.enabled == false and flaskSettings.split and not flask.shown and not icon.shown)
+local page = ScarletUI:GetRemindersSettingsPage(ScarletUI.db.global, 1)
+page.args.elixir.set(nil, true)
+page.args.flask.set(nil, true)
+ScarletUI:SetupFlaskReminder() -- a rerun keeps the switch
+assert(flaskSettings.enabled)
+
+local function Drinks(button) return (button or icon).attributes.macrotext2 end
 local function Buff(id)
     auras[id] = ITEMS[id][4] or ITEMS[id][1]
     mock.fire("UNIT_AURA", "player")
 end
--- Item IDs of the list's shown entries, from the icon upward.
-local function List()
+-- Item IDs of an icon's list's shown entries, from the icon upward.
+local function List(button)
     local ids = {}
     for _, frame in ipairs(mock.frames) do
-        if frame.applied and frame.shown and frame.parent and frame.parent.parent == icon then ids[#ids + 1] = frame.itemID end
+        if frame.applied and frame.shown and frame.parent and frame.parent.parent == (button or icon) then ids[#ids + 1] = frame.itemID end
     end
     return table.concat(ids, ",")
 end
@@ -98,15 +110,22 @@ local function Pick(itemID)
     error("no list entry for " .. itemID)
 end
 
--- A secure button like the other reminders: right-click runs the macro.
-assert(icon.template == "SecureActionButtonTemplate" and icon.attributes.type2 == "macro")
-assert(icon.attributes.type == nil and icon.scripts.OnClick == nil)
--- The flask first, then the strongest elixirs; the weaker Sages, the level 60
--- elixir, the scroll and the potion never.
-assert(icon.shown and icon.itemID == 13510 and icon.texture.file == "icon13510" and Drinks() == "/use item:13510")
-assert(List() == "13510,13452,13447,250102", List())
+-- Secure buttons like the other reminders: right-click runs the macro.
+for _, button in ipairs({ flask, icon }) do
+    assert(button.template == "SecureActionButtonTemplate" and button.attributes.type2 == "macro")
+    assert(button.attributes.type == nil and button.scripts.OnClick == nil)
+end
+-- The flask on its own icon, the elixirs on theirs, strongest first; the weaker
+-- Sages, the level 60 elixir, the scroll and the potion never.
+assert(flask.shown and flask.itemID == 13510 and flask.texture.file == "icon13510" and Drinks(flask) == "/use item:13510")
+assert(List(flask) == "13510", List(flask))
+assert(icon.shown and icon.itemID == 13452 and Drinks() == "/use item:13452")
+assert(List() == "13452,13447,250102", List())
+-- Side by side on the bar, the flask first.
+assert(flask.points[#flask.points][4] < icon.points[#icon.points][4])
+-- They stack here: with the flask up the elixirs still show.
 Buff(13510)
-assert(icon.itemID == 13452 and Drinks() == "/use item:13452")
+assert(not flask.shown and icon.shown and icon.itemID == 13452)
 Buff(13452)
 assert(icon.itemID == 13447)
 -- The game refused the Sages: the Grizzly next, the Sages back at the end.
@@ -117,25 +136,29 @@ local before = scans
 mock.fire("UNIT_SPELLCAST_FAILED", "player", "Cast-2", 133)
 assert(scans == before)
 -- Hidden in combat, where nothing is read; buffs that changed are read after.
+auras[13510] = nil
+mock.fire("UNIT_AURA", "player")
+assert(flask.shown)
 mock.fire("PLAYER_REGEN_DISABLED")
 mock.combat(true)
-assert(not icon.shown)
+assert(not icon.shown and not flask.shown)
 Buff(250102)
-assert(not icon.shown)
+Buff(13510)
+assert(not icon.shown and not flask.shown)
 mock.combat(false)
 mock.fire("PLAYER_REGEN_ENABLED")
-assert(icon.shown and icon.itemID == 13447)
+assert(icon.shown and icon.itemID == 13447 and not flask.shown)
 -- The weaker Sages' buff counts for the stronger: every elixir is up, so it hides.
 Buff(250101)
 assert(not icon.shown)
--- A buff runs out; a secret answer out of combat keeps it quiet.
+-- A buff runs out; a secret answer out of combat keeps both quiet.
 auras[13510] = nil
 secretAuras = true
 mock.fire("UNIT_AURA", "player")
-assert(not icon.shown)
+assert(not flask.shown and not icon.shown)
 secretAuras = false
 mock.fire("UNIT_AURA", "player")
-assert(icon.shown and icon.itemID == 13510)
+assert(flask.shown and flask.itemID == 13510 and not icon.shown)
 -- Combat started but no lockdown yet (Forever): no buff is read until it ends.
 Buff(13510)
 affecting = true
@@ -147,44 +170,50 @@ affecting = false
 mock.fire("PLAYER_REGEN_ENABLED")
 assert(icon.shown and icon.itemID == 13447)
 
--- One flask at a time: with Titans up a second flask would replace it, so the
--- elixir comes first, even once the last Titans is drunk.
+-- One flask at a time: with Titans up a second flask would replace it, so it
+-- waits, even once the last Titans is drunk.
 bags[#bags + 1] = 13511
 mock.fire("BAG_UPDATE_DELAYED")
-assert(icon.itemID == 13447 and List() == "13447", List())
-Buff(13447)
-assert(not icon.shown)
+assert(not flask.shown and icon.itemID == 13447 and List() == "13447", List())
 table.remove(bags, 6) -- the Titans
 mock.fire("BAG_UPDATE_DELAYED")
-assert(not icon.shown)
+assert(not flask.shown)
 auras[13510] = nil
 mock.fire("UNIT_AURA", "player")
-assert(icon.shown and icon.itemID == 13511)
+assert(flask.shown and flask.itemID == 13511)
 
 -- Left-click lists the missing ones to pick which shows; picking it again goes
--- back to the next in line.
+-- back to the next in line. Each icon keeps its own pick.
 auras[13452] = nil
 mock.fire("UNIT_AURA", "player")
-assert(icon.itemID == 13511 and List() == "13511,13452", List())
+assert(icon.itemID == 13452 and List() == "13452,13447", List())
 icon.scripts.PostClick(icon, "LeftButton")
-Pick(13452)
-assert(settings.item == 13452 and icon.itemID == 13452 and Drinks() == "/use item:13452")
+Pick(13447)
+assert(settings.item == 13447 and icon.itemID == 13447 and Drinks() == "/use item:13447")
+assert(flaskSettings.item == nil and flask.itemID == 13511)
 -- Once its buff is up the next one shows, and the pick waits for it to run out.
-Buff(13452)
-assert(icon.itemID == 13511 and settings.item == 13452)
-auras[13452] = nil
+Buff(13447)
+assert(icon.itemID == 13452 and settings.item == 13447)
+auras[13447] = nil
 mock.fire("UNIT_AURA", "player")
-assert(icon.itemID == 13452)
+assert(icon.itemID == 13447)
 icon.scripts.PostClick(icon, "LeftButton")
-Pick(13452)
-assert(settings.item == nil and icon.itemID == 13511)
+Pick(13447)
+assert(settings.item == nil and icon.itemID == 13452)
+bags[#bags + 1] = 13510
+mock.fire("BAG_UPDATE_DELAYED")
+assert(flask.itemID == 13510 and List(flask) == "13510,13511", List(flask))
+flask.scripts.PostClick(flask, "LeftButton")
+Pick(13511)
+assert(flaskSettings.item == 13511 and flask.itemID == 13511 and Drinks(flask) == "/use item:13511")
+assert(settings.item == nil and icon.itemID == 13452)
 
 -- An item still loading counts once its data arrives; other items' data does not update it.
 bags = { 13447, 9155 }
 auras = { [13447] = "Elixir of the Sages" }
 loading[9155] = true
 mock.fire("BAG_UPDATE_DELAYED")
-assert(not icon.shown)
+assert(not icon.shown and not flask.shown)
 before = scans
 mock.fire("GET_ITEM_INFO_RECEIVED", 6948, true)
 assert(scans == before)
@@ -208,17 +237,43 @@ bags = { 13447, 9155 }
 mock.fire("BAG_UPDATE_DELAYED")
 assert(icon.shown and icon.itemID == 9155)
 
--- Hidden while dead, with no elixir in the bags, and when switched off.
-dead = true; mock.fire("PLAYER_DEAD"); assert(not icon.shown)
-dead = false; mock.fire("PLAYER_UNGHOST"); assert(icon.shown)
-bags = { 10307, 13446 }; mock.fire("BAG_UPDATE_DELAYED"); assert(not icon.shown)
-bags = { 250102 }; mock.fire("BAG_UPDATE_DELAYED"); assert(icon.shown)
-local page = ScarletUI:GetRemindersSettingsPage(ScarletUI.db.global, 1)
-local option = page.args.elixir
-assert(not page.hidden() and not option.hidden() and option.order > page.args.weapon.order)
-option.set(nil, false); assert(not icon.shown)
+-- Hidden while dead, with nothing in the bags, and each by its own switch.
+bags = { 250102, 13510 }; mock.fire("BAG_UPDATE_DELAYED"); assert(icon.shown and flask.shown)
+dead = true; mock.fire("PLAYER_DEAD"); assert(not icon.shown and not flask.shown)
+dead = false; mock.fire("PLAYER_UNGHOST"); assert(icon.shown and flask.shown)
+bags = { 10307, 13446 }; mock.fire("BAG_UPDATE_DELAYED"); assert(not icon.shown and not flask.shown)
+bags = { 250102, 13510 }; mock.fire("BAG_UPDATE_DELAYED"); assert(icon.shown and flask.shown)
+local option, flaskOption = page.args.elixir, page.args.flask
+assert(not page.hidden() and not option.hidden() and not flaskOption.hidden())
+assert(option.order > page.args.weapon.order and flaskOption.order > page.args.weapon.order and flaskOption.order < option.order)
+option.set(nil, false); assert(not icon.shown and flask.shown)
 option.set(nil, true); assert(icon.shown)
+flaskOption.set(nil, false); assert(not flask.shown and icon.shown)
+flaskOption.set(nil, true); assert(flask.shown)
 -- No SUI Elixir macro switch any more.
 assert(page.args.elixirMacro == nil)
 
-print("PASS: the elixir reminder shows the next elixir or flask whose buff is missing, a flask first and never a second while one is up, skips weaker copies of a buff, refused elixirs and utility ones like Noggenfogger, waits out combat before reading buffs, and has its own switch")
+-- TBC and later: a flask counts as both kinds of elixir, so the bar never asks
+-- for both. The flask comes first; no elixir while it is to drink or up.
+ScarletUI.GetWoWVersion = function() return "TBC" end
+auras = {}
+bags = { 13452, 13447, 13510 }
+mock.fire("BAG_UPDATE_DELAYED")
+assert(flask.shown and flask.itemID == 13510 and not icon.shown)
+Buff(13510)
+assert(not flask.shown and not icon.shown)
+-- With an elixir up no flask is asked for, and the other elixirs show.
+auras = {}
+Buff(13452)
+assert(not flask.shown and icon.shown and icon.itemID == 13447 and List() == "13447", List())
+-- Out of flasks, the elixirs show as before.
+auras = {}
+bags = { 13452, 13447 }
+mock.fire("BAG_UPDATE_DELAYED")
+assert(not flask.shown and icon.shown and icon.itemID == 13452)
+-- A flask up with none left in the bags still keeps the elixirs back.
+auras = { [13510] = "Flask of the Titans" }
+mock.fire("UNIT_AURA", "player")
+assert(not flask.shown and not icon.shown)
+
+print("PASS: flasks and elixirs have an icon each showing the next one whose buff is missing, never a second flask while one is up, skip weaker copies of a buff, refused elixirs and utility ones like Noggenfogger, wait out combat before reading buffs, have their own switches, and on TBC and later never ask for a flask and an elixir together")
