@@ -134,7 +134,12 @@ local function Fakes()
     TooltipDataProcessor = { AddTooltipPostCall = noop }
     EventRegistry = { RegisterCallback = noop, TriggerEvent = noop }
     Menu = { ModifyMenu = noop }
-    C_AddOns = { IsAddOnLoaded = Const(false), GetAddOnMetadata = noop, LoadAddOn = noop, DisableAddOn = noop }
+    C_AddOns = { IsAddOnLoaded = Const(false), GetAddOnMetadata = noop, LoadAddOn = noop, DisableAddOn = noop,
+        GetNumAddOns = Const(0), GetAddOnInfo = noop }
+    -- The AddOn List, open, so the CPU panel's switch shows and hides it.
+    C_AddOnProfiler = { IsEnabled = Const(true), GetAddOnMetric = Const(0), GetApplicationMetric = Const(0),
+        GetOverallMetric = Const(0) }
+    AddonList = Frame("AddonList")
     C_CVar = { GetCVarInfo = noop, GetCVar = noop, SetCVar = noop, GetCVarDefault = noop }
     GetCVar, SetCVar, GetCVarDefault, GetCVarInfo = noop, noop, noop, noop
     GetMouseFoci = Const({})
@@ -467,6 +472,14 @@ for _, client in ipairs(mock.CLIENTS) do
             failures[#failures + 1] = client .. ": old link " .. path .. " names " .. name .. " but has no settings"
         end
     end
+    -- The AddOn List's CPU switch sits on Layout, by Move Frames (the owner's pick).
+    local cpuPage
+    if ScarletUI:OpenSettingsPage("generalSettings.addonList") then
+        for _, row in ipairs(PageList()) do
+            if row.button and row.button.selected:IsShown() then cpuPage = row.text end
+        end
+    end
+    if cpuPage ~= "Layout" then failures[#failures + 1] = client .. ": CPU switch on " .. tostring(cpuPage) end
 end
 for _, list in ipairs(pageLists) do print(list) end
 assert(#failures == 0, #failures .. " checks failed:\n" .. table.concat(failures, "\n"))

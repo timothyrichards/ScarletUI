@@ -157,6 +157,8 @@ local API = {
     { "EventRegistry",                        "y?",   "y?", "y?", "y",    "y" },  -- CraftProfit.lua, ItemLevel.lua
     { "Menu",                                 "y?",   "y?", "y?", "y",    "y?" }, -- unit-menu.lua's Forever
     { "C_AddOns",                             "y",    "y",  "y",  "y",    "y" },  -- unguarded in CVars.lua
+    -- AddonCPU.lua: every client's Blizzard_AddOnList reads it (wow-ui-source, December 2026).
+    { "C_AddOnProfiler",                      "y",    "y",  "y",  "y",    "y" },
     { "IsAddOnLoaded",                        "y?",   "y?", "y?", "n?",   "n?" },
     { "C_CVar.GetCVarInfo",                   "y?",   "y?", "y?", "y?",   "y?" },
     { "GetMouseFoci",                         "y?",   "y?", "y?", "y?",   "y?" },
