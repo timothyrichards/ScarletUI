@@ -399,6 +399,8 @@ local function AttachProfessionPage()
     local list = CreateList(page, "HIGH")
     list:SetPoint("TOPLEFT", 8, -12)
     list:SetPoint("BOTTOMRIGHT", -8, 4)
+    -- Clear the portrait (62px at book -5..57 x); the status text follows the dropdown.
+    list.dropdown:SetPoint("TOPLEFT", 48, -6)
 
     local function MakeTab()
         local tab = CreateFrame("Frame", nil, book, "LargeSideTabButtonTemplate")
