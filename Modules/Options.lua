@@ -227,6 +227,7 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
             },
             itemLevel = {
                 name = "Item Level",
+                desc = "Item levels and enchants on your gear.",
                 type = "group",
                 inline = true,
                 order = 2,
@@ -301,6 +302,7 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
             -- The Minimap page: the icon, untitled, over Gathering Tracking.
             minimap = {
                 name = "",
+                desc = "Scarlet UI's minimap button.",
                 type = "group",
                 inline = true,
                 order = 0,
@@ -429,6 +431,7 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
             },
             moveFrames = {
                 name = "Move Frames",
+                desc = "Frames you can move.",
                 type = "group",
                 inline = true,
                 order = 5,

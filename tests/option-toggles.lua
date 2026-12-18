@@ -407,7 +407,7 @@ for _, client in ipairs(mock.CLIENTS) do
     end
     -- The page list: no header without a page under it, no page that shows
     -- no setting, and the pages this client is expected to have.
-    local rows, texts = PageList(), {}
+    local rows, texts, descs = PageList(), {}, {}
     for i, row in ipairs(rows) do
         texts[i] = row.button and row.text or "@" .. row.text
         if not row.button and not (rows[i + 1] and rows[i + 1].button) then
@@ -429,7 +429,26 @@ for _, client in ipairs(mock.CLIENTS) do
                 if f.kind == "FontString" and wanted[f.text] and f:IsVisible() and f.parent.parent ~= row.button.parent then any = true end
             end
             if not any then failures[#failures + 1] = client .. ": page " .. row.text .. " shows no setting" end
+            -- The description under the page's title (anchored to it).
+            for _, f in ipairs(mock.frames) do
+                if f.kind == "FontString" and f.text == row.text and f:IsVisible() and f.parent.parent ~= row.button.parent then
+                    for _, g in ipairs(mock.frames) do
+                        if g.parent == f.parent and g.points and g.points[1][2] == f then descs[row.text] = g.text end
+                    end
+                end
+            end
+            if (descs[row.text] or "") == "" then failures[#failures + 1] = client .. ": page " .. row.text .. " has no description" end
         end
+    end
+    -- A page showing only some of its cards describes what it shows: no
+    -- talent build where the client has no Talents card.
+    local gear = descs["Character & Gear"]
+    if Group("generalSettings.interface.talents") then
+        if gear ~= "Item levels and enchants on your gear, and your talent build." then
+            failures[#failures + 1] = client .. ": Character & Gear says " .. tostring(gear)
+        end
+    elseif gear ~= "Item levels and enchants on your gear." then
+        failures[#failures + 1] = client .. ": Character & Gear without Talents says " .. tostring(gear)
     end
     local list = table.concat(texts, ", ")
     pageLists[#pageLists + 1] = client .. ": " .. list

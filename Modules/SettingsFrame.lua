@@ -1174,8 +1174,13 @@ local function Entries()
         local first = part.groups[1]
         if not first then return end
         part.name = spec.name or Value(first, "name")
-        -- With only some of its cards, the page is about the ones it shows.
-        part.desc = #part.groups < #spec and Value(first, "desc") or spec.desc or Value(first, "desc")
+        -- With only some of its cards, the page is about the one it shows
+        -- first: its own description, or none.
+        if #part.groups < #spec then
+            part.desc = Value(first, "desc")
+        else
+            part.desc = spec.desc or Value(first, "desc")
+        end
         return part
     end
     local function Add(spec)
