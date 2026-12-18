@@ -142,4 +142,25 @@ mock.fire("PLAYER_REGEN_ENABLED")
 assert(Saved() == "CENTER CENTER 100 50" and Middle() == 600 and At(switch) == "LEFT")
 assert(switch.shown and food.shown and water.shown)
 
-print("PASS: the reminders bar anchors by its middle, left or right edge, keeps its place when the anchor changes or it is dropped, and waits for combat to end")
+-- Reset Defaults with Right: the bar goes back to the Center default spot and
+-- no position is saved again, whether a setup places the bar before its first
+-- layout (the food reminder's does) or only lays it out (these two).
+local function Defaulted()
+    return global.remindersPosition == nil and bar.points[1][1] == "LEFT"
+        and table.concat(bar.points[1], " ", 3) == "CENTER -18 150" and At(switch) == "LEFT"
+end
+for _, placeFirst in ipairs({ true, false }) do
+    option.set(nil, "RIGHT")
+    Drop("CENTER", 100, 50)
+    assert(global.remindersPosition[1] == "RIGHT")
+    global.remindersAnchor, global.remindersPosition = "CENTER", nil -- as db:ResetDB leaves them
+    if placeFirst then food.Place() end
+    ScarletUI:SetupCampReminders()
+    ScarletUI:SetupConjureReminders()
+    assert(Defaulted() and option.get() == "CENTER")
+    -- A later layout leaves it there.
+    mock.fire("BAG_UPDATE_DELAYED")
+    assert(Defaulted())
+end
+
+print("PASS: the reminders bar anchors by its middle, left or right edge, keeps its place when the anchor changes or it is dropped, and waits for combat to end, and Reset Defaults puts it back")

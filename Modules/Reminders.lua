@@ -272,11 +272,14 @@ end
 -- dropping the bar, saves the position again from the bar's edges where it
 -- stands, so it doesn't jump: the point's vertical part (TOP, BOTTOM or the
 -- middle, as the client picked on the drop) stays, the horizontal part is the
--- anchor's. A change in combat waits for the next layout after it.
+-- anchor's. A change in combat waits for the next layout after it. A position
+-- replaced from outside (Reset Defaults) is placed as it is, with the anchor
+-- saved beside it, not converted from where the bar stood.
 local BAR_GAP = 12 -- room for the labels under neighboring icons
 local bar, barIcons
--- The anchor the bar is placed and laid out by; LayOutBar catches it up.
-local anchor
+-- The anchor the bar is placed and laid out by, and the saved position it was
+-- placed from (false for the default spot); LayOutBar catches both up.
+local anchor, placedFrom
 -- The page switch, set up with the camp items (Forever only).
 local toggle
 
@@ -287,6 +290,9 @@ local function Page() return CampOn() and ScarletUI.db.global.remindersPage or "
 local function PlaceBar()
     if InCombatLockdown() then return end
     local position = ScarletUI.db.global.remindersPosition
+    -- The default spot depends on the anchor, so it must be the saved one.
+    if not position then anchor = ScarletUI.db.global.remindersAnchor end
+    placedFrom = position or false
     bar:ClearAllPoints()
     if position then
         bar:SetPoint(position[1], UIParent, position[2], position[3], position[4])
@@ -315,9 +321,11 @@ end
 
 local function LayOutBar()
     if InCombatLockdown() then return end
-    local wanted = ScarletUI.db.global.remindersAnchor
-    if wanted ~= anchor then
-        ScarletUI.db.global.remindersPosition = AnchoredPosition(wanted) or ScarletUI.db.global.remindersPosition
+    local global = ScarletUI.db.global
+    local wanted, position = global.remindersAnchor, global.remindersPosition or false
+    if wanted ~= anchor or position ~= placedFrom then
+        -- Only the bar's own position is converted; a replaced one is taken as it is.
+        if position == placedFrom then global.remindersPosition = AnchoredPosition(wanted) or global.remindersPosition end
         anchor = wanted
         PlaceBar()
     end

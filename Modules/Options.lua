@@ -497,7 +497,7 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
             }, function() self:UpdateCampReminders() end),
             remindersAnchor = {
                 name = "Bar Anchor",
-                desc = "Which end of the reminders bar stays put as icons come and go. Center: the row shrinks toward its middle. Left: the first icon stays at the left and the row grows to the right. Right: the first icon stays at the right and the row grows to the left. The bar doesn't move when you change this; drag any reminder icon to move it.",
+                desc = "Which end of the reminders bar stays put as icons come and go. Center: the bar keeps the spot it has today, and once you drag it the row shrinks toward its middle. Left: the first icon stays at the left and the row grows to the right. Right: the first icon stays at the right and the row grows to the left. The bar doesn't move when you change this; drag any reminder icon to move it.",
                 type = "select",
                 width = 1.5,
                 order = 2.99,
