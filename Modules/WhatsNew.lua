@@ -16,6 +16,9 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.43.2", lines = {
+        "Craft Profit: the top of its page in the Professions window has more room: the profession dropdown, scan time and Show all sit centred in the header, and the column names no longer touch the line under it.",
+    } },
     { version = "1.43.1", lines = {
         "Craft Profit: on its page in the Professions window, the profession dropdown no longer sits under the round portrait in the top left corner.",
     } },
