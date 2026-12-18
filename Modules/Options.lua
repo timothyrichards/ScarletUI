@@ -462,7 +462,7 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
         desc = "Icons that show while a buff is missing and your bags hold the item for it, and macros that use your best food, drink, and potions.",
         type = "group",
         hidden = function()
-            return not (self.xpFoodFrame or self.weaponReminderFrame or self.elixirReminderFrame or self.campReminderFrames
+            return not (self.xpFoodFrame or self.weaponReminderFrame or self.flaskReminderFrame or self.elixirReminderFrame or self.campReminderFrames
                 or self.classBuffFrames or self.conjureFrames or self.warlockStoneFrames)
         end,
         order = order,
@@ -481,9 +481,20 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
                 width = 1.5,
                 order = 1,
             }, function() self:UpdateWeaponReminder() end),
+            flask = Toggle(database.flaskReminderModule, "enabled", {
+                name = "Flasks",
+                desc = "Show an icon while no flask is active and your bags hold one, strongest first. Where a flask replaces elixirs (Burning Crusade and later), it waits while an elixir is active. Right-click the icon to drink it; left-click it to choose which one it shows. Hidden in combat; drag any reminder icon to move them all, Ctrl-click one to reset their position.",
+                hidden = function() return not self.flaskReminderFrame end,
+                width = 1.5,
+                order = 1.4,
+            }, function()
+                self:UpdateFlaskReminder()
+                -- Elixirs wait for a flask only while its icon is on.
+                self:UpdateElixirReminder()
+            end),
             elixir = Toggle(database.elixirReminderModule, "enabled", {
-                name = "Elixirs and Flasks",
-                desc = "Show an icon while your bags hold an elixir or flask whose buff you don't have: a flask first, then elixirs, strongest first. Of two that give the same buff only the stronger counts, and no second flask while one is active. One the game refuses moves to the back of the line. Right-click the icon to drink it; left-click it to choose which one it shows. Hidden in combat; drag any reminder icon to move them all, Ctrl-click one to reset their position.",
+                name = "Elixirs",
+                desc = "Show an icon while your bags hold an elixir whose buff you don't have, strongest first. Of two that give the same buff only the stronger counts. One the game refuses moves to the back of the line. Where a flask replaces elixirs (Burning Crusade and later), it waits while a flask is active or the flask icon shows. Right-click the icon to drink it; left-click it to choose which one it shows. Hidden in combat; drag any reminder icon to move them all, Ctrl-click one to reset their position.",
                 hidden = function() return not self.elixirReminderFrame end,
                 width = 1.5,
                 order = 1.5,
