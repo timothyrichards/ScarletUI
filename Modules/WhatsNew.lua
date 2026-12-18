@@ -16,6 +16,10 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.42.0", lines = {
+        "Gear sets: with the bank open, the Equipment Manager on your character window gets To Bags and To Bank buttons under it. Select a set and press To Bags to take all of its items out of the bank, or To Bank to put the ones in your bags away. Gear you are wearing stays on.",
+        "If there isn't room for everything, what fits is moved and chat says how many items were left behind. Hover a button to see how many items it will move.",
+    } },
     { version = "1.41.0", page = "remindersSettings", lines = {
         "Reminder bar: flasks now have their own Flask icon beside the Elixir icon, so you can drink a flask and an elixir without picking from one list. Turn each off on its own with Flasks and Elixirs on the Reminders page.",
         "On Burning Crusade and later, where a flask replaces your elixirs, the bar asks for one or the other, never both: the flask first, and no flask while an elixir is active.",
