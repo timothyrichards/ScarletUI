@@ -16,6 +16,9 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.43.1", lines = {
+        "Craft Profit: on its page in the Professions window, the profession dropdown no longer sits under the round portrait in the top left corner.",
+    } },
     { version = "1.43.0", lines = {
         "Settings are regrouped by what they change, under three headers: On Screen (Action Bars, Chat, Combat, Gimmicks, Leveling, Minimap, Nameplates, Party & Raid, Reminders, Tooltips), Items & Professions (Bags & Bank, Character & Gear, Professions), and Setup (Game Settings, Layout, Scarlet UI). Each game version lists only the pages it has. Your settings are kept.",
         "Each feature's own switch now heads its options, which sit indented under it, and a page's name turns grey while everything on it is off. The Enable switch at the top of each page is gone, except on Reminders: anything one had turned off stays off until you turn it back on with its own switch.",
