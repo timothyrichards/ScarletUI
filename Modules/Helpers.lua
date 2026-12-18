@@ -170,8 +170,9 @@ function ScarletUI:HasPriceSource()
     return (AuctionatorAPI() or BootyBayBrokerPrices()) and true or false
 end
 
--- An item's auction price in copper per unit and its age in whole days (nil
--- when unknown), or nil.
+-- An item's auction price in copper per unit, its age in whole days (nil when
+-- unknown) and, when the source tells it (BootyBayBroker), its age in seconds;
+-- or nil. Auctionator only knows the day.
 function ScarletUI:AuctionPrice(itemID)
     if not itemID then return nil end
     local auctionator = AuctionatorAPI()
@@ -182,7 +183,7 @@ function ScarletUI:AuctionPrice(itemID)
     local booty = BootyBayBrokerPrices()
     if not booty then return nil end
     local copper, _, age = booty.GetItemPrice(itemID)
-    return copper, copper and age and math.floor(age / 86400)
+    return copper, copper and age and math.floor(age / 86400), copper and age
 end
 
 -- What buying one costs: a merchant's price first (Auctionator caches it when

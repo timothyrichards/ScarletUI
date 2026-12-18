@@ -33,7 +33,7 @@ C_TradeSkillUI = {
     GetRecipeSchematic = function() return { reagentSlotSchematics = {}, outputItemID = 9 } end,
 }
 
-local db = { global = { craftProfit = { enabled = true } }, char = { craftProfit = { professions = {} } } }
+local db = { global = { craftProfit = { enabled = true } }, char = { craftProfit = { professions = {} } }, factionrealm = {} }
 ScarletUI = {
     db = db,
     GetWoWVersion = function() return "FOREVER" end,
