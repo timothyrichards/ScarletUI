@@ -16,6 +16,10 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.41.0", page = "remindersSettings", lines = {
+        "Reminder bar: flasks now have their own Flask icon beside the Elixir icon, so you can drink a flask and an elixir without picking from one list. Turn each off on its own with Flasks and Elixirs on the Reminders page.",
+        "On Burning Crusade and later, where a flask replaces your elixirs, the bar asks for one or the other, never both: the flask first, and no flask while an elixir is active.",
+    } },
     { version = "1.40.1", page = "remindersSettings", lines = {
         "Reminder bar: the new Bar Anchor setting on the Reminders page picks which end of the bar stays put as icons come and go. Left keeps the Buffs/Camp switch at the left and the icons grow to the right, Right keeps it at the right and they grow to the left, and Center works as before. The bar doesn't move when you change it.",
     } },
