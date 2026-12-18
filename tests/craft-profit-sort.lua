@@ -9,7 +9,8 @@ local mock = dofile("tests/mock.lua")
 local function noop() end
 
 ScarletUI = {
-    db = { global = { craftProfit = { enabled = true, showAll = true } }, char = { craftProfit = { professions = {} } } },
+    db = { global = { craftProfit = { enabled = true, showAll = true } }, char = { craftProfit = { professions = {} } },
+        factionrealm = {} },
 }
 dofile("Modules/CraftProfit.lua")
 local CP = ScarletUI.CraftProfit
@@ -40,7 +41,7 @@ ScarletUI.db.char.craftProfit.selected = "Blacksmithing"
 function ScarletUI:GetWoWVersion() return "FOREVER" end
 function ScarletUI:HasPriceSource() return true end
 function ScarletUI:BuyPrice(id) return buy[id] end
-function ScarletUI:AuctionPrice(id) return auction[id] end
+function ScarletUI:AuctionPrice(id) return auction[id], auction[id] and 0 end -- read today
 C_TradeSkillUI, Enum, UISpecialFrames, SlashCmdList = {}, {}, {}, {}
 C_Item = { GetItemInfo = noop }
 EventUtil = { ContinueOnAddOnLoaded = noop }
@@ -62,7 +63,7 @@ local function Open()
 end
 SlashCmdList.SCARLETUICRAFTPROFIT()
 list.scripts.OnShow(list)
-assert(window.width == 530 and window:IsShown())
+assert(window.width == 540 and window:IsShown())
 
 buttons = {}
 for _, f in ipairs(mock.frames) do
@@ -168,4 +169,33 @@ assert(Click(5) == "Bolt Anvil Edge")
 buttons[5].scripts.OnEnter(buttons[5])
 assert(GameTooltip.owner == buttons[5] and GameTooltip.text == "Profit for each copper spent")
 assert(buttons[2].scripts.OnEnter == nil)
+assert(#mock.errors == 0)
+
+-- Price history (tests/craft-profit-history.lua has the rules). Bolt's product (12)
+-- usually sells for about 300 and lists at 3000 today: valued at the usual price, marked,
+-- and the tooltip says why. Materials keep today's price.
+ScarletUI.db.factionrealm.craftProfitPrices[12] = { [-2] = 300, [-1] = 320 }
+ScarletUI.db.global.craftProfit.showAll = true
+mock.fire("GET_ITEM_INFO_RECEIVED")
+mock.wait(1)
+local bolt = Row("Bolt")
+assert(bolt.entry.value == 304 and bolt.entry.cost == 1000, bolt.entry.value) -- median 320 * 0.95
+assert(bolt.cols[2].text:sub(1, 2) == "! " and bolt.cols[2].textColor[3] == 0)
+local anvilRow = Row("Anvil")
+assert(anvilRow.cols[2].text:sub(1, 1) ~= "!" and anvilRow.cols[2].textColor[3] == 1)
+-- The tooltip: today's price, the usual one with its days, the reason; or no history yet.
+local lines = {}
+GameTooltip.AddLine = function(_, text) lines[#lines + 1] = text end
+GameTooltip.AddDoubleLine = function(_, left, right) lines[#lines + 1] = left .. " = " .. right end
+GameTooltip.Show = noop
+bolt.scripts.OnEnter(bolt)
+local text = table.concat(lines, "\n")
+assert(text:find("AH price today = " .. CP.Money(3000), 1, true), text)
+assert(text:find("Usual price (3 scan days) = " .. CP.Money(320), 1, true), text)
+assert(text:find("over 3 times the usual", 1, true), text)
+lines = {}
+anvilRow.scripts.OnEnter(anvilRow)
+assert(table.concat(lines, "\n"):find("No price history yet", 1, true))
+-- Today's price was recorded under today's scan day (time() is 60 here: day 0).
+assert(ScarletUI.db.factionrealm.craftProfitPrices[12][0] == 3000)
 assert(#mock.errors == 0)
