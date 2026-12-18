@@ -41,7 +41,7 @@ ScarletUI.db.char.craftProfit.selected = "Blacksmithing"
 function ScarletUI:GetWoWVersion() return "FOREVER" end
 function ScarletUI:HasPriceSource() return true end
 function ScarletUI:BuyPrice(id) return buy[id] end
-function ScarletUI:AuctionPrice(id) return auction[id] end
+function ScarletUI:AuctionPrice(id) return auction[id], auction[id] and 0 end -- read today
 C_TradeSkillUI, Enum, UISpecialFrames, SlashCmdList = {}, {}, {}, {}
 C_Item = { GetItemInfo = noop }
 EventUtil = { ContinueOnAddOnLoaded = noop }

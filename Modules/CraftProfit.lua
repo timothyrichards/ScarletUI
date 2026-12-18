@@ -62,16 +62,25 @@ function CraftProfit.Record(history, day, price)
     for i = 1, #days - CraftProfit.HISTORY_DAYS do history[days[i]] = nil end
 end
 
+-- The local calendar day a price was read on, counted as Auctionator counts its
+-- scan days (so its age in days lines up), from the age in seconds when the
+-- source tells it, else in days. nil without an age: then the day is unknown.
+function CraftProfit.ScanDay(now, days, seconds)
+    local zero = time({ year = 2020, month = 1, day = 1, hour = 0 })
+    if seconds then return math.floor((now - seconds - zero) / 86400) end
+    return days and math.floor((now - zero) / 86400) - days
+end
+
 -- What to value an item at given today's price: the history's median capped by
 -- today's price, so a drop counts at once and a spike doesn't. Also returns the
--- usual (median) price, or nil with under two days of history, the number of
--- days, and whether today's price is a spike.
+-- usual (median) price (nil with no history), the number of days, and whether
+-- today's price is a spike.
 function CraftProfit.Steady(history, today)
     local prices = {}
     for _, price in pairs(history) do prices[#prices + 1] = price end
-    if #prices < 2 then return today, nil, #prices, false end
     table.sort(prices)
     local usual = prices[math.ceil(#prices / 2)] -- the lower middle of an even count
+    if not usual then return today, nil, 0, false end
     return math.min(today, usual), usual, #prices, today >= usual * CraftProfit.SPIKE
 end
 
@@ -135,13 +144,14 @@ end
 -- today's price and its age in days. nil without an auction price. Materials
 -- keep today's price (Buy): that is what buying them costs now.
 local function ProductPrice(id)
-    local price, age = ScarletUI:AuctionPrice(id)
+    local price, age, seconds = ScarletUI:AuctionPrice(id)
     if not price then return nil end
     local saved = ScarletUI.db.factionrealm
     saved.craftProfitPrices = saved.craftProfitPrices or {}
     local history = saved.craftProfitPrices[id] or {}
     saved.craftProfitPrices[id] = history
-    CraftProfit.Record(history, math.floor(time() / 86400) - (age or 0), price)
+    local day = CraftProfit.ScanDay(time(), age, seconds)
+    if day then CraftProfit.Record(history, day, price) end
     local value, usual, days, spike = CraftProfit.Steady(history, price)
     return value, usual, days, spike, price, age
 end
@@ -193,9 +203,9 @@ local function ShowTooltip(row)
         if price then
             GameTooltip:AddDoubleLine((age or 0) > 0 and ("AH price from %d day(s) ago"):format(age) or "AH price today",
                 CraftProfit.Money(price), 0.6, 0.6, 0.6, 1, 1, 1)
-            if usual then
-                GameTooltip:AddDoubleLine(("Usual price (%d scan days)"):format(days), CraftProfit.Money(usual),
-                    0.6, 0.6, 0.6, 1, 1, 1)
+            if usual and (days > 1 or usual < price) then
+                GameTooltip:AddDoubleLine(("Usual price (%d scan day%s)"):format(days, days > 1 and "s" or ""),
+                    CraftProfit.Money(usual), 0.6, 0.6, 0.6, 1, 1, 1)
             else
                 GameTooltip:AddLine("No price history yet, so valued at today's price", 0.6, 0.6, 0.6)
             end
