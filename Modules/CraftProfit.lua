@@ -97,8 +97,11 @@ end
 -- ponytail: midpoint of what the colours seen allow; exact values need the
 -- client's yellow threshold, which Forever doesn't expose.
 function CraftProfit.Yellow(b, grey, learnAt)
-    local lo = math.max(b.lo or 1, learnAt or 1)
     local hi = math.min(b.hi or grey, grey)
+    -- Seen only green: no floor, so take the yellow band as no wider than the green one
+    -- rather than reaching down to skill 1 (which would put yellow near hi / 2).
+    local floor = b.lo or learnAt or (b.hi and math.max(1, 2 * hi - grey)) or 1
+    local lo = math.max(floor, learnAt or 1)
     if lo > hi then return hi end
     return math.floor((lo + hi) / 2)
 end

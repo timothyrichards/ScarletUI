@@ -35,6 +35,12 @@ assert(b.lo == nil and b.hi == 239)
 assert(CP.Yellow({ lo = 251, hi = 261 }, 285) == 256)
 assert(CP.Yellow({}, 290, 250) == 270) -- nothing seen: midway from the learn level to grey
 assert(CP.Yellow({ hi = 239 }, 285, 230) == 234)
+-- Seen only green (at 255, grey 275): yellow is judged 195..235, not 1..235.
+b = {}
+CP.Observe(b, 255, "easy", 275)
+assert(b.hi == 235 and b.lo == nil)
+assert(CP.Yellow(b, 275) == 215)
+assert(math.abs(CP.SkillUpChance(255, CP.Yellow(b, 275), 275) - 1 / 3) < 1e-9)
 
 -- Products count at what a vendor pays unless auction sales are counted.
 assert(CP.SaleValue(10000, 100, nil) == 100)
@@ -213,28 +219,28 @@ assert(#rows == 1 and rows[1].name.text == "Copper Mace", #rows)
 assert(rows[1].cols[2].text == CP.Money(9500))
 assert(not list.footer.shown and not list.target.shown and list.showAll.shown)
 
--- Switch to the level route, target 265.
-db.char.craftProfit.targets = { Blacksmithing = 265 }
+-- Switch to the level route, target 270.
+db.char.craftProfit.targets = { Blacksmithing = 270 }
 list.mode.scripts.OnClick(list.mode)
 assert(db.global.craftProfit.route and list.footer.shown and list.target.shown and not list.showAll.shown)
 assert(list.headers[1].text == "Step")
 rows = Rows()
--- Copper Mace is green (yellow judged at most 210): about 4 crafts per point at 190c each.
--- Iron Mace is orange (learned at 250, yellow judged 275): 10 crafts at 90c, plus 50s to learn.
+-- Copper Mace is green (yellow judged 120..210, so 165): 3 to 4 crafts per point at 190c each.
+-- Iron Mace is orange (learned at 250, yellow judged 275): 15 crafts at 90c, plus 50s to learn.
 assert(rows[1].entry.kind == "learn" and rows[1].name.text == "Learn Iron Mace", rows[1].name.text)
 assert(rows[1].cols[1].text == "AH 13h" and rows[1].cols[1].textColor[1] == 1 and rows[1].cols[1].textColor[2] == 0.5,
     "an old AH recipe price shows its age in hours, flagged")
 assert(rows[1].cols[2].text == "at 250" and rows[1].cols[3].text == CP.Money(5000))
-assert(rows[2].entry.kind == "step" and rows[2].name.text == "Iron Mace" and rows[2].cols[1].text == "255-265")
-assert(rows[2].cols[2].text == "~10")
+assert(rows[2].entry.kind == "step" and rows[2].name.text == "Iron Mace" and rows[2].cols[1].text == "255-270")
+assert(rows[2].cols[2].text == "~15")
 -- No auction sale assumed: each mace counts at the 10c a vendor pays, not 95s.
-assert(rows[2].cols[3].text == CP.Money(10 * (100 - 10)), rows[2].cols[3].text)
+assert(rows[2].cols[3].text == CP.Money(15 * (100 - 10)), rows[2].cols[3].text)
 assert(rows[3].entry.kind == "heading")
--- 20 bars needed, 3 held: buy 17.
-assert(rows[4].entry.kind == "buy" and rows[4].cols[1].text == "have 3" and rows[4].cols[2].text == "buy 17")
-assert(rows[4].cols[3].text == CP.Money(850))
-assert(list.total.text:find(CP.Money(1000 - 100 + 5000), 1, true), list.total.text)
-assert(list.total.text:find(CP.Money(850 + 5000), 1, true), "spend now = shopping + recipe")
+-- 30 bars needed, 3 held: buy 27.
+assert(rows[4].entry.kind == "buy" and rows[4].cols[1].text == "have 3" and rows[4].cols[2].text == "buy 27")
+assert(rows[4].cols[3].text == CP.Money(1350))
+assert(list.total.text:find(CP.Money(1500 - 150 + 5000), 1, true), list.total.text)
+assert(list.total.text:find(CP.Money(1350 + 5000), 1, true), "spend now = shopping + recipe")
 assert(list.notes.text:find("estimates"))
 
 -- Counting auction sales makes Copper Mace pay for itself, so learning Iron Mace no longer saves anything.
