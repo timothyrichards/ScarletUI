@@ -170,8 +170,9 @@ function ScarletUI:HasPriceSource()
     return (AuctionatorAPI() or BootyBayBrokerPrices()) and true or false
 end
 
--- An item's auction price in copper per unit and its age in whole days (nil
--- when unknown), or nil.
+-- An item's auction price in copper per unit, its age in whole days (nil when
+-- unknown) and, when the source tells it (BootyBayBroker), its age in seconds;
+-- or nil. Auctionator only knows the day.
 function ScarletUI:AuctionPrice(itemID)
     if not itemID then return nil end
     local auctionator = AuctionatorAPI()
@@ -182,15 +183,18 @@ function ScarletUI:AuctionPrice(itemID)
     local booty = BootyBayBrokerPrices()
     if not booty then return nil end
     local copper, _, age = booty.GetItemPrice(itemID)
-    return copper, copper and age and math.floor(age / 86400)
+    return copper, copper and age and math.floor(age / 86400), copper and age
 end
 
--- What buying one costs: a merchant's price first (Auctionator caches it when
--- you open a merchant), as Auctionator does, else the auction price.
-function ScarletUI:BuyPrice(itemID)
+-- A merchant's price for one, which Auctionator caches when you open a merchant, or nil.
+function ScarletUI:VendorPrice(itemID)
     local auctionator = AuctionatorAPI()
-    return itemID and auctionator and auctionator.GetVendorPriceByItemID(PRICE_CALLER, itemID)
-        or (self:AuctionPrice(itemID))
+    return itemID and auctionator and auctionator.GetVendorPriceByItemID(PRICE_CALLER, itemID) or nil
+end
+
+-- What buying one costs: a merchant's price first, as Auctionator does, else the auction price.
+function ScarletUI:BuyPrice(itemID)
+    return self:VendorPrice(itemID) or (self:AuctionPrice(itemID))
 end
 
 -- Item IDs by name. The client only resolves names of items it has cached, so

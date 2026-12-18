@@ -1,0 +1,274 @@
+-- Run from the addon root: lua tests/craft-route.lua
+-- Craft Profit's level route (Modules/CraftProfit.lua): skill-up odds from the
+-- colours, yellow levels judged from colours seen, the cheapest route with
+-- recipes to learn counted in its cost, the shopping list, and products valued
+-- at what a vendor pays unless auction sales are counted. Then the module in a
+-- fake Forever client: the profit list leaves unlearned recipes out, and the
+-- route view prices a recipe item from its auction price with its age.
+local mock = dofile("tests/mock.lua")
+ScarletUI = {}
+dofile("Modules/CraftProfit.lua")
+local CP = ScarletUI.CraftProfit
+
+local function near(a, b) return math.abs(a - b) < 1e-9 end
+
+-- Skill-up chance: orange always, yellow from 1 falling to none at grey.
+assert(CP.SkillUpChance(240, 250, 290) == 1)
+assert(CP.SkillUpChance(250, 250, 290) == 1)
+assert(CP.SkillUpChance(270, 250, 290) == 0.5) -- green starts halfway
+assert(CP.SkillUpChance(290, 250, 290) == 0)
+assert(CP.SkillUpChance(300, 250, 290) == 0)
+assert(CP.SkillUpChance(249, 250, 250) == 1 and CP.SkillUpChance(250, 250, 250) == 0) -- no division by zero
+
+-- Yellow from the colours seen.
+local b = {}
+CP.Observe(b, 250, "optimal", 285)
+assert(b.lo == 251 and b.hi == nil)
+b = {}
+CP.Observe(b, 255, "medium", 285)
+assert(b.hi == 255 and b.lo == 226)
+b = {}
+CP.Observe(b, 262, "easy", 285)
+assert(b.hi == 239)
+CP.Observe(b, 262, "optimal", 285) -- contradicts the bounds: ignored
+assert(b.lo == nil and b.hi == 239)
+assert(CP.Yellow({ lo = 251, hi = 261 }, 285) == 256)
+assert(CP.Yellow({}, 290, 250) == 270) -- nothing seen: midway from the learn level to grey
+assert(CP.Yellow({ hi = 239 }, 285, 230) == 234)
+
+-- Products count at what a vendor pays unless auction sales are counted.
+assert(CP.SaleValue(10000, 100, nil) == 100)
+assert(CP.SaleValue(10000, 100, true) == 9500)
+assert(CP.SaleValue(nil, nil) == 0)
+
+local function R(t)
+    t.reagents = t.reagents or {}
+    t.skillUps = t.skillUps or 1
+    t.value = t.value or 0
+    return t
+end
+
+-- One learned recipe: crafts follow the falling odds, cost is crafts x net.
+local mace = R({ yellow = 250, grey = 290, cost = 300, value = 100, learned = true })
+local route = CP.Route(260, 270, { mace })
+local expected = 0
+for s = 260, 269 do expected = expected + 1 / ((290 - s) / 40) end
+assert(#route.steps == 1 and route.steps[1].from == 260 and route.steps[1].to == 270)
+assert(route.steps[1].crafts == math.ceil(expected), route.steps[1].crafts)
+assert(route.steps[1].cost == route.steps[1].crafts * 200)
+assert(route.total == route.materials - route.sales and route.recipesCost == 0 and not route.stuckAt)
+
+-- An orange recipe that gives two points per craft needs half the crafts.
+route = CP.Route(200, 210, { R({ yellow = 250, grey = 290, cost = 10, learned = true, skillUps = 2 }) })
+assert(route.steps[1].crafts == 5)
+
+-- A recipe purchase counts in the total.
+local plans = R({ yellow = 300, grey = 320, cost = 100, learnAt = 200, learnCost = 5000 })
+route = CP.Route(250, 260, { plans })
+assert(#route.learn == 1 and route.learn[1] == plans and route.recipesCost == 5000)
+assert(route.steps[1].crafts == 10)
+assert(route.total == route.materials - route.sales + 5000 and route.total == 6000)
+
+-- An unlearned recipe wins when learning it costs less than it saves.
+local green = R({ yellow = 100, grey = 300, cost = 100, learned = true })
+local orange = R({ yellow = 400, grey = 450, cost = 100, learnAt = 200, learnCost = 500 })
+local slow = 0
+for s = 250, 269 do slow = slow + 100 / ((300 - s) / 200) end
+route = CP.Route(250, 270, { green, orange })
+assert(#route.steps == 1 and route.steps[1].recipe == orange and route.total == 20 * 100 + 500)
+orange.learnCost = slow -- now learning it costs more than the slow route
+route = CP.Route(250, 270, { green, orange })
+assert(#route.steps == 1 and route.steps[1].recipe == green and #route.learn == 0 and route.recipesCost == 0)
+
+-- A recipe can't be used below its learn level.
+orange.learnCost, orange.learnAt = 500, 260
+route = CP.Route(250, 270, { green, orange })
+assert(route.steps[1].recipe == green and route.steps[1].to == 260 and route.steps[2].recipe == orange)
+
+-- A profitable recipe counts as free, so the faster of two free ones wins.
+local fast = R({ yellow = 400, grey = 450, cost = 100, value = 120, learned = true })
+local rich = R({ yellow = 100, grey = 300, cost = 100, value = 900, learned = true })
+route = CP.Route(250, 255, { rich, fast })
+assert(route.steps[1].recipe == fast)
+
+-- Stuck: nothing learned gives skill past 254, so an expensive recipe to learn is taken.
+local low = R({ yellow = 240, grey = 255, cost = 10, learned = true })
+local dear = R({ yellow = 300, grey = 320, cost = 1000, learnAt = 250, learnCost = 100000 })
+route = CP.Route(250, 260, { low, dear })
+assert(not route.stuckAt and #route.learn == 1 and route.steps[#route.steps].recipe == dear)
+route = CP.Route(250, 260, { low })
+assert(route.stuckAt == 255 and route.steps[#route.steps].to == 255)
+
+-- Already there: nothing to do.
+route = CP.Route(260, 260, { low })
+assert(#route.steps == 0 and route.total == 0)
+
+-- Intermediates: 1 stone (10c, or crafted from a 100c rough stone 2), 3 bar (40c),
+-- 4 bolt (30c, or two crafted from one bar: 20c each).
+local prices = { [1] = 10, [2] = 100, [3] = 40, [4] = 30 }
+local stone = { name = "Stone", reagents = { { id = 2, count = 1 } }, yield = 1 }
+local bolt = { name = "Bolt", reagents = { { id = 3, count = 1 } }, yield = 2 }
+local cost, via = CP.UnitCoster(function(id) return prices[id] end, { [1] = { stone }, [4] = { bolt } })
+assert(cost(1) == 10 and via(1) == nil) -- buying the stone is cheaper
+assert(cost(4) == 20 and via(4) == bolt)
+assert(cost(99) == nil) -- no price, no recipe
+local helm = R({ reagents = { { id = 4, count = 3 }, { id = 3, count = 2 } }, cost = 0, learned = true })
+local buys, crafts, spend = CP.Shopping({ { recipe = helm, crafts = 5 } }, function(id) return prices[id] end, via,
+    function(id) return id == 3 and 4 or 0 end)
+-- 15 bolts: 8 crafts (16 bolts) from 8 bars; 10 bars for the helms; 4 bars held.
+assert(#crafts == 1 and crafts[1].recipe == bolt and crafts[1].count == 8)
+local byID = {}
+for _, entry in ipairs(buys) do byID[entry.id] = entry end
+assert(byID[4] == nil) -- crafted, nothing to buy or held
+assert(byID[3].held == 4 and byID[3].buy == 14 and byID[3].cost == 560 and spend == 560)
+-- Held bolts go first.
+buys, crafts = CP.Shopping({ { recipe = helm, crafts = 5 } }, function(id) return prices[id] end, via,
+    function(id) return id == 4 and 15 or 0 end)
+assert(#crafts == 0)
+
+-- The module in a fake Forever client -------------------------------------
+UISpecialFrames, SlashCmdList = {}, {}
+Enum = {}
+EventUtil = { ContinueOnAddOnLoaded = function() end }
+SecondsToTime = function(s) return s .. " sec" end
+GameTooltip_Hide = function() end
+GameTooltip = mock.Frame("GameTooltip")
+time = os.time
+mock.templates.WowStyle1DropdownTemplate = function(f)
+    f.SetupMenu = function() end
+    f.GenerateMenu = function() end
+end
+
+-- 100 Copper Bar (50c), 201 Copper Mace and 202 Iron Mace (a vendor pays 10c, the AH 1g),
+-- 900 Plans: Iron Mace (AH 50s, 13 hours old).
+local NAMES = { [100] = "Copper Bar", [201] = "Copper Mace", [202] = "Iron Mace", [900] = "Plans: Iron Mace" }
+C_Item = {
+    GetItemInfo = function(id)
+        local name = NAMES[id]
+        if not name then return nil end
+        return name, nil, nil, nil, nil, nil, nil, nil, nil, nil, (id == 201 or id == 202) and 10 or 1
+    end,
+    GetItemInfoInstant = function(id) return id, nil, nil, nil, 134400 end,
+    GetItemCount = function(id) return id == 100 and 3 or 0 end,
+}
+C_TooltipInfo = {
+    GetItemByID = function(id)
+        return id == 900 and { lines = { { leftText = "Plans: Iron Mace" }, { leftText = "Requires Blacksmithing (250)" } } }
+    end,
+}
+local AH = { [100] = 50, [201] = 10000, [202] = 10000, [900] = 5000 }
+
+C_TradeSkillUI = {
+    GetBaseProfessionInfo = function() return { professionName = "Blacksmithing", skillLevel = 255, maxSkillLevel = 300 } end,
+    GetChildProfessionInfo = function() end,
+    GetAllRecipeIDs = function() return { 1, 2 } end,
+    GetRecipeInfo = function(id)
+        if id == 1 then
+            return { name = "Copper Mace", learned = true, relativeDifficulty = 2, maxTrivialLevel = 300, numSkillUps = 1 }
+        end
+        return { name = "Iron Mace", learned = false, maxTrivialLevel = 300, numSkillUps = 1 }
+    end,
+    GetRecipeSchematic = function(id)
+        return { outputItemID = 200 + id, reagentSlotSchematics = {
+            { reagents = { { itemID = 100 } }, quantityRequired = id == 1 and 4 or 2 } } }
+    end,
+    OpenRecipe = function(id) C_TradeSkillUI.opened = id end,
+}
+
+local db = { global = { craftProfit = { enabled = true, showAll = true } }, char = { craftProfit = { professions = {} } } }
+ScarletUI = {
+    db = db,
+    GetWoWVersion = function() return "FOREVER" end,
+    HasPriceSource = function() return true end,
+    BuyPrice = function(_, id) return AH[id] end,
+    VendorPrice = function() end,
+    AuctionPrice = function(_, id) return AH[id], 0, id == 900 and 13 * 3600 or nil end,
+    PriceItemID = function(_, name) for id, n in pairs(NAMES) do if n == name then return id end end end,
+    IndexPriceItemNames = function() end,
+}
+dofile("Modules/CraftProfit.lua")
+CP = ScarletUI.CraftProfit
+ScarletUI:SetupCraftProfit()
+ScarletUICraftProfit:Show()
+mock.fire("TRADE_SKILL_SHOW")
+mock.wait(1)
+
+local list = mock.frames[1] -- the window is frames[1]
+for _, f in ipairs(mock.frames) do
+    if f.kind == "Frame" and f.parent == ScarletUICraftProfit and f.rows then list = f end
+end
+local function Rows()
+    local rows = {}
+    for _, row in ipairs(list.rows) do
+        if row.shown then rows[#rows + 1] = row end
+    end
+    return rows
+end
+
+-- The profit list is unchanged: Show all lists the learned recipe only, valued at the AH price.
+local prof = db.char.craftProfit.professions.Blacksmithing
+assert(#prof.recipes == 2 and prof.recipes[2].learned == false and prof.recipes[1].learned == nil)
+local rows = Rows()
+assert(#rows == 1 and rows[1].name.text == "Copper Mace", #rows)
+assert(rows[1].cols[2].text == CP.Money(9500))
+assert(not list.footer.shown and not list.target.shown and list.showAll.shown)
+
+-- Switch to the level route, target 265.
+db.char.craftProfit.targets = { Blacksmithing = 265 }
+list.mode.scripts.OnClick(list.mode)
+assert(db.global.craftProfit.route and list.footer.shown and list.target.shown and not list.showAll.shown)
+assert(list.headers[1].text == "Step")
+rows = Rows()
+-- Copper Mace is green (yellow judged at most 210): about 4 crafts per point at 190c each.
+-- Iron Mace is orange (learned at 250, yellow judged 275): 10 crafts at 90c, plus 50s to learn.
+assert(rows[1].entry.kind == "learn" and rows[1].name.text == "Learn Iron Mace", rows[1].name.text)
+assert(rows[1].cols[1].text == "AH 13h" and rows[1].cols[1].textColor[1] == 1 and rows[1].cols[1].textColor[2] == 0.5,
+    "an old AH recipe price shows its age in hours, flagged")
+assert(rows[1].cols[2].text == "at 250" and rows[1].cols[3].text == CP.Money(5000))
+assert(rows[2].entry.kind == "step" and rows[2].name.text == "Iron Mace" and rows[2].cols[1].text == "255-265")
+assert(rows[2].cols[2].text == "~10")
+-- No auction sale assumed: each mace counts at the 10c a vendor pays, not 95s.
+assert(rows[2].cols[3].text == CP.Money(10 * (100 - 10)), rows[2].cols[3].text)
+assert(rows[3].entry.kind == "heading")
+-- 20 bars needed, 3 held: buy 17.
+assert(rows[4].entry.kind == "buy" and rows[4].cols[1].text == "have 3" and rows[4].cols[2].text == "buy 17")
+assert(rows[4].cols[3].text == CP.Money(850))
+assert(list.total.text:find(CP.Money(1000 - 100 + 5000), 1, true), list.total.text)
+assert(list.total.text:find(CP.Money(850 + 5000), 1, true), "spend now = shopping + recipe")
+assert(list.notes.text:find("estimates"))
+
+-- Counting auction sales makes Copper Mace pay for itself, so learning Iron Mace no longer saves anything.
+db.global.craftProfit.routeAuction = true
+list.mode.scripts.OnClick(list.mode); list.mode.scripts.OnClick(list.mode) -- refresh via two toggles
+rows = Rows()
+assert(rows[1].entry.kind == "step" and rows[1].name.text == "Copper Mace" and rows[1].entry.step.cost < 0)
+db.global.craftProfit.routeAuction = nil
+
+-- A trainer's fee replaces the auction price, with its skill.
+IsTradeskillTrainer = function() return true end
+GetNumTrainerServices = function() return 2 end
+GetTrainerServiceInfo = function(i) return i == 1 and "Iron Mace" or "Copper Mace", i == 1 and "unavailable" or "used" end
+GetTrainerServiceSkillReq = function() return "Blacksmithing", 250, false end
+GetTrainerServiceCost = function() return 2000 end
+mock.fire("TRAINER_SHOW")
+mock.wait(1)
+assert(db.global.craftProfit.learn["Iron Mace"].cost == 2000 and not db.global.craftProfit.learn["Copper Mace"])
+rows = Rows()
+assert(rows[1].cols[1].text == "trainer" and rows[1].cols[3].text == CP.Money(2000))
+
+-- Right-click leaves Iron Mace out; the route falls back to Copper Mace; a row brings it back.
+rows[1].scripts.OnClick(rows[1], "RightButton")
+rows = Rows()
+assert(rows[1].entry.kind == "step" and rows[1].name.text == "Copper Mace")
+local reset = rows[#rows]
+assert(reset.entry.kind == "reset")
+reset.scripts.OnClick(reset, "LeftButton")
+assert(Rows()[1].name.text == "Learn Iron Mace")
+-- Left-click opens a learned recipe only.
+Rows()[1].scripts.OnClick(Rows()[1], "LeftButton")
+assert(C_TradeSkillUI.opened == nil)
+
+-- Back to profits: the list is as it was.
+list.mode.scripts.OnClick(list.mode)
+rows = Rows()
+assert(#rows == 1 and rows[1].name.text == "Copper Mace" and list.headers[1].text == "Recipe")
