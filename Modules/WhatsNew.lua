@@ -61,16 +61,16 @@ local NOTES = {
         "Talent build guide: Warlock links from Wowhead's Forever talent calculator are no longer refused as not matching your talent trees. When a link really doesn't match, the message now names the tree and what's wrong.",
     } },
     { version = "1.38.0", page = "generalSettings.interface.talents", lines = {
-        "Talent build guide: paste a link from Wowhead's Forever talent calculator into the new Talent Build button on the talent window. The talents the build wants are highlighted, the next one to learn stands out, and a list beside the window shows the levels to come. Each specialization tab keeps its own build. Turn it off with Talent Build Guide on the Interface page.",
+        "Talent build guide: paste a link from Wowhead's Forever talent calculator into the new Talent Build button on the talent window. The talents the build wants are highlighted, the next one to learn stands out, and a list beside the window shows the levels to come. Each specialization tab keeps its own build. Turn it off with Talent Build Guide on the Character & Gear page.",
     } },
-    { version = "1.37.2", page = "bankCacheSettings", lines = {
-        "The rested XP reminder window now lists every character with rested XP to use instead of stopping at five. A long list scrolls. Turn it off with Rested XP Reminder on the Characters page.",
+    { version = "1.37.2", page = "generalSettings.interface.leveling", lines = {
+        "The rested XP reminder window now lists every character with rested XP to use instead of stopping at five. A long list scrolls. Turn it off with Rested XP Reminder on the Leveling page.",
     } },
-    { version = "1.37.1", page = "bankCacheSettings", lines = {
-        "The rested XP reminder at login is now a small window instead of a chat message. Drag it out of the way, or close it with the X or Escape. Turn it off with Rested XP Reminder on the Characters page.",
+    { version = "1.37.1", page = "generalSettings.interface.leveling", lines = {
+        "The rested XP reminder at login is now a small window instead of a chat message. Drag it out of the way, or close it with the X or Escape. Turn it off with Rested XP Reminder on the Leveling page.",
     } },
-    { version = "1.37.0", page = "bankCacheSettings", lines = {
-        "When you log in, Scarlet UI shows a small window listing your other characters below the level cap with at least half a level of rested XP, most rested first, so you know who to play. Turn it off with Rested XP Reminder on the Characters page.",
+    { version = "1.37.0", page = "generalSettings.interface.leveling", lines = {
+        "When you log in, Scarlet UI shows a small window listing your other characters below the level cap with at least half a level of rested XP, most rested first, so you know who to play. Turn it off with Rested XP Reminder on the Leveling page.",
     } },
     { version = "1.36.0", page = "remindersSettings", lines = {
         "Mages: two new icons on the reminder bar cast your highest rank of Conjure Food and Conjure Water while your bags hold fewer stacks than you want, and hide once you have enough. Set how many stacks with Conjured Food Stacks (1 by default) and Conjured Water Stacks (3 by default) on the Reminders page; 0 turns one off. Only food and water from your current rank count.",
@@ -85,13 +85,13 @@ local NOTES = {
         "Fixed chat errors in dungeons and raids (HistoryKeeper.lua) that stopped channel messages from showing.",
         "Manage Chat now asks for a reload after it opens a new Loot, Trade or LFG tab; the tab fills in after the reload.",
     } },
-    { version = "1.35.5", page = "bagModuleSettings", lines = {
+    { version = "1.35.5", page = "bagModuleSettings.highlightSettings", lines = {
         "Highlight Cheapest Item no longer outlines soulbound items with a Use effect that aren't used up, such as a sleeping bag. Gray junk is still outlined.",
     } },
     { version = "1.35.4", lines = {
         "Better LFG: the Exclude classes filter has an All option at the top that ticks or clears every class at once.",
     } },
-    { version = "1.35.2", page = "bagModuleSettings", lines = {
+    { version = "1.35.2", page = "bagModuleSettings.highlightSettings", lines = {
         "Highlight Cheapest Item no longer outlines spell reagents such as Runes of Teleportation, Symbols of Kings, candles and Soul Shards.",
     } },
     { version = "1.35.0", page = "remindersSettings", lines = {
@@ -173,7 +173,7 @@ local SURPRISES = {
         end,
     },
     {
-        page = "bagModuleSettings",
+        page = "bagModuleSettings.highlightSettings",
         on = function(_, db) return db.highlightCheapestItem end,
         text = "The least valuable item in your bags gets an outline, as the one to sell when they fill up. Untick Highlight Cheapest Item.",
     },

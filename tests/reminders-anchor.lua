@@ -71,10 +71,10 @@ local function Drop(point, x, y)
     food.scripts.OnDragStop()
 end
 
--- The option, beside the reminder switches and before the macros.
+-- The option, first among the reminder icons' settings, before the macros.
 assert(option.type == "select" and option.get() == "CENTER" and option.name == "Bar Anchor")
 assert(table.concat(option.sorting, ",") == "CENTER,LEFT,RIGHT")
-assert(option.order > 2.97 and option.order < 3)
+assert(option.order > 0 and option.order < 0.5)
 
 -- Center, never moved: today's spot, laid out from the left as before.
 assert(switch.shown and food.shown and water.shown and bar.width == 132)

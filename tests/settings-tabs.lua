@@ -1,20 +1,23 @@
 -- Run from the addon root: lua tests/settings-tabs.lua
--- The /sui window's section tabs: a page's titled cards become a tab row under
--- its title, the rows ahead of them (the page's switch) show once above the
--- tab row and never inside a tab, a search still reaches every tab, and each page remembers its tab. Pages merged
--- in NAV (Interface with Stat Display, Items, Gameplay) show a tab per former
--- page, each with its own switch inside its tab. The tabs are Blizzard's top tabs standing on
--- a panel framed with the inset border of the window's own panes, the
--- selected tab's settings inside it; no flat rule. Also the page list,
--- which scrolls inside its panel once it outgrows the window.
+-- The /sui window's pages and tabs. A page marked `split` in NAV (Nameplates)
+-- shows its titled cards as a tab row under its title, the rows ahead of them
+-- (its switch) once above the tab row and never inside a tab; other pages
+-- stack their cards. Pages merged in NAV (Combat, Bags & Bank) show a tab per
+-- part, each with its own switch inside its tab. A search still reaches every
+-- tab, and each page remembers its tab. The tabs are Blizzard's top tabs
+-- standing on a panel framed with the inset border of the window's own panes,
+-- the selected tab's settings inside it; no flat rule. Settings that depend on
+-- a switch sit indented under it on a guide line. Page names grey out while
+-- every feature on them is off. Also the page list, which scrolls inside its
+-- panel once it outgrows the window.
 local mock = dofile("tests/mock.lua")
 
--- A scroll frame 300 px tall: its range follows its child's height, as the
+-- A scroll frame 460 px tall, as the window's page list: its range follows its child's height, as the
 -- client's. Its bar is shown on load, as the template's. Settle(f) fires
 -- OnScrollRangeChanged as the client does: only when the range has changed.
 local scrollers = {}
 mock.templates.ScrollFrameTemplate = function(f)
-    f.height, f.offset, f.range = 300, 0, 0
+    f.height, f.offset, f.range = 460, 0, 0
     f.ScrollBar = mock.Frame("Slider", nil, f)
     function f:GetVerticalScroll() return self.offset end
     function f:SetVerticalScroll(offset) self.offset = offset end
@@ -55,52 +58,77 @@ C_Texture = { GetAtlasInfo = function(name)
 end }
 
 local db = {}
-local function Toggle(key, name)
-    return { type = "toggle", name = name, desc = name .. ".", order = #key,
+local function Toggle(key, name, indent)
+    return { type = "toggle", name = name, desc = name .. ".", order = #key, arg = indent and { indent = indent } or nil,
         get = function() return db[key] end, set = function(_, value) db[key] = value end }
 end
 local function Group(name, order, args) return { type = "group", inline = true, name = name, order = order, args = args } end
--- Interface as in Options.lua: a card per part of the screen, one with a section of its own.
+-- The groups NAV places, shaped as in Options.lua.
 local options = { args = {
     generalSettings = { type = "group", name = "General", args = {
         interface = Group("Interface", 1, {
-            experience = Group("Experience Bar", 0, { xp = Toggle("xp", "XP per Hour") }),
-            mapAndTooltips = Group("Map and Tooltips", 1, { zone = Toggle("zone", "Zone Levels on World Map") }),
+            leveling = Group("Leveling", 0, { xp = Toggle("xp", "XP per Hour") }),
+            tooltips = Group("Tooltips", 1, { mana = Toggle("mana", "Mana Cost in Tooltips") }),
             combat = Group("Mana Bar and Swing Timer", 2, {
                 five = Toggle("five", "Five Second Rule"),
                 swingHeader = { type = "header", name = "Swing Timer", order = 3 },
                 swing = Toggle("swing", "Main Hand Only While Swinging"),
             }),
+            talents = Group("Talents", 4, { talent = Toggle("talent", "Talent Build Guide") }),
         }),
-        itemLevel = Group("Item Level", 2, { character = Toggle("character", "Character Window") }),
+        itemLevel = Group("Item Level", 2, {
+            character = Toggle("character", "Character Window"),
+            single = Toggle("single", "Single Color"),
+            singleColor = Toggle("singleColor", "Color", 1),
+        }),
     } },
     statDisplaySettings = { type = "group", name = "Stat Display", desc = "Panels listing your combat stats.", args = {
         enabled = Toggle("statDisplay", "Stat Display"),
-        layout = Toggle("layout", "Layout"),
+        layout = Toggle("layout", "Layout", 1),
     } },
-    -- Bags keeps its two cards as title bars inside its tab on Items.
-    bagModuleSettings = { type = "group", name = "Bags", desc = "Bag sorting and highlights.", args = {
-        sortSettings = Group("Sorting", 1, { sort = Toggle("sort", "Sort Bags") }),
-        highlightSettings = Group("Highlights", 2, { cheapest = Toggle("cheapest", "Highlight Cheapest Item") }),
+    -- A switch above three cards, the last with a section of its own.
+    nameplatesModuleSettings = { type = "group", name = "Nameplates", desc = "Nameplate colors and text.", args = {
+        enabled = Toggle("e", "Enable Nameplates"),
+        threat = Group("Threat Colors", 1, { threat = Toggle("threat", "Color by Threat") }),
+        auras = Group("Auras", 2, { buffs = Toggle("buffs", "Show Purgeable Buffs") }),
+        text = Group("Text", 3, {
+            health = Toggle("health", "Show Health Text"),
+            sizeHeader = { type = "header", name = "Font Sizes", order = 6 },
+            healthSize = Toggle("healthSize", "Health Text Size"),
+            threatSize = Toggle("threatSize", "Threat Text Size"),
+        }),
     } },
-    bankCacheSettings = Group("Characters", 4, { enabled = Toggle("bank", "Remember Characters") }),
-    -- The only Gameplay page this client has.
-    fishingSettings = Group("Fishing", 6, { enabled = Toggle("fishing", "Enable Fishing") }),
+    -- Bags: every setting in a card, each card a tab of Bags & Bank.
+    bagModuleSettings = { type = "group", name = "Bags", desc = "Bag sorting and the cheapest item.", args = {
+        sortSettings = Group("Sorting", 1, { share = Toggle("share", "Share Sorting"), sort = Toggle("sort", "Sort Bags") }),
+        highlightSettings = Group("Cheapest Item", 2, {
+            cheapest = Toggle("cheapest", "Highlight Cheapest Item"),
+            count = Toggle("count", "Items to Highlight", 1),
+        }),
+    } },
+    bankCacheSettings = Group("Characters", 4, { enabled = Toggle("bank", "Character Viewer") }),
+    raidFramesSettings = Group("Raid Frames", 7, { enabled = Toggle("raid", "Raid Frames") }),
+    betterLFGSettings = Group("Group Finder", 8, { enabled = Toggle("lfg", "Better LFG") }),
+    gimmicksSettings = Group("Gimmicks", 9, { enabled = Toggle("slots", "Seal Slots"), sound = Toggle("sound", "Seal Slots Sounds", 1) }),
+    remindersSettings = Group("Reminders", 10, { food = Toggle("food", "Food Buff") }),
+    -- The only Professions card this client has.
+    fishingSettings = Group("Fishing", 6, { enabled = Toggle("fishing", "Fishing Mode") }),
     -- One titled card: no tabs.
     chatModuleSettings = Group("Chat", 2, {
         enabled = Toggle("enabled", "Enable Chat"),
         tabs = Group("Chat Tabs", 9, { sticky = Toggle("sticky", "Sticky Channels") }),
     }),
 } }
--- Sections with long names, too many for one row.
+local nameplates = options.args.nameplatesModuleSettings
+-- Sections with long names, too many for one row (as Nameplates' cards, in test 7).
 local wide = {}
 for i = 1, 8 do wide["s" .. i] = Group(("Section %d With Quite A Long Name"):format(i), i, { ["w" .. i] = Toggle("w" .. i, "Wide " .. i) }) end
-options.args.wideSettings = Group("Wide", 50, wide)
+wide = Group("Nameplates", 7, wide)
 -- Five tabs a little too wide for one row at Blizzard's padding (6 px a
 -- character in the mock: 5 x (96 + 20) = 580), not at a tighter one.
 local snug = {}
 for i = 1, 5 do snug["s" .. i] = Group(("Sixteen Chars %d."):format(i), i, { ["n" .. i] = Toggle("n" .. i, "Snug " .. i) }) end
-options.args.snugSettings = Group("Snug", 51, snug)
+snug = Group("Nameplates", 7, snug)
 -- Enough pages to outgrow the page list, hidden until test 9: until then the
 -- list fits.
 local extras = {}
@@ -113,6 +141,10 @@ end
 ScarletUI = { db = { global = {} } }
 function ScarletUI:Options() return options end
 function ScarletUI:InCombat() return false end
+function ScarletUI:IsSettingsPageEnabled(id)
+    local masters = self.db.global.settingsMasters
+    return not (masters and masters[id])
+end
 dofile("Modules/SettingsFrame.lua")
 ScarletUI:ToggleSettingsFrame(true)
 local navScroll, pageScroll = scrollers[1], scrollers[2]
@@ -252,16 +284,43 @@ local function Search(text)
     search.scripts.OnTextChanged(search)
 end
 
--- 1. Interface: a tab per card, the first selected, its rows and the switch
--- shown; Stat Display, merged in, is the last tab.
+-- The page list's rows, headers and pages, in order.
+local function List()
+    local rows = {}
+    for _, f in ipairs(mock.frames) do
+        if f:IsVisible() and f.parent == navScroll.scrollChild and (f.id or f.kind == "FontString") then
+            rows[#rows + 1] = { y = -f.points[1][3], text = f.id and f.label.text or f.text }
+        end
+    end
+    table.sort(rows, function(a, b) return a.y < b.y end)
+    local names = {}
+    for i, row in ipairs(rows) do names[i] = row.text end
+    return table.concat(names, ", ")
+end
+-- The visible row (or section header) showing `text`.
+local function RowOf(text)
+    for _, f in ipairs(mock.frames) do
+        if f.kind == "FontString" and f.text == text and f:IsVisible() and f.parent.parent == pageScroll.scrollChild then return f.parent end
+    end
+end
+
+-- 1. The page list: three headers, A to Z under each, the pages this client
+-- has; no Setup header without a Setup page. The first page opens.
+assert(List() == "ON SCREEN, Chat, Combat, Gimmicks, Leveling, Nameplates, Party & Raid, Reminders, Tooltips, "
+    .. "ITEMS & PROFESSIONS, Bags & Bank, Character & Gear, Professions", List())
+assert(Shown("Chat") == 2, "Chat, first, is open")
+print("PASS: the page list has three headers and its pages A to Z")
+
+-- 1a. A split page: a tab per card, the first selected, its rows and the
+-- switch shown above the tab row.
+assert(ScarletUI:OpenSettingsPage("nameplatesModuleSettings"))
 local names, selected = Tabs()
-assert(names == "Experience Bar, Map and Tooltips, Mana Bar and Swing Timer, Stat Display", names)
-assert(not NavButton("statDisplaySettings"), "Stat Display left the page list")
-assert(selected == "Experience Bar")
-assert(Shown("Interface") == 2 and Shown("Enable Interface") == 1, "Title (and nav row), switch")
-assert(Shown("XP per Hour") == 1 and Shown("Zone Levels on World Map") == 0 and Shown("Five Second Rule") == 0)
-assert(Shown("Experience Bar") == 1, "The tab names the card; its title bar goes")
-print("PASS: a page's cards become tabs under its title; the switch shows above them")
+assert(names == "Threat Colors, Auras, Text", names)
+assert(selected == "Threat Colors")
+assert(Shown("Nameplates") == 2 and Shown("Enable Nameplates") == 1, "Title (and nav row), switch")
+assert(Shown("Color by Threat") == 1 and Shown("Show Purgeable Buffs") == 0 and Shown("Show Health Text") == 0)
+assert(Shown("Threat Colors") == 1, "The tab names the card; its title bar goes")
+print("PASS: a split page's cards become tabs under its title; the switch shows above them")
 
 -- 1b. They are Blizzard's top tabs: the selected one's gold art, standing 1 px
 -- lower, white small text; the others' plain art, gold text, a hover glow; all
@@ -269,16 +328,16 @@ print("PASS: a page's cards become tabs under its title; the switch shows above 
 local _, _, list = Tabs()
 local _, tops = Rows(list)
 assert(#tops == 1, "One row")
-local xp, map = TabButton("Experience Bar"), TabButton("Map and Tooltips")
-assert(xp.active[1].atlas == "uiframe-activetab-left" and xp.active[1].shown and not xp.inactive[1].shown)
-assert(xp.active[2].atlas == "_uiframe-activetab-center" and xp.active[3].atlas == "uiframe-activetab-right")
-assert(xp.active[1].height == 42 * 0.75 and map.inactive[1].height == 36 * 0.75, "Cut to 3/4, as Blizzard's top tabs")
-assert(map.inactive[1].atlas == "uiframe-tab-left" and map.inactive[1].shown and not map.active[1].shown)
-assert(map.glow[1].layer == "HIGHLIGHT" and map.glow[1].shown and not xp.glow[1].shown, "Only unselected tabs glow")
-assert(xp.label.font == "GameFontHighlightSmall" and map.label.font == "GameFontNormalSmall")
-assert(xp.height == 32 and xp.width == #"Experience Bar" * 6 + 20, "Blizzard's height and padding")
-assert(select(3, unpack(xp.points[1])) == select(3, unpack(map.points[1])) - 3, "The selected tab stands 3 px lower")
-local tabRow = xp.parent
+local first, second = TabButton("Threat Colors"), TabButton("Auras")
+assert(first.active[1].atlas == "uiframe-activetab-left" and first.active[1].shown and not first.inactive[1].shown)
+assert(first.active[2].atlas == "_uiframe-activetab-center" and first.active[3].atlas == "uiframe-activetab-right")
+assert(first.active[1].height == 42 * 0.75 and second.inactive[1].height == 36 * 0.75, "Cut to 3/4, as Blizzard's top tabs")
+assert(second.inactive[1].atlas == "uiframe-tab-left" and second.inactive[1].shown and not second.active[1].shown)
+assert(second.glow[1].layer == "HIGHLIGHT" and second.glow[1].shown and not first.glow[1].shown, "Only unselected tabs glow")
+assert(first.label.font == "GameFontHighlightSmall" and second.label.font == "GameFontNormalSmall")
+assert(first.height == 32 and first.width == #"Threat Colors" * 6 + 20, "Blizzard's height and padding")
+assert(select(3, unpack(first.points[1])) == select(3, unpack(second.points[1])) - 3, "The selected tab stands 3 px lower")
+local tabRow = first.parent
 -- The tab's settings sit in a panel framed as the window's panes are, not on a rule.
 assert(FlatRules() == 0, "No flat rule under the tabs")
 local panel = Panel()
@@ -290,48 +349,37 @@ local rowTop = -select(5, unpack(tabRow.points[1]))
 assert(panel.points[1][2] == pageScroll.scrollChild and panel.points[1][4] == 0 and panel.width == 580,
     "The panel spans the content, which stops short of the scroll bar")
 local function Bottom(button) return rowTop - button.points[1][3] + button.height end
-assert(Bottom(map) == panelTop, "The unselected tabs sit on the panel's top edge")
-assert(Bottom(xp) == panelTop + 3, "The selected tab's foot covers the 3 px top edge")
-assert(xp:GetFrameLevel() > panel:GetFrameLevel() and map:GetFrameLevel() > panel:GetFrameLevel()
+assert(Bottom(second) == panelTop, "The unselected tabs sit on the panel's top edge")
+assert(Bottom(first) == panelTop + 3, "The selected tab's foot covers the 3 px top edge")
+assert(first:GetFrameLevel() > panel:GetFrameLevel() and second:GetFrameLevel() > panel:GetFrameLevel()
     and panel:GetFrameLevel() < tabRow:GetFrameLevel(), "The tabs over the panel's edge, the panel under the rows")
 assert(panelBottom == LastRow(panel) + 8, "The panel ends under its tab's last row")
 assert(pageScroll.scrollChild.height >= panelBottom, "The page scrolls to the panel's end")
 local shortPanel = panel.height
-local inside = TabButton("Experience Bar")
-for _, f in ipairs(mock.frames) do
-    if f.kind == "FontString" and f.text == "Enable Interface" and f:IsVisible() then inside = f.parent end
-end
+local inside = RowOf("Enable Nameplates")
 local _, _, _, x, y = unpack(inside.points[1])
 assert(x == 0 and inside.width == 580, "The switch lines up with the title, no inset")
 assert(-y + inside.height + 14 + 10 <= rowTop, "The switch stands above the tab row, a clear gap between")
+assert(inside.label.font == "GameFontNormal", "A feature's switch is gold")
 -- The tab's first row sits inside the panel, on the page's left edge.
-for _, f in ipairs(mock.frames) do
-    if f.kind == "FontString" and f.text == "XP per Hour" and f:IsVisible() then inside = f.parent end
-end
+inside = RowOf("Color by Threat")
 assert(-select(5, unpack(inside.points[1])) >= panelTop + 3 + 8, "A gap between the panel's top edge and the first row")
 assert(inside.points[1][4] == 0, "Rows keep the page's left edge, their text 12 px in")
--- Its description, all on the row, leaves out Stat Display, which has its own switch.
-for _, f in ipairs(mock.frames) do
-    if f.kind == "FontString" and f.text == "Enable Interface" and f:IsVisible() then inside = f.parent end
-end
-assert(Shown("Turning it back on restores your settings; it leaves Stat Display alone.") == 1)
+assert(inside.label.font == "GameFontHighlight", "A setting is white")
 print("PASS: tabs are Blizzard's top tabs, on one row, over an inset-framed panel, under the page's switch")
 
 -- 2. Another tab: its rows, its own section, the switch still above; scrolled to the top.
 pageScroll.offset = 120
-TabButton("Mana Bar and Swing Timer").scripts.OnClick(TabButton("Mana Bar and Swing Timer"))
+TabButton("Text").scripts.OnClick(TabButton("Text"))
 names, selected = Tabs()
-assert(selected == "Mana Bar and Swing Timer")
-assert(Shown("Five Second Rule") == 1 and Shown("Main Hand Only While Swinging") == 1 and Shown("Swing Timer") == 1)
-assert(Shown("XP per Hour") == 0 and Shown("Enable Interface") == 1)
+assert(selected == "Text")
+assert(Shown("Show Health Text") == 1 and Shown("Health Text Size") == 1 and Shown("Font Sizes") == 1)
+assert(Shown("Color by Threat") == 0 and Shown("Enable Nameplates") == 1)
 assert(pageScroll.offset == 0, "A new tab starts at the top")
-local switchRow, rowAt
-for _, f in ipairs(mock.frames) do
-    if f.kind == "FontString" and f.text == "Enable Interface" and f:IsVisible() then switchRow = f.parent end
-end
-rowAt = -select(5, unpack(TabButton("Experience Bar").parent.points[1]))
+local switchRow = RowOf("Enable Nameplates")
+local rowAt = -select(5, unpack(TabButton("Threat Colors").parent.points[1]))
 assert(-select(5, unpack(switchRow.points[1])) < rowAt, "The switch stays above the tab row")
--- The Swing Timer header keeps its rule; the panel grows to hold the longer tab.
+-- The section header keeps its rule; the panel grows to hold the longer tab.
 local rule
 for _, f in ipairs(mock.frames) do
     if f.kind == "Texture" and f.shown and f.layer == "ARTWORK" and f.height == 1 and f.color
@@ -344,49 +392,72 @@ assert(panel.height > shortPanel, "A longer tab, a taller panel")
 assert(select(2, Span(panel)) == LastRow(panel) + 8 and pageScroll.scrollChild.height >= select(2, Span(panel)))
 print("PASS: clicking a tab shows only its settings, with the page's switch, from the top")
 
--- 3. One titled card: drawn as before, with its title bar and no tab row.
+-- 3. Pages not split keep their cards stacked, with title bars, no tab row:
+-- one titled card (Chat), or several (Character & Gear).
 local chat = NavButton("chatModuleSettings")
 chat.scripts.OnClick(chat)
 assert(Tabs() == "" and not Panel(), "No tabs, no tab panel")
 assert(Shown("Chat Tabs") == 1 and Shown("Enable Chat") == 1 and Shown("Sticky Channels") == 1)
-print("PASS: a page with one section is unchanged")
+assert(ScarletUI:OpenSettingsPage("generalSettings.interface.talents"))
+assert(Tabs() == "" and not Panel(), "Two cards, no tabs")
+assert(Shown("Character & Gear") == 2 and Shown("Item Level") == 1 and Shown("Talents") == 1)
+assert(Shown("Character Window") == 1 and Shown("Talent Build Guide") == 1)
+assert(ScarletUI:SettingsLinkName("generalSettings.interface.talents") == "Talents", "A card of several is named itself")
+assert(ScarletUI:SettingsLinkName("generalSettings.itemLevel") == "Item Level")
+-- A setting depending on a switch sits one step (22 px) in, its text narrower
+-- by as much, a guide line in the step; the switch and its peers don't.
+local color, single = RowOf("Color"), RowOf("Single Color")
+assert(color.points[1][4] == 22 and color.width == 580 - 22 and color.label.width == 330 - 22, "Indented one step")
+assert(single.points[1][4] == 0 and single.width == 580 and single.label.width == 330)
+local guide
+for _, f in ipairs(mock.frames) do
+    if f.kind == "Texture" and f.shown and f.parent == pageScroll.scrollChild and f.width == 1 then guide = f end
+end
+assert(guide and guide.points[1][2] == 14 and guide.points[1][3] == color.points[1][5] and guide.height == color.height,
+    "A guide line down the indented row")
+print("PASS: pages not split stack their cards; indented settings sit on a guide line")
 
 -- 4. Each page keeps its tab for the session.
-local interface = NavButton("generalSettings.interface")
-interface.scripts.OnClick(interface)
+assert(ScarletUI:OpenSettingsPage("chatModuleSettings"))
+local plates = NavButton("nameplatesModuleSettings")
+plates.scripts.OnClick(plates)
 names, selected = Tabs()
-assert(selected == "Mana Bar and Swing Timer", tostring(selected))
+assert(selected == "Text", tostring(selected))
 assert(ScarletUI.db.global.settingsTabs == nil, "Nothing saved")
 print("PASS: a page reopens on the tab last chosen")
 
 -- 5. A search reaches settings on other tabs, listed untabbed; clearing it
 -- returns to the tab.
-Search("zone")
+Search("purgeable")
 assert(Tabs() == "" and not Panel(), "Search results are untabbed")
-assert(Shown("Zone Levels on World Map") == 1 and Shown("Map and Tooltips") == 1)
+assert(Shown("Show Purgeable Buffs") == 1 and Shown("Auras") == 1)
 Search("")
 names, selected = Tabs()
-assert(selected == "Mana Bar and Swing Timer" and Shown("Zone Levels on World Map") == 0)
+assert(selected == "Text" and Shown("Show Purgeable Buffs") == 0)
 print("PASS: a search finds settings on every tab")
 
 -- 6. A link to a group shown as a tab opens that tab; a link to the page, its first.
-assert(ScarletUI:OpenSettingsPage("generalSettings.interface.mapAndTooltips"))
+assert(ScarletUI:OpenSettingsPage("nameplatesModuleSettings.auras"))
 names, selected = Tabs()
-assert(selected == "Map and Tooltips" and Shown("Zone Levels on World Map") == 1)
-assert(ScarletUI:OpenSettingsPage("generalSettings.interface"))
+assert(selected == "Auras" and Shown("Show Purgeable Buffs") == 1)
+assert(ScarletUI:SettingsLinkName("nameplatesModuleSettings.auras") == "Auras")
+assert(ScarletUI:OpenSettingsPage("nameplatesModuleSettings"))
 names, selected = Tabs()
-assert(selected == "Experience Bar")
+assert(selected == "Threat Colors")
+assert(ScarletUI:SettingsLinkName("nameplatesModuleSettings") == "Nameplates")
 print("PASS: links land on the tab that shows them")
 
 -- 7. Tabs a little too wide for one row narrow to fit it; tabs much too wide
 -- wrap, never past the row's end nor over each other, the selected tab's row
 -- in front, on the edge, which runs under the front row only.
-assert(ScarletUI:OpenSettingsPage("snugSettings"))
+options.args.nameplatesModuleSettings = snug
+assert(ScarletUI:OpenSettingsPage("nameplatesModuleSettings"))
 _, _, list = Tabs()
 _, tops = Rows(list)
 assert(#list == 5 and #tops == 1, "Tighter padding keeps one row")
 assert(TabButton("Sixteen Chars 2.").width == 96 + 20 - 6)
-assert(ScarletUI:OpenSettingsPage("wideSettings"))
+options.args.nameplatesModuleSettings = wide
+assert(ScarletUI:OpenSettingsPage("nameplatesModuleSettings"))
 local function CheckRows()
     local _, selected, names = Tabs()
     assert(#names == 8)
@@ -417,21 +488,22 @@ local back = of[tops[1]][1]
 TabButton(back).scripts.OnClick(TabButton(back))
 of, tops = CheckRows()
 assert(select(2, Tabs()) == back)
+options.args.nameplatesModuleSettings = nameplates
 print("PASS: tabs narrow to fit one row, else wrap with the selected row in front")
 
--- 8. Merged pages: Stat Display's tab has its description and its own switch,
--- not Interface's. A tab's name shows its own switch, as Blizzard's lists
--- do: gold or white while on, grey while off; no dot textures anywhere.
+-- 8. Merged pages: Combat's Stat Display tab has its description and its own
+-- switch. A tab's name shows its own switch, as Blizzard's lists do: gold or
+-- white while on, grey while off; no dot textures anywhere.
 assert(ScarletUI:OpenSettingsPage("statDisplaySettings"))
 names, selected = Tabs()
-assert(selected == "Stat Display" and Shown("Enable Interface") == 1, "Interface's switch stays above")
+assert(names == "Timers, Stat Display" and selected == "Stat Display", names)
+assert(not NavButton("statDisplaySettings") and NavButton("combat"), "One Combat page in the list")
 assert(Shown("Panels listing your combat stats.") == 1 and Shown("Layout") == 1)
--- Stat Display's own switch is inside its tab, under the row.
-for _, f in ipairs(mock.frames) do
-    if f.kind == "FontString" and f.text == "Stat Display" and f:IsVisible() and not f.parent.tab then switchRow = f.parent end
-end
+-- Stat Display's own switch is inside its tab, under the row, gold; Layout indented under it.
+switchRow = RowOf("Stat Display")
 assert(-select(5, unpack(switchRow.points[1])) > -select(5, unpack(TabButton("Stat Display").parent.points[1])),
     "Stat Display's switch is in its tab")
+assert(switchRow.label.font == "GameFontNormal" and RowOf("Layout").points[1][4] == 22)
 local GOLD, WHITE, GREY, PALE = "1,0.82,0", "1,1,1", "0.5,0.5,0.5", "0.78,0.78,0.78"
 local function Color(button) return table.concat(button.label.textColor, ",") end
 -- The tooltip a hover shows: its one line, or nil when it shows none.
@@ -449,62 +521,79 @@ local statTab = TabButton("Stat Display")
 assert(Color(statTab) == PALE, "Selected and off: a light grey, under the selected art")
 assert(statTab.active[1].shown and statTab.label.font == "GameFontHighlightSmall")
 assert(Hover(statTab) == "Stat Display is disabled")
-assert(Color(TabButton("Experience Bar")) == GOLD and Hover(TabButton("Experience Bar")) == nil,
-    "Interface's sections share the page's switch: gold, no tooltip")
-assert(Color(NavButton("generalSettings.interface")) == WHITE, "Interface itself is on")
+assert(Color(TabButton("Timers")) == GOLD and Hover(TabButton("Timers")) == nil, "No switch: gold, no tooltip")
+assert(Color(NavButton("combat")) == WHITE, "Timers have no switch, so Combat reads as on")
 assert(statTab.width == #"Stat Display" * 6 + 20, "No room kept for a dot")
 NoDots()
 assert(ScarletUI:SettingsLinkName("statDisplaySettings") == "Stat Display")
--- Items: one page in the list, a tab per former page in NAV's order (no
--- Auction Prices on this client), each with its switch and its own cards.
-assert(NavButton("items") and not NavButton("bagModuleSettings") and not NavButton("bankCacheSettings"))
+assert(ScarletUI:SettingsLinkName("generalSettings.interface.combat") == "Timers")
+TabButton("Timers").scripts.OnClick(TabButton("Timers"))
+assert(Shown("Five Second Rule") == 1 and Shown("Swing Timer") == 1 and Shown("Stat Display") == 1, "Its title is the tab's")
+-- Bags & Bank: the bag cards as tabs, then Other Characters, each with its
+-- own switch; no switch made by the window.
 assert(ScarletUI:OpenSettingsPage("bagModuleSettings.highlightSettings"))
 names, selected = Tabs()
-assert(names == "Item Level, Bags, Characters" and selected == "Bags", names)
-assert(Shown("Enable Bags") == 1 and Shown("Sorting") == 1 and Shown("Highlights") == 1 and Shown("Enable Item Level") == 0)
--- Nothing above the tabs: the title, then the row.
-local bagsSwitch
-for _, f in ipairs(mock.frames) do
-    if f.kind == "FontString" and f.text == "Enable Bags" and f:IsVisible() then bagsSwitch = f.parent end
-end
-assert(-select(5, unpack(bagsSwitch.points[1])) > -select(5, unpack(TabButton("Bags").parent.points[1])),
-    "A merged tab's own switch stays inside it")
-assert(ScarletUI:SettingsLinkName("bagModuleSettings") == "Bags", "A link names the tab it opens")
-TabButton("Characters").scripts.OnClick(TabButton("Characters"))
-assert(Shown("Remember Characters") == 1 and Shown("Enable Bags") == 0)
--- The list's row is grey only while every tab's feature is off.
-assert(Color(NavButton("items")) == WHITE and Hover(NavButton("items")) == nil, "Item Level and Bags are on")
-assert(Color(TabButton("Item Level")) == GOLD and Color(TabButton("Characters")) == PALE)
-assert(Hover(TabButton("Characters")) == "Characters is disabled")
-ScarletUI.db.global.settingsMasters = { ["generalSettings.itemLevel"] = {}, bagModuleSettings = {} }
-ScarletUI:RefreshSettings()
-mock.wait(0)
-assert(Color(NavButton("items")) == PALE, "All three off, the selected row")
-assert(Color(TabButton("Bags")) == GREY and Hover(TabButton("Bags")) == "Bags is disabled")
-assert(ScarletUI:OpenSettingsPage("chatModuleSettings"))
-assert(Color(NavButton("items")) == GREY and Hover(NavButton("items")) == "Items is disabled")
-assert(Color(NavButton("chatModuleSettings")) == PALE, "Chat's own switch is off too")
-assert(Color(NavButton("generalSettings.interface")) == GOLD, "Interface is on")
-assert(ScarletUI:OpenSettingsPage("bankCacheSettings"))
+assert(names == "Sorting, Cheapest Item, Other Characters" and selected == "Cheapest Item", names)
+assert(Shown("Highlight Cheapest Item") == 1 and RowOf("Items to Highlight").points[1][4] == 22)
+assert(Shown("Enable Bags") == 0 and Shown("Enable Bags & Bank") == 0, "No switch made by the window")
+assert(ScarletUI:SettingsLinkName("bagModuleSettings.highlightSettings") == "Cheapest Item")
+assert(ScarletUI:SettingsLinkName("bagModuleSettings") == "Bags & Bank", "The bag cards share the page's name")
+assert(ScarletUI:SettingsLinkName("bankCacheSettings") == "Other Characters")
+TabButton("Other Characters").scripts.OnClick(TabButton("Other Characters"))
+assert(Shown("Character Viewer") == 1 and Shown("Highlight Cheapest Item") == 0)
+assert(Color(TabButton("Other Characters")) == PALE and Hover(TabButton("Other Characters")) == "Other Characters is disabled")
+assert(Color(NavButton("bags")) == WHITE, "The bag cards have no switch: the page reads as on")
 db.bank = true
 ScarletUI:RefreshSettings()
 mock.wait(0)
-assert(Color(NavButton("items")) == WHITE and Color(TabButton("Characters")) == WHITE, "One back on: no longer grey")
-assert(Color(TabButton("Bags")) == GREY)
-NoDots()
+assert(Color(TabButton("Other Characters")) == WHITE)
+-- Party & Raid: two cards, each with its switch; grey only while both are off.
+assert(ScarletUI:OpenSettingsPage("betterLFGSettings"))
+assert(Tabs() == "" and Shown("Raid Frames") == 2 and Shown("Group Finder") == 1, "Card titles over their switches")
+assert(ScarletUI:SettingsLinkName("betterLFGSettings") == "Group Finder")
+assert(Color(NavButton("raidFramesSettings")) == PALE and Hover(NavButton("raidFramesSettings")) == "Party & Raid is disabled")
+db.lfg = true
+ScarletUI:RefreshSettings()
+mock.wait(0)
+assert(Color(NavButton("raidFramesSettings")) == WHITE, "One back on: no longer grey")
+-- Gimmicks follows Seal Slots, its sounds indented under it.
+assert(Color(NavButton("gimmicksSettings")) == GREY and Hover(NavButton("gimmicksSettings")) == "Gimmicks is disabled")
+db.slots = true
+assert(ScarletUI:OpenSettingsPage("gimmicksSettings"))
+assert(Color(NavButton("gimmicksSettings")) == WHITE and RowOf("Seal Slots Sounds").points[1][4] == 22)
+-- Reminders keeps the window's switch, the one page with no switch of its own.
+assert(ScarletUI:OpenSettingsPage("remindersSettings"))
+assert(Shown("Enable Reminders") == 1 and Shown("Food Buff") == 1)
+ScarletUI.db.global.settingsMasters = { remindersSettings = {} }
+ScarletUI:RefreshSettings()
+mock.wait(0)
+assert(Color(NavButton("remindersSettings")) == PALE and Hover(NavButton("remindersSettings")) == "Reminders is disabled")
 ScarletUI.db.global.settingsMasters = nil
+NoDots()
 -- A search reaches merged tabs too.
 Search("cheapest")
 assert(Tabs() == "" and Shown("Highlight Cheapest Item") == 1)
 Search("")
--- Gameplay with one page left is that page, untabbed; with none, it's gone.
-assert(NavButton("gameplay") and NavButton("gameplay").label.text == "Fishing")
+-- Professions with only Fishing keeps its name, untabbed; a page whose groups
+-- show no setting is gone, and so is a header left with no page.
+assert(NavButton("auctionSettings") and NavButton("auctionSettings").label.text == "Professions")
 assert(ScarletUI:OpenSettingsPage("fishingSettings"))
-assert(Tabs() == "" and Shown("Enable Fishing") == 1)
+assert(Tabs() == "" and Shown("Fishing Mode") == 1 and Shown("Professions") == 2)
+assert(ScarletUI:SettingsLinkName("fishingSettings") == "Professions")
 options.args.fishingSettings.hidden = true
+options.args.generalSettings.args.interface.args.tooltips.args.mana.hidden = true
 assert(ScarletUI:OpenSettingsPage("bagModuleSettings"))
-assert(not NavButton("gameplay") and Shown("GAMEPLAY") == 0)
-print("PASS: merged pages show a tab per former page, each with its own switch")
+assert(not NavButton("auctionSettings") and not NavButton("generalSettings.interface.tooltips"))
+assert(ScarletUI:SettingsLinkName("generalSettings.interface.tooltips") == nil, "No link to an empty page")
+assert(List() == "ON SCREEN, Chat, Combat, Gimmicks, Leveling, Nameplates, Party & Raid, Reminders, "
+    .. "ITEMS & PROFESSIONS, Bags & Bank, Character & Gear", List())
+for _, key in ipairs({ "bagModuleSettings", "bankCacheSettings" }) do options.args[key].hidden = true end
+options.args.generalSettings.args.itemLevel.hidden, options.args.generalSettings.args.interface.args.talents.hidden = true, true
+assert(ScarletUI:OpenSettingsPage("chatModuleSettings"))
+assert(Shown("ITEMS & PROFESSIONS") == 0, "No header without a page")
+for _, key in ipairs({ "bagModuleSettings", "bankCacheSettings" }) do options.args[key].hidden = nil end
+options.args.generalSettings.args.itemLevel.hidden, options.args.generalSettings.args.interface.args.talents.hidden = nil, nil
+print("PASS: merged pages show a tab per part, page names follow the features' own switches, and empty pages go")
 
 -- 9. The page list scrolls inside its panel: its bar shows once it outgrows
 -- it, beside the rows rather than on them, and a page opened from elsewhere
@@ -521,10 +610,10 @@ for _, f in ipairs(mock.frames) do
 end
 assert(ScarletUI:OpenSettingsPage("extra20Settings"))
 mock.wait(0)
-local _, _, y = unpack(NavButton("extra20Settings").points[1])
-assert(-y >= navScroll.offset and -y + 24 <= navScroll.offset + navScroll.height,
-    ("The row at %d is out of view at %d"):format(-y, navScroll.offset))
-assert(ScarletUI:OpenSettingsPage("generalSettings.interface"))
+local _, _, y20 = unpack(NavButton("extra20Settings").points[1])
+assert(-y20 >= navScroll.offset and -y20 + 24 <= navScroll.offset + navScroll.height,
+    ("The row at %d is out of view at %d"):format(-y20, navScroll.offset))
+assert(ScarletUI:OpenSettingsPage("chatModuleSettings"))
 mock.wait(0)
 assert(navScroll.offset == 0, "Back to the top for the first page")
 Settle(pageScroll)

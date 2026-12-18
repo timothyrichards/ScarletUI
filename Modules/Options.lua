@@ -12,6 +12,17 @@ local function Toggle(tbl, key, option, update)
     return option
 end
 
+-- A description that says what's missing while there is no price source
+-- (ScarletUI:AuctionPrice).
+local function PriceDesc(self, text)
+    return function()
+        if not self:HasPriceSource() then
+            return "Needs the Auctionator or BootyBayBroker addon."
+        end
+        return text
+    end
+end
+
 -- Each feature's on/off switch lives on the page for that feature; there is no
 -- central list of modules. Settings that only work with a switch on are
 -- disabled (never hidden) while it is off. An option's own `disabled` replaces
@@ -52,20 +63,22 @@ end
 function ScarletUI:GetGeneralSettingsPage(database, order)
     return {
         name = "General",
-        desc = "Interface tweaks, item levels, tracking, and shortcuts.",
+        desc = "Interface tweaks, item levels, the minimap, and shortcuts.",
         type = "group",
         order = order,
         args = {
-            -- Small additions to Blizzard's frames, a card per part of the screen.
-            -- Keys stay unique across the cards: the page's switch saves by key.
+            -- Small additions to Blizzard's frames, a card per part of the
+            -- screen; the settings window shows each on its own page or tab.
             interface = {
                 name = "Interface",
                 type = "group",
                 inline = true,
                 order = 1,
                 args = {
-                    experience = {
-                        name = "Experience Bar",
+                    -- The Leveling page (SettingsFrame.lua's NAV).
+                    leveling = {
+                        name = "Leveling",
+                        desc = "Your experience bar, zone levels, and rested XP.",
                         type = "group",
                         inline = true,
                         order = 0,
@@ -84,27 +97,63 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                                 width = 1.5,
                                 order = 1,
                             }, function() self:UpdateQuestXPBar() end),
-                        },
-                    },
-                    mapAndTooltips = {
-                        name = "Map and Tooltips",
-                        type = "group",
-                        inline = true,
-                        order = 1,
-                        args = {
                             zoneLevels = Toggle(database, "zoneLevels", {
                                 name = "Zone Levels on World Map",
                                 desc = "Show a zone's level range when you hover it on the world map.",
                                 hidden = function() return not self.zoneLevelsHooked end,
                                 width = 1.5,
-                                order = 0,
+                                order = 2,
                             }),
+                            restedReminder = Toggle(database.bankCacheModule, "restedReminder", {
+                                name = "Rested XP Reminder",
+                                desc = "At login, list your other characters with at least half a level of rested XP. Needs Character Viewer.",
+                                width = 1.5,
+                                order = 3,
+                                disabled = function() return not database.bankCacheModule.enabled end,
+                            }),
+                        },
+                    },
+                    -- The Tooltips page.
+                    tooltips = {
+                        name = "Tooltips",
+                        desc = "Extra lines in item and spell tooltips.",
+                        type = "group",
+                        inline = true,
+                        order = 1,
+                        args = {
                             spellCostPercent = Toggle(database, "spellCostPercent", {
                                 name = "Mana Cost in Tooltips",
                                 desc = "Show mana costs as a percent of your mana, and healing per mana on English clients.",
                                 width = 1.5,
-                                order = 1,
+                                order = 0,
                             }),
+                            tooltip = Toggle(database.bankCacheModule, "tooltip", {
+                                name = "Bank Counts in Tooltips",
+                                desc = "Includes your other characters on this realm. Needs Character Viewer.",
+                                width = 1.5,
+                                order = 1,
+                                disabled = function() return not database.bankCacheModule.enabled end,
+                            }),
+                            crateFillCosts = {
+                                name = "Crate Fill Costs in Tooltips",
+                                desc = PriceDesc(self, "Show each supply crate bundle's cost and mark the cheapest."),
+                                type = "toggle",
+                                width = 1.5,
+                                order = 2,
+                                disabled = function() return not self:HasPriceSource() end,
+                                get = function(_) return self:HasPriceSource() and database.crateFillCosts end,
+                                set = function(_, val) database.crateFillCosts = val end,
+                            },
+                            writInfo = {
+                                name = "Craftsman's Writ Info in Tooltips",
+                                desc = PriceDesc(self, "Show a writ's reputation and what its items cost."),
+                                type = "toggle",
+                                width = 1.5,
+                                order = 3,
+                                disabled = function() return not self:HasPriceSource() end,
+                                get = function(_) return self:HasPriceSource() and database.writInfo end,
+                                set = function(_, val) database.writInfo = val end,
+                            },
                         },
                     },
                     combat = {
@@ -159,39 +208,6 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                             }, function() self.UpdateHunterDeadZone() end),
                         },
                     },
-                    frames = {
-                        name = "Buff and Loot Frames",
-                        type = "group",
-                        inline = true,
-                        order = 3,
-                        args = {
-                            collapseInactiveBuffs = {
-                                name = "Collapse Inactive Buffs",
-                                desc = "Close the gaps left by inactive tracked buffs; needs Hide When Inactive on Tracked Buffs in Edit Mode.",
-                                type = "select",
-                                hidden = function() return not self:IsBuffCollapseSupported() end,
-                                width = 1.5,
-                                order = 0,
-                                values = { OFF = "Off", START = "Left or Top", END = "Right or Bottom" },
-                                sorting = { "OFF", "START", "END" },
-                                get = function(_) return database.collapseInactiveBuffs end,
-                                set = function(_, val)
-                                    database.collapseInactiveBuffs = val
-                                    self:SetupBuffCollapse()
-                                end,
-                            },
-                            moveLootRolls = {
-                                name = "Loot Roll Position",
-                                desc = "Drag the Need/Greed roll frames where you want them (/sui loot).",
-                                type = "execute",
-                                hidden = function() return not GroupLootContainer end,
-                                width = 1.5,
-                                order = 1,
-                                arg = { button = "Move" },
-                                func = function() self:ToggleLootRollMover() end,
-                            },
-                        },
-                    },
                     talents = {
                         name = "Talents",
                         type = "group",
@@ -211,6 +227,7 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
             },
             itemLevel = {
                 name = "Item Level",
+                desc = "Item levels and enchants on your gear.",
                 type = "group",
                 inline = true,
                 order = 2,
@@ -268,6 +285,7 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                         type = "color",
                         width = 1,
                         order = 6,
+                        arg = { indent = 1 },
                         disabled = function() return not database.itemLevelColorOverride end,
                         get = function(_)
                             local c = database.itemLevelColor
@@ -281,13 +299,34 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                     },
                 },
             },
-            tracking = {
-                name = "Minimap Tracking",
+            -- The Minimap page: the icon, untitled, over Gathering Tracking.
+            minimap = {
+                name = "",
+                desc = "Scarlet UI's minimap button.",
                 type = "group",
                 inline = true,
                 order = 0,
                 args = {
-                    enabled = Toggle(database.trackingModule, "enabled", {
+                    minimapIcon = {
+                        name = "Minimap Icon",
+                        type = "toggle",
+                        width = 1,
+                        order = 0,
+                        get = function(_) return not database.minimapIcon.hide end,
+                        set = function(_, val)
+                            database.minimapIcon.hide = not val
+                            self:SetupMinimapIcon()
+                        end,
+                    },
+                },
+            },
+            tracking = {
+                name = "Gathering Tracking",
+                type = "group",
+                inline = true,
+                order = 0.5,
+                args = {
+                    share = Toggle(database.trackingModule, "enabled", {
                         name = "Share Across Characters",
                         desc = "Share the minimap tracking menu's choices across characters.",
                         disabled = function() return self:InCombat() end,
@@ -315,6 +354,7 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                         step = 1,
                         width = 1,
                         order = 2,
+                        arg = { indent = 1 },
                         -- Only both always-on switches together switch.
                         disabled = function()
                             local on = database.trackingModule.alwaysOn
@@ -331,17 +371,6 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                 inline = true,
                 order = 3,
                 args = {
-                    minimapIcon = {
-                        name = "Minimap Icon",
-                        type = "toggle",
-                        width = 1,
-                        order = 0,
-                        get = function(_) return not database.minimapIcon.hide end,
-                        set = function(_, val)
-                            database.minimapIcon.hide = not val
-                            self:SetupMinimapIcon()
-                        end,
-                    },
                     sui = Toggle(database.gameMenuButtons, "sui", {
                         name = "Esc Menu: Scarlet UI",
                         width = 1,
@@ -400,6 +429,25 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                     },
                 }
             },
+            moveFrames = {
+                name = "Move Frames",
+                desc = "Frames you can move.",
+                type = "group",
+                inline = true,
+                order = 5,
+                args = {
+                    moveLootRolls = {
+                        name = "Loot Roll Position",
+                        desc = "Drag the Need/Greed roll frames where you want them (/sui loot).",
+                        type = "execute",
+                        hidden = function() return not GroupLootContainer end,
+                        width = 1.5,
+                        order = 0,
+                        arg = { button = "Move" },
+                        func = function() self:ToggleLootRollMover() end,
+                    },
+                },
+            },
         }
     }
 end
@@ -426,6 +474,7 @@ function ScarletUI:GetFishingSettingsPage(database, order)
                 type = "keybinding",
                 width = 1,
                 order = 1,
+                arg = { indent = 1 },
                 disabled = Off,
                 get = function(_) return database.fishingModule.key end,
                 set = function(_, val)
@@ -438,6 +487,7 @@ function ScarletUI:GetFishingSettingsPage(database, order)
                 desc = "Apply a lure from your bags first when the pole has none.",
                 width = 1,
                 order = 2,
+                arg = { indent = 1 },
                 disabled = Off,
             }, function() self:UpdateFishing() end),
         },
@@ -456,12 +506,17 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
         end,
         order = order,
         args = {
+            iconsHeader = {
+                name = "Icons",
+                type = "header",
+                order = 0,
+            },
             xpFood = Toggle(database.xpFoodModule, "enabled", {
                 name = "Food Buff",
                 desc = "Show an icon while you're not Well Fed and carry food that gives it.",
                 hidden = function() return not self.xpFoodFrame end,
                 width = 1.5,
-                order = 0,
+                order = 0.5,
             }, function() self:UpdateXPFood() end),
             weapon = Toggle(database.weaponReminderModule, "enabled", {
                 name = "Weapon Enhancements",
@@ -500,7 +555,7 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
                 desc = "Which end of the reminders bar stays put; drag any icon to move the bar.",
                 type = "select",
                 width = 1.5,
-                order = 2.99,
+                order = 0.1,
                 values = { CENTER = "Center", LEFT = "Left", RIGHT = "Right" },
                 sorting = { "CENTER", "LEFT", "RIGHT" },
                 get = function(_) return database.remindersAnchor end,
@@ -508,6 +563,11 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
                     database.remindersAnchor = val
                     self:UpdateRemindersAnchor()
                 end,
+            },
+            macrosHeader = {
+                name = "Macros",
+                type = "header",
+                order = 2.999,
             },
             consumableMacros = Toggle(database, "consumableMacros", {
                 name = "Consumable Macros",
@@ -607,6 +667,7 @@ function ScarletUI:GetStatDisplaySettingsPage(database, order)
                 type = "select",
                 width = 1,
                 order = 1,
+                arg = { indent = 1 },
                 disabled = Off,
                 values = { COMBINED = "One Panel", SPLIT = "Separate Panels" },
                 sorting = { "COMBINED", "SPLIT" },
@@ -621,6 +682,7 @@ function ScarletUI:GetStatDisplaySettingsPage(database, order)
                 type = "select",
                 width = 1,
                 order = 2,
+                arg = { indent = 2 },
                 values = { HORIZONTAL = "Side by Side", VERTICAL = "Stacked" },
                 sorting = { "HORIZONTAL", "VERTICAL" },
                 disabled = function() return Off() or database.statDisplay.layout == "SPLIT" end,
@@ -635,6 +697,7 @@ function ScarletUI:GetStatDisplaySettingsPage(database, order)
                 type = "group",
                 inline = true,
                 order = 3,
+                arg = { indent = 1 },
                 disabled = Off,
                 args = {
                     melee = Role("MELEE", "Melee", "attack power, crit chance, hit chance, and attack speed", 0),
@@ -673,6 +736,7 @@ function ScarletUI:GetRaidFramesSettingsPage(database, order)
                 order = 1,
                 values = { TOPLEFT = "Top Left", TOPRIGHT = "Top Right", BOTTOMLEFT = "Bottom Left", BOTTOMRIGHT = "Bottom Right" },
                 sorting = { "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT" },
+                arg = { indent = 1 },
                 disabled = Off,
                 get = function(_) return settings.anchorCorner end,
                 set = function(_, val)
@@ -685,6 +749,7 @@ function ScarletUI:GetRaidFramesSettingsPage(database, order)
                 desc = "In raids of 10 or fewer players, show the groups as columns.",
                 width = 1,
                 order = 2,
+                arg = { indent = 1 },
                 disabled = Off,
             }, Apply),
             groupRoles = Toggle(settings, "groupRoles", {
@@ -692,14 +757,16 @@ function ScarletUI:GetRaidFramesSettingsPage(database, order)
                 desc = "Only for separate groups; otherwise Edit Mode's Sort Players By decides.",
                 width = 1,
                 order = 3,
+                arg = { indent = 1 },
                 disabled = Off,
             }, Apply),
         },
     }
 end
 
--- Each gimmick has its own switch, off by default; the page has none of its own.
--- Seal Slots is the only one, so the page shows only where it is set up (Forever).
+-- Each gimmick has its own switch, off by default. Seal Slots is the only one,
+-- so its switch is the page's (`enabled`) and the page shows only where it is
+-- set up (Forever).
 function ScarletUI:GetGimmicksSettingsPage(database, order)
     return {
         name = "Gimmicks",
@@ -708,7 +775,7 @@ function ScarletUI:GetGimmicksSettingsPage(database, order)
         order = order,
         hidden = function() return not self.sealSlotsSupported end,
         args = {
-            sealSlots = Toggle(database.gimmicks.sealSlots, "enabled", {
+            enabled = Toggle(database.gimmicks.sealSlots, "enabled", {
                 name = "Seal Slots",
                 desc = function()
                     return "A slot machine for Retribution's Unsealed Wrath; /sealslots test spins one."
@@ -721,34 +788,28 @@ function ScarletUI:GetGimmicksSettingsPage(database, order)
                 name = "Seal Slots Sounds",
                 width = 1.5,
                 order = 3,
+                arg = { indent = 1 },
                 disabled = function() return not database.gimmicks.sealSlots.enabled end,
             }),
         },
     }
 end
 
--- Features that read auction prices (ScarletUI:AuctionPrice). Without Auctionator
--- or BootyBayBroker the page is grayed out, reads off without touching the saved
--- settings, and each description says what is needed instead.
+-- Craft Profit reads auction prices (ScarletUI:AuctionPrice). Without
+-- Auctionator or BootyBayBroker it is grayed out, reads off without touching
+-- the saved setting, and its description says what is needed instead. The
+-- tooltip lines that read prices are on the Tooltips page.
 function ScarletUI:GetAuctionSettingsPage(database, order)
-    local function Desc(text)
-        return function()
-            if not self:HasPriceSource() then
-                return "Needs the Auctionator or BootyBayBroker addon."
-            end
-            return text
-        end
-    end
     return {
-        name = "Auction Prices",
-        desc = Desc("Features that use Auctionator or BootyBayBroker prices."),
+        name = "Craft Profit",
+        desc = PriceDesc(self, "Features that use Auctionator or BootyBayBroker prices."),
         type = "group",
         disabled = function() return not self:HasPriceSource() end,
         order = order,
         args = {
             craftProfit = {
                 name = "Craft Profit",
-                desc = Desc("Add a tab to the profession window listing profitable recipes (/cp)."),
+                desc = PriceDesc(self, "Add a tab to the profession window listing profitable recipes (/cp)."),
                 type = "toggle",
                 hidden = function() return not self.craftProfitSupported end,
                 width = 1.5,
@@ -758,24 +819,6 @@ function ScarletUI:GetAuctionSettingsPage(database, order)
                     database.craftProfit.enabled = val
                     self:UpdateCraftProfit()
                 end,
-            },
-            crateFillCosts = {
-                name = "Crate Fill Costs in Tooltips",
-                desc = Desc("Show each supply crate bundle's cost and mark the cheapest."),
-                type = "toggle",
-                width = 1.5,
-                order = 1,
-                get = function(_) return self:HasPriceSource() and database.crateFillCosts end,
-                set = function(_, val) database.crateFillCosts = val end,
-            },
-            writInfo = {
-                name = "Craftsman's Writ Info in Tooltips",
-                desc = Desc("Show a writ's reputation and what its items cost."),
-                type = "toggle",
-                width = 1.5,
-                order = 2,
-                get = function(_) return self:HasPriceSource() and database.writInfo end,
-                set = function(_, val) database.writInfo = val end,
             },
         }
     }
@@ -805,7 +848,7 @@ function ScarletUI:GetActionBarTogglesSettingsPage(database, order)
 
     return {
         name = "Action Bars",
-        desc = "Action bar icons, the micro menu, and shared bars.",
+        desc = "Action bar icons, the micro menu, shared bars, and the Cooldown Manager.",
         type = "group",
         order = order,
         args = {
@@ -822,7 +865,7 @@ function ScarletUI:GetActionBarTogglesSettingsPage(database, order)
                 width = 1.5,
                 order = 0,
             }, function() self:SetupMicroMenuArt() end),
-            enabled = Toggle(module, "enabled", {
+            share = Toggle(module, "enabled", {
                 name = "Share Across Characters",
                 desc = "Share which extra action bars are shown across characters.",
                 disabled = function() return self:InCombat() end,
@@ -835,16 +878,41 @@ function ScarletUI:GetActionBarTogglesSettingsPage(database, order)
                 disabled = function() return ScarletUI:SettingDisabled(module.enabled, true) end,
                 inline = true,
                 order = 2,
+                arg = { indent = 1 },
                 args = bars,
+            },
+            cooldownManager = {
+                name = "Cooldown Manager",
+                type = "group",
+                inline = true,
+                order = 3,
+                args = {
+                    collapseInactiveBuffs = {
+                        name = "Collapse Inactive Buffs",
+                        desc = "Close the gaps left by inactive tracked buffs; needs Hide When Inactive on Tracked Buffs in Edit Mode.",
+                        type = "select",
+                        hidden = function() return not self:IsBuffCollapseSupported() end,
+                        width = 1.5,
+                        order = 0,
+                        values = { OFF = "Off", START = "Left or Top", END = "Right or Bottom" },
+                        sorting = { "OFF", "START", "END" },
+                        get = function(_) return database.collapseInactiveBuffs end,
+                        set = function(_, val)
+                            database.collapseInactiveBuffs = val
+                            self:SetupBuffCollapse()
+                        end,
+                    },
+                },
             },
         },
     }
 end
 
 function ScarletUI:GetBagSettingsPage(database, defaults, order)
-    -- Bag.lua (Era, TBC, and Mists) owns the page there; Retail and Forever only sort.
+    -- Bag.lua (Era, TBC, and Mists) adds its Frames card there; Retail and
+    -- Forever only sort. Every setting is in a card: each card is a tab.
     local page = self.GetBagModuleSettingsPage and self:GetBagModuleSettingsPage(database, defaults.bagModule, order)
-        or { name = "Bags", desc = "Bag sorting and highlights.", type = "group", order = order, args = {} }
+        or { name = "Bags", desc = "Bag sorting and the cheapest item.", type = "group", order = order, args = {} }
 
     local function SortToggle(key, name, desc, toggleOrder)
         return {
@@ -865,21 +933,20 @@ function ScarletUI:GetBagSettingsPage(database, defaults, order)
         inline = true,
         order = 10,
         args = {
+            shareSorting = Toggle(database.bagSortModule, "enabled", {
+                name = "Share Sorting Across Characters",
+                disabled = function() return self:InCombat() end,
+                width = "full",
+                order = 0,
+            }, function() self:SetupBagSort() end),
             sortBagsRightToLeft = SortToggle("sortBagsRightToLeft", "Sort Bags Right to Left",
-                "Clean Up fills your backpack first; unchecked, your leftmost bag.", 0),
+                "Clean Up fills your backpack first; unchecked, your leftmost bag.", 1),
             insertItemsLeftToRight = SortToggle("insertItemsLeftToRight", "Insert Items Left to Right",
-                "New items go into your leftmost bag first; unchecked, your backpack.", 1),
+                "New items go into your leftmost bag first; unchecked, your backpack.", 2),
         },
     }
-    -- Module switches lead each page; this one follows Bag.lua's Custom Bag Frames.
-    page.args.shareSorting = Toggle(database.bagSortModule, "enabled", {
-        name = "Share Sorting Across Characters",
-        disabled = function() return self:InCombat() end,
-        width = "full",
-        order = 0.5,
-    }, function() self:SetupBagSort() end)
     page.args.highlightSettings = {
-        name = "Highlights",
+        name = "Cheapest Item",
         type = "group",
         inline = true,
         order = 11,
@@ -898,6 +965,7 @@ function ScarletUI:GetBagSettingsPage(database, defaults, order)
                 step = 1,
                 width = 1.5,
                 order = 0.5,
+                arg = { indent = 1 },
                 disabled = function() return not database.highlightCheapestItem end,
                 get = function(_) return database.cheapestItemCount end,
                 set = function(_, val)
@@ -911,7 +979,7 @@ function ScarletUI:GetBagSettingsPage(database, defaults, order)
                 type = "input",
                 width = 1.5,
                 order = 1,
-                arg = { items = true },
+                arg = { items = true, indent = 1 },
                 disabled = function() return not database.highlightCheapestItem end,
                 get = function() return "" end,
                 set = function(_, val)
@@ -925,6 +993,7 @@ function ScarletUI:GetBagSettingsPage(database, defaults, order)
                 type = "group",
                 inline = true,
                 order = 2,
+                arg = { indent = 1 },
                 hidden = function() return next(database.cheapestItemExclusions) == nil end,
                 args = self:GetCheapestExclusionOptions(database.cheapestItemExclusions),
             },
@@ -980,26 +1049,13 @@ function ScarletUI:GetBankCacheSettingsPage(database, order)
                 self:ScheduleBankSnapshot()
                 self:ScheduleCharacterSnapshot()
             end),
-            tooltip = Toggle(settings, "tooltip", {
-                name = "Bank Counts in Tooltips",
-                desc = "Includes your other characters on this realm.",
-                width = 1.5,
-                order = 1,
-                disabled = Off,
-            }),
-            restedReminder = Toggle(settings, "restedReminder", {
-                name = "Rested XP Reminder",
-                desc = "At login, list your other characters with at least half a level of rested XP.",
-                width = 1.5,
-                order = 2,
-                disabled = Off,
-            }),
             open = {
                 name = "Open Character Viewer",
                 desc = "Same as /sui bank.",
                 type = "execute",
                 width = 1,
                 order = 3,
+                arg = { indent = 1 },
                 disabled = Off,
                 func = function() self:ToggleBankViewer(true) end,
             },
@@ -1053,6 +1109,7 @@ function ScarletUI:GetChatModuleSettingsPage(database, defaults, order)
                 step = 1,
                 width = 1,
                 order = 1,
+                arg = { indent = 1 },
                 get = function(_) return module.fontSize end,
                 set = function(_, val)
                     module.fontSize = val
@@ -1065,6 +1122,7 @@ function ScarletUI:GetChatModuleSettingsPage(database, defaults, order)
                 disabled = function() return ScarletUI:SettingDisabled(module.enabled, true) end,
                 inline = true,
                 order = 2,
+                arg = { indent = 1 },
                 args = {
                     loot = Tab("loot", "Loot", "loot messages", 0),
                     trade = Tab("trade", "Trade", "the Trade and Services channels", 1),
@@ -1119,7 +1177,7 @@ function ScarletUI:GetCVarModuleSettingsPage(database, order)
                 disabled = function() return ScarletUI:SettingDisabled(module.enabled) end,
                 type = "group",
                 inline = true,
-                order = 1,
+                order = 3, -- after the list of overrides, which the settings window opens on
                 args = {
                     link = {
                         name = "CVar Reference",

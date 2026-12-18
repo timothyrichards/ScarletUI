@@ -2165,11 +2165,14 @@ end
 function ScarletUI:GetBagModuleSettingsPage(database, defaults, order)
     local module = database.bagModule;
 
-    return {
-        name = "Bags",
-        desc = "Custom bag and bank frames, sorting, and highlights.",
+    -- One Frames card (a tab in the settings window) holds the frames' switch
+    -- and their settings, sections indented under it; Options.lua adds the rest.
+    local frames = {
+        name = "Frames",
         type = "group",
-        order = order,
+        hidden = function() return self.lightWeightMode end,
+        inline = true,
+        order = 1,
         args = {
             enabled = {
                 name = "Custom Bag Frames",
@@ -2196,6 +2199,7 @@ function ScarletUI:GetBagModuleSettingsPage(database, defaults, order)
                 disabled = function() return ScarletUI:SettingDisabled(module.enabled, true) end,
                 hidden = function() return self.lightWeightMode end,
                 inline = true,
+                arg = { indent = 1 },
                 order = 1,
                 args = {
                     slotsPerRow = {
@@ -2251,6 +2255,7 @@ function ScarletUI:GetBagModuleSettingsPage(database, defaults, order)
                 disabled = function() return ScarletUI:SettingDisabled(module.enabled, true) end,
                 hidden = function() return self.lightWeightMode end,
                 inline = true,
+                arg = { indent = 1 },
                 order = 2,
                 args = {
                     bagLocked = {
@@ -2300,6 +2305,7 @@ function ScarletUI:GetBagModuleSettingsPage(database, defaults, order)
                 disabled = function() return ScarletUI:SettingDisabled(module.enabled, true) end,
                 hidden = function() return self.lightWeightMode end,
                 inline = true,
+                arg = { indent = 1 },
                 order = 3,
                 args = {
                     bankLocked = {
@@ -2344,5 +2350,12 @@ function ScarletUI:GetBagModuleSettingsPage(database, defaults, order)
                 }
             }
         }
+    }
+    return {
+        name = "Bags",
+        desc = "Custom bag and bank frames, sorting, and the cheapest item.",
+        type = "group",
+        order = order,
+        args = { frames = frames },
     }
 end

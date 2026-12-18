@@ -71,17 +71,21 @@ item-level overlays and the independent CVar controls when changing related code
   group's condition too.
 - AceConfig rejects unknown option keys: layout hints go in `NAV` in
   `SettingsFrame.lua`, not in the options table.
-- The settings window's pages and tabs come from `NAV`, not the options table.
-  A page whose option group has two or more titled cards (child groups, or
-  several groups) shows them as tabs under its title, its switch above every
-  tab. A `NAV` entry with `tabs` merges former pages into one page with a tab
-  each, keeping each one's switch, description and cards: Interface (its cards,
-  plus Stat Display), Items (Item Level, Bags, Characters, Auction Prices) and
-  Gameplay (Minimap Tracking, Fishing, Reminders, Gimmicks). Saved variables
-  and option paths don't change: `settingsMasters` still keys by the former
-  page's id, and links still use option paths. A search lists matches untabbed.
-  `tests/settings-tabs.lua` covers the layout; `tests/option-toggles.lua` opens
-  every toggle's group on every client and checks it shows.
+- The settings window's pages and tabs come from `NAV`, not the options table:
+  three headers (On Screen, Items & Professions, Setup), pages A to Z under
+  each. A `NAV` entry may list several option groups as one page; it stacks
+  their cards. Only `split` pages (Nameplates, Game Settings, the bag cards)
+  show their titled cards as tabs, the switch above them, and an entry with
+  `tabs` (Combat, Bags & Bank) shows a tab per part. Each feature's own
+  `enabled` toggle heads its options; settings that depend on it carry
+  `arg = { indent = n }` and sit indented under it. A page name greys while
+  every part's `enabled` is off. Only Reminders (`master = true`) keeps a
+  switch made by the window, saved in `settingsMasters`. Saved variables and
+  option paths don't depend on the layout; links use option paths. A page or
+  header with no setting on this client is left out. A search lists matches
+  untabbed. `tests/settings-tabs.lua` covers the layout;
+  `tests/option-toggles.lua` opens every toggle's group on every client and
+  checks each client's page list.
 - Option keys on a `master` page must differ across the page, hidden ones too
   (`settingsMasters` saves by key; `tests/module-loading.lua` checks).
 - Link to settings with `OpenSettingsPage(path)` / `SettingsLinkName(path)`, using

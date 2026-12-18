@@ -12,7 +12,7 @@ Enum = { EditModeLayoutType = { Account = 1 } }
 for _, name in ipairs({ "Database", "Helpers", "Options", "EditModeLayouts", "EditMode" }) do
     dofile("Modules/" .. name .. ".lua")
 end
--- The Interface page's settings sit in a card per part of the screen.
+-- The Interface group's settings sit in a card per part of the screen.
 local function InterfaceOption(key)
     for _, section in pairs(ScarletUI:Options().args.generalSettings.args.interface.args) do
         assert(section.type == "group", "Interface setting outside a card")
@@ -87,21 +87,25 @@ for _, oldSettings in ipairs({ false, true }) do
     local options = ScarletUI:Options()
     assert(options.args.actionBarSettings == nil)
     assert(options.args.generalSettings.args.modules == nil and options.args.defaultSettings == nil)
-    -- Retail and Forever get a Bags page with only the sorting switch, sorting, and highlight settings.
+    -- Retail and Forever get Bags with only sorting (its switch first) and the cheapest item, each a card.
     local bagPage = options.args.bagModuleSettings
     local bagGroups = 0
     for _ in pairs(bagPage.args) do bagGroups = bagGroups + 1 end
-    assert(bagPage.name == "Bags" and bagPage.args.sortSettings and bagPage.args.highlightSettings and bagGroups == 3)
+    assert(bagPage.name == "Bags" and bagPage.args.sortSettings and bagPage.args.highlightSettings and bagGroups == 2)
     assert(options.args.editModeSettings and options.args.actionBarTogglesSettings)
     -- Retail never loads Bag.lua or Nameplates.lua, and Forever never loads Bag.lua, so these toggles do not exist.
-    assert(bagPage.args.enabled == nil and bagPage.args.shareSorting.order < bagPage.args.sortSettings.order)
+    local sorting = bagPage.args.sortSettings.args
+    assert(bagPage.args.frames == nil and sorting.shareSorting.order < sorting.sortBagsRightToLeft.order
+        and sorting.shareSorting.order < sorting.insertItemsLeftToRight.order)
     assert(options.args.toggleMovers == nil and options.args.resetPositions == nil)
     assert(InterfaceOption("clampMovers") == nil)
     assert(options.args.raidFramesModuleSettings == nil)
     assert(options.args.nameplatesModuleSettings == nil)
-    -- Each feature is switched on its own page.
-    assert(options.args.actionBarTogglesSettings.args.enabled and options.args.chatModuleSettings.args.enabled)
-    assert(options.args.CVarModuleSettings.args.enabled and options.args.generalSettings.args.tracking.args.enabled)
+    -- Each feature is switched on its own page; `enabled` is a feature's own
+    -- switch, so sharing switches are keyed otherwise.
+    assert(options.args.actionBarTogglesSettings.args.share and options.args.chatModuleSettings.args.enabled)
+    assert(options.args.CVarModuleSettings.args.enabled and options.args.generalSettings.args.tracking.args.share)
+    assert(options.args.actionBarTogglesSettings.args.enabled == nil and options.args.generalSettings.args.tracking.args.enabled == nil)
 end
 
 -- Exercise the real setup dispatcher with only the remaining module methods.
@@ -572,7 +576,8 @@ MicroMenu, GamepadBagBar, InputUtil, ContainerFrameCombinedBags = nil, nil, nil,
 assert(ScarletUI:Options().args.actionBarTogglesSettings.args.hideMicroMenuArt.hidden())
 
 -- Collapsing inactive tracked buffs: shown items take the slots at one end.
-local collapseOption = InterfaceOption("collapseInactiveBuffs")
+-- Its option is on the Action Bars page, in a Cooldown Manager card.
+local collapseOption = ScarletUI:Options().args.actionBarTogglesSettings.args.cooldownManager.args.collapseInactiveBuffs
 assert(collapseOption.hidden() and ScarletUI.db.global.collapseInactiveBuffs == "OFF")
 local buffItems, buffViewer, layouts = {}, {}, 0
 for index, shown in ipairs({ false, true, false, true }) do
@@ -767,18 +772,19 @@ do
     end
     assert(count == 150)
 end
--- The crate setting sits on the Auction Prices page with Craft Profit (Forever only).
+-- Craft Profit (Forever only) keeps the auction group; the crate and writ
+-- lines are on Tooltips, each grayed out without a price source.
 local auctionPage = ScarletUI:Options().args.auctionSettings
-local crateOption = auctionPage.args.crateFillCosts
-assert(InterfaceOption("crateFillCosts") == nil)
-assert(not auctionPage.disabled() and crateOption.get() and not crateOption.desc():find("Needs"))
-assert(auctionPage.args.craftProfit.hidden() and auctionPage.args.craftProfit.get() and auctionPage.args.writInfo.get())
+local crateOption, writOption = InterfaceOption("crateFillCosts"), InterfaceOption("writInfo")
+assert(auctionPage.args.crateFillCosts == nil and auctionPage.args.writInfo == nil)
+assert(not auctionPage.disabled() and crateOption.get() and not crateOption.desc():find("Needs") and not crateOption.disabled())
+assert(auctionPage.args.craftProfit.hidden() and auctionPage.args.craftProfit.get() and writOption.get())
 Auctionator, C_Item = nil, nil
--- Without Auctionator the page is grayed out, reads off, and says what it needs.
+-- Without Auctionator they are grayed out, read off, and say what they need.
 assert(auctionPage.disabled() and not crateOption.get() and not auctionPage.args.craftProfit.get()
-    and not auctionPage.args.writInfo.get())
+    and not writOption.get() and crateOption.disabled() and writOption.disabled())
 assert(crateOption.desc() == "Needs the Auctionator or BootyBayBroker addon."
-    and auctionPage.desc() == crateOption.desc())
+    and auctionPage.desc() == crateOption.desc() and writOption.desc() == crateOption.desc())
 -- The saved settings stay as they were, for when a source is installed.
 assert(ScarletUI.db.global.crateFillCosts and ScarletUI.db.global.writInfo)
 -- Craft Profit pricing rules; setup builds nothing without Auctionator.
@@ -2030,9 +2036,14 @@ assert(legacyOptions.args.bagModuleSettings and legacyOptions.args.nameplatesMod
 local legacyBagPage = legacyOptions.args.bagModuleSettings
 assert(legacyBagPage.name == "Bags" and legacyBagPage.args.sortSettings and legacyBagPage.hidden == nil)
 ScarletUI.lightWeightMode = true
-assert(legacyBagPage.args.generalSettings.hidden() and legacyBagPage.args.bankSettings.hidden() and legacyBagPage.args.enabled.hidden())
+local bagFrames = legacyBagPage.args.frames
+assert(bagFrames.hidden() and bagFrames.args.generalSettings.hidden() and bagFrames.args.bankSettings.hidden() and bagFrames.args.enabled.hidden())
 ScarletUI.lightWeightMode = false
-assert(not legacyBagPage.args.enabled.hidden() and legacyOptions.args.nameplatesModuleSettings.args.enabled)
+assert(not bagFrames.hidden() and not bagFrames.args.enabled.hidden() and legacyOptions.args.nameplatesModuleSettings.args.enabled)
+-- The frames' switch heads their card, the layout, bags and bank indented under it.
+for _, key in ipairs({ "generalSettings", "playerBagSettings", "bankSettings" }) do
+    assert(bagFrames.args[key].arg.indent == 1 and bagFrames.args[key].order > bagFrames.args.enabled.order, key)
+end
 -- The debuff toggle once wrote the buff setting.
 local auraOptions = legacyOptions.args.nameplatesModuleSettings.args.auras.args
 ScarletUI.ReapplySettingsToAuraIcons = noop
@@ -2113,8 +2124,8 @@ rows = ScarletUI:CollectSettings({ args = { colors = { type = "group", name = "C
     tank = { type = "group", name = "As Tank", order = 2, args = { high = { type = "color", name = "High" } } },
 } } } }, "high")
 assert(#rows == 3 and rows[1].card == "Colors" and rows[2].header == "As Tank" and rows[3].option.name == "High")
--- Pages with a master switch (NAV's `master`) save by key, so their keys must
--- differ, on every client: hidden settings count too.
+-- A page with a master switch (NAV's `master`, only Reminders now) saves by
+-- key, so its keys must differ, on every client: hidden settings count too.
 do
     local options = ScarletUI:Options()
     local general = options.args.generalSettings.args
@@ -2128,16 +2139,59 @@ do
             end
         end
     end
-    for _, group in ipairs({ general.interface, general.itemLevel, general.tracking, options.args.bagModuleSettings,
-        options.args.actionBarTogglesSettings, options.args.remindersSettings, options.args.gimmicksSettings,
-        options.args.auctionSettings }) do
-        Keys(group, {})
-    end
+    Keys(options.args.remindersSettings, {})
     -- Each Interface card flattens to a titled card of its own.
     local rows = ScarletUI:CollectSettings(general.interface)
-    assert(rows[1].card == "Experience Bar", tostring(rows[1].card))
+    assert(rows[1].card == "Leveling", tostring(rows[1].card))
     for _, row in ipairs(rows) do assert(row.card ~= "", "Interface setting outside a card") end
+    -- The settings that moved group read and write the values they always
+    -- saved, under the same keys.
+    local global = ScarletUI.db.global
+    -- What a change runs is tested elsewhere; here only where it is saved.
+    local stubbed = {}
+    for _, name in ipairs({ "SetupTracking", "SetupActionBarToggles", "SetupBagSort", "UpdateSealSlots", "SetupMinimapIcon" }) do
+        stubbed[name], ScarletUI[name] = ScarletUI[name], noop
+    end
+    local function Moved(option, read, value)
+        option.set(nil, value)
+        assert(read() == value and option.get() == value, option.name)
+    end
+    local interface = general.interface.args
+    Moved(interface.leveling.args.zoneLevels, function() return global.zoneLevels end, false)
+    Moved(interface.leveling.args.zoneLevels, function() return global.zoneLevels end, true)
+    Moved(interface.leveling.args.restedReminder, function() return global.bankCacheModule.restedReminder end, false)
+    Moved(interface.tooltips.args.spellCostPercent, function() return global.spellCostPercent end, false)
+    Moved(interface.tooltips.args.tooltip, function() return global.bankCacheModule.tooltip end, false)
+    Moved(general.minimap.args.minimapIcon, function() return not global.minimapIcon.hide end, false)
+    Moved(general.minimap.args.minimapIcon, function() return not global.minimapIcon.hide end, true)
+    Moved(general.tracking.args.share, function() return global.trackingModule.enabled end, false)
+    Moved(options.args.actionBarTogglesSettings.args.share, function() return global.actionBarToggles.enabled end, false)
+    Moved(options.args.bagModuleSettings.args.sortSettings.args.shareSorting, function() return global.bagSortModule.enabled end, false)
+    Moved(options.args.gimmicksSettings.args.enabled, function() return global.gimmicks.sealSlots.enabled end, false)
+    assert(general.moveFrames.args.moveLootRolls.func and interface.frames == nil and interface.mapAndTooltips == nil)
+    -- Rested XP and bank counts gray out with the Character Viewer, away from its switch.
+    global.bankCacheModule.enabled = false
+    assert(interface.tooltips.args.tooltip.disabled() and interface.leveling.args.restedReminder.disabled())
+    global.bankCacheModule.enabled = true
+    assert(not interface.tooltips.args.tooltip.disabled())
+    for name, fn in pairs(stubbed) do ScarletUI[name] = fn end
 end
+-- A setting indented under its switch (`arg.indent`) carries its steps; an
+-- indented group stays a section of its switch's card, its rows one step in.
+rows = ScarletUI:CollectSettings({ args = {
+    enabled = { type = "toggle", name = "Feature", order = 0 },
+    size = { type = "range", name = "Size", order = 1, arg = { indent = 1 } },
+    deeper = { type = "select", name = "Deeper", order = 2, arg = { indent = 2 } },
+    parts = { type = "group", name = "Parts", order = 3, arg = { indent = 1 }, args = {
+        one = { type = "toggle", name = "One" },
+    } },
+    later = { type = "group", name = "Later", order = 4, args = { two = { type = "toggle", name = "Two" } } },
+} })
+shape = {}
+for i, row in ipairs(rows) do
+    shape[i] = (row.card and ("card:" .. row.card) or row.header and ("header:" .. row.header) or row.option.name) .. (row.indent or 0)
+end
+assert(table.concat(shape, ",") == "card:0,Feature0,Size1,Deeper2,header:Parts1,One1,card:Later0,Two0", table.concat(shape, ","))
 -- The master switch remembers settings by key; saves from before 1.13 carry the card title.
 pageState.alpha, pageState.beta = false, true
 ScarletUI.db.global.settingsMasters.testPage = { ["Old Card/alpha"] = true, beta = false }
@@ -2199,7 +2253,7 @@ do
     -- Seal Slots is off by default, and the Gimmicks page only shows where
     -- it is set up (Forever).
     local page = ScarletUI:Options().args.gimmicksSettings
-    assert(not page.args.sealSlots.get() and page.args.sound.get())
+    assert(not page.args.enabled.get() and page.args.sound.get())
     ScarletUI.sealSlotsSupported = nil
     assert(page.hidden())
     ScarletUI.sealSlotsSupported = true
@@ -2219,7 +2273,7 @@ do
     ScarletUI:SetupSealSlots()
     local slots = ScarletUI.db.global.gimmicks.sealSlots
     assert(not page.hidden() and not disabled)
-    page.args.sealSlots.set(nil, true)
+    page.args.enabled.set(nil, true)
     assert(slots.enabled and disabled[1] == "SealSlots" and disabled[2] == nil)
     slots.enabled = false
     ScarletUI.sealSlotsSupported, ScarletUI.sealSlotsStandalone = nil, nil

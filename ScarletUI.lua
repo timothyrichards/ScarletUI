@@ -99,6 +99,7 @@ function ScarletUI:OnInitialize()
             end
         end
     end
+    self:MigrateSettingsPages(self.db.global)
 
     -- Seed the default mouseover casting override on clients that support it.
     local CVarModule = self.db.global.CVarModule
@@ -127,6 +128,21 @@ function ScarletUI:OnInitialize()
     self.retail = false;
     self.editMode = false;
     self.inCombat = false;
+end
+
+-- 1.43 regrouped the settings window by what each setting changes and dropped
+-- the window's own "Enable <page>" switches, all but Reminders'. Settings are
+-- saved under their own keys, never by page, so they carry over as they are;
+-- only those switches saved anything by page (db.global.settingsMasters[page],
+-- what turning one off had turned off, to turn back on). What a switch turned
+-- off stays off, as the player last saw it, and its list goes. Reminders' list
+-- and anything else is left alone, so running this again changes nothing.
+local DROPPED_PAGE_SWITCHES = { "generalSettings.interface", "actionBarTogglesSettings", "generalSettings.itemLevel",
+    "bagModuleSettings", "auctionSettings", "generalSettings.tracking", "gimmicksSettings" }
+function ScarletUI:MigrateSettingsPages(global)
+    local masters = global.settingsMasters
+    if type(masters) ~= "table" then return end
+    for _, page in ipairs(DROPPED_PAGE_SWITCHES) do masters[page] = nil end
 end
 
 function ScarletUI:OnEnable()
