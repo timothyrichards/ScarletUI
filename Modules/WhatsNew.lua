@@ -16,6 +16,9 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.40.1", page = "remindersSettings", lines = {
+        "Reminder bar: the new Bar Anchor setting on the Reminders page picks which end of the bar stays put as icons come and go. Left keeps the Buffs/Camp switch at the left and the icons grow to the right, Right keeps it at the right and they grow to the left, and Center works as before. The bar doesn't move when you change it.",
+    } },
     { version = "1.40.0", page = "generalSettings.interface.talents", lines = {
         "Talent build guide: the Talent Build popup now also takes a build copied as plain text from Wowhead's Forever talent calculator. Talents are found by their names, so the text must be in your game's language. Lines it can't match are listed, and the rest is saved. Links still work. Press Save to save: Enter now starts a new line.",
     } },
