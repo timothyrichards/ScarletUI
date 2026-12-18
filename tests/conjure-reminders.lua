@@ -108,7 +108,7 @@ local page = ScarletUI:GetRemindersSettingsPage(ScarletUI.db.global, 1)
 local waterOption, foodOption = page.args.conjureWater, page.args.conjureFood
 assert(not page.hidden() and waterOption.type == "range" and waterOption.min == 0 and waterOption.max == 10)
 assert(waterOption.get() == 3 and foodOption.get() == 1 and not waterOption.hidden())
-assert(waterOption.desc:find("current rank"))
+assert(waterOption.desc:find("0 turns it off"))
 waterOption.set(nil, 0)
 assert(not water.shown and ScarletUI.db.global.conjureReminders.water == 0)
 waterOption.set(nil, 3)

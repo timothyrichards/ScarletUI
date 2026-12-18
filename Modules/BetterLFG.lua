@@ -1006,8 +1006,8 @@ function ScarletUI:GetBetterLFGSettingsPage(database, order)
             enabled = {
                 name = "Better LFG",
                 desc = function()
-                    return "Sorts the Looking for Group list so players who fill a role your group is missing come first: tanks, then healers, then damage. Listed on your own, groups with a spot for your role come first. Adds three filters above the list: classes to leave out, level, and group statuses (Carry Offered is hidden until you tick it)."
-                        .. (self.betterLFGStandalone and "\n\nThe separate Better LFG addon is running, so this is off until you disable that addon and /reload." or "")
+                    return "Lists players who fill your missing roles first; Carry Offered groups stay hidden until you tick them."
+                        .. (self.betterLFGStandalone and " The Better LFG addon is running: disable that addon and /reload to use this." or "")
                 end,
                 type = "toggle",
                 width = 1.5,

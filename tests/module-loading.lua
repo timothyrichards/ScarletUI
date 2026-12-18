@@ -771,13 +771,13 @@ end
 local auctionPage = ScarletUI:Options().args.auctionSettings
 local crateOption = auctionPage.args.crateFillCosts
 assert(InterfaceOption("crateFillCosts") == nil)
-assert(not auctionPage.disabled() and crateOption.get() and not crateOption.desc():find("Requires"))
+assert(not auctionPage.disabled() and crateOption.get() and not crateOption.desc():find("Needs"))
 assert(auctionPage.args.craftProfit.hidden() and auctionPage.args.craftProfit.get() and auctionPage.args.writInfo.get())
 Auctionator, C_Item = nil, nil
 -- Without Auctionator the page is grayed out, reads off, and says what it needs.
 assert(auctionPage.disabled() and not crateOption.get() and not auctionPage.args.craftProfit.get()
     and not auctionPage.args.writInfo.get())
-assert(crateOption.desc() == "Requires the Auctionator or BootyBayBroker addon for auction prices."
+assert(crateOption.desc() == "Needs the Auctionator or BootyBayBroker addon."
     and auctionPage.desc() == crateOption.desc())
 -- The saved settings stay as they were, for when a source is installed.
 assert(ScarletUI.db.global.crateFillCosts and ScarletUI.db.global.writInfo)

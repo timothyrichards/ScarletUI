@@ -150,7 +150,7 @@ local function AddHint(tooltip)
     if owner and owner.cheapestGlow and owner.cheapestGlow:IsShown() then
         local many = Count() > 1
         tooltip:AddLine((many and "One of your cheapest items" or "Cheapest item")
-            .. ". Alt+Click: never highlight this item", 0.5, 0.5, 0.5)
+            .. "; Alt+Click to exclude it", 0.5, 0.5, 0.5)
         return true
     end
 end

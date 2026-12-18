@@ -196,23 +196,22 @@ function ScarletUI:SetupGearSetBank()
     local function ShowTooltip(button)
         local setID, name = SetOf(button)
         if not setID then return end
-        local from, to = Side(not button.toBank), Side(button.toBank)
         GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
         GameTooltip:SetText(name .. (button.toBank and ": To Bank" or ": To Bags"))
+        -- One line: what blocks the move, or what it moves.
         local items = GearSetBank.Plan(setID, button.toBank)
-        if #items == 0 then
-            GameTooltip:AddLine("Nothing to move: no items of " .. name .. " are in " .. from .. ".", 1, 1, 1, true)
+        local free = #GearSetBank.Free(button.toBank)
+        if InCombatLockdown() then
+            GameTooltip:AddLine("Not in combat.", 1, 0.3, 0.3, true)
+        elseif run then
+            GameTooltip:AddLine("Wait for the current move to finish.", 1, 0.3, 0.3, true)
+        elseif #items == 0 then
+            GameTooltip:AddLine("None in " .. Side(not button.toBank) .. ".", 1, 1, 1, true)
+        elseif free < #items then
+            GameTooltip:AddLine("Moves " .. Items(#items) .. "; only " .. free .. " fit.", 1, 0.3, 0.3, true)
         else
-            GameTooltip:AddLine("Moves the " .. Items(#items) .. " of " .. name .. " in " .. from .. " to " .. to
-                .. ". Worn items stay on.", 1, 1, 1, true)
-            local free = #GearSetBank.Free(button.toBank)
-            if free < #items then
-                GameTooltip:AddLine("Only " .. free .. " fit, the free slots in " .. to .. " that take gear.",
-                    1, 0.3, 0.3, true)
-            end
+            GameTooltip:AddLine("Moves " .. Items(#items) .. ".", 1, 1, 1, true)
         end
-        if run then GameTooltip:AddLine("Wait for the move in progress to finish.", 1, 0.3, 0.3, true) end
-        if InCombatLockdown() then GameTooltip:AddLine("Not in combat.", 1, 0.3, 0.3, true) end
         GameTooltip:Show()
     end
 

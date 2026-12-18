@@ -418,7 +418,7 @@ local function CreateToggle()
     toggle:SetScript("OnEnter", function()
         GameTooltip:SetOwner(toggle, "ANCHOR_RIGHT")
         GameTooltip:SetText(Page() == "camp" and "Show buff reminders" or "Show camp items")
-        GameTooltip:AddLine("Drag to move the reminders. Ctrl-click to reset their position.", 0.6, 0.6, 0.6, true)
+        GameTooltip:AddLine("Drag to move; Ctrl-click to reset.", 0.6, 0.6, 0.6, true)
         GameTooltip:Show()
     end)
 end
@@ -472,7 +472,7 @@ local function CreateReminder(spec)
 
     -- Right-click runs the secure macro that uses the item shown.
     if not bar then CreateBar() end
-    local icon = ItemButton(UIParent, spec.hint, "Drag to move the reminders. Ctrl-click to reset their position.",
+    local icon = ItemButton(UIParent, spec.hint, nil,
         spec.name, "SecureActionButtonTemplate")
     barIcons[#barIcons + 1] = icon
     icon.items = {}
@@ -618,8 +618,8 @@ function ScarletUI:SetupXPFood()
     icon = CreateReminder({
         name = "ScarletUIXPFood",
         label = "Food",
-        hint = "Right-click to eat. Left-click to choose a food.",
-        pickHint = "Click to pick this. Click it again to show the best food.",
+        hint = "Right-click to eat, left-click to choose.",
+        pickHint = "Click to pick; click again for the best one.",
         Settings = function() return self.db.global.xpFoodModule end,
         -- The buff foods the character can eat, highest required level first.
         Find = function(settings)
@@ -713,7 +713,7 @@ function ScarletUI:SetupWeaponReminder()
     icon = CreateReminder({
         name = "ScarletUIWeaponReminder",
         label = "Weapon",
-        pickHint = "Click to pick this. Click it again to show the best one.",
+        pickHint = "Click to pick; click again for the best one.",
         Settings = function() return self.db.global.weaponReminderModule end,
         -- The first hand holding a weapon with no temporary enchant that an
         -- enhancement in the bags fits, highest required level first.
@@ -739,7 +739,7 @@ function ScarletUI:SetupWeaponReminder()
                     if shown then
                         slot = hand.slot
                         return items, shown, "/use item:" .. shown .. "\n/use " .. slot,
-                            "Right-click to apply to your " .. hand.name .. ". Left-click to choose another."
+                            "Right-click to apply to your " .. hand.name .. ", left-click to choose."
                     end
                 end
             end
@@ -914,8 +914,8 @@ local function CreateDrinkReminder(flask)
     return CreateReminder({
         name = "ScarletUI" .. kind .. "Reminder",
         label = kind,
-        hint = "Right-click to drink. Left-click to choose another.",
-        pickHint = "Click to pick this. Click it again to show the next one.",
+        hint = "Right-click to drink, left-click to choose.",
+        pickHint = "Click to pick; click again for the next one.",
         Settings = function() return ScarletUI.db.global[kind:lower() .. "ReminderModule"] end,
         Find = function(settings)
             -- Forever can answer a plain nil for an aura while the player is
@@ -1008,8 +1008,8 @@ function ScarletUI:SetupCampReminders()
             name = "ScarletUICamp" .. profession.label:gsub("%W", ""),
             label = profession.label,
             page = "camp",
-            hint = "Right-click to use it. Left-click to choose another.",
-            pickHint = "Click to pick this. Click it again to show the best one.",
+            hint = "Right-click to use, left-click to choose.",
+            pickHint = "Click to pick; click again for the best one.",
             Settings = function() return self.db.global.campReminderModule end,
             -- The highest tier in the bags first.
             Find = function(settings)
@@ -1305,7 +1305,7 @@ local function CreateImbue(buff)
         name = "ScarletUIClassBuffWeaponImbue",
         label = buff.label,
         spells = true,
-        pickHint = "Click to pick this for this hand. Click it again to go back to the one you cast last.",
+        pickHint = "Click to pick for this hand; click again for the one you cast last.",
         Settings = function() return ScarletUI.db.global.classBuffReminders[buff.key] end,
         Find = function()
             lowPower = false
@@ -1323,7 +1323,7 @@ local function CreateImbue(buff)
                     if lowPower then return end
                     slot = hand.slot
                     return spells, shown, "/cast " .. SpellName(shown),
-                        "Right-click to cast " .. SpellName(shown) .. " on your " .. hand.name .. ". Left-click to choose another."
+                        "Right-click to cast " .. SpellName(shown) .. " on your " .. hand.name .. ", left-click to choose."
                 end
             end
         end,

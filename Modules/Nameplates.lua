@@ -1326,11 +1326,11 @@ function ScarletUI:GetNameplatesModuleSettingsPage(database, defaults, order)
         }
     end
 
-    local function Slider(name, desc, min, max, sliderOrder, settings, key, apply, needs)
+    local function Slider(name, min, max, sliderOrder, settings, key, apply, needs)
         return {
             disabled = needs and Needs(settings, needs),
             name = name,
-            desc = desc .. "\n(Default " .. defaults[settings][key] .. ")",
+            desc = "Default " .. defaults[settings][key] .. ".",
             type = "range",
             min = min,
             max = max,
@@ -1368,10 +1368,10 @@ function ScarletUI:GetNameplatesModuleSettingsPage(database, defaults, order)
             inline = true,
             order = groupOrder,
             args = {
-                track = Toggle("Show", "Show " .. what .. " and their durations on the nameplates.", 0, settings, "track", ReapplyAuras),
-                iconSize = Slider("Icon Size", "Size of the icons.", 1, 100, 1, settings, "iconSize", ReapplyAuras, "track"),
-                spacing = Slider("Icon Spacing", "Space between the icons.", 0, 100, 2, settings, "spacing", ReapplyAuras, "track"),
-                verticalOffset = Slider("Vertical Offset", "How far above or below the nameplate the icon row sits.", -100, 100, 3, settings, "verticalOffset", ReapplyAuras, "track"),
+                track = Toggle("Show", nil, 0, settings, "track", ReapplyAuras),
+                iconSize = Slider("Icon Size", 1, 100, 1, settings, "iconSize", ReapplyAuras, "track"),
+                spacing = Slider("Icon Spacing", 0, 100, 2, settings, "spacing", ReapplyAuras, "track"),
+                verticalOffset = Slider("Vertical Offset", -100, 100, 3, settings, "verticalOffset", ReapplyAuras, "track"),
             },
         }
     end
@@ -1384,8 +1384,8 @@ function ScarletUI:GetNameplatesModuleSettingsPage(database, defaults, order)
             inline = true,
             order = groupOrder,
             args = {
-                show = Toggle("Show", "Show " .. what .. " on nameplates.", 0, settings, "show", ReapplyText, 0.5),
-                fontSize = Slider("Font Size", "Font size for " .. what .. ".", 6, 20, 1, settings, "fontSize", ReapplyText, "show"),
+                show = Toggle("Show", nil, 0, settings, "show", ReapplyText, 0.5),
+                fontSize = Slider("Font Size", 6, 20, 1, settings, "fontSize", ReapplyText, "show"),
             },
         }
     end
@@ -1416,7 +1416,7 @@ function ScarletUI:GetNameplatesModuleSettingsPage(database, defaults, order)
     auras.debuffs.args.priorityDebuffs = {
         name = "Priority Debuffs",
         type = "input",
-        desc = "Debuffs to always show, even when another player applied them. Separate spell names with commas, for example: Sunder Armor,Expose Armor,Hammer of Justice\n\nSaved per character.",
+        desc = "Shown even when others cast them; separate spell names with commas (per character).",
         width = "full",
         order = 4,
         disabled = Needs("debuffTracker", "track"),
@@ -1437,7 +1437,7 @@ function ScarletUI:GetNameplatesModuleSettingsPage(database, defaults, order)
         args = {
             enabled = {
                 name = "Enable Nameplates",
-                desc = "Add threat colors, auras, and text to Blizzard's nameplates. Turning this off reloads the UI.",
+                desc = "Turning this off reloads the UI.",
                 type = "toggle",
                 disabled = function() return self:InCombat() end,
                 width = 1,
@@ -1476,9 +1476,9 @@ function ScarletUI:GetNameplatesModuleSettingsPage(database, defaults, order)
                 order = 4,
                 args = {
                     show = Toggle("Show", "Add arrows around your target's nameplate.", 0, "targetIndicator", "show", UpdateArrows),
-                    indicatorSize = Slider("Size", "Size of the target arrows.", -100, 100, 1, "targetIndicator", "indicatorSize", UpdateArrows, "show"),
-                    indicatorDistance = Slider("Distance", "Space between the target arrows and the nameplate.", -100, 100, 2, "targetIndicator", "indicatorDistance", UpdateArrows, "show"),
-                    indicatorHeight = Slider("Height", "Vertical position of the target arrows.", -100, 100, 3, "targetIndicator", "indicatorHeight", UpdateArrows, "show"),
+                    indicatorSize = Slider("Size", -100, 100, 1, "targetIndicator", "indicatorSize", UpdateArrows, "show"),
+                    indicatorDistance = Slider("Distance", -100, 100, 2, "targetIndicator", "indicatorDistance", UpdateArrows, "show"),
+                    indicatorHeight = Slider("Height", -100, 100, 3, "targetIndicator", "indicatorHeight", UpdateArrows, "show"),
                 },
             },
             text = {
@@ -1500,7 +1500,6 @@ function ScarletUI:GetNameplatesModuleSettingsPage(database, defaults, order)
                 args = {
                     threatColored = {
                         name = "Color by Threat",
-                        desc = "Color enemy NPC nameplates by your threat on them.",
                         type = "toggle",
                         width = "full",
                         order = 0,
@@ -1512,7 +1511,7 @@ function ScarletUI:GetNameplatesModuleSettingsPage(database, defaults, order)
                     tankNames = {
                         name = "Tank Names",
                         type = "input",
-                        desc = "Players to treat as tanks. Separate names with commas, for example: Tank1,Tank2,Tank3\n\nPlayers with the tank role (on clients that have roles) and players marked Main Tank or Main Assist in a raid already count as tanks.",
+                        desc = "Separate names with commas; tank roles and Main Tanks already count.",
                         width = "full",
                         order = 1,
                         get = function(_) return module.tankNames end,
@@ -1520,7 +1519,7 @@ function ScarletUI:GetNameplatesModuleSettingsPage(database, defaults, order)
                     },
                     dropdownMenuButton = {
                         name = "Add Tank in Player Menus",
-                        desc = "Put Add Tank or Remove Tank in the right-click menu of friendly players. It edits Tank Names.",
+                        desc = "Edits Tank Names.",
                         type = "toggle",
                         width = "full",
                         order = 2,
@@ -1538,7 +1537,6 @@ function ScarletUI:GetNameplatesModuleSettingsPage(database, defaults, order)
                 args = {
                     specialUnitsColored = {
                         name = "Color Special Units",
-                        desc = "Color the nameplates of the enemy units named below.",
                         type = "toggle",
                         width = 1,
                         order = 0,
@@ -1548,7 +1546,6 @@ function ScarletUI:GetNameplatesModuleSettingsPage(database, defaults, order)
                     specialUnitColor = {
                         name = "Color",
                         type = "color",
-                        desc = "Nameplate color for special units.",
                         width = 1,
                         hasAlpha = true,
                         order = 1,
@@ -1559,7 +1556,7 @@ function ScarletUI:GetNameplatesModuleSettingsPage(database, defaults, order)
                     specialUnitNames = {
                         name = "Special Unit Names",
                         type = "input",
-                        desc = "Enemy units to color as special units. Separate names with commas, for example: Unit1,Unit2,Unit3",
+                        desc = "Separate names with commas.",
                         width = "full",
                         order = 2,
                         disabled = Needs(nil, "specialUnitsColored"),
@@ -1578,18 +1575,16 @@ function ScarletUI:GetNameplatesModuleSettingsPage(database, defaults, order)
     if threatOnly then
         local args, text = page.args, page.args.text.args
         page.desc = "Threat numbers and threat colors on Blizzard's nameplates."
-        args.enabled.desc = "Add threat numbers and threat colors to Blizzard's nameplates. Turning this off reloads the UI."
+        args.enabled.desc = "Turning this off reloads the UI."
         args.classColored, args.auras, args.targetIndicator, args.specialUnits = nil
         text.healthBarText, text.castBarText = nil
         args.text.name, text.threatAmountText.name = "Threat Numbers", ""
-        text.threatAmountText.args.show.desc = "Show how far you lead or trail on threat beside each nameplate."
+        text.threatAmountText.args.show.desc = "How far you lead or trail on threat."
 
         -- Threat colors repaint Blizzard's own threat health bar colors.
         local colors = args.threatColors
         local Refresh = function() self:RefreshForeverThreatColors() end
-        colors.args.threatColored.desc = "Use the colors below when Blizzard colors an enemy nameplate's health bar by threat. "
-            .. "Blizzard's nameplate threat display setting must include the health bar color. "
-            .. "In combat the game may hide threat from add-ons; Blizzard's colors show until it doesn't."
+        colors.args.threatColored.desc = "Needs Blizzard's nameplate threat display set to include the health bar color."
         colors.args.threatColored.set = function(_, val)
             module.threatColored = val
             Refresh()
@@ -1614,10 +1609,10 @@ function ScarletUI:GetNameplatesModuleSettingsPage(database, defaults, order)
             local groupArgs = colors.args[group].args
             for key, desc in pairs(groupDescs) do groupArgs[key].desc = desc end
         end
-        colors.args.tank.desc = "Used when the game counts you as a tank: tank role, tank specialization, or a tanking form or aura."
+        colors.args.tank.desc = "Used when you're a tank by role, spec, form, or aura."
         colors.args.resetColors = {
             name = "Reset Colors",
-            desc = "Put both sets of threat colors back to ScarletUI's defaults.",
+            desc = "Both sets of threat colors.",
             type = "execute",
             order = 5,
             disabled = Needs(nil, "threatColored"),

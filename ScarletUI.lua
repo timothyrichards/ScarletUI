@@ -232,9 +232,7 @@ function ScarletUI:SetupMinimapIcon()
         OnClick = function(_, button) self:MinimapClick(button) end,
         OnTooltipShow = function(tooltip)
             tooltip:AddLine("Scarlet UI")
-            tooltip:AddLine("|cffffd100Left-click|r to toggle settings.", 1, 1, 1)
-            tooltip:AddLine("|cffffd100Right-click|r to toggle the character viewer (bags and bank).", 1, 1, 1)
-            tooltip:AddLine("|cffffd100Shift-right-click|r to open Edit Mode.", 1, 1, 1)
+            tooltip:AddLine("|cffffd100Click|r settings, |cffffd100right-click|r characters, |cffffd100Shift-right-click|r Edit Mode", 1, 1, 1, true)
         end,
     })
     icon:Register("ScarletUI", launcher, self.db.global.minimapIcon)
@@ -287,18 +285,18 @@ end
 -- lacks; tests/welcome.lua fails if a command has no line here.
 local COMMANDS = {
     { "/sui", "Toggle the settings window." },
-    { "/sui welcome", "Show the welcome window: recommended settings, the Edit Mode layout, chat tabs, and where things are." },
-    { "/sui whatsnew", "Show what changed in recent versions, and what Scarlet UI does that you may not know about." },
+    { "/sui welcome", "Show the welcome window." },
+    { "/sui whatsnew", "Show recent changes." },
     { "/sui help", "List these commands." },
-    { "/sui bank, /sui chars", "Toggle the saved bags, bank, gold, and rested XP of each character." },
-    { "/sui xp", "Toggle the XP per hour readout above the experience bar." },
+    { "/sui bank, /sui chars", "Toggle the character viewer." },
+    { "/sui xp", "Toggle XP per hour." },
     { "/sui move", "Open Blizzard Edit Mode.", function(self) return self.editMode end },
-    { "/sui loot", "Unlock the loot roll frames to drag them, with an X/Y window; again to lock.", function() return GroupLootContainer end },
+    { "/sui loot", "Move the loot roll frames; again to lock.", function() return GroupLootContainer end },
     { "/sui debug", "Toggle the debug frame." },
-    { "/sui setcheck", "Print the gear sets the item under the mouse is saved in." },
+    { "/sui setcheck", "Print the gear sets of the item under the mouse." },
     { "/sui threatdebug", "Print what the threat calls return for each nameplate.", function(self) return self.PrintThreatDebug end },
-    { "/sui raidframes", "Print what the experimental raid frames turned off, and which calls Blizzard blocked, this session.", function(self) return self.PrintRaidFramesReport end },
-    { "/sealslots, /slots", "Seal Slots: test spins a made-up result, sound turns its sounds on or off.", function() return SLASH_SCARLETUISEALSLOTS1 end },
+    { "/sui raidframes", "Print what the raid frames turned off this session.", function(self) return self.PrintRaidFramesReport end },
+    { "/sealslots, /slots", "Seal Slots: test spins one, sound toggles sounds.", function() return SLASH_SCARLETUISEALSLOTS1 end },
     { "/cp, /craftprofit", "Toggle the Craft Profit window.", function() return SLASH_SCARLETUICRAFTPROFIT1 end },
 }
 

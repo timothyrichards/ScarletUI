@@ -162,7 +162,7 @@ dead = false
 local page = ScarletUI:GetRemindersSettingsPage(ScarletUI.db.global, 1)
 local option = page.args.classBuff_mageArmor
 assert(not page.hidden() and option.name == "Frost, Ice, Mage or Molten Armor" and not option.hidden())
-assert(page.args.classBuff_arcaneIntellect.desc:find("party or raid member") and page.args.classBuff_arcaneIntellect.desc:find("Right%-click the icon"))
+assert(page.args.classBuff_arcaneIntellect.desc:find("party or raid member"))
 option.set(nil, false)
 assert(not armor.shown and not option.get() and ScarletUI.db.global.classBuffReminders.mageArmor.enabled == false)
 option.set(nil, true)

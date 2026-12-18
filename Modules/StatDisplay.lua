@@ -168,7 +168,7 @@ function ScarletUI:SetupStatDisplay()
         handle:SetScript("OnEnter", function()
             GameTooltip:SetOwner(handle, "ANCHOR_TOP")
             GameTooltip:AddLine(set.name .. " Stats")
-            GameTooltip:AddLine("Drag to move. Ctrl-click to reset its position.", 0.6, 0.6, 0.6)
+            GameTooltip:AddLine("Drag to move; Ctrl-click to reset.", 0.6, 0.6, 0.6)
             GameTooltip:Show()
         end)
     end

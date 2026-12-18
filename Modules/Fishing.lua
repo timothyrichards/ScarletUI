@@ -164,8 +164,7 @@ function ScarletUI:SetupFishing()
         lure:SetScript("OnEnter", function()
             GameTooltip:SetOwner(lure, "ANCHOR_RIGHT")
             if lure.itemID == NONE then
-                GameTooltip:AddLine("No Lure")
-                GameTooltip:AddLine("The fishing key only casts Fishing.", 1, 1, 1, true)
+                GameTooltip:AddLine("No lure")
             else
                 GameTooltip:SetHyperlink("item:" .. lure.itemID)
             end
@@ -209,8 +208,7 @@ function ScarletUI:SetupFishing()
         GameTooltip:SetOwner(handle, "ANCHOR_TOP")
         GameTooltip:AddLine("Fishing Mode")
         GameTooltip:AddLine((GetBindingText and GetBindingText(key) or key)
-            .. " casts Fishing, then hooks the bobber.", 1, 1, 1, true)
-        GameTooltip:AddLine("Drag to move. Ctrl-click to reset its position.", 0.6, 0.6, 0.6)
+            .. " fishes. Drag to move; Ctrl-click to reset.", 1, 1, 1, true)
         GameTooltip:Show()
     end)
 
@@ -303,7 +301,7 @@ function ScarletUI:SetupFishing()
         for index, itemID in ipairs(lures) do
             local lure = listButtons[index]
             if not lure then
-                lure = LureButton(list, "Click to pick this. Click it again to use the best lure.")
+                lure = LureButton(list, "Click to pick; click again for the best lure.")
                 listButtons[index] = lure
                 lure:SetPoint("BOTTOM", current, "TOP", 0,
                     TITLE_HEIGHT + PADDING + ICON_GAP + (index - 1) * (ICON_SIZE + ICON_GAP))
