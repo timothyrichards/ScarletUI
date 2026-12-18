@@ -2,7 +2,8 @@
 -- still giving a skill-up, from Auctionator or BootyBayBroker prices. Forever only. It shows as
 -- a side tab on the profession window and as a pop-up window (/cp). Recipe
 -- data only exists while a profession window is open, so each scan is cached
--- per character in db.char.craftProfit.
+-- per character in db.char.craftProfit. Products are valued from a short price
+-- history kept per realm and faction (CraftProfit.Steady).
 
 local CraftProfit = {}
 ScarletUI.CraftProfit = CraftProfit
@@ -45,6 +46,34 @@ function CraftProfit.Return(profit, cost)
     if profit and cost and cost > 0 then
         return profit / cost * 100
     end
+end
+
+-- A product is valued from its own price history, not one scan's lowest
+-- listing: a reseller's relist or a thin market can put that far above what the
+-- item sells for. history maps a scan day to the lowest price seen that day.
+CraftProfit.HISTORY_DAYS = 7
+CraftProfit.SPIKE = 3 -- today's price this many times the usual one is marked
+
+-- Records a price under its scan day, keeping the day's lowest and the latest HISTORY_DAYS days.
+function CraftProfit.Record(history, day, price)
+    if not history[day] or price < history[day] then history[day] = price end
+    local days = {}
+    for d in pairs(history) do days[#days + 1] = d end
+    table.sort(days)
+    for i = 1, #days - CraftProfit.HISTORY_DAYS do history[days[i]] = nil end
+end
+
+-- What to value an item at given today's price: the history's median capped by
+-- today's price, so a drop counts at once and a spike doesn't. Also returns the
+-- usual (median) price, or nil with under two days of history, the number of
+-- days, and whether today's price is a spike.
+function CraftProfit.Steady(history, today)
+    local prices = {}
+    for _, price in pairs(history) do prices[#prices + 1] = price end
+    if #prices < 2 then return today, nil, #prices, false end
+    table.sort(prices)
+    local usual = prices[math.ceil(#prices / 2)] -- the lower middle of an even count
+    return math.min(today, usual), usual, #prices, today >= usual * CraftProfit.SPIKE
 end
 
 -- The list's sort keys (entry fields) and whether a column's first click sorts lowest first.
@@ -102,10 +131,26 @@ local function Buy(id)
     return ScarletUI:BuyPrice(id)
 end
 
+-- A product's auction price for valuing it, recorded in its history (per realm
+-- and faction, like the auction house): CraftProfit.Steady's results, then
+-- today's price and its age in days. nil without an auction price. Materials
+-- keep today's price (Buy): that is what buying them costs now.
+local function ProductPrice(id)
+    local price, age = ScarletUI:AuctionPrice(id)
+    if not price then return nil end
+    local saved = ScarletUI.db.factionrealm
+    saved.craftProfitPrices = saved.craftProfitPrices or {}
+    local history = saved.craftProfitPrices[id] or {}
+    saved.craftProfitPrices[id] = history
+    CraftProfit.Record(history, math.floor(time() / 86400) - (age or 0), price)
+    local value, usual, days, spike = CraftProfit.Steady(history, price)
+    return value, usual, days, spike, price, age
+end
+
 -- The better of the auction price after the cut and the vendor sell price.
 local function Sell(id)
     local vendor = select(11, C_Item.GetItemInfo(id)) or 0
-    return math.max((ScarletUI:AuctionPrice(id) or 0) * CraftProfit.AH_CUT, vendor)
+    return math.max((ProductPrice(id) or 0) * CraftProfit.AH_CUT, vendor)
 end
 
 local function ItemName(id)
@@ -145,9 +190,23 @@ local function ShowTooltip(row)
     if recipe.output then
         GameTooltip:AddDoubleLine(("Makes %gx %s"):format(recipe.yield, ItemName(recipe.output)),
             CraftProfit.Money(entry.value), 0.6, 1, 0.6, 1, 1, 1)
-        local price, age = ScarletUI:AuctionPrice(recipe.output)
-        GameTooltip:AddLine(age and ("AH price from %d day(s) ago"):format(age)
-            or price and "AH price" or "No AH price, using vendor sell price", 0.6, 0.6, 0.6)
+        local _, usual, days, spike, price, age = ProductPrice(recipe.output)
+        if price then
+            GameTooltip:AddDoubleLine((age or 0) > 0 and ("AH price from %d day(s) ago"):format(age) or "AH price today",
+                CraftProfit.Money(price), 0.6, 0.6, 0.6, 1, 1, 1)
+            if usual then
+                GameTooltip:AddDoubleLine(("Usual price (%d scan days)"):format(days), CraftProfit.Money(usual),
+                    0.6, 0.6, 0.6, 1, 1, 1)
+            else
+                GameTooltip:AddLine("No price history yet, so valued at today's price", 0.6, 0.6, 0.6)
+            end
+            if spike then
+                GameTooltip:AddLine(("Today's price is over %d times the usual: valued at the usual price")
+                    :format(CraftProfit.SPIKE), 1, 0.5, 0, true)
+            end
+        else
+            GameTooltip:AddLine("No AH price, using vendor sell price", 0.6, 0.6, 0.6)
+        end
     end
     GameTooltip:AddLine("Click to open the recipe", 0.6, 0.6, 0.6)
     GameTooltip:Show()
@@ -235,7 +294,10 @@ local function RefreshList(list)
         row.name:SetText(recipe.name .. ((recipe.skillUps or 0) > 1 and (" (+%d)"):format(recipe.skillUps) or ""))
         row.name:SetTextColor(unpack(COLORS[recipe.difficulty] or { 1, 1, 1 }))
         row.cols[1]:SetText(CraftProfit.Money(entry.cost))
-        row.cols[2]:SetText(CraftProfit.Money(entry.value))
+        -- Marked when today's price is a spike; the tooltip says why.
+        local spike = recipe.output and select(4, ProductPrice(recipe.output))
+        row.cols[2]:SetText((spike and "! " or "") .. CraftProfit.Money(entry.value))
+        row.cols[2]:SetTextColor(1, spike and 0.5 or 1, spike and 0 or 1)
         row.cols[3]:SetText(CraftProfit.Money(entry.profit))
         row.cols[4]:SetText(entry.ret and ("%d%%"):format(math.floor(entry.ret + 0.5)) or "-")
         local r, g, b = 1, 0.3, 0.3
