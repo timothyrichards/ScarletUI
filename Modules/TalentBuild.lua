@@ -16,7 +16,7 @@
 --   A1 a talent's line starts with its name, maybe after a list marker
 --      ("1.", "-", "*", a bullet, "Level 10:" in any language).
 --   A2 its rank is the first number after the name, with at most one word
---      between ("5/5", "(5)", "Rank 5/5", "- 5/5"), or an "N/M" just before
+--      (and any spaces or punctuation) between ("5/5", "(5)", "Rank 5/5", "- 5/5"), or an "N/M" just before
 --      the name. A name with no number and no words after it is one more rank.
 --      Rank 0 (a talent not taken) is skipped.
 --   A3 descriptions are lines of their own, or come after the rank; a line
@@ -150,11 +150,12 @@ local function StripMarkers(s)
     return s
 end
 -- A line as quoted in a message: trimmed, at most about 40 bytes, no half
--- UTF-8 character at the cut.
+-- UTF-8 character at the cut, its pipes escaped so the status shows them as
+-- typed instead of reading them as text codes.
 local function Short(line)
     line = line:match("^%s*(.-)%s*$")
-    if #line <= 40 then return line end
-    return (line:sub(1, 40):gsub("[\192-\255][\128-\191]*$", "")) .. "..."
+    if #line > 40 then line = line:sub(1, 40):gsub("[\192-\255][\128-\191]*$", "") .. "..." end
+    return (line:gsub("|", "||"))
 end
 -- The longest name the line starts with, as a whole word.
 local function FindTalent(body, candidates)
@@ -205,7 +206,8 @@ function ScarletUI.ParseTalentText(text, trees, NameOf)
             local rest, lead = body:sub(#c.name + 1), line:sub(1, #line - #body)
             local between, number = rest:match("^(%D-)(%d+)")
             local rank -- nil: one more rank; false: not a talent line
-            if number and #between <= 15 and select(2, between:gsub("[%a\128-\255]+", "")) <= 1 then
+            local words = (between or ""):gsub("[%s%p]", "") -- an aligned column's padding doesn't count
+            if number and #words <= 15 and select(2, between:gsub("[%a\128-\255]+", "")) <= 1 then
                 rank = tonumber(number)
             elseif not rest:find("[%a\128-\255]") then
                 rank = tonumber(lead:match("(%d+)%s*/%s*%d+%D*$")) -- "5/5 Improved Corruption"
@@ -332,7 +334,7 @@ local function Spell(configID, info)
         name = spellID and C_Spell.GetSpellName(spellID)
     end
     if not name or (issecretvalue and issecretvalue(name)) then return "?", nil end
-    spellCache[info.ID] = { name, C_Spell.GetSpellTexture(spellID) }
+    spellCache[info.ID] = { name, spellID and C_Spell.GetSpellTexture(spellID) }
     return spellCache[info.ID][1], spellCache[info.ID][2]
 end
 
@@ -396,7 +398,7 @@ function ScarletUI:SetupTalentBuild()
         -- The paste popup. The dialog border template brings its own dark fill,
         -- inset to sit inside the border; a full-size fill would bleed past it.
         local popup = CreateFrame("Frame", nil, holder)
-        popup:SetSize(420, 230)
+        popup:SetSize(420, 250)
         popup:SetPoint("TOPRIGHT", button, "BOTTOMRIGHT", 0, -4)
         popup:SetFrameStrata("DIALOG")
         popup:EnableMouse(true)
@@ -427,12 +429,14 @@ function ScarletUI:SetupTalentBuild()
         scroll:SetScrollChild(edit)
         scroll:SetScript("OnMouseDown", function() edit:SetFocus() end)
         local status = popup:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        status:SetPoint("TOPLEFT", 14, -154)
-        status:SetWidth(392)
-        status:SetJustifyH("LEFT")
         local save = CreateFrame("Button", nil, popup, "UIPanelButtonTemplate")
         save:SetSize(80, 22)
         save:SetPoint("BOTTOMRIGHT", -14, 10)
+        -- Bounded above the buttons: room for five lines; the longest message takes four.
+        status:SetPoint("TOPLEFT", 14, -154)
+        status:SetPoint("BOTTOMRIGHT", save, "TOPRIGHT", 0, 4)
+        status:SetJustifyH("LEFT")
+        status:SetJustifyV("TOP")
         save:SetText("Save")
         local clear = CreateFrame("Button", nil, popup, "UIPanelButtonTemplate")
         clear:SetSize(80, 22)

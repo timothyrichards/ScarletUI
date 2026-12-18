@@ -148,6 +148,13 @@ fromText = assert(Text("\226\128\162 Improved Corruption 2/5\r\n- Curse of Exhau
     .. "|| Improved Curse of Agony 1/2\r\n2/2 Improved Curse of Agony\r\n" .. EXAMPLE .. "\r\n", named, NameOf))
 assert(fromText.trees[1][1] == 2 and fromText.trees[1][3] == 1 and fromText.trees[2][1] == 3 and #fromText.unmatched == 0)
 assert(fromText.trees[1][4] == 2 and fromText.order, "two lines for one talent: an order")
+-- An aligned rank column: padding before the rank, however wide.
+fromText = assert(Text("Improved Corruption" .. (" "):rep(17) .. "5/5\nAmplify Curse ........................ 1/1", named, NameOf))
+assert(fromText.trees[1][1] == 5 and fromText.trees[1][2] == 1, "padded rank column")
+-- Quoted lines keep their pipes escaped: no text codes in the status.
+fromText = assert(Text("Amplify Curse 1/1\n||cffff0000Fluch||r 1/1", named, NameOf))
+assert(fromText.unmatched[1] == '"||cffff0000Fluch||r 1/1"', fromText.unmatched[1])
+assert(select(2, Text("a|b 1/9", named, NameOf)):find('"a||b 1/9"', 1, true))
 -- A name alone on its line is one more rank.
 fromText = assert(Text("Improved Corruption\nImproved Corruption\nAmplify Curse", named, NameOf))
 assert(Steps(fromText) == "1.1.1 1.1.2 1.2.1", Steps(fromText))
@@ -254,7 +261,11 @@ C_Traits = {
         }
     end,
     GetEntryInfo = function(_, entry) return { definitionID = entry } end,
-    GetDefinitionInfo = function(definition) return { spellID = definition } end,
+    -- Talent 117 is named by its definition alone, with no spell.
+    GetDefinitionInfo = function(definition)
+        if definition == 117 then return { overrideName = "Override117" } end
+        return { spellID = definition }
+    end,
     GetTreeCurrencyInfo = function(configID, treeID, excludeStaged)
         assert(treeID == 500 + configID and excludeStaged == false)
         if noCurrency then return {} end
@@ -266,7 +277,7 @@ C_Traits = {
         return { { ID = 2, amount = 1 } }
     end,
 }
-C_Spell = { GetSpellName = function(id) return "Talent" .. id end, GetSpellTexture = function(id) return id end }
+C_Spell = { GetSpellName = function(id) return "Talent" .. id end, GetSpellTexture = function(id) return assert(id, "texture of no spell") end }
 C_SpecializationInfo = { GetCombatConfigIDForSpecGroup = function(group) return group end }
 UnitClass = function() return "Warlock", "WARLOCK" end
 
@@ -574,12 +585,12 @@ shown = Shown()
 assert(Count(shown) == 2 and Next(shown) == "103" and Row(1) == "1. Talent103 1/5" and Row(6) == "6. Talent204 1/1", Row(6))
 -- An unmatched line: saved, and the popup stays open to say which.
 button.scripts.OnClick(button)
-local WITH_FOO = "Talent103 5/5\nFoo 3/5\nTalent102 2/5"
+local WITH_FOO = "Talent103 5/5\nFoo 3/5\nTalent102 2/5\nOverride117 2/5"
 edit:SetText(WITH_FOO)
 Save()
 assert(db.char.talentBuilds[1] == WITH_FOO and popup.shown, status.text)
 assert(status.text:find("1 line wasn't matched") and status.text:find('"Foo 3/5"', 1, true), status.text)
-assert(Count(Shown()) == 2 and ScarletUI.talentBuildNote.text:find("no talent order"))
+assert(Count(Shown()) == 3 and Shown()[117] and ScarletUI.talentBuildNote.text:find("no talent order"))
 -- Nothing matched: nothing saved.
 edit:SetText("Verbesserte Verderbnis 5/5\nFluch 1/1")
 Save()
