@@ -66,6 +66,7 @@ local COLORS = {
 }
 local T, DIFFICULTY -- set in SetupCraftProfit
 local window, requestSync
+local scanned -- the open profession the last scan read; nil after TRADE_SKILL_SHOW
 local lists = {} -- the pop-up window's list and the profession page's list
 
 -- Read through ScarletUI.db each time: a settings reset replaces the tables.
@@ -237,6 +238,9 @@ local function CreateList(parent, strata)
         for _, name in ipairs(ProfessionNames()) do
             root:CreateRadio(name, function() return name == Cache().selected end, function()
                 Cache().selected = name
+                -- A pick before the opened profession's first scan holds too.
+                local open = T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
+                scanned = open and open.professionName or scanned
                 Refresh()
             end)
         end
@@ -327,10 +331,14 @@ local function Scan()
     end
     if #recipes == 0 then return end -- list not loaded yet
 
-    Cache().professions[prof.professionName] = {
+    local cache, name = Cache(), prof.professionName
+    cache.professions[name] = {
         skill = skill.skillLevel, max = skill.maxSkillLevel, time = time(), recipes = recipes,
     }
-    Cache().selected = prof.professionName
+    -- Follow the window only when it opens or switches profession: TRADE_SKILL_LIST_UPDATE
+    -- also fires on crafts, skill-ups and bag changes, which must keep the player's pick.
+    if name ~= scanned then cache.selected = name end
+    scanned = name
     Refresh()
 end
 
@@ -577,6 +585,7 @@ function ScarletUI:SetupCraftProfit()
     window:RegisterEvent("TRADE_SKILL_LIST_UPDATE")
     window:RegisterEvent("GET_ITEM_INFO_RECEIVED")
     window:SetScript("OnEvent", function(_, event)
+        if event == "TRADE_SKILL_SHOW" then scanned = nil end -- opening picks the opened profession
         if event == "GET_ITEM_INFO_RECEIVED" then QueueRefresh() else QueueScan() end
     end)
 
