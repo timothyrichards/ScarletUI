@@ -399,23 +399,6 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                     },
                 },
             },
-            -- Modules/AddonCPU.lua: on every client whose AddOn List has the profiler.
-            addonList = {
-                name = "AddOn List",
-                desc = "A CPU breakdown beside the game's AddOn List.",
-                type = "group",
-                inline = true,
-                order = 3.5,
-                hidden = function() return not self.addonCPUSupported end,
-                args = {
-                    enabled = Toggle(database.addonCPU, "enabled", {
-                        name = "CPU by AddOn",
-                        desc = "While the AddOn List is open, list every loaded add-on's CPU use beside it, heaviest first.",
-                        width = 1.5,
-                        order = 0,
-                    }, function() self:UpdateAddonCPU() end),
-                },
-            },
             reset = {
                 name = "Reset",
                 type = "group",
@@ -463,6 +446,23 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                         arg = { button = "Move" },
                         func = function() self:ToggleLootRollMover() end,
                     },
+                },
+            },
+            -- Modules/AddonCPU.lua: on every client whose AddOn List has the profiler.
+            addonList = {
+                name = "AddOn List",
+                desc = "A CPU breakdown beside the game's AddOn List.",
+                type = "group",
+                inline = true,
+                order = 6,
+                hidden = function() return not self.addonCPUSupported end,
+                args = {
+                    enabled = Toggle(database.addonCPU, "enabled", {
+                        name = "CPU by AddOn",
+                        desc = "While the AddOn List is open, list every loaded add-on's CPU use beside it, heaviest first.",
+                        width = 1.5,
+                        order = 0,
+                    }, function() self:UpdateAddonCPU() end),
                 },
             },
         }
