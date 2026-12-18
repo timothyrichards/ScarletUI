@@ -106,6 +106,20 @@ function CraftProfit.Sort(entries, key, ascending)
     end)
 end
 
+-- counts maps a key to a number: its keys, most first (ties by key), at most cap
+-- of them as { key, n }, and how many were cut.
+function CraftProfit.Ranked(counts, cap)
+    local list = {}
+    for key, n in pairs(counts) do list[#list + 1] = { key = key, n = n } end
+    table.sort(list, function(a, b)
+        if a.n ~= b.n then return a.n > b.n end
+        return tostring(a.key) < tostring(b.key)
+    end)
+    local more = math.max(#list - cap, 0)
+    for i = #list, cap + 1, -1 do list[i] = nil end
+    return list, more
+end
+
 function CraftProfit.Money(copper)
     if not copper then
         return "?"
@@ -347,6 +361,7 @@ local COLORS = {
 }
 local T, DIFFICULTY -- set in SetupCraftProfit
 local window, requestSync, Refresh
+local hovered -- the list row under the mouse
 local scanned -- the open profession the last scan read; nil after TRADE_SKILL_SHOW
 local lists = {} -- the pop-up window's list and the profession page's list
 
@@ -397,8 +412,14 @@ local function Sell(id)
     return CraftProfit.SaleValue((ProductPrice(id)), VendorSell(id), true)
 end
 
+local missingItems = {} -- items the server said it doesn't know (GET_ITEM_INFO_RECEIVED)
+
+-- An item's name; until it loads, asks the client for it (GET_ITEM_INFO_RECEIVED refreshes).
 local function ItemName(id)
-    return C_Item.GetItemInfo(id) or ("item " .. id)
+    local name = C_Item.GetItemInfo(id)
+    if name then return name end
+    if C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
+    return missingItems[id] and "Unknown item" or RETRIEVING_ITEM_INFO or "Loading..."
 end
 
 -- The route also knows merchant prices it recorded itself (without Auctionator).
@@ -517,6 +538,9 @@ local function ShowRouteTooltip(row)
         GameTooltip:AddLine(("Need %d: %d in your bags and bank, %d to buy"):format(buy.held + buy.buy, buy.held, buy.buy),
             1, 1, 1)
         GameTooltip:AddLine("Price: " .. source, unpack(old and OLD or GREY))
+    elseif entry.kind == "note" and entry.tip then
+        GameTooltip:AddLine(entry.name)
+        if type(entry.tip) == "function" then entry.tip() else GameTooltip:AddLine(entry.tip, 1, 1, 1, true) end
     elseif entry.kind == "craft" then
         GameTooltip:AddLine(entry.craft.recipe.name)
         GameTooltip:AddLine("Cheaper to craft than to buy. Its materials are in the shopping list.", 1, 1, 1, true)
@@ -658,6 +682,17 @@ local function Held(id)
     return (C_Item.GetItemCount or GetItemCount)(id, true) or 0
 end
 
+-- A material no one can sell you: the server doesn't know it, or it binds on
+-- pickup and you hold none. An item not loaded yet counts as buyable for now.
+local function CantBuy(id)
+    if not C_Item.GetItemInfo(id) then return missingItems[id] or false end
+    return select(14, C_Item.GetItemInfo(id)) == 1 and Held(id) == 0
+end
+
+local function Plural(n, word) return n .. " " .. word .. (n == 1 and "" or "s") end
+
+local TIP_LINES = 15 -- a note's tooltip lists at most this many, then "+N more"
+
 -- The route and the notes on what it left out, in plain words.
 local function BuildRoute(name, prof, target)
     local skill, auction, skip, bounds = prof.skill or 0, Settings().routeAuction, CharStore("skip"), CharStore("bounds")
@@ -678,7 +713,9 @@ local function BuildRoute(name, prof, target)
         return CraftProfit.SaleValue(auction and (ProductPrice(id)) or nil, VendorSell(id), auction)
     end
 
-    local inputs, unpriced, unknown, unlearned, skipped, rescan = {}, {}, 0, 0, 0, false
+    -- Recipes that can't matter to this route are left out of the notes too: learned
+    -- only at or past the target, or needing a material no one can sell.
+    local inputs, blocked, leftOut, unknown, unlearned, skipped, rescan = {}, {}, 0, {}, 0, 0, false
     for _, r in ipairs(prof.recipes) do
         local learned = r.learned ~= false
         if not learned then unlearned = unlearned + 1 end
@@ -687,13 +724,22 @@ local function BuildRoute(name, prof, target)
         elseif r.grey > skill and skip[r.id] then
             skipped = skipped + 1
         elseif r.grey > skill then
-            local cost, value, _, missing = CraftProfit.Evaluate(r, unitCost, Value)
             local learn = learned and {} or LearnInfo(name, r)
-            if not cost then
-                unpriced[#unpriced + 1] = ("%s (%s)"):format(r.name, ItemName(missing))
+            local missing, cantBuy = {}, false
+            for _, reagent in ipairs(r.reagents) do
+                if not unitCost(reagent.id) then
+                    missing[#missing + 1] = reagent.id
+                    cantBuy = cantBuy or CantBuy(reagent.id)
+                end
+            end
+            if (learn.learnAt or 0) >= target or cantBuy then -- can't matter: not counted
+            elseif #missing > 0 then
+                leftOut = leftOut + 1
+                for _, id in ipairs(missing) do blocked[id] = (blocked[id] or 0) + 1 end
             elseif not learned and not (learn.cost and learn.learnAt) then
-                unknown = unknown + 1
+                unknown[#unknown + 1] = r
             else
+                local cost, value = CraftProfit.Evaluate(r, unitCost, Value)
                 inputs[#inputs + 1] = {
                     recipe = r, reagents = r.reagents, learned = learned, grey = r.grey,
                     yellow = CraftProfit.Yellow(bounds[r.id] or {}, r.grey, learn.learnAt),
@@ -707,38 +753,60 @@ local function BuildRoute(name, prof, target)
     local route = CraftProfit.Route(skill, target, inputs)
     route.buys, route.crafts, route.spend = CraftProfit.Shopping(route.steps, RouteBuy, via, Held)
 
+    -- Each note is one short line; its tooltip (tip: a string or a function adding lines) has the detail.
     local notes = {}
-    if skill >= (prof.max or 0) then
-        notes[#notes + 1] = "You're at this rank's cap. Train the next rank to go higher."
-    end
+    local function Note(text, tip) notes[#notes + 1] = { text = text, tip = tip } end
+    if skill >= (prof.max or 0) then Note("At this rank's cap: train the next rank to go higher") end
     if route.stuckAt then
-        notes[#notes + 1] = ("No priced recipe gives a skill-up at %d, so the route stops there."):format(route.stuckAt)
+        Note(("No priced skill-up at %d, so the route stops there"):format(route.stuckAt),
+            "No recipe the route can price gives a skill-up from here. Price more materials or learn more recipes.")
     end
-    if rescan then notes[#notes + 1] = "Open this profession's window once so the route can read its recipes." end
+    if rescan then Note("Open this profession's window so the route can read it") end
     if prof.greyOff then
-        notes[#notes + 1] = ("The game's grey levels don't match the colours of %d recipes, so their skill-up odds "
-            .. "are rough guesses."):format(prof.greyOff)
+        Note(("Grey levels of %s are rough guesses"):format(Plural(prof.greyOff, "recipe")),
+            "The game's grey levels don't match the colours of these recipes, so their skill-up odds are rough guesses.")
     end
     if unlearned == 0 then
-        notes[#notes + 1] = "The game lists no recipes you haven't learned here, so the route only uses the ones you know."
+        Note("The game lists no unlearned recipes: known ones only",
+            "The game lists no recipes you haven't learned here, so the route only uses the ones you know.")
         local seen = 0
         for recipeName, record in pairs(Store("learn")) do
             if record.prof == name and not names[recipeName] then seen = seen + 1 end
         end
         if seen > 0 then
-            notes[#notes + 1] = ("Your trainer showed %d recipes the game doesn't list here; the route can't price "
-                .. "their materials."):format(seen)
+            Note(("Your trainer showed %s the game doesn't list"):format(Plural(seen, "recipe")),
+                "The route can't price their materials.")
         end
     end
-    if unknown > 0 then
-        notes[#notes + 1] = ("%d recipes you haven't learned have no known price or skill needed. Open your trainer "
-            .. "with Unavailable ticked, and recipe vendors, to add them."):format(unknown)
+    if #unknown > 0 then
+        table.sort(unknown, function(a, b)
+            if a.grey ~= b.grey then return a.grey < b.grey end
+            return a.name < b.name
+        end)
+        local function Tip()
+            GameTooltip:AddLine("A trainer's fee and skill, or a recipe vendor's price, lets the route use them:",
+                1, 1, 1, true)
+            for i = 1, math.min(#unknown, TIP_LINES) do GameTooltip:AddLine(unknown[i].name, 1, 1, 1) end
+            if #unknown > TIP_LINES then GameTooltip:AddLine(("+%d more"):format(#unknown - TIP_LINES), unpack(GREY)) end
+        end
+        Note(("%s %s no known price or learn level"):format(Plural(#unknown, "unlearned recipe"),
+            #unknown == 1 and "has" or "have"), Tip)
+        Note("Visit your trainer (Unavailable ticked) and recipe vendors", Tip)
     end
-    if #unpriced > 0 then
-        notes[#notes + 1] = "Left out, a material has no price: " .. table.concat(unpriced, ", ") .. "."
+    if leftOut > 0 then
+        Note(("%s left out: a material has no price"):format(Plural(leftOut, "recipe")), function()
+            GameTooltip:AddLine("Price these with an auction scan or a merchant visit:", 1, 1, 1, true)
+            local top, more = CraftProfit.Ranked(blocked, TIP_LINES)
+            for _, e in ipairs(top) do
+                GameTooltip:AddDoubleLine(ItemName(e.key), Plural(e.n, "recipe"), 1, 1, 1, 1, 1, 1)
+            end
+            if more > 0 then GameTooltip:AddLine(("+%d more"):format(more), unpack(GREY)) end
+            GameTooltip:AddLine("Not counted: recipes learned only at or past your target, and ones needing a "
+                .. "bind-on-pickup material you don't hold.", GREY[1], GREY[2], GREY[3], true)
+        end)
     end
-    notes[#notes + 1] = "Craft counts are estimates (~): the game doesn't tell where a recipe turns yellow, "
-        .. "so it is judged from the colours seen as you level."
+    Note("Craft counts (~) are estimates", "The game doesn't tell where a recipe turns yellow, so it is judged "
+        .. "from the colours seen as you level.")
     return route, notes, skipped
 end
 
@@ -796,7 +864,8 @@ local function RouteEntries()
     if skipped > 0 then
         Add({ kind = "reset", name = ("Click to bring back the %d recipe(s) you left out"):format(skipped), color = GREY })
     end
-    return prof, entries, route, notes
+    for _, note in ipairs(notes) do Add({ kind = "note", name = note.text, tip = note.tip, color = GREY }) end
+    return prof, entries, route
 end
 
 local function Row(list, i)
@@ -811,7 +880,6 @@ local function Row(list, i)
     row.icon:SetPoint("LEFT", 2, 0)
     row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     row.name:SetPoint("LEFT", 22, 0)
-    row.name:SetPoint("RIGHT", row, "RIGHT", COLUMNS[1] - 70, 0)
     row.name:SetJustifyH("LEFT")
     row.name:SetWordWrap(false)
     row.cols = {}
@@ -819,8 +887,14 @@ local function Row(list, i)
         row.cols[c] = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         row.cols[c]:SetPoint("RIGHT", row, "RIGHT", right, 0)
     end
-    row:SetScript("OnEnter", ShowTooltip)
-    row:SetScript("OnLeave", GameTooltip_Hide)
+    row:SetScript("OnEnter", function(self)
+        hovered = self
+        ShowTooltip(self)
+    end)
+    row:SetScript("OnLeave", function()
+        hovered = nil
+        GameTooltip_Hide()
+    end)
     row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     row:SetScript("OnClick", function(self, button)
         local entry = self.entry
@@ -844,6 +918,7 @@ local WHITE = { 1, 1, 1 }
 
 local function DrawProfitRow(row, entry)
     local recipe = entry.recipe
+    row.name:SetPoint("RIGHT", row, "RIGHT", COLUMNS[1] - 70, 0)
     row.icon:SetTexture(recipe.icon)
     row.name:SetText(recipe.name .. ((recipe.skillUps or 0) > 1 and (" (+%d)"):format(recipe.skillUps) or ""))
     row.name:SetTextColor(unpack(COLORS[recipe.difficulty] or WHITE))
@@ -866,6 +941,8 @@ local function DrawProfitRow(row, entry)
 end
 
 local function DrawRouteRow(row, entry)
+    -- Notes run the full width; other rows stop short of the Skill column (cols[2]).
+    row.name:SetPoint("RIGHT", row, "RIGHT", entry.kind == "note" and -6 or COLUMNS[2] - 65, 0)
     row.icon:SetTexture(entry.icon)
     row.name:SetText(entry.name)
     row.name:SetTextColor(unpack(entry.color or WHITE))
@@ -897,9 +974,9 @@ local function RefreshList(list)
         header.button:SetShown(not routeMode)
     end
 
-    local prof, entries, route, notes
+    local prof, entries, route
     if routeMode then
-        prof, entries, route, notes = RouteEntries()
+        prof, entries, route = RouteEntries()
     else
         prof, entries = Entries()
     end
@@ -938,11 +1015,7 @@ local function RefreshList(list)
         header.arrow:SetTexCoord(0, 0.5625, ascending and 1 or 0, ascending and 0 or 1)
     end
     for i = #entries + 1, #list.rows do list.rows[i]:Hide() end
-    -- Notes wrap, so they sit under the rows in one font string rather than in rows.
-    list.notes:SetPoint("TOPLEFT", 6, -(#entries * ROW_H + 8))
-    list.notes:SetText(notes and table.concat(notes, "\n\n") or "")
-    list.notes:SetShown(notes ~= nil)
-    list.content:SetHeight(math.max(#entries * ROW_H + (notes and list.notes:GetStringHeight() + 16 or 0), 1))
+    list.content:SetHeight(math.max(#entries * ROW_H, 1))
     list.empty:SetShown(#entries == 0 and not (route and prof))
 end
 
@@ -950,6 +1023,8 @@ function Refresh()
     for _, list in ipairs(lists) do
         if list:IsVisible() then RefreshList(list) end
     end
+    -- A row's tooltip follows the redraw, such as an item name that just loaded.
+    if hovered and hovered:IsVisible() then ShowTooltip(hovered) end
 end
 
 local function CreateList(parent, strata)
@@ -1033,9 +1108,6 @@ local function CreateList(parent, strata)
     list.empty = scroll:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     list.empty:SetPoint("TOPLEFT", 10, -20)
     list.empty:SetPoint("TOPRIGHT", -10, -20)
-    list.notes = list.content:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    list.notes:SetPoint("RIGHT", -6, 0)
-    list.notes:SetJustifyH("LEFT")
 
     -- Route totals, under the scroll in route mode.
     list.footer = CreateFrame("Frame", nil, list)
@@ -1454,9 +1526,10 @@ function ScarletUI:SetupCraftProfit()
         "TRAINER_SHOW", "TRAINER_UPDATE", "MERCHANT_SHOW", "MERCHANT_UPDATE" }) do
         window:RegisterEvent(event)
     end
-    window:SetScript("OnEvent", function(_, event)
+    window:SetScript("OnEvent", function(_, event, itemID, success)
         if event == "TRADE_SKILL_SHOW" then scanned = nil end -- opening picks the opened profession
         if event == "GET_ITEM_INFO_RECEIVED" then
+            if itemID and not success then missingItems[itemID] = true end
             QueueRefresh()
         elseif event == "TRAINER_SHOW" or event == "TRAINER_UPDATE" then
             QueueTrainer()
