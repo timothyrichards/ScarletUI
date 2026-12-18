@@ -134,7 +134,99 @@ assert(Migrated(raidFrames) == "BOTTOMRIGHT", "once only")
 assert(Migrated({ smallRaidCorner = "POINT", stackFromBottom = true, reverse = true }) == "BOTTOMLEFT")
 assert(Migrated({ smallRaidCorner = "TOPRIGHT" }) == "TOPRIGHT")
 assert(Migrated({ keepBlizzard = true, reverse = true, x = 5 }) == nil)
--- Its new Action Bars page is on, so Bigger Icons comes back on; the rest stays remembered.
-local interfaceMaster = saved.global.settingsMasters["generalSettings.interface"]
-assert(ScarletUI.db.global.tidyIconsEnabled and interfaceMaster["/tidyIcons"] == nil and interfaceMaster["/zoneLevels"])
+-- Its new Action Bars page is on, so Bigger Icons comes back on; the rest of
+-- the Interface page's list goes with its switch (1.43, below).
+assert(ScarletUI.db.global.tidyIconsEnabled and saved.global.settingsMasters["generalSettings.interface"] == nil)
 print("PASS: Keep Current persists through AceDB logout/reload, suppresses all automatic prompts, and allows manual switching; autoShotDeadzone moves to autoShotClip; the raid frames' direction and sort move, and their old options become Anchor Corner; Bigger Icons leaves the Interface page's switch")
+
+-- 1.43's regroup: settings are saved by their own keys, so the old layout
+-- loads unchanged; only the dropped page switches' lists go. Made-up saved
+-- variables as v1.42.3 left them: every page switch off, account-wide and
+-- per-character settings, and an old profile.
+local function Copy(value)
+    if type(value) ~= "table" then return value end
+    local copy = {}
+    for k, v in pairs(value) do copy[k] = Copy(v) end
+    return copy
+end
+local function Same(a, b, path)
+    path = path or "saved"
+    assert(type(a) == type(b), path .. " changed type")
+    if type(a) ~= "table" then return assert(a == b, path .. " changed") end
+    for k, v in pairs(a) do Same(v, b[k], path .. "." .. tostring(k)) end
+    for k in pairs(b) do assert(a[k] ~= nil, path .. "." .. tostring(k) .. " appeared") end
+end
+local old = {
+    global = {
+        -- Each switch remembered what it turned off; those settings are off.
+        settingsMasters = {
+            ["generalSettings.interface"] = { xpPerHour = true, zoneLevels = true, spellCostPercent = true, collapseInactiveBuffs = "END" },
+            actionBarTogglesSettings = { hideMicroMenuArt = true, enabled = true },
+            ["generalSettings.itemLevel"] = { itemLevelBag = true },
+            bagModuleSettings = { shareSorting = true, highlightCheapestItem = true, bagLocked = true },
+            auctionSettings = { crateFillCosts = true, writInfo = true },
+            ["generalSettings.tracking"] = { findHerbs = true },
+            gimmicksSettings = { sealSlots = true },
+            remindersSettings = { xpFood = true, bandageMacro = true },
+            someFuturePage = { anything = true },
+        },
+        xpPerHour = false, zoneLevels = false, spellCostPercent = false, collapseInactiveBuffs = "OFF",
+        hideMicroMenuArt = false, itemLevelBag = false, highlightCheapestItem = false, crateFillCosts = false, writInfo = false,
+        minimapIcon = { hide = true },
+        actionBarToggles = { enabled = false, ignored = { [3] = true } },
+        bankCacheModule = { enabled = true, tooltip = false, restedReminder = false },
+        bagSortModule = { enabled = false },
+        trackingModule = { enabled = true, alwaysOn = { [2580] = true }, switchInterval = 7 },
+        gimmicks = { sealSlots = { enabled = false }, sound = false },
+        xpFoodModule = { enabled = false },
+        craftProfit = { enabled = false },
+        CVarModule = { enabled = true, overrides = { autoLootDefault = "1" }, hiddenCVars = {}, onboarding = "done" },
+        welcome = "done",
+    },
+    char = {
+        ["Test Character - Test Realm"] = { statDisplay = { roles = { MELEE = false, CASTER = true } }, priorityDebuffs = "Sunder Armor" },
+        ["Alt - Test Realm"] = { statDisplay = { roles = { RANGED = true } } },
+    },
+    profiles = { Default = { legacy = true }, ["Old Profile"] = { settingsMasters = { bagModuleSettings = { x = true } } } },
+    profileKeys = { ["Test Character - Test Realm"] = "Default" },
+}
+-- What 1.43 leaves: the same, less the dropped switches' lists.
+local expected = Copy(old)
+for _, page in ipairs({ "generalSettings.interface", "actionBarTogglesSettings", "generalSettings.itemLevel",
+    "bagModuleSettings", "auctionSettings", "generalSettings.tracking", "gimmicksSettings" }) do
+    expected.global.settingsMasters[page] = nil
+end
+local global = Copy(old.global)
+ScarletUI:MigrateSettingsPages(global)
+Same(expected.global, global)
+ScarletUI:MigrateSettingsPages(global)
+Same(expected.global, global, "run twice")
+-- Partial data: a list with only Reminders', an empty one, none at all, or not a table.
+for _, case in ipairs({ { remindersSettings = { flask = true } }, {}, nil, "corrupt" }) do
+    local partial = { settingsMasters = Copy(case), other = 1 }
+    ScarletUI:MigrateSettingsPages(partial)
+    Same({ settingsMasters = Copy(case), other = 1 }, partial, "partial")
+end
+-- Through the real initializer and AceDB, as a login, a logout and the next
+-- login: every saved value reads back the same (AceDB adds its defaults
+-- beside them), profiles and every character's settings too.
+local function Kept(want, got, path)
+    if type(want) ~= "table" then return assert(want == got, path .. " changed") end
+    assert(type(got) == "table", path .. " changed type")
+    for k, v in pairs(want) do Kept(v, got[k], path .. "." .. tostring(k)) end
+end
+GetCVar = function() end
+ScarletUIDB = Copy(old)
+dofile("ScarletUI.lua")
+dofile("Modules/Database.lua")
+for run = 1, 2 do
+    ScarletUI:OnInitialize()
+    local sv = ScarletUI.db.sv
+    assert(sv == ScarletUIDB)
+    Kept(expected, sv, "run " .. run)
+    Same(expected.global.settingsMasters, sv.global.settingsMasters, "settingsMasters, run " .. run)
+    Same(expected.profiles, sv.profiles, "profiles, run " .. run)
+    AceDB.frame.onEvent(AceDB.frame, "PLAYER_LOGOUT")
+    ScarletUI.db = nil
+end
+print("PASS: 1.43's regroup keeps every saved setting; only the dropped page switches' lists go, once, whatever else is saved")

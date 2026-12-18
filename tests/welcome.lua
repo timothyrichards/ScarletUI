@@ -77,7 +77,11 @@ GetBuildInfo = function() return nil, nil, nil, 120100 end
 local printed, editMode = {}, true
 local layoutExists, activeLayout, switched = false, nil, 0
 local nameplates = true
-local function Group(name, args, hidden) return { type = "group", name = name, args = args or {}, hidden = hidden } end
+-- A group shows only with a setting in it; each gets one unless given others.
+local function Group(name, args, hidden)
+    return { type = "group", name = name, hidden = hidden,
+        args = args or { setting = { type = "toggle", name = name .. " setting", get = function() end } } }
+end
 -- A new session: every file loaded afresh, as after a login or /reload.
 local function Session()
     ScarletUIWelcome, ScarletUISettings = nil, nil
@@ -105,7 +109,10 @@ end
 -- Settings pages as Options() has them; Threat Colors only where Nameplates.lua loads.
 function Options()
     return { args = {
-        generalSettings = Group("General", { interface = Group("Interface"), shortcuts = Group("Shortcuts") }),
+        generalSettings = Group("General", {
+            interface = Group("Interface", { leveling = Group("Leveling"), combat = Group("Mana Bar and Swing Timer") }),
+            shortcuts = Group("Shortcuts"), reset = Group("Reset"), moveFrames = Group("Move Frames"),
+        }),
         editModeSettings = Group("Edit Mode Profile", nil, function() return not ScarletUI.editMode end),
         bagModuleSettings = Group("Bags"),
         gimmicksSettings = Group("Gimmicks", { sealSlots = Group("Seal Slots") }, function() return not ScarletUI.sealSlotsSupported end),
@@ -306,7 +313,7 @@ ScarletUI:ShowWelcome()
 assert(WelcomeShown())
 assert(not Choices()[2].row.shown)
 assert(not Find("UIPanelButtonTemplate", "Interface") and not Find("UIPanelButtonTemplate", "Nameplates"))
-assert(Find("UIPanelButtonTemplate", "Bags") and not Find("UIPanelButtonTemplate", "Gimmicks"),
+assert(Find("UIPanelButtonTemplate", "Bags & Bank") and not Find("UIPanelButtonTemplate", "Gimmicks"),
     "No Gimmicks link without Seal Slots")
 assert(ScarletUI:SettingsLinkName("gimmicksSettings") == nil)
 ScarletUI.editMode, nameplates, ScarletUI.sealSlotsSupported = true, true, true
@@ -320,13 +327,14 @@ local title
 for _, f in ipairs(frames) do if f.text == "Nameplates" and f ~= link then title = f end end
 assert(title, "The Nameplates page is drawn")
 -- Found by any path into the page, or a page holding the path, or one NAV doesn't list.
-assert(ScarletUI:SettingsLinkName("generalSettings.interface") == "Interface")
-assert(ScarletUI:SettingsLinkName("generalSettings") == "Interface", "A group inside a page")
+assert(ScarletUI:SettingsLinkName("generalSettings.interface.leveling") == "Leveling")
+assert(ScarletUI:SettingsLinkName("generalSettings.interface") == "Combat", "A page inside the group")
+assert(ScarletUI:SettingsLinkName("generalSettings") == "Combat", "A page inside the group's group")
 assert(ScarletUI:SettingsLinkName("gimmicksSettings.sealSlots") == "Gimmicks", "A group inside the page's group")
 assert(ScarletUI:SettingsLinkName("extraSettings") == "Extra")
 assert(ScarletUI:SettingsLinkName("gimmicks") == nil and ScarletUI:SettingsLinkName("missingSettings") == nil)
 -- A group sharing its page with others is named itself: Edit Mode Profile is a
--- card on the General page, and its link opens that page.
+-- card on the Layout page, and its link opens that page.
 assert(ScarletUI:SettingsLinkName("editModeSettings") == "Edit Mode Profile")
 assert(ScarletUI:SettingsLinkName("generalSettings.shortcuts") == "Shortcuts")
 ScarletUI:ShowWelcome()

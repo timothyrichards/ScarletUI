@@ -994,11 +994,11 @@ function ScarletUI:SetupBetterLFG()
     self:UpdateBetterLFG()
 end
 
--- /sui > Gameplay > Better LFG. The filters themselves are in the list's own
+-- /sui > Party & Raid > Group Finder. The filters themselves are in the list's own
 -- dropdowns, where they are used.
 function ScarletUI:GetBetterLFGSettingsPage(database, order)
     return {
-        name = "Better LFG",
+        name = "Group Finder",
         desc = "Looking for Group, sorted by role, with class, level and group status filters.",
         type = "group",
         order = order,

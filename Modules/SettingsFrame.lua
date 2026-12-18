@@ -2,7 +2,8 @@
 -- ScarletUI:Options(), so each is defined once, but the window has its own
 -- navigation and layout: pages grouped by NAV, tabs on a page that holds
 -- several features or sections, a card per option group, and one setting per
--- row with its control at the right. It is built from
+-- row with its control at the right, indented under the switch it depends on.
+-- It is built from
 -- Blizzard's frame templates, which carry each client's skin.
 
 local ICON = "Interface\\Icons\\INV_Misc_Gear_01"
@@ -24,50 +25,58 @@ local PANEL_PAD = 8   -- from a tab's last row to the panel's bottom edge
 -- The thin gold-brown rule of a section header.
 local RULE = { 0.6, 0.48, 0.28, 0.4 }
 local RULE_END = 12   -- a rule stops this far short of the content's right edge
+local INDENT = 22     -- a row's step in from the switch it hangs under
+local GUIDE_X = 14    -- an indent's guide line, from the left of the row it hangs under
 
--- Left-hand navigation. An entry lists the option groups (paths into
--- ScarletUI:Options().args) shown on that page; with several, each becomes a
--- card. `name` and `desc` default to the first group's. Top-level pages
--- missing from here are appended, so a new page is never lost. `master` marks
--- a page whose groups have no switch of their own; it gets one made of its
--- settings (see SetSettingsPageEnabled). AceConfig rejects unknown option
--- keys, so layout hints like these belong here, not in the options table.
+-- Left-hand navigation: three headers, pages A to Z under each, every name a
+-- place on screen or a thing you do. An entry lists the option groups (paths
+-- into ScarletUI:Options().args) shown on that page; with several, each
+-- becomes a card. `name` and `desc` default to the first group's, and `desc`
+-- falls back to the first group's while only some of the groups show. A group
+-- with no setting this client shows is left out, and a page or header left
+-- with nothing is gone. Top-level pages missing from here are appended, so a
+-- new page is never lost. `master` marks a page whose groups have no switch of
+-- their own; it gets one made of its settings (see SetSettingsPageEnabled).
+-- `split` makes an entry's cards tabs of their own. AceConfig rejects
+-- unknown option keys, so layout hints like these belong here, not in the
+-- options table (an option's `arg.indent` is the one hint there).
 --
 -- An entry with `tabs` merges such entries into one page, a tab each (`id`,
 -- `name` and `desc` are the merged page's), keeping each one's switch,
--- description and cards; `split` makes an entry's cards tabs of their own
--- instead. A page left with one entry on a client is just that entry; one
--- left with none is gone. A page of one entry has its cards as tabs.
+-- description and cards. A page left with one entry on a client shows just
+-- that entry, under the page's name.
 local NAV = {
-    { header = "Display" },
-    { name = "Interface", tabs = {
-        { "generalSettings.interface", master = true, split = true,
-            desc = "Additions to Blizzard's bars, map, tooltips, and loot frames." },
-        { "statDisplaySettings" },
-    }, desc = "Additions to Blizzard's bars, map, tooltips, and loot frames, and your stats on screen." },
-    { "actionBarTogglesSettings", master = true },
+    { header = "On Screen" },
+    { "actionBarTogglesSettings" },
     { "chatModuleSettings" },
-    { "nameplatesModuleSettings" },
-    { "raidFramesSettings" },
-    { header = "Items" },
-    { id = "items", name = "Items", tabs = {
-        { "generalSettings.itemLevel", master = true, desc = "Show item levels and enchants on equipment and in bags." },
-        { "bagModuleSettings", master = true },
-        { "bankCacheSettings" },
-        { "auctionSettings", master = true },
-    }, desc = "Item levels, bags, your characters' items, and auction prices." },
-    { header = "Gameplay" },
-    { id = "gameplay", name = "Gameplay", tabs = {
-        { "generalSettings.tracking", master = true, desc = "Keep gathering tracking on and share minimap tracking across characters." },
-        { "fishingSettings" },
-        { "remindersSettings", master = true },
-        { "gimmicksSettings", master = true },
-    }, desc = "Minimap tracking, fishing, reminders, and a few things just for fun." },
-    { "betterLFGSettings" },
+    { id = "combat", name = "Combat", tabs = {
+        { "generalSettings.interface.combat", name = "Timers" },
+        { "statDisplaySettings" },
+    }, desc = "Timers on your bars, and your stats on screen." },
+    { "gimmicksSettings" },
+    { "generalSettings.interface.leveling" },
+    { "generalSettings.minimap", "generalSettings.tracking", name = "Minimap",
+        desc = "Scarlet UI's minimap button, and gathering tracking that stays on." },
+    { "nameplatesModuleSettings", split = true },
+    { "raidFramesSettings", "betterLFGSettings", name = "Party & Raid",
+        desc = "Party and raid frames, and the Looking for Group list." },
+    { "remindersSettings", master = true },
+    { "generalSettings.interface.tooltips" },
+    { header = "Items & Professions" },
+    { id = "bags", name = "Bags & Bank", tabs = {
+        { "bagModuleSettings", split = true },
+        { "bankCacheSettings", name = "Other Characters" },
+    }, desc = "Your bags and bank, sorting, the cheapest item to sell, and your other characters' bags." },
+    { "generalSettings.itemLevel", "generalSettings.interface.talents", name = "Character & Gear",
+        desc = "Item levels and enchants on your gear, and your talent build." },
+    { "auctionSettings", "fishingSettings", name = "Professions",
+        desc = "Profitable recipes, and one key for fishing." },
     { header = "Setup" },
-    { "editModeSettings", "generalSettings.shortcuts", "generalSettings.reset", name = "General",
-        desc = "Scarlet UI's Edit Mode layout, shortcuts, and resets." },
-    { "CVarModuleSettings" },
+    { "CVarModuleSettings", name = "Game Settings", split = true },
+    { "editModeSettings", "generalSettings.moveFrames", name = "Layout",
+        desc = "Scarlet UI's Edit Mode layout, and frames you can move." },
+    { "generalSettings.shortcuts", "generalSettings.reset", name = "Scarlet UI",
+        desc = "Ways to open Scarlet UI, what's new, and starting over." },
 }
 
 local frame, navScroll, navList, scroll, content, search
@@ -116,13 +125,19 @@ local function Add(state, row)
     state.items[#state.items + 1] = row
 end
 
-local function Section(state, name)
+local function Section(state, name, indent)
     local last = state.queue[#state.queue]
     if last and last.header then state.queue[#state.queue] = nil end
-    state.queue[#state.queue + 1] = { header = name }
+    state.queue[#state.queue + 1] = { header = name, indent = indent }
 end
 
-local function Collect(state, group, disabled, card)
+-- How many steps an option sits in from the switch it depends on, beyond its
+-- group's.
+local function Indent(option)
+    return type(option.arg) == "table" and option.arg.indent or 0
+end
+
+local function Collect(state, group, disabled, card, depth)
     local args = group.args
 
     -- The CVar list is label/input/Default/Remove options per CVar, numbered;
@@ -147,25 +162,27 @@ local function Collect(state, group, disabled, card)
     for _, option in ipairs(Sorted(args)) do
         if not Value(option, "hidden") then
             local off = disabled or Value(option, "disabled") or false
+            local indent = depth + Indent(option)
             if option.type == "group" then
                 local name = Value(option, "name") or ""
-                if card == "" then
+                if card == "" and indent == depth then
                     -- A child of an untitled card is a card of its own...
                     state.queue = { { card = name } }
-                    Collect(state, option, off, name)
+                    Collect(state, option, off, name, 0)
                     state.queue = { { card = "" } }
                 else
-                    -- ...and below that, a section of its parent's card.
+                    -- ...and below that, or indented under a switch, a section
+                    -- of its parent's card.
                     local before, count = { unpack(state.queue) }, #state.items
-                    if name ~= "" then Section(state, name) end
-                    Collect(state, option, off, card)
+                    if name ~= "" then Section(state, name, indent) end
+                    Collect(state, option, off, card, indent)
                     -- Settings after it are set apart from the section by a rule.
-                    if #state.items > count then state.queue = { { header = "" } } else state.queue = before end
+                    if #state.items > count then state.queue = { { header = "", indent = depth } } else state.queue = before end
                 end
             elseif option.type == "header" then
-                Section(state, Value(option, "name") or "")
+                Section(state, Value(option, "name") or "", indent)
             elseif not state.text or Matches(option, state.text) then
-                Add(state, { option = option, disabled = off })
+                Add(state, { option = option, disabled = off, indent = indent })
             end
         end
     end
@@ -176,11 +193,13 @@ end
 -- rule), and { option, disabled } is a setting; cards and sections are only
 -- added ahead of a visible setting. The group's own settings form the card
 -- named `card`. With an untitled card, each child group gets a card of its
--- own; inside a titled card, child groups and `header` options are sections.
+-- own; inside a titled card, child groups and `header` options are sections,
+-- as is a child group indented under a switch (`arg.indent`). Rows and
+-- sections carry `indent`, their steps in from the left.
 -- `text` (lowercase) keeps only settings whose name or description contain it.
 function ScarletUI:CollectSettings(group, text, items, disabled, card)
     local state = { items = items or {}, text = text, queue = { { card = card or "" } } }
-    Collect(state, group, disabled or Value(group, "disabled") or false, card or "")
+    Collect(state, group, disabled or Value(group, "disabled") or false, card or "", 0)
     return state.items
 end
 
@@ -349,7 +368,11 @@ local function Row(parent)
         local short = desc and (desc:match("^(.-[%.!])%s+[%u%(]") or desc)
         self.option, self.disabled = option, item.disabled
         self.name, self.desc = name, desc ~= short and desc or nil
-        -- A page's on/off switch stands out from its settings.
+        -- An indented row gives up its indent from the text, not the control.
+        local width = TEXT_WIDTH - INDENT * (item.indent or 0)
+        self.label:SetWidth(width)
+        self.sub:SetWidth(width)
+        -- A feature's on/off switch stands out from its settings.
         self.label:SetFontObject(item.disabled and "GameFontDisable" or item.master and "GameFontNormal" or "GameFontHighlight")
         self.label:SetText(name)
         self.sub:SetText(short or "")
@@ -912,7 +935,7 @@ local function Acquire(kind)
     return pool[n]
 end
 
-local backgrounds = {}
+local backgrounds, guides = {}, {}
 
 -- The panel a tab's settings sit in, from the tab row down past its last row:
 -- an InsetFrameTemplate, the page list's and this pane's frame. Blizzard's
@@ -934,7 +957,23 @@ end
 local function Layout(items)
     for kind in pairs(pools) do used[kind] = 0 end
     for _, background in ipairs(backgrounds) do background:Hide() end
+    for _, guide in ipairs(guides) do guide:Hide() end
     if panel then panel:Hide() end
+    -- An indented row's guide lines, one per step, in the section header's
+    -- rule colour; a run of indented rows joins them into one line each.
+    local lines = 0
+    local function Guides(indent, top, height)
+        for step = 1, indent do
+            lines = lines + 1
+            local guide = guides[lines] or content:CreateTexture(nil, "ARTWORK")
+            guides[lines] = guide
+            guide:SetColorTexture(unpack(RULE))
+            guide:ClearAllPoints()
+            guide:SetPoint("TOPLEFT", INDENT * (step - 1) + GUIDE_X, -top)
+            guide:SetSize(1, height)
+            guide:Show()
+        end
+    end
 
     -- A darker panel behind each card's rows sets it apart from the next;
     -- under the tab row, the tab's panel is that.
@@ -970,12 +1009,14 @@ local function Layout(items)
             cardTop, y = y, y + 4
         elseif Widgets[kind] then
             local widget = Acquire(kind)
-            widget:SetWidth(WIDTH)
+            local indent = item.indent or 0
+            widget:SetWidth(WIDTH - INDENT * indent)
             widget:Apply(item)
             if widget.height > 0 then
                 widget:SetHeight(widget.height)
                 widget:ClearAllPoints()
-                widget:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+                widget:SetPoint("TOPLEFT", content, "TOPLEFT", INDENT * indent, -y)
+                Guides(indent, y, widget.height)
                 y = y + widget.height
             else
                 widget:Hide()
@@ -1033,11 +1074,18 @@ local function SplitTabs(items)
     return head, tabs
 end
 
--- A part's feature state by its switch (true or false), nil without one.
+-- A part's feature state (true or false) by its switch, or with several
+-- cards, theirs: on while any is on. Nil when a card has no switch: it then
+-- reads as on.
 local function Lit(part)
     if part.master then return ScarletUI:IsSettingsPageEnabled(part.id) end
-    local switch = part.groups[1].args.enabled
-    if switch then return switch.get() and true or false end
+    local lit = false
+    for _, group in ipairs(part.groups) do
+        local switch = group.args.enabled
+        if not switch then return nil end
+        lit = lit or switch.get() and true or false
+    end
+    return lit
 end
 
 -- A part's rows: its switch (made for a `master` part), then its settings,
@@ -1061,37 +1109,25 @@ local function PartItems(part, text, items)
     end
     local first = #items + 1
     PageItems(part, text, off, items)
-    -- Other parts have their own switch among their settings.
-    local switch = not part.master and part.groups[1].args.enabled
+    -- Other features have their own switch among their settings, `enabled`.
     for i = first, #items do
-        if switch and items[i].option == switch then items[i].master = true end
+        local option = items[i].option
+        if option and option.key == "enabled" and option.type == "toggle" then items[i].master = true end
     end
     return items
 end
 
 -- A page's tabs: { name, items, lit }, and the rows shown once above them. A
 -- merged page has a tab per part, led by its description, its name showing
--- its switch; a part of its own, or one marked `split`, has a tab per card,
--- its switch above the tab row. On a merged page that switch's description
--- names the other parts, which it doesn't govern.
+-- its switch; a part marked `split` has a tab per card, its switch above the
+-- tab row. Any other page is one tab, its cards stacked.
 local function Tabs(page)
     local tabs, top, merged = {}, {}, #page.parts > 1
     for _, part in ipairs(page.parts) do
         local rows = PartItems(part, nil, {})
         local head, sections = SplitTabs(rows)
-        if (part.split or not merged) and #sections > 1 then
-            for _, row in ipairs(head) do
-                if merged and part.master and row.master then
-                    local others = {}
-                    for _, other in ipairs(page.parts) do
-                        if other ~= part then others[#others + 1] = other.name end
-                    end
-                    local last = table.remove(others)
-                    others = #others > 0 and table.concat(others, ", ") .. " and " .. last or last
-                    row.option.desc = "Turning it back on restores your settings; it leaves " .. others .. " alone."
-                end
-                top[#top + 1] = row
-            end
+        if part.split and #sections > 1 then
+            for _, row in ipairs(head) do top[#top + 1] = row end
             for _, section in ipairs(sections) do
                 tabs[#tabs + 1] = { name = section.name, items = section.items }
             end
@@ -1130,7 +1166,7 @@ local function Entries()
         for _, path in ipairs(spec) do
             listed[path:match("^[^.]+")] = true
             local group = Resolve(options, path)
-            if group and not Value(group, "hidden") then
+            if group and not Value(group, "hidden") and #ScarletUI:CollectSettings(group) > 0 then
                 part.groups[#part.groups + 1] = group
                 part.paths[#part.paths + 1] = path
             end
@@ -1138,7 +1174,8 @@ local function Entries()
         local first = part.groups[1]
         if not first then return end
         part.name = spec.name or Value(first, "name")
-        part.desc = spec.desc or Value(first, "desc")
+        -- With only some of its cards, the page is about the ones it shows.
+        part.desc = #part.groups < #spec and Value(first, "desc") or spec.desc or Value(first, "desc")
         return part
     end
     local function Add(spec)
@@ -1147,7 +1184,7 @@ local function Entries()
         if #parts == 0 then return end
         local merged = #parts > 1
         local page = { id = spec.id or parts[1].id, parts = parts,
-            name = merged and spec.name or parts[1].name, desc = merged and spec.desc or parts[1].desc }
+            name = spec.name or parts[1].name, desc = merged and spec.desc or parts[1].desc }
         if header then
             entries[#entries + 1] = { header = header }
             header = nil
@@ -1228,11 +1265,13 @@ function Render()
             button.label:SetText(entry.name)
             button.label:SetFontObject(active and "GameFontHighlight" or "GameFontNormal")
             button.selected:SetShown(active)
-            -- Grey only while every one of the page's features is off.
-            local lit
+            -- Grey only while every one of the page's features is off; a part
+            -- with no switch reads as on.
+            local lit = false
             for _, part in ipairs(entry.parts) do
                 local on = Lit(part)
-                if on ~= nil then lit = lit or on end
+                if on == nil then lit = nil break end
+                lit = lit or on
             end
             NameState(button, entry.name, active, lit)
             button:Show()
@@ -1429,26 +1468,36 @@ local function FindPage(path)
     end
 end
 
--- A link's label: the group's own name where it is one card of several
--- ("Edit Mode Profile" on General), the tab's on a merged page ("Bags" on
--- Items), else the page's name.
-function ScarletUI:SettingsLinkName(path)
-    local page, part, group = FindPage(path)
+-- Where a link lands: its page, the tab it opens there, and the link's label.
+-- A split part opens on the card holding the path, else its first; a merged
+-- page on the part's tab. The label is the group's own name where it is one
+-- card of several ("Edit Mode Profile" on Layout), the tab it opens on a page
+-- with tabs ("Cheapest Item" on Bags & Bank), else the page's name.
+local function Target(path)
+    local page, part, group, shown = FindPage(path)
     if not page then return page end
-    return group and #part.groups > 1 and Value(group, "name") or #page.parts > 1 and part.name or page.name
+    local key = #path > #shown and path:sub(#shown + 2):match("^[^.]+")
+    local card = part.split and key and Resolve(ScarletUI:Options(), shown .. "." .. key)
+    if card and card.type ~= "group" then card = nil end
+    local tab = card and Value(card, "name") or part.name
+    local name = group and #part.groups > 1 and Value(group, "name")
+    if not name or name == "" then
+        name = (card or #page.parts > 1 and not part.split) and tab or page.name
+    end
+    return page, tab, name
+end
+
+function ScarletUI:SettingsLinkName(path)
+    local page, _, name = Target(path)
+    return page and name
 end
 
 function ScarletUI:OpenSettingsPage(path)
-    local page, part, _, shown = FindPage(path)
+    local page, tab = Target(path)
     if not page then return false end
     if not frame then Build() end
     selected = page.id
-    -- It opens on the tab showing the path: on a merged page, its part's; where
-    -- cards are tabs, the card holding it (one of the part's groups, or a group
-    -- in its only one), or else the first.
-    local options, key = ScarletUI:Options(), #path > #shown and path:sub(#shown + 2):match("^[^.]+")
-    local card = #part.groups > 1 and #path >= #shown and Resolve(options, shown) or key and Resolve(options, shown .. "." .. key)
-    tabOf[page.id] = (part.split or #page.parts == 1) and card and Value(card, "name") or part.name
+    tabOf[page.id] = tab
     if search:GetText() ~= "" then search:SetText("") end
     scroll:SetVerticalScroll(0)
     if frame:IsShown() then Render() else frame:Show() end

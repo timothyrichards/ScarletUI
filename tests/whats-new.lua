@@ -8,12 +8,16 @@ local function noop() end
 
 local version = "1.32.0"
 
-local function Group(name, args) return { type = "group", name = name, args = args or {} } end
+-- A group shows only with a setting in it; each gets one unless given others.
+local function Group(name, args)
+    return { type = "group", name = name, args = args or { setting = { type = "toggle", name = name .. " setting", get = function() end } } }
+end
 local function Options()
     return { args = {
         generalSettings = Group("General", {
             interface = Group("Interface", { combat = Group("Mana Bar and Swing Timer") }),
-            tracking = Group("Minimap Tracking"),
+            minimap = Group(""),
+            tracking = Group("Gathering Tracking"),
             shortcuts = Group("Shortcuts"),
         }),
         fishingSettings = Group("Fishing"),
@@ -130,7 +134,7 @@ assert(not text:find("Looking for Group", 1, true), "No row without its settings
 -- Each row's button opens the settings page that turns it off.
 local button
 for _, f in ipairs(mock.frames) do
-    if f.template == "UIPanelButtonTemplate" and f.text == "Minimap Tracking" then button = f end
+    if f.template == "UIPanelButtonTemplate" and f.text == "Gathering Tracking" then button = f end
 end
 assert(button, "The button names the page it opens")
 button.scripts.OnClick(button)

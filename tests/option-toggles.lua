@@ -4,7 +4,11 @@
 -- login, and each toggle in Options() is set on and off. Each must save the
 -- value it was given and run its on-change code without an error. Each must
 -- also show in the settings window when its group is opened by path (as
--- links do): on the right page, and the right tab of a page with tabs.
+-- links do): on the right page, and the right tab of a page with tabs. So
+-- must every other setting (sliders, dropdowns, buttons). Each client's page
+-- list is the one expected, with no page or header that shows nothing, and
+-- every page a link pointed at before the 1.43 regroup still opens where the
+-- client has its settings.
 local mock = dofile("tests/mock.lua")
 local function noop() end
 
@@ -264,7 +268,64 @@ local function Toggles(group, path, handler, list)
     return list
 end
 
-local failures, counts = {}, {}
+-- Every other setting the settings would show, with its path.
+local SETTINGS = { range = true, select = true, multiselect = true, input = true, color = true, execute = true }
+local function Settings(group, path, handler, list)
+    list = list or {}
+    handler = group.handler or handler
+    for key, option in pairs(group.args or {}) do
+        if (SETTINGS[option.type] or option.type == "group") and not Hidden(option, handler) then
+            if option.type == "group" then Settings(option, path .. "." .. key, handler, list)
+            else list[#list + 1] = { path = path .. "." .. key, option = option } end
+        end
+    end
+    return list
+end
+
+-- The option group at `path` in Options().args, or nil where it is missing or hidden.
+local function Group(path)
+    local group, handler = ScarletUI:Options(), nil
+    for key in path:gmatch("[^.]+") do
+        handler = group.handler or handler
+        group = group.args and group.args[key]
+        if not group or Hidden(group, handler) then return nil end
+    end
+    return group
+end
+
+-- The page list, top to bottom: headers in capitals, then page names.
+local function PageList()
+    local list
+    for _, f in ipairs(mock.frames) do
+        if f.id and f.label and f.selected then list = f.parent break end
+    end
+    local rows = {}
+    for _, f in ipairs(mock.frames) do
+        if f.parent == list and f:IsVisible() and (f.id or f.kind == "FontString") then
+            rows[#rows + 1] = { y = -f.points[1][3], text = f.id and f.label.text or f.text, button = f.id and f }
+        end
+    end
+    table.sort(rows, function(a, b) return a.y < b.y end)
+    return rows
+end
+
+-- Each client's pages, under their headers.
+local CLASSIC = "@ON SCREEN, Action Bars, Chat, Combat, Leveling, Minimap, Nameplates, Reminders, Tooltips, "
+    .. "@ITEMS & PROFESSIONS, Bags & Bank, Character & Gear, Professions, @SETUP, Game Settings, Layout, Scarlet UI"
+local EXPECTED = {
+    VANILLA = CLASSIC, TBC = CLASSIC, MOP = CLASSIC,
+    FOREVER = "@ON SCREEN, Action Bars, Chat, Combat, Gimmicks, Leveling, Minimap, Nameplates, Party & Raid, Reminders, Tooltips, "
+        .. "@ITEMS & PROFESSIONS, Bags & Bank, Character & Gear, Professions, @SETUP, Game Settings, Layout, Scarlet UI",
+    RETAIL = "@ON SCREEN, Action Bars, Chat, Leveling, Minimap, Reminders, Tooltips, "
+        .. "@ITEMS & PROFESSIONS, Bags & Bank, Character & Gear, @SETUP, Game Settings, Layout, Scarlet UI",
+}
+-- The pages links opened before 1.43 (What's new, the welcome window, other windows).
+local OLD_LINKS = { "remindersSettings", "generalSettings.interface.talents", "bankCacheSettings", "chatModuleSettings",
+    "bagModuleSettings", "generalSettings.shortcuts", "generalSettings.interface.combat", "CVarModuleSettings",
+    "generalSettings.tracking", "fishingSettings", "betterLFGSettings", "actionBarTogglesSettings",
+    "nameplatesModuleSettings", "gimmicksSettings" }
+
+local failures, counts, pageLists = {}, {}, {}
 for _, client in ipairs(mock.CLIENTS) do
     Load(client)
     Auctionator = { API = { v1 = {} } } -- a price source for the Auction Prices page; after setup, so Craft Profit builds nothing
@@ -324,6 +385,70 @@ for _, client in ipairs(mock.CLIENTS) do
             if not shown then failures[#failures + 1] = toggle.path .. ": not shown when " .. group .. " opens" end
         end
     end
+    -- Every other setting shows too, by its name, when its group opens.
+    local names = {}
+    for _, toggle in ipairs(toggles) do names[#names + 1] = toggle.option end
+    for _, setting in ipairs(Settings(ScarletUI:Options(), client)) do
+        local group = setting.path:match("^[^.]+%.(.+)%.[^.]+$")
+        local name = setting.option.name
+        if type(name) == "function" then name = name({}) end
+        -- A CVar row's clear and remove buttons are icons on its input's row.
+        local icon = setting.path:match("%.clear%d+$") or setting.path:match("%.remove%d+$")
+        if name and name ~= "" and not icon then
+            names[#names + 1] = setting.option
+            local shown
+            if ScarletUI:OpenSettingsPage(group) then
+                for _, f in ipairs(mock.frames) do
+                    if f.kind == "FontString" and f.text == name and f:IsVisible() then shown = true end
+                end
+            end
+            if not shown then failures[#failures + 1] = setting.path .. ": not shown when " .. group .. " opens" end
+        end
+    end
+    -- The page list: no header without a page under it, no page that shows
+    -- no setting, and the pages this client is expected to have.
+    local rows, texts = PageList(), {}
+    for i, row in ipairs(rows) do
+        texts[i] = row.button and row.text or "@" .. row.text
+        if not row.button and not (rows[i + 1] and rows[i + 1].button) then
+            failures[#failures + 1] = client .. ": header " .. row.text .. " has no page"
+        end
+    end
+    local wanted = {}
+    for _, option in ipairs(names) do
+        local name = option.name
+        if type(name) == "function" then name = name({}) end
+        if name == "" then name = option.desc end
+        if name then wanted[name] = true end
+    end
+    for _, row in ipairs(rows) do
+        if row.button then
+            row.button.scripts.OnClick(row.button)
+            local any
+            for _, f in ipairs(mock.frames) do
+                if f.kind == "FontString" and wanted[f.text] and f:IsVisible() and f.parent.parent ~= row.button.parent then any = true end
+            end
+            if not any then failures[#failures + 1] = client .. ": page " .. row.text .. " shows no setting" end
+        end
+    end
+    local list = table.concat(texts, ", ")
+    pageLists[#pageLists + 1] = client .. ": " .. list
+    if list ~= EXPECTED[client] then
+        failures[#failures + 1] = client .. " pages: " .. list
+    end
+    -- An old link opens a page wherever its group has settings on this
+    -- client, and offers no button where it has none.
+    for _, path in ipairs(OLD_LINKS) do
+        local group = Group(path)
+        local has = group and (#Toggles(group, path) > 0 or #Settings(group, path) > 0)
+        local name = ScarletUI:SettingsLinkName(path)
+        if has and not (name and ScarletUI:OpenSettingsPage(path)) then
+            failures[#failures + 1] = client .. ": old link " .. path .. " opens no page"
+        elseif not has and name then
+            failures[#failures + 1] = client .. ": old link " .. path .. " names " .. name .. " but has no settings"
+        end
+    end
 end
-assert(#failures == 0, #failures .. " toggles failed:\n" .. table.concat(failures, "\n"))
-print("PASS: every toggle saves on and off and runs its change without an error (" .. table.concat(counts, ", ") .. ")")
+for _, list in ipairs(pageLists) do print(list) end
+assert(#failures == 0, #failures .. " checks failed:\n" .. table.concat(failures, "\n"))
+print("PASS: every setting saves, shows on its page, and every client's page list has no empty page (" .. table.concat(counts, ", ") .. ")")
