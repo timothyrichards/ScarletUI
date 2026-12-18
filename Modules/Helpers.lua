@@ -186,12 +186,15 @@ function ScarletUI:AuctionPrice(itemID)
     return copper, copper and age and math.floor(age / 86400), copper and age
 end
 
--- What buying one costs: a merchant's price first (Auctionator caches it when
--- you open a merchant), as Auctionator does, else the auction price.
-function ScarletUI:BuyPrice(itemID)
+-- A merchant's price for one, which Auctionator caches when you open a merchant, or nil.
+function ScarletUI:VendorPrice(itemID)
     local auctionator = AuctionatorAPI()
-    return itemID and auctionator and auctionator.GetVendorPriceByItemID(PRICE_CALLER, itemID)
-        or (self:AuctionPrice(itemID))
+    return itemID and auctionator and auctionator.GetVendorPriceByItemID(PRICE_CALLER, itemID) or nil
+end
+
+-- What buying one costs: a merchant's price first, as Auctionator does, else the auction price.
+function ScarletUI:BuyPrice(itemID)
+    return self:VendorPrice(itemID) or (self:AuctionPrice(itemID))
 end
 
 -- Item IDs by name. The client only resolves names of items it has cached, so

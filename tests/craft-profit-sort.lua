@@ -63,7 +63,7 @@ local function Open()
 end
 SlashCmdList.SCARLETUICRAFTPROFIT()
 list.scripts.OnShow(list)
-assert(window.width == 530 and window:IsShown())
+assert(window.width == 540 and window:IsShown())
 
 buttons = {}
 for _, f in ipairs(mock.frames) do
