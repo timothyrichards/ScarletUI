@@ -16,6 +16,13 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.44.0", lines = {
+        "Craft Profit: a new Return column shows the profit for each copper a craft costs, so the cheapest crafts that earn the most stand out.",
+        "Craft Profit: click a column name to sort the list by it, and click it again to reverse the order. An arrow shows which column sorts. Your choice is remembered.",
+    } },
+    { version = "1.43.3", lines = {
+        "Craft Profit: the profession you pick in its dropdown stays picked. Crafting, a skill-up or a bag change no longer switches it back to the profession the window has open.",
+    } },
     { version = "1.43.2", lines = {
         "Craft Profit: the top of its page in the Professions window has more room: the profession dropdown, scan time and Show all sit centred in the header, and the column names no longer touch the line under it.",
     } },

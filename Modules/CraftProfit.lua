@@ -45,6 +45,30 @@ function CraftProfit.Keep(profit, cost, skillUp)
     return profit > 0 or (skillUp and profit >= -cost * CraftProfit.BREAK_EVEN) or false
 end
 
+-- Profit for each copper spent, as a percentage; nil without a known, nonzero cost.
+function CraftProfit.Return(profit, cost)
+    if profit and cost and cost > 0 then
+        return profit / cost * 100
+    end
+end
+
+-- The list's sort keys (entry fields) and whether a column's first click sorts lowest first.
+CraftProfit.ASCENDING_FIRST = { name = true, cost = true, value = false, profit = false, ret = false }
+
+-- Sorts entries by entry[key]; entries without one go last either way, ties by name.
+function CraftProfit.Sort(entries, key, ascending)
+    table.sort(entries, function(a, b)
+        local x, y = a[key], b[key]
+        if x ~= y then
+            if x == nil or y == nil then return y == nil end
+            if ascending then return x < y end
+            return x > y
+        end
+        if a.name ~= b.name then return a.name < b.name end
+        return (a.recipe.id or 0) < (b.recipe.id or 0)
+    end)
+end
+
 function CraftProfit.Money(copper)
     if not copper then
         return "?"
@@ -276,7 +300,8 @@ end
 
 local ICON = "Interface\\Icons\\INV_Misc_Coin_01"
 local ROW_H = 18
-local COLUMNS = { -144, -74, -4 } -- right edges of Cost, Value, Profit, from the row's right edge
+local COLUMNS = { -200, -130, -60, -4 } -- right edges of Cost, Value, Profit, Return, from the row's right edge
+local SORT_KEYS = { "name", "cost", "value", "profit", "ret" } -- by header: Recipe, then COLUMNS
 local COLORS = {
     optimal = { 1, 0.5, 0.25 },
     medium = { 1, 1, 0 },
@@ -285,6 +310,7 @@ local COLORS = {
 }
 local T, DIFFICULTY -- set in SetupCraftProfit
 local window, requestSync, Refresh
+local scanned -- the open profession the last scan read; nil after TRADE_SKILL_SHOW
 local lists = {} -- the pop-up window's list and the profession page's list
 
 -- Read through ScarletUI.db each time: a settings reset replaces the tables.
@@ -469,11 +495,21 @@ local function ShowTooltip(row)
     GameTooltip:Show()
 end
 
-local function SortKey(entry)
-    return entry.profit or -math.huge
+local function SortKey()
+    return Settings().sortKey or "profit", Settings().sortAscending
 end
 
--- The selected profession's recipes that pass the filter, best profit first.
+-- Remembered with Show all; the first click on a column uses its ASCENDING_FIRST direction.
+local function SortBy(key)
+    local settings = Settings()
+    if SortKey() == key then
+        settings.sortAscending = not settings.sortAscending
+    else
+        settings.sortKey, settings.sortAscending = key, CraftProfit.ASCENDING_FIRST[key]
+    end
+end
+
+-- The selected profession's recipes that pass the filter, in the chosen order.
 local function Entries()
     local prof = Cache().professions[Cache().selected]
     local entries = {}
@@ -483,15 +519,12 @@ local function Entries()
             local cost, value, profit = CraftProfit.Evaluate(recipe, Buy, Sell)
             local skillUp = recipe.difficulty ~= nil and recipe.difficulty ~= "trivial"
             if Settings().showAll or CraftProfit.Keep(profit, cost, skillUp) then
-                entries[#entries + 1] = { recipe = recipe, cost = cost, value = value, profit = profit }
+                entries[#entries + 1] = { recipe = recipe, name = recipe.name, cost = cost, value = value,
+                    profit = profit, ret = CraftProfit.Return(profit, cost) }
             end
         end
     end
-    table.sort(entries, function(a, b)
-        local x, y = SortKey(a), SortKey(b)
-        if x ~= y then return x > y end
-        return a.recipe.name < b.recipe.name
-    end)
+    CraftProfit.Sort(entries, SortKey())
     return prof, entries
 end
 
@@ -749,24 +782,28 @@ local function DrawProfitRow(row, entry)
     row.cols[1]:SetText(CraftProfit.Money(entry.cost))
     row.cols[2]:SetText(CraftProfit.Money(entry.value))
     row.cols[3]:SetText(CraftProfit.Money(entry.profit))
+    row.cols[4]:SetText(entry.ret and ("%d%%"):format(math.floor(entry.ret + 0.5)) or "-")
     row.cols[1]:SetTextColor(1, 1, 1)
     row.cols[2]:SetTextColor(1, 1, 1)
+    local r, g, b = 1, 0.3, 0.3
     if not entry.profit then
-        row.cols[3]:SetTextColor(0.6, 0.6, 0.6)
+        r, g, b = 0.6, 0.6, 0.6
     elseif entry.profit >= 0 then
-        row.cols[3]:SetTextColor(0.3, 1, 0.3)
-    else
-        row.cols[3]:SetTextColor(1, 0.3, 0.3)
+        r, g, b = 0.3, 1, 0.3
     end
+    row.cols[3]:SetTextColor(r, g, b)
+    if entry.ret then row.cols[4]:SetTextColor(r, g, b) else row.cols[4]:SetTextColor(0.6, 0.6, 0.6) end
 end
 
 local function DrawRouteRow(row, entry)
     row.icon:SetTexture(entry.icon)
     row.name:SetText(entry.name)
     row.name:SetTextColor(unpack(entry.color or WHITE))
+    -- The route's three columns take the right three; the first stays empty.
+    row.cols[1]:SetText("")
     for c = 1, 3 do
-        row.cols[c]:SetText(entry.cols and entry.cols[c] or "")
-        row.cols[c]:SetTextColor(unpack(entry.colors and entry.colors[c] or WHITE))
+        row.cols[c + 1]:SetText(entry.cols and entry.cols[c] or "")
+        row.cols[c + 1]:SetTextColor(unpack(entry.colors and entry.colors[c] or WHITE))
     end
 end
 
@@ -783,8 +820,11 @@ local function RefreshList(list)
     list.targetLabel:SetShown(routeMode)
     list.footer:SetShown(routeMode)
     list.scroll:SetPoint("BOTTOMRIGHT", -30, routeMode and 44 or 10)
-    for i, text in ipairs(routeMode and { "Step", "Skill", "Crafts", "Cost" } or { "Recipe", "Cost", "Value", "Profit" }) do
-        list.headers[i]:SetText(text)
+    -- The route has no sorting; the profit list's sort stays saved for switching back.
+    local headers = routeMode and { "Step", "", "Skill", "Crafts", "Cost" } or { "Recipe", "Cost", "Value", "Profit", "Return" }
+    for i, header in ipairs(list.headers) do
+        header:SetText(headers[i])
+        header.button:SetShown(not routeMode)
     end
 
     local prof, entries, route, notes
@@ -821,6 +861,12 @@ local function RefreshList(list)
         if entry.kind then DrawRouteRow(row, entry) else DrawProfitRow(row, entry) end
         row:Show()
     end
+    local key, ascending = SortKey()
+    for i, header in ipairs(list.headers) do
+        header.arrow:SetShown(not routeMode and SORT_KEYS[i] == key)
+        -- The texture points down: highest first.
+        header.arrow:SetTexCoord(0, 0.5625, ascending and 1 or 0, ascending and 0 or 1)
+    end
     for i = #entries + 1, #list.rows do list.rows[i]:Hide() end
     -- Notes wrap, so they sit under the rows in one font string rather than in rows.
     list.notes:SetPoint("TOPLEFT", 6, -(#entries * ROW_H + 8))
@@ -849,6 +895,9 @@ local function CreateList(parent, strata)
         for _, name in ipairs(ProfessionNames()) do
             root:CreateRadio(name, function() return name == Cache().selected end, function()
                 Cache().selected = name
+                -- A pick before the opened profession's first scan holds too.
+                local open = T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
+                scanned = open and open.professionName or scanned
                 Refresh()
             end)
         end
@@ -946,15 +995,39 @@ local function CreateList(parent, strata)
     auctionLabel:SetPoint("RIGHT", list.auction, "LEFT", -2, 0)
     auctionLabel:SetText("Count auction sales")
 
-    local header = list:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    header:SetPoint("BOTTOMLEFT", scroll, "TOPLEFT", 22, 4)
-    header:SetText("Recipe")
-    list.headers = { header }
-    for i, text in ipairs({ "Cost", "Value", "Profit" }) do
-        local column = list:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        column:SetPoint("BOTTOMRIGHT", scroll, "TOPRIGHT", COLUMNS[i], 4)
-        column:SetText(text)
-        list.headers[#list.headers + 1] = column
+    -- Header labels are font strings (the profession page re-anchors them); a button over
+    -- each sorts by it, with the client's sort arrow beside it, away from the column's edge.
+    list.headers = {}
+    for i, text in ipairs({ "Recipe", "Cost", "Value", "Profit", "Return" }) do
+        local header = list:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        header:SetText(text)
+        header.arrow = list:CreateTexture(nil, "OVERLAY")
+        header.arrow:SetTexture("Interface\\Buttons\\UI-SortArrow")
+        header.arrow:SetSize(9, 8)
+        if i == 1 then
+            header:SetPoint("BOTTOMLEFT", scroll, "TOPLEFT", 22, 4)
+            header.arrow:SetPoint("LEFT", header, "RIGHT", 3, 0)
+        else
+            header:SetPoint("BOTTOMRIGHT", scroll, "TOPRIGHT", COLUMNS[i - 1], 4)
+            header.arrow:SetPoint("RIGHT", header, "LEFT", -3, 0)
+        end
+        local button = CreateFrame("Button", nil, list)
+        button:SetPoint("TOPLEFT", header, "TOPLEFT", -2, 3)
+        button:SetPoint("BOTTOMRIGHT", header, "BOTTOMRIGHT", 2, -3)
+        button:SetScript("OnClick", function()
+            SortBy(SORT_KEYS[i])
+            Refresh()
+        end)
+        if SORT_KEYS[i] == "ret" then
+            button:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:SetText("Profit for each copper spent")
+                GameTooltip:Show()
+            end)
+            button:SetScript("OnLeave", GameTooltip_Hide)
+        end
+        header.button = button
+        list.headers[i] = header
     end
 
     list:SetScript("OnShow", RefreshList)
@@ -1019,11 +1092,15 @@ local function Scan()
     end
     if learned == 0 then return end -- list not loaded yet
 
-    Cache().professions[prof.professionName] = {
+    local cache, name = Cache(), prof.professionName
+    cache.professions[name] = {
         skill = skill.skillLevel, max = skill.maxSkillLevel, time = time(), recipes = recipes,
         greyOff = greyOff > 0 and greyOff or nil,
     }
-    Cache().selected = prof.professionName
+    -- Follow the window only when it opens or switches profession: TRADE_SKILL_LIST_UPDATE
+    -- also fires on crafts, skill-ups and bag changes, which must keep the player's pick.
+    if name ~= scanned then cache.selected = name end
+    scanned = name
     Refresh()
 end
 
@@ -1279,7 +1356,7 @@ function ScarletUI:SetupCraftProfit()
     DIFFICULTY = { [E.Optimal] = "optimal", [E.Medium] = "medium", [E.Easy] = "easy", [E.Trivial] = "trivial" }
 
     window = CreateFrame("Frame", "ScarletUICraftProfit", UIParent, "BasicFrameTemplateWithInset")
-    window:SetSize(540, 440)
+    window:SetSize(540, 440) -- room for the recipe names beside five columns, and the route's target box
     window:SetPoint("CENTER")
     window:SetFrameStrata("HIGH")
     window:SetClampedToScreen(true)
@@ -1308,6 +1385,7 @@ function ScarletUI:SetupCraftProfit()
         window:RegisterEvent(event)
     end
     window:SetScript("OnEvent", function(_, event)
+        if event == "TRADE_SKILL_SHOW" then scanned = nil end -- opening picks the opened profession
         if event == "GET_ITEM_INFO_RECEIVED" then
             QueueRefresh()
         elseif event == "TRAINER_SHOW" or event == "TRAINER_UPDATE" then

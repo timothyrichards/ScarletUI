@@ -223,22 +223,25 @@ assert(not list.footer.shown and not list.target.shown and list.showAll.shown)
 db.char.craftProfit.targets = { Blacksmithing = 270 }
 list.mode.scripts.OnClick(list.mode)
 assert(db.global.craftProfit.route and list.footer.shown and list.target.shown and not list.showAll.shown)
-assert(list.headers[1].text == "Step")
+assert(list.headers[1].text == "Step" and list.headers[5].text == "Cost")
+for _, header in ipairs(list.headers) do -- no sorting in the route
+    assert(not header.arrow.shown and not header.button.shown)
+end
 rows = Rows()
 -- Copper Mace is green (yellow judged 120..210, so 165): 3 to 4 crafts per point at 190c each.
 -- Iron Mace is orange (learned at 250, yellow judged 275): 15 crafts at 90c, plus 50s to learn.
 assert(rows[1].entry.kind == "learn" and rows[1].name.text == "Learn Iron Mace", rows[1].name.text)
-assert(rows[1].cols[1].text == "AH 13h" and rows[1].cols[1].textColor[1] == 1 and rows[1].cols[1].textColor[2] == 0.5,
+assert(rows[1].cols[2].text == "AH 13h" and rows[1].cols[2].textColor[1] == 1 and rows[1].cols[2].textColor[2] == 0.5,
     "an old AH recipe price shows its age in hours, flagged")
-assert(rows[1].cols[2].text == "at 250" and rows[1].cols[3].text == CP.Money(5000))
-assert(rows[2].entry.kind == "step" and rows[2].name.text == "Iron Mace" and rows[2].cols[1].text == "255-270")
-assert(rows[2].cols[2].text == "~15")
+assert(rows[1].cols[3].text == "at 250" and rows[1].cols[4].text == CP.Money(5000))
+assert(rows[2].entry.kind == "step" and rows[2].name.text == "Iron Mace" and rows[2].cols[2].text == "255-270")
+assert(rows[2].cols[3].text == "~15")
 -- No auction sale assumed: each mace counts at the 10c a vendor pays, not 95s.
-assert(rows[2].cols[3].text == CP.Money(15 * (100 - 10)), rows[2].cols[3].text)
+assert(rows[2].cols[4].text == CP.Money(15 * (100 - 10)), rows[2].cols[4].text)
 assert(rows[3].entry.kind == "heading")
 -- 30 bars needed, 3 held: buy 27.
-assert(rows[4].entry.kind == "buy" and rows[4].cols[1].text == "have 3" and rows[4].cols[2].text == "buy 27")
-assert(rows[4].cols[3].text == CP.Money(1350))
+assert(rows[4].entry.kind == "buy" and rows[4].cols[2].text == "have 3" and rows[4].cols[3].text == "buy 27")
+assert(rows[4].cols[4].text == CP.Money(1350))
 assert(list.total.text:find(CP.Money(1500 - 150 + 5000), 1, true), list.total.text)
 assert(list.total.text:find(CP.Money(1350 + 5000), 1, true), "spend now = shopping + recipe")
 assert(list.notes.text:find("estimates"))
@@ -260,7 +263,7 @@ mock.fire("TRAINER_SHOW")
 mock.wait(1)
 assert(db.global.craftProfit.learn["Iron Mace"].cost == 2000 and not db.global.craftProfit.learn["Copper Mace"])
 rows = Rows()
-assert(rows[1].cols[1].text == "trainer" and rows[1].cols[3].text == CP.Money(2000))
+assert(rows[1].cols[2].text == "trainer" and rows[1].cols[4].text == CP.Money(2000))
 
 -- Right-click leaves Iron Mace out; the route falls back to Copper Mace; a row brings it back.
 rows[1].scripts.OnClick(rows[1], "RightButton")
@@ -278,3 +281,5 @@ assert(C_TradeSkillUI.opened == nil)
 list.mode.scripts.OnClick(list.mode)
 rows = Rows()
 assert(#rows == 1 and rows[1].name.text == "Copper Mace" and list.headers[1].text == "Recipe")
+assert(list.headers[5].text == "Return" and list.headers[4].arrow.shown and list.headers[4].button.shown,
+    "the profit list's sort (Profit, the default) comes back")
