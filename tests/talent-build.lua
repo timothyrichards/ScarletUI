@@ -6,7 +6,8 @@
 -- unspent point) bright and the rest dim, dots numbering the next three steps
 -- (a talent its lowest number) and no other text, the list numbered by
 -- order with "now" only for an unspent point, click-through overlays of our
--- own, no hooks or writes on Blizzard's frames. The example link lives only here.
+-- own, no hooks or writes on Blizzard's frames. Also the plain-text export,
+-- matched by the client's talent names. The example link and texts live only here.
 local mock = dofile("tests/mock.lua")
 local function noop() end
 
@@ -84,6 +85,89 @@ for _, bad in ipairs({ "!!!", "0Z", "0C", "0cccccc", "3C", "0Cbbb1DH0FjGbbKaqRaS
     local result = assert(Parse(NO_ORDER_LINK .. "/" .. bad))
     assert(result.order == nil and result.orderBroken, "kept order " .. bad)
     Same(result.trees[1], build.trees[1], "tree 1 with bad order " .. bad)
+end
+
+-- 4b. Plain text, matched by name. Hand-made trees; the names are the game's,
+-- plus "Shadow"/"Shadow Mastery" and "Talent10" for the matching rules.
+local Text = ScarletUI.ParseTalentText
+local function T(name, max) return { name = name, maxRanks = max } end
+local named = {
+    { T("Improved Corruption", 5), T("Amplify Curse", 1), T("Curse of Exhaustion", 1),
+        T("Improved Curse of Agony", 2), T("Curse of Agony", 1) },
+    { T("Demonic Embrace", 5), T("Talent10", 5) },
+    { T("Shadow", 1), T("Shadow Mastery", 5) },
+}
+local function NameOf(info) return info.name end
+local function Steps(result)
+    local out = {}
+    for _, s in ipairs(result.order) do out[#out + 1] = table.concat(s, ".") end
+    return table.concat(out, " ")
+end
+-- An order: a talent per rank, level prefixes, descriptions, a summary after.
+local ORDER_TEXT = [[
+Warlock - Affliction
+Affliction (7)
+1. Improved Corruption 1/5
+Reduces the casting time of your Corruption spell by 0.4 sec.
+2. Improved Corruption 2/5
+3. Improved Corruption 3/5
+4. Improved Corruption 4/5
+5. Improved Corruption 5/5
+Level 15: Demonic Embrace 1/5
+Increases your total Stamina by 3% but reduces your total Spirit by 1%.
+Level 20: Amplify Curse 1/1
+Increases the effect of your next Curse of Weakness or Curse of Agony by 50%.
+Improved Corruption 5/5]]
+local fromText = assert(Text(ORDER_TEXT, named, NameOf))
+assert(Steps(fromText) == "1.1.1 1.1.2 1.1.3 1.1.4 1.1.5 2.1.1 1.2.1", Steps(fromText))
+assert(fromText.trees[1][1] == 5 and fromText.trees[2][1] == 1 and #fromText.unmatched == 0)
+assert(Check(fromText, "WARLOCK", named) == true, "a text build has no class to check")
+-- Final ranks only: no order. Rank 0 is a talent not taken; a description
+-- naming a talent mid-line adds nothing.
+fromText = assert(Text([[
+Improved Corruption - Rank 5/5
+Reduces the casting time of your Corruption spell by 2 sec, and also that of Curse of Exhaustion 1/1.
+Curse of Exhaustion (1/1)
+Reduces the target's movement speed by 30% for 12 sec.
+Improved Curse of Agony: 2/2
+Amplify Curse 0/1
+Increases the effect of your next curse.]], named, NameOf))
+assert(fromText.order == nil and #fromText.unmatched == 0)
+Same(fromText.trees[1], { 5, 0, 1, 2 }, "final ranks")
+-- Longest name and whole words: Shadow Mastery isn't Shadow, Talent103 isn't Talent10.
+fromText = assert(Text("Shadow Mastery 5/5\nShadow 1/1\nTalent103 1/5", named, NameOf))
+Same(fromText.trees[3], { 1, 5 }, "longest match")
+assert(fromText.trees[2][2] == nil and fromText.unmatched[1] == '"Talent103 1/5"', fromText.unmatched[1])
+-- Unmatched lines are reported; the rest is kept.
+fromText = assert(Text("Improved Corruption 5/5\nVerbesserte Verderbnis 5/5\nAmplify Curse 3/1\nPoints: 51/51\nSplit 41/7/3", named, NameOf))
+assert(fromText.trees[1][1] == 5 and fromText.trees[1][2] == nil and #fromText.unmatched == 2)
+assert(fromText.unmatched[1] == '"Verbesserte Verderbnis 5/5"', fromText.unmatched[1])
+assert(fromText.unmatched[2] == '"Amplify Curse 3/1" (its maximum is 1)', fromText.unmatched[2])
+-- Line breaks, pipes, list markers, a rank before the name, a link line.
+fromText = assert(Text("\226\128\162 Improved Corruption 2/5\r\n- Curse of Exhaustion 1/1\r\n12) Demonic Embrace (3)\r\n"
+    .. "|| Improved Curse of Agony 1/2\r\n2/2 Improved Curse of Agony\r\n" .. EXAMPLE .. "\r\n", named, NameOf))
+assert(fromText.trees[1][1] == 2 and fromText.trees[1][3] == 1 and fromText.trees[2][1] == 3 and #fromText.unmatched == 0)
+assert(fromText.trees[1][4] == 2 and fromText.order, "two lines for one talent: an order")
+-- A name alone on its line is one more rank.
+fromText = assert(Text("Improved Corruption\nImproved Corruption\nAmplify Curse", named, NameOf))
+assert(Steps(fromText) == "1.1.1 1.1.2 1.2.1", Steps(fromText))
+-- A description that starts with a talent's name is skipped.
+fromText = assert(Text("Curse of Exhaustion reduces the target's speed by 30%.\nAmplify Curse 1/1", named, NameOf))
+assert(fromText.trees[1][3] == nil and fromText.trees[1][2] == 1)
+-- Nothing matched: nil, a message naming the language and the first line.
+for _, bad in ipairs({ "Verbesserte Verderbnis 5/5\nFluch der Erschöpfung 1/1", "", "\n\n", "hello\nworld" }) do
+    local result, why = Text(bad, named, NameOf)
+    assert(result == nil and why:find("game's language"), "accepted " .. bad)
+end
+assert(select(2, Text("  hello  \nworld", named, NameOf)):find('The first line was: "hello".', 1, true))
+assert(select(2, Text(("x"):rep(60), named, NameOf)):find('"' .. ("x"):rep(40) .. '..."', 1, true))
+-- Names the client can't give yet are skipped, never compared.
+for _, missing in ipairs({ false, "?", mock.SECRET }) do
+    fromText = assert(Text("Improved Corruption 5/5\nAmplify Curse 1/1", named, function(info)
+        if info.name == "Amplify Curse" then return missing or nil end
+        return info.name
+    end))
+    assert(fromText.incomplete and fromText.trees[1][1] == 5 and fromText.trees[1][2] == nil)
 end
 
 -- 5. Forever's real trees (game data, tests/talent-trees-forever.lua), as a
@@ -230,6 +314,11 @@ assert(ScarletUI.talentBuildSupported and ScarletUI.talentBuildButton)
 local db = ScarletUI.db
 local button, popup, edit, status = ScarletUI.talentBuildButton, ScarletUI.talentBuildPopup, ScarletUI.talentBuildEdit, ScarletUI.talentBuildStatus
 local overlays, panel, rows = ScarletUI.talentBuildOverlays, ScarletUI.talentBuildPanel, ScarletUI.talentBuildRows
+-- Saving is the Save button: Enter is a new line in the multi-line box.
+local saveButton
+for _, f in ipairs(mock.frames) do if f.parent == popup and f.text == "Save" then saveButton = f end end
+local function Save() saveButton.scripts.OnClick(saveButton) end
+assert(edit.parent.kind == "ScrollFrame" and edit.scrollFrame == edit.parent and edit.scripts.OnEnterPressed == nil)
 
 local function Refresh() ScarletUI:UpdateTalentBuild() end
 -- Shown overlays by node ID.
@@ -290,7 +379,7 @@ assert(button.shown and not panel.shown and Count(Shown()) == 0)
 button.scripts.OnClick(button)
 assert(popup.shown)
 edit:SetText(EXAMPLE)
-edit.scripts.OnEnterPressed(edit)
+Save()
 assert(db.char.talentBuilds[1] == EXAMPLE and db.char.talentBuilds[2] == nil)
 assert(status.text:find("Primary"), status.text)
 assert(not popup.shown, "a saved build closes the popup")
@@ -412,7 +501,7 @@ db.global.talentBuild = true
 button.scripts.OnClick(button)
 if not popup.shown then button.scripts.OnClick(button) end
 edit:SetText(NO_ORDER_LINK)
-edit.scripts.OnEnterPressed(edit)
+Save()
 assert(db.char.talentBuilds[2] == NO_ORDER_LINK and db.char.talentBuilds[1] == EXAMPLE)
 assert(status.text:find("no talent order"), status.text)
 assert(not popup.shown, "saved without an order closes too; the panel shows the hint")
@@ -433,17 +522,18 @@ button.scripts.OnClick(button)
 assert(popup.shown)
 for _, case in ipairs({
     { (EXAMPLE:gsub("/warlock/", "/mage/")), "Magier" },
-    { "hello", "isn't a link" },
+    { "hello", "game's language" },
+    { "https://www.wowhead.com/classic/talent-calc/warlock/2550", "isn't a link" },
     { "wowhead.com/forever/talent-calc/warlock/0-0-00000000000000001", "doesn't match" },
 }) do
     edit:SetText(case[1])
-    edit.scripts.OnEnterPressed(edit)
+    Save()
     assert(popup.shown and status.text:find(case[2]), status.text)
     assert(db.char.talentBuilds[2] == NO_ORDER_LINK)
 end
 -- A link whose order can't be read is saved, and says so.
 edit:SetText(NO_ORDER_LINK .. "/0Z")
-edit.scripts.OnEnterPressed(edit)
+Save()
 assert(db.char.talentBuilds[2] == NO_ORDER_LINK .. "/0Z" and status.text:find("couldn't be read"), status.text)
 assert(popup.shown, "a broken order keeps the popup open with its warning")
 
@@ -472,6 +562,30 @@ holder.scripts.OnUpdate(holder, 0.2)
 assert(Count(Shown()) > 0)
 unspent = 0
 
+-- Plain text in the popup, matched by the client's names (Talent<id> here).
+tab = 1
+if not popup.shown then button.scripts.OnClick(button) end
+local TEXT = "Warlock\nTalent103 1/5\nIncreases things by 5%.\nTalent103 2/5\nTalent103 3/5\nTalent103 4/5\nTalent103 5/5\n"
+    .. "Talent204 1/5\n" .. EXAMPLE
+edit:SetText(TEXT)
+Save()
+assert(db.char.talentBuilds[1] == TEXT and not popup.shown, status.text)
+shown = Shown()
+assert(Count(shown) == 2 and Next(shown) == "103" and Row(1) == "1. Talent103 1/5" and Row(6) == "6. Talent204 1/1", Row(6))
+-- An unmatched line: saved, and the popup stays open to say which.
+button.scripts.OnClick(button)
+local WITH_FOO = "Talent103 5/5\nFoo 3/5\nTalent102 2/5"
+edit:SetText(WITH_FOO)
+Save()
+assert(db.char.talentBuilds[1] == WITH_FOO and popup.shown, status.text)
+assert(status.text:find("1 line wasn't matched") and status.text:find('"Foo 3/5"', 1, true), status.text)
+assert(Count(Shown()) == 2 and ScarletUI.talentBuildNote.text:find("no talent order"))
+-- Nothing matched: nothing saved.
+edit:SetText("Verbesserte Verderbnis 5/5\nFluch 1/1")
+Save()
+assert(db.char.talentBuilds[1] == WITH_FOO and popup.shown and status.text:find("game's language"), status.text)
+assert(status.text:find('"Verbesserte Verderbnis 5/5"', 1, true), status.text)
+
 assert(#hooked == 0, "no hooks")
 
 -- 8. Other clients set up nothing.
@@ -489,4 +603,4 @@ C_Traits.GetGroupDisplayInfoByTreeID = nil
 ScarletUI:SetupTalentBuild()
 assert(not ScarletUI.talentBuildSupported, "a Forever client without the API")
 
-print("PASS: talent build links, order, mapping and highlights")
+print("PASS: talent build links, plain text, order, mapping and highlights")

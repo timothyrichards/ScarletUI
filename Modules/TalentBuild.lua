@@ -1,11 +1,33 @@
 -- Talent build guide, Forever only. A Talent Build button on the talent window
--- takes a link from Wowhead's Forever talent calculator, saved per character
--- and specialization tab in db.char.talentBuilds[spec group]. The talents the
+-- takes a build from Wowhead's Forever talent calculator, copied as plain text
+-- or as a link, saved as pasted per character and specialization tab in
+-- db.char.talentBuilds[spec group]. The talents the
 -- build wants that aren't learned to its rank yet get a thin, dim border of
 -- our own over Blizzard's button; the next one to learn (one per unspent
 -- point) gets a bright pulsing border with a glow. The next three steps get
 -- a numbered dot (1 to 3, as in the list beside the window), a talent its
 -- lowest number; no other text on the buttons.
+--
+-- The plain text is matched by talent name: each line is checked against the
+-- names the game gives this character's talents (in the client's language, so
+-- an export in another language matches nothing). No positions are involved.
+-- Wowhead documents none of the format and no sample was public when this was
+-- written, so these are assumptions, to check against a real paste:
+--   A1 a talent's line starts with its name, maybe after a list marker
+--      ("1.", "-", "*", a bullet, "Level 10:" in any language).
+--   A2 its rank is the first number after the name, with at most one word
+--      between ("5/5", "(5)", "Rank 5/5", "- 5/5"), or an "N/M" just before
+--      the name. A name with no number and no words after it is one more rank.
+--      Rank 0 (a talent not taken) is skipped.
+--   A3 descriptions are lines of their own, or come after the rank; a line
+--      that starts with a talent name followed by several words is a description.
+--   A4 a learning order lists a talent once per rank. When every talent is on
+--      one line only, the text has final ranks only and shows without an order.
+--   A5 an order comes before any summary: a line that doesn't raise a talent
+--      past what the lines before gave it adds nothing.
+-- Anything else (headers, totals, links, blank lines) is ignored, except a
+-- line that looks like a talent ("3/5") but names none of this character's:
+-- it is reported, and the rest is still saved.
 --
 -- The link, as far as it is read here (Wowhead documents none of it):
 --   wowhead.com/<version>/talent-calc/<class>/<build>[/<order>]
@@ -42,7 +64,9 @@ local NOT_A_LINK = "That isn't a link from Wowhead's Forever talent calculator (
 local NO_POINTS = "That link has no talents picked."
 local MISMATCH = "This link doesn't match your talent trees (%s). It may be from an older version of the calculator."
 local ORDER_BROKEN = "This link's talent order couldn't be read, so only the build is shown."
-local NO_ORDER = "This link has no talent order: talents with a green border can take a point now."
+local NO_ORDER = "This build has no talent order: talents with a green border can take a point now."
+local NOTHING_FOUND = "No talents from this character's trees were found in that text. Copy the build as plain text from Wowhead's Forever talent calculator; its talent names must be in your game's language."
+local UNREADABLE = "Your talents can't be read right now. Try again in a moment."
 
 -- The order segment as { {tree, index, rank}, ... }, or nil when it doesn't
 -- add up to the build exactly.
@@ -112,6 +136,112 @@ function ScarletUI.ParseTalentLink(link)
     return result
 end
 
+-- Plain-text helpers. Bullets and dashes a list may start with (• · – —):
+-- stripped one by one, since other non-ASCII bytes start letters.
+local BULLETS = { "\226\128\162", "\194\183", "\226\128\147", "\226\128\148" }
+local function StripMarkers(s)
+    repeat
+        local before = s
+        s = s:gsub("^[%s%p%d]+", "")
+        for _, bullet in ipairs(BULLETS) do
+            if s:sub(1, #bullet) == bullet then s = s:sub(#bullet + 1) end
+        end
+    until s == before
+    return s
+end
+-- A line as quoted in a message: trimmed, at most about 40 bytes, no half
+-- UTF-8 character at the cut.
+local function Short(line)
+    line = line:match("^%s*(.-)%s*$")
+    if #line <= 40 then return line end
+    return (line:sub(1, 40):gsub("[\192-\255][\128-\191]*$", "")) .. "..."
+end
+-- The longest name the line starts with, as a whole word.
+local function FindTalent(body, candidates)
+    local lower, best = body:lower(), nil
+    for _, c in ipairs(candidates) do
+        local n = #c.name
+        if (not best or n > #best.name) and lower:sub(1, n) == c.name
+            and not lower:sub(n + 1, n + 1):find("[%w\128-\255]") then
+            best = c
+        end
+    end
+    return best
+end
+
+-- Reads a pasted plain-text build (see A1 to A5 above). Pure: trees is
+-- TreeNodes' result, NameOf(info) a talent's name or nil. Returns the same
+-- shape as ParseTalentLink, keyed by TreeNodes' slots, plus unmatched (lines
+-- that looked like talents but weren't, quoted for a message) and incomplete
+-- (some node had no name yet); or nil and a message.
+function ScarletUI.ParseTalentText(text, trees, NameOf)
+    local candidates, incomplete = {}, nil
+    for t = 1, 3 do
+        for index, info in ipairs(trees[t] or {}) do
+            local name = NameOf(info)
+            if (issecretvalue and issecretvalue(name)) or type(name) ~= "string" or name == "" or name == "?" then
+                incomplete = true
+            else
+                -- ponytail: first match wins; report ambiguity if a class ever
+                -- has duplicate talent names.
+                candidates[#candidates + 1] = { name = name:lower(), t = t, index = index, max = info.maxRanks }
+            end
+        end
+    end
+    local taken, lines, order, unmatched, hasOrder, first = { {}, {}, {} }, { {}, {}, {} }, {}, {}, false, nil
+    for line in tostring(text):gmatch("[^\r\n]+") do
+        line = line:gsub("||", "|")
+        first = first or (line:find("%S") and Short(line))
+        local body = StripMarkers(line)
+        local c = FindTalent(body, candidates)
+        if not c then
+            local level = body:match("^%S+%s+%d+%s*%p*%s*") -- "Level 10:", in any language
+            if level then
+                body = StripMarkers(body:sub(#level + 1))
+                c = FindTalent(body, candidates)
+            end
+        end
+        if c then
+            local rest, lead = body:sub(#c.name + 1), line:sub(1, #line - #body)
+            local between, number = rest:match("^(%D-)(%d+)")
+            local rank -- nil: one more rank; false: not a talent line
+            if number and #between <= 15 and select(2, between:gsub("[%a\128-\255]+", "")) <= 1 then
+                rank = tonumber(number)
+            elseif not rest:find("[%a\128-\255]") then
+                rank = tonumber(lead:match("(%d+)%s*/%s*%d+%D*$")) -- "5/5 Improved Corruption"
+            else
+                rank = false -- a description that starts with a talent's name
+            end
+            if rank and rank > c.max then
+                unmatched[#unmatched + 1] = ('"%s" (its maximum is %d)'):format(Short(line), c.max)
+            elseif rank ~= false and rank ~= 0 then
+                local have = taken[c.t][c.index] or 0
+                local to = rank or have + 1
+                lines[c.t][c.index] = (lines[c.t][c.index] or 0) + 1
+                hasOrder = hasOrder or lines[c.t][c.index] > 1
+                if to > have and to <= c.max then
+                    for r = have + 1, to do order[#order + 1] = { c.t, c.index, r } end
+                    taken[c.t][c.index] = to
+                end
+            end
+        else
+            -- A talent line by its look: an "N/M" with 1 <= N <= M <= 5 (no
+            -- talent has more ranks) in its first 60 bytes, where a name
+            -- ends; not part of a "41/7/3" split.
+            local at, _, n, m = line:find("(%d+)%s*/%s*(%d+)")
+            n, m = tonumber(n), tonumber(m)
+            if n and at <= 60 and n >= 1 and n <= m and m <= 5 and not line:find("%d%s*/%s*%d+%s*/") then
+                unmatched[#unmatched + 1] = '"' .. Short(line) .. '"'
+            end
+        end
+    end
+    if #order == 0 then
+        return nil, NOTHING_FOUND .. (first and (' The first line was: "%s".'):format(first) or "")
+    end
+    return { trees = taken, counts = { 0, 0, 0 }, order = hasOrder and order or nil,
+        unmatched = unmatched, incomplete = incomplete }
+end
+
 -- The client's talent nodes per tree, left to right ({ {info, ...,
 -- name = header}, ... }), or nil, or "secret" when a rank can't be read. Every
 -- node the window shows counts, whatever the level or points spent.
@@ -164,8 +294,9 @@ end
 
 -- Whether a parsed build fits this character: true, or a message. trees (from
 -- TreeNodes) is optional; without it only the class is checked.
+-- A text build has no class: its names already tie it to this character.
 function ScarletUI.CheckTalentBuild(build, classFile, trees)
-    if build.class:upper() ~= classFile then
+    if build.class and build.class:upper() ~= classFile then
         return "That build is for a " .. ClassName(build.class:upper()) .. ". This character is a " .. ClassName(classFile) .. "."
     end
     if type(trees) == "table" then
@@ -196,10 +327,22 @@ local function Spell(configID, info)
     local entryInfo = entry and C_Traits.GetEntryInfo(configID, entry)
     local definition = entryInfo and C_Traits.GetDefinitionInfo(entryInfo.definitionID)
     local spellID = definition and definition.spellID
-    local name = spellID and C_Spell.GetSpellName(spellID)
-    if not name then return "?", nil end
+    local name = definition and definition.overrideName
+    if (issecretvalue and issecretvalue(name)) or type(name) ~= "string" or name == "" then
+        name = spellID and C_Spell.GetSpellName(spellID)
+    end
+    if not name or (issecretvalue and issecretvalue(name)) then return "?", nil end
     spellCache[info.ID] = { name, C_Spell.GetSpellTexture(spellID) }
     return spellCache[info.ID][1], spellCache[info.ID][2]
+end
+
+-- A saved build, link or text, read for this character. trees: TreeNodes'
+-- result (nil or "secret" fail a text build).
+local function IsLink(saved) return not saved:find("[\r\n]") and saved:find("wowhead%.com/") ~= nil end
+local function ReadBuild(saved, trees, configID)
+    if IsLink(saved) then return ScarletUI.ParseTalentLink(saved) end
+    if type(trees) ~= "table" then return nil, UNREADABLE end
+    return ScarletUI.ParseTalentText(saved, trees, function(info) return (Spell(configID, info)) end)
 end
 
 local GOLD, DIM, GREEN, WHITE = { 1, 0.82, 0 }, { 0.8, 0.65, 0.1, 0.3 }, { 0.2, 1, 0.2 }, { 1, 1, 1 }
@@ -243,7 +386,7 @@ function ScarletUI:SetupTalentBuild()
         button:SetScript("OnEnter", function()
             GameTooltip:SetOwner(button, "ANCHOR_BOTTOM")
             GameTooltip:SetText("Talent Build")
-            GameTooltip:AddLine("Paste a link from Wowhead's Forever talent calculator. The talents it wants are highlighted, and the next one to learn stands out. Each specialization tab keeps its own build.",
+            GameTooltip:AddLine("Paste a build from Wowhead's Forever talent calculator: copy it as plain text (or copy its link). The talents it wants are highlighted, and the next one to learn stands out. Each specialization tab keeps its own build.",
                 1, 1, 1, true)
             GameTooltip:Show()
         end)
@@ -253,7 +396,7 @@ function ScarletUI:SetupTalentBuild()
         -- The paste popup. The dialog border template brings its own dark fill,
         -- inset to sit inside the border; a full-size fill would bleed past it.
         local popup = CreateFrame("Frame", nil, holder)
-        popup:SetSize(380, 112)
+        popup:SetSize(420, 230)
         popup:SetPoint("TOPRIGHT", button, "BOTTOMRIGHT", 0, -4)
         popup:SetFrameStrata("DIALOG")
         popup:EnableMouse(true)
@@ -261,18 +404,31 @@ function ScarletUI:SetupTalentBuild()
         CreateFrame("Frame", nil, popup, "DialogBorderDarkTemplate")
         local title = popup:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         title:SetPoint("TOPLEFT", 14, -12)
-        title:SetText("Wowhead Forever talent calculator link")
+        title:SetText("Wowhead Forever talent calculator: plain text or link")
         local close = CreateFrame("Button", nil, popup, "UIPanelCloseButton")
         close:SetPoint("TOPRIGHT", -2, -2)
         close:SetScript("OnClick", function() popup:Hide() end)
-        local edit = CreateFrame("EditBox", nil, popup, "InputBoxTemplate")
-        edit:SetSize(350, 20)
-        edit:SetPoint("TOPLEFT", 18, -32)
+        -- A multi-line box in a scroll frame, all ours: the export runs to
+        -- many lines. Clicking anywhere in it focuses the text.
+        local scroll = CreateFrame("ScrollFrame", nil, popup, "UIPanelScrollFrameTemplate")
+        scroll:SetSize(360, 110)
+        scroll:SetPoint("TOPLEFT", 18, -36)
+        scroll:EnableMouse(true)
+        local fill = scroll:CreateTexture(nil, "BACKGROUND")
+        fill:SetPoint("TOPLEFT", -4, 4)
+        fill:SetPoint("BOTTOMRIGHT", 4, -4)
+        fill:SetColorTexture(0, 0, 0, 0.5)
+        local edit = CreateFrame("EditBox", nil, scroll)
+        edit:SetMultiLine(true)
+        edit:SetFontObject(ChatFontNormal)
+        edit:SetSize(360, 110)
         edit:SetAutoFocus(false)
-        edit:SetMaxLetters(500)
+        edit:SetMaxLetters(0)
+        scroll:SetScrollChild(edit)
+        scroll:SetScript("OnMouseDown", function() edit:SetFocus() end)
         local status = popup:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        status:SetPoint("TOPLEFT", 14, -58)
-        status:SetPoint("TOPRIGHT", -14, -58)
+        status:SetPoint("TOPLEFT", 14, -154)
+        status:SetWidth(392)
         status:SetJustifyH("LEFT")
         local save = CreateFrame("Button", nil, popup, "UIPanelButtonTemplate")
         save:SetSize(80, 22)
@@ -289,18 +445,26 @@ function ScarletUI:SetupTalentBuild()
             if good then status:SetTextColor(0.2, 1, 0.2) else status:SetTextColor(1, 0.3, 0.3) end
         end
         local function TabName() return talents:GetTab() == 2 and "Secondary" or "Primary" end
+        local parsed = {} -- saved text -> ReadBuild's result, or false
         local function Save()
-            local link = strtrim(edit:GetText() or "")
-            local build, problem = ScarletUI.ParseTalentLink(link)
+            local saved = strtrim(edit:GetText() or "")
+            local configID = C_SpecializationInfo.GetCombatConfigIDForSpecGroup(talents:GetTab())
+            local trees = TreeNodes(configID)
+            local build, problem = ReadBuild(saved, trees, configID)
             if build then
-                local trees = TreeNodes(C_SpecializationInfo.GetCombatConfigIDForSpecGroup(talents:GetTab()))
                 local ok = ScarletUI.CheckTalentBuild(build, select(2, UnitClass("player")), trees)
                 if ok ~= true then problem = ok end
             end
             if problem then return SetStatus(problem) end
-            self.db.char.talentBuilds[talents:GetTab()] = link
+            self.db.char.talentBuilds[talents:GetTab()] = saved
+            parsed[saved] = nil
             edit:ClearFocus()
-            if build.orderBroken then
+            local missed = build.unmatched or {}
+            if #missed > 0 then
+                local text = ("Saved for %s. %d %s matched: %s"):format(TabName(), #missed,
+                    #missed == 1 and "line wasn't" or "lines weren't", table.concat(missed, ", ", 1, math.min(#missed, 3)))
+                SetStatus(text .. (#missed > 3 and (" and %d more."):format(#missed - 3) or "."))
+            elseif build.orderBroken then
                 SetStatus(ORDER_BROKEN)
             elseif not build.order then
                 SetStatus("Saved for " .. TabName() .. ". " .. NO_ORDER, true)
@@ -308,12 +472,12 @@ function ScarletUI:SetupTalentBuild()
                 SetStatus("Saved for " .. TabName() .. ".", true)
             end
             ScarletUI:UpdateTalentBuild()
-            -- Saved: close. A broken order stays open so its warning is read;
-            -- the no-order hint shows in the panel anyway.
-            if not build.orderBroken then popup:Hide() end
+            -- Saved: close. A broken order or unmatched lines stay open so the
+            -- warning is read; the no-order hint shows in the panel anyway.
+            if not build.orderBroken and #missed == 0 then popup:Hide() end
         end
+        -- Save is the button only: Enter is a new line in this box.
         save:SetScript("OnClick", Save)
-        edit:SetScript("OnEnterPressed", Save)
         edit:SetScript("OnEscapePressed", function() popup:Hide() end)
         clear:SetScript("OnClick", function()
             self.db.char.talentBuilds[talents:GetTab()] = nil
@@ -456,7 +620,6 @@ function ScarletUI:SetupTalentBuild()
             panel:Hide()
         end
 
-        local parsed = {} -- link -> ParseTalentLink's result or false
         local function Refresh()
             local db = self.db
             used = 0
@@ -469,14 +632,22 @@ function ScarletUI:SetupTalentBuild()
             button:Show()
             local tab = talents:GetTab()
             if popup:IsShown() and filledTab ~= tab then Fill() end
-            local link = db.char.talentBuilds[tab]
-            if not link then return HideHighlights() end
-            if parsed[link] == nil then parsed[link] = ScarletUI.ParseTalentLink(link) or false end
-            local build = parsed[link]
+            local saved = db.char.talentBuilds[tab]
+            if not saved then return HideHighlights() end
             local configID = C_SpecializationInfo.GetCombatConfigIDForSpecGroup(tab)
-            local trees = build and TreeNodes(configID)
+            local trees = TreeNodes(configID)
             if trees == "secret" then return end -- keep what's shown
             if not trees then return HideHighlights() end
+            -- Both tabs are one class, so the text alone keys the cache. A text
+            -- read before every talent had its name is read again.
+            -- ponytail: a text that never matches (or a node that never gets a
+            -- name) is re-read on every poll; cache per session if it shows up.
+            local build = parsed[saved]
+            if build == nil then
+                build = ReadBuild(saved, trees, configID) or false
+                if IsLink(saved) or (build and not build.incomplete) then parsed[saved] = build end
+            end
+            if not build then return HideHighlights() end
             local ok = ScarletUI.CheckTalentBuild(build, select(2, UnitClass("player")), trees)
             if ok ~= true then
                 Release(0)
