@@ -108,6 +108,11 @@ C_Container = {
         for slot = 1, c.size do if not c[slot] then n = n + 1 end end
         return n, c.family
     end,
+    GetContainerFreeSlots = function(bag)
+        local c, out = containers[bag], {}
+        for slot = 1, c and c.size or 0 do if not c[slot] then out[#out + 1] = slot end end
+        return out
+    end,
     GetContainerItemID = function(bag, slot) local item = Slot(bag, slot); return item and item.id end,
     GetContainerItemInfo = function(bag, slot)
         local item = Slot(bag, slot)
@@ -289,6 +294,13 @@ for k in pairs(pane) do paneFields[k] = true end
 World()
 ScarletUI:SetupGearSetBank()
 assert(not ScarletUI.gearSetBankButtons, "buttons before the bank opened")
+-- A Warband-only banker (Retail): the character bank can't be seen, so no buttons.
+local containersOf = ScarletUI.BankCache.Containers
+ScarletUI.BankCache.Containers = function() end
+mock.fire("BANKFRAME_OPENED")
+assert(not ScarletUI.gearSetBankButtons, "buttons at a Warband-only banker")
+mock.fire("BANKFRAME_CLOSED")
+ScarletUI.BankCache.Containers = containersOf
 mock.fire("BANKFRAME_OPENED")
 local toBags, toBank = ScarletUI.gearSetBankButtons[1], ScarletUI.gearSetBankButtons[2]
 assert(toBags.text == "To Bags" and toBank.text == "To Bank")

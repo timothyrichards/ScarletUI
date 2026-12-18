@@ -49,9 +49,7 @@ function GearSetBank.Free(toBank)
     for _, bag in ipairs((toBank and BankCache.Containers() or BankCache.BagContainers()) or {}) do
         local _, family = C_Container.GetContainerNumFreeSlots(bag)
         if family == 0 then
-            for slot = 1, C_Container.GetContainerNumSlots(bag) do
-                if C_Container.GetContainerItemID(bag, slot) == nil then free[#free + 1] = { bag = bag, slot = slot } end
-            end
+            for _, slot in ipairs(C_Container.GetContainerFreeSlots(bag) or {}) do free[#free + 1] = { bag = bag, slot = slot } end
         end
     end
     return free
@@ -243,7 +241,8 @@ function ScarletUI:SetupGearSetBank()
     self.gearSetBankEvents = events
     events:SetScript("OnEvent", function(_, event)
         if event == "BANKFRAME_OPENED" then
-            if holder or MakeButtons() then holder:Show() end
+            -- Not at a Warband-only banker (Retail), where the character bank can't be seen.
+            if ScarletUI.BankCache.Containers() and (holder or MakeButtons()) then holder:Show() end
         elseif event == "BANKFRAME_CLOSED" then
             if holder then holder:Hide() end
             GearSetBank.Stop("the bank closed")
