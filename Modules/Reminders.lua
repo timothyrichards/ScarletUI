@@ -264,8 +264,19 @@ end
 -- and dragging any of them moves the bar (position in
 -- `db.global.remindersPosition`). It holds secure buttons, so it only moves or
 -- lays out out of combat.
+--
+-- `db.global.remindersAnchor` is the edge the bar keeps still as icons come and
+-- go: CENTER (the saved point as it was before the setting existed), LEFT (the
+-- first icon stays at the bar's left edge and the row grows right) or RIGHT
+-- (the first icon at the right edge, the row growing left). Changing it, or
+-- dropping the bar, saves the position again from the bar's edges where it
+-- stands, so it doesn't jump: the point's vertical part (TOP, BOTTOM or the
+-- middle, as the client picked on the drop) stays, the horizontal part is the
+-- anchor's. A change in combat waits for the next layout after it.
 local BAR_GAP = 12 -- room for the labels under neighboring icons
 local bar, barIcons
+-- The anchor the bar is placed and laid out by; LayOutBar catches it up.
+local anchor
 -- The page switch, set up with the camp items (Forever only).
 local toggle
 
@@ -279,13 +290,41 @@ local function PlaceBar()
     bar:ClearAllPoints()
     if position then
         bar:SetPoint(position[1], UIParent, position[2], position[3], position[4])
+    elseif anchor == "RIGHT" then
+        -- The first icon at the screen's middle, as the default for the others.
+        bar:SetPoint("RIGHT", UIParent, "CENTER", ICON_SIZE / 2, 150)
     else
         bar:SetPoint("LEFT", UIParent, "CENTER", -ICON_SIZE / 2, 150)
     end
 end
 
+-- The bar's position anchored by `side` without moving it, or nil while it has
+-- no size on screen yet.
+local function AnchoredPosition(side)
+    local left, right, top, bottom = bar:GetLeft(), bar:GetRight(), bar:GetTop(), bar:GetBottom()
+    if not (left and right and top and bottom) then return nil end
+    local point = bar:GetPoint(1)
+    local vertical = point and (point:match("TOP") or point:match("BOTTOM")) or ""
+    local width, height = UIParent:GetWidth(), UIParent:GetHeight()
+    local x = side == "LEFT" and left or side == "RIGHT" and right - width or (left + right - width) / 2
+    local y = vertical == "TOP" and top - height or vertical == "BOTTOM" and bottom or (top + bottom - height) / 2
+    point = vertical .. (side == "CENTER" and "" or side)
+    if point == "" then point = "CENTER" end
+    return { point, point, x, y }
+end
+
 local function LayOutBar()
     if InCombatLockdown() then return end
+    local wanted = ScarletUI.db.global.remindersAnchor
+    if wanted ~= anchor then
+        ScarletUI.db.global.remindersPosition = AnchoredPosition(wanted) or ScarletUI.db.global.remindersPosition
+        anchor = wanted
+        PlaceBar()
+    end
+    -- Icons go from the anchored edge, the switch first; Center lays them out
+    -- from the left and the bar's width keeps its middle still.
+    local side = anchor == "RIGHT" and "RIGHT" or "LEFT"
+    local step = side == "RIGHT" and -1 or 1
     local page, x, any = Page(), 0, false
     for _, icon in ipairs(barIcons) do any = any or icon.active end
     -- The switch leads the bar while either page has an icon to show.
@@ -293,7 +332,7 @@ local function LayOutBar()
         toggle:SetShown(CampOn() and any)
         if toggle:IsShown() then
             toggle:ClearAllPoints()
-            toggle:SetPoint("LEFT", bar, "LEFT", 0, 0)
+            toggle:SetPoint(side, bar, side, 0, 0)
             toggle.Draw()
             x = ICON_SIZE + BAR_GAP
         end
@@ -302,11 +341,15 @@ local function LayOutBar()
         icon:SetShown(icon.active and icon.page == page)
         if icon:IsShown() then
             icon:ClearAllPoints()
-            icon:SetPoint("LEFT", bar, "LEFT", x, 0)
+            icon:SetPoint(side, bar, side, x * step, 0)
             x = x + ICON_SIZE + BAR_GAP
         end
     end
     bar:SetWidth(math.max(ICON_SIZE, x - BAR_GAP))
+end
+
+function ScarletUI:UpdateRemindersAnchor()
+    if bar then LayOutBar() end
 end
 
 local function CreateBar()
@@ -314,9 +357,10 @@ local function CreateBar()
     bar:SetSize(ICON_SIZE, ICON_SIZE)
     bar:SetMovable(true)
     bar:SetClampedToScreen(true)
+    local global = ScarletUI.db.global
+    anchor = global.remindersAnchor
     -- Each icon had its own position before they shared the bar; the food
     -- icon's, the one there was for longest, becomes the bar's.
-    local global = ScarletUI.db.global
     if global.xpFoodModule.position then
         global.remindersPosition, global.xpFoodModule.position = global.xpFoodModule.position, nil
     end
@@ -329,7 +373,8 @@ local function MakeHandle(frame)
     frame:SetScript("OnDragStop", function()
         bar:StopMovingOrSizing()
         local point, _, relativePoint, x, y = bar:GetPoint()
-        ScarletUI.db.global.remindersPosition = { point, relativePoint, x, y }
+        ScarletUI.db.global.remindersPosition = AnchoredPosition(anchor) or { point, relativePoint, x, y }
+        PlaceBar()
     end)
 end
 

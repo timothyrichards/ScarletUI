@@ -495,6 +495,20 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
                 width = 1.5,
                 order = 2,
             }, function() self:UpdateCampReminders() end),
+            remindersAnchor = {
+                name = "Bar Anchor",
+                desc = "Which end of the reminders bar stays put as icons come and go. Center: the row shrinks toward its middle. Left: the first icon stays at the left and the row grows to the right. Right: the first icon stays at the right and the row grows to the left. The bar doesn't move when you change this; drag any reminder icon to move it.",
+                type = "select",
+                width = 1.5,
+                order = 2.99,
+                values = { CENTER = "Center", LEFT = "Left", RIGHT = "Right" },
+                sorting = { "CENTER", "LEFT", "RIGHT" },
+                get = function(_) return database.remindersAnchor end,
+                set = function(_, val)
+                    database.remindersAnchor = val
+                    self:UpdateRemindersAnchor()
+                end,
+            },
             consumableMacros = Toggle(database, "consumableMacros", {
                 name = "Consumable Macros",
                 desc = "Keep four general (account-wide) macros, SUI Food, SUI Water, SUI Health and SUI Mana, pointed at the best item in your bags: conjured first, then the one that restores the most that your level allows. Food and Water eat and drink; Health and Mana use only a healthstone, healing potion, mana potion or mana gem, never food or drink. Food that makes you Well Fed is left out. Updated when your bags change, after combat; turning this off leaves the macros as they are.",

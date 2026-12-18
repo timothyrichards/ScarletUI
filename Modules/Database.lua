@@ -101,6 +101,8 @@ ScarletUI.defaults = {
             healthstone = true,
             soulstone = true,
         },
+        -- The edge of the reminders bar that stays still: CENTER, LEFT or RIGHT.
+        remindersAnchor = "CENTER",
         -- Forever's camp items, the second page of the reminders bar.
         campReminderModule = {
             enabled = true,
