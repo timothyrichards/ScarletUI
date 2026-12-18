@@ -258,6 +258,7 @@ local function CreateList(parent, strata)
     label:SetText("Show all")
 
     local scroll = CreateFrame("ScrollFrame", nil, list, "UIPanelScrollFrameTemplate")
+    list.scroll = scroll
     scroll:SetPoint("TOPLEFT", 10, -52)
     scroll:SetPoint("BOTTOMRIGHT", -30, 10)
     list.content = CreateFrame("Frame", nil, scroll)
@@ -272,10 +273,12 @@ local function CreateList(parent, strata)
     local header = list:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     header:SetPoint("BOTTOMLEFT", scroll, "TOPLEFT", 22, 4)
     header:SetText("Recipe")
+    list.headers = { header }
     for i, text in ipairs({ "Cost", "Value", "Profit" }) do
         local column = list:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
         column:SetPoint("BOTTOMRIGHT", scroll, "TOPRIGHT", COLUMNS[i], 4)
         column:SetText(text)
+        list.headers[#list.headers + 1] = column
     end
 
     list:SetScript("OnShow", RefreshList)
@@ -397,10 +400,19 @@ local function AttachProfessionPage()
     end
 
     local list = CreateList(page, "HIGH")
-    list:SetPoint("TOPLEFT", 8, -12)
+    -- Header strip: the title bar's shadow ends at book y -25, the crease's ridge starts at -68
+    -- and its shadow ends at -75. The dropdown and Show all (24 tall) sit centred at -47.
+    list:SetPoint("TOPLEFT", 8, -4)
     list:SetPoint("BOTTOMRIGHT", -8, 4)
     -- Clear the portrait (62px at book -5..57 x); the status text follows the dropdown.
-    list.dropdown:SetPoint("TOPLEFT", 48, -6)
+    list.dropdown:SetPoint("TOPLEFT", 48, -7)
+    list.showAll:SetPoint("TOPRIGHT", -10, -7)
+    -- Column headers 7 under the crease and 7 above the first row's icon.
+    list.scroll:SetPoint("TOPLEFT", 10, -68)
+    for _, header in ipairs(list.headers) do
+        local point, anchor, relativePoint, x = header:GetPoint()
+        header:SetPoint(point, anchor, relativePoint, x, 6)
+    end
 
     local function MakeTab()
         local tab = CreateFrame("Frame", nil, book, "LargeSideTabButtonTemplate")
