@@ -204,7 +204,7 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                         args = {
                             talentBuild = Toggle(database, "talentBuild", {
                                 name = "Talent Build Guide",
-                                desc = "Adds a Talent Build button to the talent window. Paste a link from Wowhead's Forever talent calculator and the talents it wants get a dim border, while the next one to learn glows gold (one for each unspent point) and the next three steps are numbered. A list beside the window shows the steps to come.",
+                                desc = "Adds a Talent Build button to the talent window. Paste a build copied as plain text (or its link) from Wowhead's Forever talent calculator and the talents it wants get a dim border, while the next one to learn glows gold (one for each unspent point) and the next three steps are numbered. A list beside the window shows the steps to come.",
                                 width = 1.5,
                                 order = 0,
                             }, function() self:UpdateTalentBuild() end),
