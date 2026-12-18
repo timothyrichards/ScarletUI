@@ -16,6 +16,10 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.44.1", lines = {
+        "Craft Profit: a craft's Value no longer jumps when one auction house scan finds only overpriced listings. It now uses the usual price from your last few days of scans, or today's price when that is lower.",
+        "Craft Profit: when an item's price today is three times its usual price or more, its Value is orange with a \"!\" in front. Hover the row to see today's price and the usual one.",
+    } },
     { version = "1.44.0", lines = {
         "Craft Profit: a new Return column shows the profit for each copper a craft costs, so the cheapest crafts that earn the most stand out.",
         "Craft Profit: click a column name to sort the list by it, and click it again to reverse the order. An arrow shows which column sorts. Your choice is remembered.",

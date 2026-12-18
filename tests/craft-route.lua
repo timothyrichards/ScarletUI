@@ -181,7 +181,8 @@ C_TradeSkillUI = {
     OpenRecipe = function(id) C_TradeSkillUI.opened = id end,
 }
 
-local db = { global = { craftProfit = { enabled = true, showAll = true } }, char = { craftProfit = { professions = {} } } }
+local db = { global = { craftProfit = { enabled = true, showAll = true } }, char = { craftProfit = { professions = {} } },
+    factionrealm = {} }
 ScarletUI = {
     db = db,
     GetWoWVersion = function() return "FOREVER" end,
