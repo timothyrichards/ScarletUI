@@ -274,9 +274,10 @@ G.Step()
 G.Stop("combat started")
 assert(not G.Running() and printed[#printed]:match("1 item left in your bank: combat started%.$"), printed[#printed])
 
--- The buttons: under the character window, parented to Blizzard's set pane
--- and shown only with the bank open; the tooltip names the count. Nothing is
--- written into the pane but what CreateFrame does.
+-- The buttons: on Blizzard's set pane, over the bottom of its set list, and
+-- shown only with the bank open; the tooltip names the count. Nothing is
+-- written into the pane but what CreateFrame does. This pane is Mists' and
+-- Retail's (Equip and Save above the list); Forever's is checked after.
 mock.templates.UIPanelButtonTemplate = function(f) function f:SetEnabled(on) self.enabled = on end end
 local tooltip = {}
 GameTooltip = {
@@ -285,8 +286,8 @@ GameTooltip = {
     AddLine = function(_, text) tooltip[#tooltip + 1] = text end,
     Show = function() end, Hide = function() end,
 }
-CharacterFrame = mock.Frame("Frame", "CharacterFrame")
 local pane = mock.Frame("Frame")
+pane.ScrollBox = mock.Frame("Frame", nil, pane)
 PaperDollFrame = { EquipmentManagerPane = pane }
 pane.selectedSetID = 1
 local paneFields = {}
@@ -306,6 +307,10 @@ local toBags, toBank = ScarletUI.gearSetBankButtons[1], ScarletUI.gearSetBankBut
 assert(toBags.text == "To Bags" and toBank.text == "To Bank")
 local holder = toBags.parent
 assert(holder.parent == pane and holder.shown, "the holder shows on the pane")
+local p = holder.points[1]
+assert(p[1] == "BOTTOMLEFT" and p[2] == pane.ScrollBox and p[3] == "BOTTOMLEFT", "row along the list's bottom")
+assert(toBags.template == "UIPanelButtonTemplate" and toBags.width == 87 and toBags.height == 22, "Equip's style")
+assert(holder:GetFrameLevel() > pane.ScrollBox:GetFrameLevel() + 3, "row under the list's rows")
 holder.scripts.OnUpdate(holder, 1)
 assert(toBags.enabled and toBank.enabled, "both directions have items")
 toBags.scripts.OnEnter(toBags)
@@ -331,3 +336,19 @@ mock.fire("BANKFRAME_CLOSED")
 assert(not holder.shown and not G.Running(), "the bank closing hides the buttons and stops the move")
 assert(printed[#printed]:match("the bank closed%.$"), printed[#printed])
 for k in pairs(pane) do assert(paneFields[k] or k == "selectedSetID", "wrote pane field " .. tostring(k)) end
+
+-- Forever's pane: New Set, then Equip | Save at the bottom; the row sits just
+-- above New Set in their style.
+local forever = mock.Frame("Frame")
+forever.ScrollBox = mock.Frame("Frame", nil, forever)
+forever.NewSet = mock.Frame("Button", nil, forever)
+PaperDollFrame = { EquipmentManagerPane = forever }
+ScarletUI.gearSetBankEvents = nil
+ScarletUI:SetupGearSetBank()
+mock.fire("BANKFRAME_OPENED")
+toBags = ScarletUI.gearSetBankButtons[1]
+holder = toBags.parent
+p = holder.points[1]
+assert(holder.parent == forever and holder.shown, "the holder shows on Forever's pane")
+assert(p[1] == "BOTTOM" and p[2] == forever.NewSet and p[3] == "TOP", "row above New Set")
+assert(toBags.template == "SharedButtonSmallTemplate" and toBags.width == 99 and toBags.height == 28, "Forever's Equip style")

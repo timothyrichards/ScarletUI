@@ -1,6 +1,6 @@
 -- Gear set bank transfer, on clients with the Equipment Manager (Mists,
--- Forever, Retail). While the bank is open, two buttons under the character
--- window's gear set list move Blizzard's selected set: To Bags takes every item
+-- Forever, Retail). While the bank is open, two buttons on the character
+-- window's gear set pane move Blizzard's selected set: To Bags takes every item
 -- of the set that sits in the bank (main bank, bank bags or bank tabs) to the
 -- bags, To Bank puts every item of the set that sits in the bags into the bank.
 -- Worn items stay worn. One pair acting on the selected set rather than a
@@ -16,6 +16,11 @@
 -- many. Moving is off in combat. Nothing of Blizzard's is written or hooked:
 -- the buttons sit on a frame of ours parented to the pane, which shows and
 -- hides with it, and the selection is read from the pane's selectedSetID.
+-- The pane has no free height, so the row lies over the bottom of the set
+-- list (the scroll box clips its rows; Blizzard's frames stay as they are):
+-- on Forever just above New Set, Equip and Save, in their 99x28 style; on
+-- Mists and Retail, whose Equip and Save sit above the list, along the list's
+-- bottom edge in their 87x22 style.
 local GearSetBank = {}
 ScarletUI.GearSetBank = GearSetBank
 
@@ -198,16 +203,23 @@ function ScarletUI:SetupGearSetBank()
 
     local function MakeButtons()
         local pane = PaperDollFrame and PaperDollFrame.EquipmentManagerPane
-        if not (pane and CharacterFrame) then return end
+        if not pane then return end
         holder = CreateFrame("Frame", nil, pane)
-        holder:SetSize(184, 24)
-        -- Under the character window's right edge, below the set list.
-        holder:SetPoint("TOPRIGHT", CharacterFrame, "BOTTOMRIGHT", -8, -2)
+        -- Above the list's rows, which sit a few levels under the pane.
+        holder:SetFrameLevel(pane:GetFrameLevel() + 10)
+        local template, width, height = "UIPanelButtonTemplate", 87, 22
+        if pane.NewSet then
+            template, width, height = "SharedButtonSmallTemplate", 99, 28
+            holder:SetPoint("BOTTOM", pane.NewSet, "TOP")
+        else
+            holder:SetPoint("BOTTOMLEFT", pane.ScrollBox, "BOTTOMLEFT", 0, 2)
+        end
+        holder:SetSize(width * 2 + (pane.NewSet and 1 or 0), height)
         local buttons = {}
         for i, toBank in ipairs({ false, true }) do
-            local button = CreateFrame("Button", nil, holder, "UIPanelButtonTemplate")
+            local button = CreateFrame("Button", nil, holder, template)
             button.toBank = toBank
-            button:SetSize(90, 22)
+            button:SetSize(width, height)
             button:SetText(toBank and "To Bank" or "To Bags")
             button:SetPoint(i == 1 and "LEFT" or "RIGHT")
             if button.SetMotionScriptsWhileDisabled then button:SetMotionScriptsWhileDisabled(true) end
