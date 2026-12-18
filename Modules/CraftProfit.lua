@@ -2,8 +2,7 @@
 -- still giving a skill-up, from Auctionator or BootyBayBroker prices. Forever only. It shows as
 -- a side tab on the profession window and as a pop-up window (/cp). Recipe
 -- data only exists while a profession window is open, so each scan is cached
--- per character in db.char.craftProfit. Products are valued from a short price
--- history kept per realm and faction (CraftProfit.Steady).
+-- per character in db.char.craftProfit.
 
 local CraftProfit = {}
 ScarletUI.CraftProfit = CraftProfit
