@@ -16,6 +16,9 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.40.0", page = "generalSettings.interface.talents", lines = {
+        "Talent build guide: the Talent Build popup now also takes a build copied as plain text from Wowhead's Forever talent calculator. Talents are found by their names, so the text must be in your game's language. Lines it can't match are listed, and the rest is saved. Links still work. Press Save to save: Enter now starts a new line.",
+    } },
     { version = "1.39.3", lines = {
         "Talent build guide: Save now closes the link popup once your build is saved. If the link can't be used, the popup stays open with the reason so you can fix it.",
     } },
