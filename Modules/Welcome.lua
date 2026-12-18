@@ -30,7 +30,7 @@ local function Shown(entry) return not entry.shown or entry.shown(ScarletUI) end
 local CHOICES = {
     {
         name = "Recommended game settings",
-        desc = "Raid frames with class colors, power bars, dispellable debuffs and health in percent, plus mouseover casting and threat numbers where the game has them, the same on every character. Your own values are saved first: turning off CVar Overrides in /sui puts them back.",
+        desc = "Raid frame class colors, mouseover casting, and threat numbers on every character; turning off CVar Overrides restores yours.",
         done = function(self) return self.db.global.CVarModule.enabled end,
         accept = function(self) self:FinishCVarSetup(true) end,
         decline = function(self) self:FinishCVarSetup(false) end,
@@ -43,8 +43,7 @@ local CHOICES = {
                 .. " Scarlet UI's Edit Mode layout (" .. self:GetEditModeVariantLabel(variant) .. ")"
         end,
         desc = function(self)
-            return 'An Edit Mode layout named "' .. self:GetEditModeProfileName()
-                .. '", arranged for your screen size. Your own layouts are kept: pick one again in Edit Mode any time.'
+            return 'A layout named "' .. self:GetEditModeProfileName() .. '" for your screen size; your own layouts are kept.'
         end,
         done = function(self)
             local variant = self:GetEditModeVariant()
@@ -61,8 +60,8 @@ local CHOICES = {
     {
         name = function(self) return self.lightWeightMode and "Loot and Trade chat tabs" or "Loot, Trade and LFG chat tabs" end,
         desc = function(self)
-            return "Moves loot messages and the Trade and Services channels" .. (self.lightWeightMode and "" or ", and Looking For Group,")
-                .. " out of General into tabs of their own, and sets the chat font to " .. self.db.global.chatModule.fontSize .. "."
+            return (self.lightWeightMode and "Moves loot and Trade" or "Moves loot, Trade, and LFG")
+                .. " out of General and sets the chat font to " .. self.db.global.chatModule.fontSize .. "."
         end,
         -- Chat is on by default, but nothing is applied until this is answered.
         done = function(self) return self.db.global.chatModule.enabled and not Pending() end,
@@ -80,14 +79,14 @@ local LINKS = {
     {
         name = "Threat colors",
         pages = { "nameplatesModuleSettings" },
-        desc = "Enemy nameplates take a color for who holds aggro, and show your threat as a number.",
+        desc = "Enemy nameplates colored by who has aggro, with your threat as a number.",
     },
     {
         name = "Bag tweaks",
         pages = { "bagModuleSettings" },
         desc = function(self)
-            return (self.SetupBags and "One frame for all your bags and the bank, item levels" or "Item levels")
-                .. " on gear, the least valuable item outlined to sell when the bags fill up (Alt-click keeps an item off it), and the sort direction shared across characters."
+            return (self.SetupBags and "One frame for your bags and one for the bank, item levels" or "Item levels")
+                .. " on gear, and the cheapest item outlined to sell."
         end,
     },
     {
@@ -249,7 +248,7 @@ local function Build()
 
     intro = Text(frame, "GameFontHighlight", WIDTH - 92)
     intro:SetPoint("TOPLEFT", 72, -34)
-    intro:SetText("Scarlet UI adds small touches to Blizzard's interface: item levels and enchants, tidier bags and chat, threat colors, reminders, and a few gimmicks for fun. Pick what to set up; all of it can be changed later in /sui.")
+    intro:SetText("Scarlet UI adds small touches to Blizzard's interface. Pick what to set up; you can change it all later in /sui.")
     setupHeader = Text(frame, "GameFontNormal", WIDTH - 40)
     setupHeader:SetText("Set up")
     linksHeader = Text(frame, "GameFontNormal", WIDTH - 40)

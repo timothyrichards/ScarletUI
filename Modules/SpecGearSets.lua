@@ -77,7 +77,7 @@ function ScarletUI:SetupSpecGearSets()
         dropdown:HookScript("OnEnter", function()
             GameTooltip:SetOwner(dropdown, "ANCHOR_RIGHT")
             GameTooltip:SetText("Gear Set")
-            GameTooltip:AddLine("Equipped when this specialization is activated. Sets are made in the Equipment Manager on the character window.",
+            GameTooltip:AddLine("Equipped with this specialization; make sets in the Equipment Manager.",
                 1, 1, 1, true)
             GameTooltip:Show()
         end)

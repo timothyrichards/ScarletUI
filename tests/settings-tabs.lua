@@ -310,13 +310,11 @@ for _, f in ipairs(mock.frames) do
 end
 assert(-select(5, unpack(inside.points[1])) >= panelTop + 3 + 8, "A gap between the panel's top edge and the first row")
 assert(inside.points[1][4] == 0, "Rows keep the page's left edge, their text 12 px in")
--- Its description leaves out Stat Display, which has its own switch.
+-- Its description, all on the row, leaves out Stat Display, which has its own switch.
 for _, f in ipairs(mock.frames) do
     if f.kind == "FontString" and f.text == "Enable Interface" and f:IsVisible() then inside = f.parent end
 end
-assert(inside.desc == "Turn this off to switch off everything in Interface except Stat Display. Turning it back on restores the settings you had.",
-    tostring(inside.desc))
-assert(Shown("Turn this off to switch off everything in Interface except Stat Display.") == 1)
+assert(Shown("Turning it back on restores your settings; it leaves Stat Display alone.") == 1)
 print("PASS: tabs are Blizzard's top tabs, on one row, over an inset-framed panel, under the page's switch")
 
 -- 2. Another tab: its rows, its own section, the switch still above; scrolled to the top.

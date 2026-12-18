@@ -1483,7 +1483,7 @@ do
     assert(cornerOption.order > page.args.enabled.order and cornerOption.order < page.args.smallRaidVertical.order)
     assert(cornerOption.values.TOPLEFT == "Top Left" and cornerOption.values.BOTTOMRIGHT == "Bottom Right")
     assert(cornerOption.values.POINT == nil and #cornerOption.sorting == 4 and cornerOption.sorting[1] == "TOPLEFT")
-    assert(cornerOption.desc:find("combined groups", 1, true) and cornerOption.desc:find("Group 1 is at the bottom", 1, true))
+    assert(cornerOption.desc:find("raid frame box", 1, true))
     cornerOption.set(nil, "TOPRIGHT")
     assert(settings.anchorCorner == "TOPRIGHT" and cornerOption.get() == "TOPRIGHT")
     InCorner("TOPRIGHT", REF, "applied at once")
@@ -1514,7 +1514,7 @@ do
     local option = page.args.smallRaidVertical
     assert(option.type == "toggle" and option.name == "Vertical Groups in Small Raids")
     assert(option.order > cornerOption.order and option.order < page.args.groupRoles.order)
-    assert(option.desc:find("10 or fewer", 1, true) and option.desc:find("11 or more", 1, true))
+    assert(option.desc:find("10 or fewer", 1, true))
     assert(Horizontal())
     option.set(nil, true)
     assert(settings.smallRaidVertical == true and Vertical(), "applied at once")
@@ -1835,9 +1835,7 @@ local page = ScarletUI:Options().args.raidFramesSettings
 assert(page and page.name == "Raid Frames" and page.type == "group")
 local switch = page.args.enabled
 assert(switch.type == "toggle" and switch.order == 0 and switch.name == "Raid Frames (experimental)")
-assert(switch.desc:find("Replaces Blizzard's party and raid frames") and switch.desc:find("Needs a reload"))
-assert(switch.desc:find("may not work in combat yet") and switch.desc:find("/sui raidframes", 1, true))
-assert(switch.desc:find("Edit Mode's Party Frames and Raid Frames settings", 1, true))
+assert(switch.desc:find("Needs a reload", 1, true) and switch.desc:find("/sui raidframes", 1, true))
 -- Four controls, in this order.
 local controls = {}
 for key, option in pairs(page.args) do controls[#controls + 1] = { key, option.order } end

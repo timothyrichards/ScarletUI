@@ -459,7 +459,7 @@ end
 function ScarletUI:GetEditModeSettingsPage(order)
     return {
         name = "Edit Mode Profile",
-        desc = "Install and manage Scarlet UI's layout profile for Blizzard Edit Mode.",
+        desc = "Scarlet UI's layout profile for Blizzard Edit Mode.",
         type = "group",
         hidden = function() return not self.editMode end,
         order = order,
@@ -472,9 +472,9 @@ function ScarletUI:GetEditModeSettingsPage(order)
                 end,
                 desc = function()
                     if self:DoesEditModeProfileExist(self:GetEditModeVariant()) then
-                        return "Replace the installed ScarletUI profile with the current defaults and activate it. Changes you made to that profile are lost."
+                        return "Reset the Scarlet UI profile to its defaults; your changes to it are lost."
                     end
-                    return "Install and activate the ScarletUI profile optimized for the current display."
+                    return "Install and switch to the Scarlet UI profile for this display."
                 end,
                 type = "execute",
                 disabled = function()
@@ -492,7 +492,6 @@ function ScarletUI:GetEditModeSettingsPage(order)
             },
             switch = {
                 name = "Switch Profile",
-                desc = "Activate the installed ScarletUI profile for this display.",
                 type = "execute",
                 disabled = function()
                     local variant = self:GetEditModeVariant()
@@ -506,7 +505,6 @@ function ScarletUI:GetEditModeSettingsPage(order)
             },
             open = {
                 name = "Open Edit Mode",
-                desc = "Open Blizzard Edit Mode to customize the active profile.",
                 type = "execute",
                 disabled = function() return self:InCombat() end,
                 func = function() self:OpenEditMode() end,

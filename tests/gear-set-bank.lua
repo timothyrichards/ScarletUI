@@ -355,11 +355,11 @@ assert(ret[1].enabled and ret[2].enabled, "Ret has items both ways")
 assert(prot[1].enabled and not prot[2].enabled and prot[2].icon.desaturated, "Prot has nothing in the bags: dimmed")
 ret[1].scripts.OnEnter(ret[1])
 assert(tooltip[1] == "Ret: To Bags", tooltip[1])
-assert(tooltip[2] == "Moves the 2 items of Ret in your bank to your bags. Worn items stay on.", tooltip[2])
+assert(tooltip[2] == "Moves 2 items.", tooltip[2])
 prot[2].scripts.OnEnter(prot[2])
-assert(tooltip[1] == "Prot: To Bank" and tooltip[2] == "Nothing to move: no items of Prot are in your bags.", tooltip[2])
+assert(tooltip[1] == "Prot: To Bank" and tooltip[2] == "None in your bags.", tooltip[2])
 prot[1].scripts.OnEnter(prot[1])
-assert(tooltip[2] == "Moves the 1 item of Prot in your bank to your bags. Worn items stay on.", tooltip[2])
+assert(tooltip[2] == "Moves 1 item.", tooltip[2])
 
 -- A scroll: Blizzard's initializer gives the pooled rows other sets. The pairs
 -- follow at once (the next frame, without waiting for a recount).

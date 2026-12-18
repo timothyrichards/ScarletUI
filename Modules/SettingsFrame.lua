@@ -42,9 +42,9 @@ local NAV = {
     { header = "Display" },
     { name = "Interface", tabs = {
         { "generalSettings.interface", master = true, split = true,
-            desc = "Additions to the experience bar, mana bar, swing timer, map, tooltips, and loot frames." },
+            desc = "Additions to Blizzard's bars, map, tooltips, and loot frames." },
         { "statDisplaySettings" },
-    }, desc = "Additions to the experience bar, mana bar, swing timer, map, tooltips, and loot frames, and your stats on screen." },
+    }, desc = "Additions to Blizzard's bars, map, tooltips, and loot frames, and your stats on screen." },
     { "actionBarTogglesSettings", master = true },
     { "chatModuleSettings" },
     { "nameplatesModuleSettings" },
@@ -66,7 +66,7 @@ local NAV = {
     { "betterLFGSettings" },
     { header = "Setup" },
     { "editModeSettings", "generalSettings.shortcuts", "generalSettings.reset", name = "General",
-        desc = "Scarlet UI's Edit Mode layout, ways to open these settings, and restoring defaults." },
+        desc = "Scarlet UI's Edit Mode layout, shortcuts, and resets." },
     { "CVarModuleSettings" },
 }
 
@@ -1053,7 +1053,7 @@ local function PartItems(part, text, items)
             option = {
                 type = "toggle",
                 name = "Enable " .. part.name,
-                desc = "Turn this off to switch off everything in " .. part.name .. ". Turning it back on restores the settings you had.",
+                desc = "Turning it back on restores your settings.",
                 get = function() return not off end,
                 set = function(_, value) ScarletUI:SetSettingsPageEnabled(part, value) end,
             },
@@ -1088,8 +1088,7 @@ local function Tabs(page)
                     end
                     local last = table.remove(others)
                     others = #others > 0 and table.concat(others, ", ") .. " and " .. last or last
-                    row.option.desc = "Turn this off to switch off everything in " .. part.name .. " except " .. others
-                        .. ". Turning it back on restores the settings you had."
+                    row.option.desc = "Turning it back on restores your settings; it leaves " .. others .. " alone."
                 end
                 top[#top + 1] = row
             end

@@ -388,7 +388,7 @@ function ScarletUI:SetupTalentBuild()
         button:SetScript("OnEnter", function()
             GameTooltip:SetOwner(button, "ANCHOR_BOTTOM")
             GameTooltip:SetText("Talent Build")
-            GameTooltip:AddLine("Paste a build from Wowhead's Forever talent calculator: copy it as plain text (or copy its link). The talents it wants are highlighted, and the next one to learn stands out. Each specialization tab keeps its own build.",
+            GameTooltip:AddLine("Paste a build from Wowhead's Forever talent calculator.",
                 1, 1, 1, true)
             GameTooltip:Show()
         end)

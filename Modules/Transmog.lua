@@ -75,7 +75,7 @@ local function ShowTooltip(row)
     if InCombat() then
         GameTooltip:AddLine("Outfits can't be changed in combat.", 1, 0.2, 0.2, true)
     elseif row.worn then
-        GameTooltip:AddLine("Worn. Click to take it off and show your equipped gear.", 0.6, 0.6, 0.6, true)
+        GameTooltip:AddLine("Worn; click to take it off.", 0.6, 0.6, 0.6, true)
     else
         GameTooltip:AddLine("Click to wear it.", 0.6, 0.6, 0.6, true)
     end

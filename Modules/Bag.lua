@@ -2173,7 +2173,7 @@ function ScarletUI:GetBagModuleSettingsPage(database, defaults, order)
         args = {
             enabled = {
                 name = "Custom Bag Frames",
-                desc = "Replace Blizzard's bags and bank with one Scarlet UI frame each. Turning this off reloads the UI.",
+                desc = "One frame each for your bags and bank; turning this off reloads the UI.",
                 type = "toggle",
                 disabled = function() return self:InCombat() end,
                 hidden = function() return self.lightWeightMode end,
@@ -2200,7 +2200,7 @@ function ScarletUI:GetBagModuleSettingsPage(database, defaults, order)
                 args = {
                     slotsPerRow = {
                         name = "Slots Per Row",
-                        desc = "Number of bag slots per row. Changing this reloads the UI.\n(Default " .. defaults.slotsPerRow .. ")",
+                        desc = "Reloads the UI; default " .. defaults.slotsPerRow .. ".",
                         type = "range",
                         min = 1,
                         max = 20,
@@ -2215,7 +2215,7 @@ function ScarletUI:GetBagModuleSettingsPage(database, defaults, order)
                     },
                     slotSize = {
                         name = "Slot Size",
-                        desc = "Size of each bag slot. Changing this reloads the UI.\n(Default " .. defaults.slotSize .. ")",
+                        desc = "Reloads the UI; default " .. defaults.slotSize .. ".",
                         type = "range",
                         min = 16,
                         max = 64,
@@ -2230,7 +2230,7 @@ function ScarletUI:GetBagModuleSettingsPage(database, defaults, order)
                     },
                     slotSpacing = {
                         name = "Slot Spacing",
-                        desc = "Space between bag slots. Changing this reloads the UI.\n(Default " .. defaults.slotSpacing .. ")",
+                        desc = "Reloads the UI; default " .. defaults.slotSpacing .. ".",
                         type = "range",
                         min = 0,
                         max = 20,
@@ -2255,7 +2255,6 @@ function ScarletUI:GetBagModuleSettingsPage(database, defaults, order)
                 args = {
                     bagLocked = {
                         name = "Lock Position",
-                        desc = "Stop the bag frame from being dragged.",
                         type = "toggle",
                         width = 1,
                         order = 0,
@@ -2266,7 +2265,7 @@ function ScarletUI:GetBagModuleSettingsPage(database, defaults, order)
                     },
                     bagAlpha = {
                         name = "Background Opacity",
-                        desc = "How opaque the bag frame background is.\n(Default " .. defaults.bagAlpha .. ")",
+                        desc = "Default " .. defaults.bagAlpha .. ".",
                         type = "range",
                         min = 0,
                         max = 1,
@@ -2283,7 +2282,6 @@ function ScarletUI:GetBagModuleSettingsPage(database, defaults, order)
                     },
                     resetBagPosition = {
                         name = "Reset Position",
-                        desc = "Reset the bag frame to its default position.",
                         type = "execute",
                         width = 1,
                         order = 2,
@@ -2306,7 +2304,6 @@ function ScarletUI:GetBagModuleSettingsPage(database, defaults, order)
                 args = {
                     bankLocked = {
                         name = "Lock Position",
-                        desc = "Stop the bank frame from being dragged.",
                         type = "toggle",
                         width = 1,
                         order = 0,
@@ -2317,7 +2314,7 @@ function ScarletUI:GetBagModuleSettingsPage(database, defaults, order)
                     },
                     bankAlpha = {
                         name = "Background Opacity",
-                        desc = "How opaque the bank frame background is.\n(Default " .. defaults.bankAlpha .. ")",
+                        desc = "Default " .. defaults.bankAlpha .. ".",
                         type = "range",
                         min = 0,
                         max = 1,
@@ -2334,7 +2331,6 @@ function ScarletUI:GetBagModuleSettingsPage(database, defaults, order)
                     },
                     resetBankPosition = {
                         name = "Reset Position",
-                        desc = "Reset the bank frame to its default position.",
                         type = "execute",
                         width = 1,
                         order = 2,

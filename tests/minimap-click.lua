@@ -37,8 +37,7 @@ Click("RightButton", true, "editmode")
 
 local lines = {}
 launcher.OnTooltipShow({ AddLine = function(_, text) lines[#lines + 1] = text end })
-assert(lines[3]:find("Right%-click") and lines[3]:find("bank"))
-assert(lines[4]:find("Shift%-right%-click") and lines[4]:find("Edit Mode"))
+assert(#lines == 2 and lines[2]:find("right%-click|r characters") and lines[2]:find("Shift%-right%-click|r Edit Mode"))
 print("minimap-click ok")
 
 -- Bag portrait: the dropdown only takes left-button mouse events, so an overlay child takes

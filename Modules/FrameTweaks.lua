@@ -471,13 +471,13 @@ function ScarletUI:GetLootRollOptions()
         type = "group",
         args = {
             hint = {
-                name = "Drag the placeholder or use the arrow keys over it. Right-click it or close this window to lock.",
+                name = "Drag the placeholder or use arrow keys; right-click it to lock.",
                 type = "description",
                 order = 1,
             },
             x = {
                 name = "Loot Roll X",
-                desc = "Pixels from the middle of the screen to the middle of the loot roll frames.",
+                desc = "From the middle of the screen.",
                 type = "range",
                 min = -maxX,
                 max = maxX,
@@ -489,7 +489,7 @@ function ScarletUI:GetLootRollOptions()
             },
             y = {
                 name = "Loot Roll Y",
-                desc = "Pixels from the bottom of the screen to the bottom of the first loot roll frame.",
+                desc = "From the bottom of the screen.",
                 type = "range",
                 min = 0,
                 max = maxY,
@@ -501,7 +501,7 @@ function ScarletUI:GetLootRollOptions()
             },
             reset = {
                 name = "Reset Loot Roll Position",
-                desc = ("Put the loot roll frames back at x %d, y %d."):format(LOOT_DEFAULT[3], LOOT_DEFAULT[4]),
+                desc = ("Back to x %d, y %d."):format(LOOT_DEFAULT[3], LOOT_DEFAULT[4]),
                 type = "execute",
                 width = "double",
                 order = 4,
@@ -589,7 +589,7 @@ function ScarletUI:SetupLootRollMover()
     title:SetText("Loot Roll Frames")
     local hint = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     hint:SetPoint("TOP", title, "BOTTOM", 0, -6)
-    hint:SetText("Drag, or arrow keys (Shift: 10 px), to move;\nright-click to lock. More rolls stack upward.")
+    hint:SetText("Drag or use arrow keys (Shift: 10 px);\nright-click to lock.")
     local coords = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     coords:SetPoint("TOP", 0, -6)
     box:SetScript("OnUpdate", function()
