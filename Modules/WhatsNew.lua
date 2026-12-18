@@ -16,6 +16,9 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.42.1", lines = {
+        "Gear sets: the To Bags and To Bank buttons are now inside the Equipment Manager, at the bottom of the gear set list, where other add-ons can't cover them. They show while the bank is open.",
+    } },
     { version = "1.42.0", lines = {
         "Gear sets: with the bank open, the Equipment Manager on your character window gets To Bags and To Bank buttons under it. Select a set and press To Bags to take all of its items out of the bank, or To Bank to put the ones in your bags away. Gear you are wearing stays on.",
         "If there isn't room for everything, what fits is moved and chat says how many items were left behind. Hover a button to see how many items it will move.",
