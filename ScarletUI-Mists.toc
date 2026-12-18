@@ -20,6 +20,7 @@ Modules\CheapestItem.lua
 Modules\CVars.lua
 Modules\CraftProfit.lua
 Modules\Database.lua
+Modules\AddonCPU.lua
 Modules\Helpers.lua
 Modules\EditModeLayouts.lua
 Modules\EditMode.lua

@@ -134,7 +134,12 @@ local function Fakes()
     TooltipDataProcessor = { AddTooltipPostCall = noop }
     EventRegistry = { RegisterCallback = noop, TriggerEvent = noop }
     Menu = { ModifyMenu = noop }
-    C_AddOns = { IsAddOnLoaded = Const(false), GetAddOnMetadata = noop, LoadAddOn = noop, DisableAddOn = noop }
+    C_AddOns = { IsAddOnLoaded = Const(false), GetAddOnMetadata = noop, LoadAddOn = noop, DisableAddOn = noop,
+        GetNumAddOns = Const(0), GetAddOnInfo = noop }
+    -- The AddOn List, open, so the CPU panel's switch shows and hides it.
+    C_AddOnProfiler = { IsEnabled = Const(true), GetAddOnMetric = Const(0), GetApplicationMetric = Const(0),
+        GetOverallMetric = Const(0) }
+    AddonList = Frame("AddonList")
     C_CVar = { GetCVarInfo = noop, GetCVar = noop, SetCVar = noop, GetCVarDefault = noop }
     GetCVar, SetCVar, GetCVarDefault, GetCVarInfo = noop, noop, noop, noop
     GetMouseFoci = Const({})

@@ -75,8 +75,8 @@ local NAV = {
     { "CVarModuleSettings", name = "Game Settings", split = true },
     { "editModeSettings", "generalSettings.moveFrames", name = "Layout",
         desc = "Scarlet UI's Edit Mode layout, and frames you can move." },
-    { "generalSettings.shortcuts", "generalSettings.reset", name = "Scarlet UI",
-        desc = "Ways to open Scarlet UI, what's new, and starting over." },
+    { "generalSettings.shortcuts", "generalSettings.addonList", "generalSettings.reset", name = "Scarlet UI",
+        desc = "Ways to open Scarlet UI, what's new, add-on CPU use, and starting over." },
 }
 
 local frame, navScroll, navList, scroll, content, search
