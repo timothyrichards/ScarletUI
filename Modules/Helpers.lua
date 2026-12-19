@@ -243,7 +243,8 @@ end
 local function Finish()
     local done = waiting
     waiting = {}
-    for _, fn in ipairs(done) do fn() end
+    -- One failing callback reports its error and the others still run.
+    for _, fn in ipairs(done) do xpcall(fn, geterrorhandler()) end
 end
 
 local function Continue()
