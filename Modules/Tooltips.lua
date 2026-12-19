@@ -164,6 +164,9 @@ end
 -- row is never priced or highlighted from a partial index. A tooltip that
 -- cannot redraw (no RefreshData: OnTooltipSetItem clients) runs the whole
 -- pass here instead, as before.
+-- Blizzard redraws a tooltip several times a hover; each asks again while the
+-- pass runs, and only the first waits for it, so its end redraws once.
+local waiting = {} -- item and names -> true while a pass will redraw for them
 local function IndexMissing(tooltip, itemID, missing)
     if not tooltip.RefreshData then
         ScarletUI:IndexPriceItemNames(nil, true)
@@ -173,7 +176,13 @@ local function IndexMissing(tooltip, itemID, missing)
     for _, name in ipairs(missing) do
         pending = pending or not unfound[name]
     end
+    local key = tostring(itemID) .. "\n" .. table.concat(missing, "\n")
+    if waiting[key] then
+        return not pending -- the pass is still running
+    end
+    waiting[key] = true
     local ended = ScarletUI:IndexPriceItemNames(function()
+        waiting[key] = nil
         -- A redraw only when it changes something, so redraws cannot loop.
         if not (Settle(missing) or pending) or not tooltip:IsShown() or not tooltip.GetItem then
             return
@@ -183,6 +192,7 @@ local function IndexMissing(tooltip, itemID, missing)
         end
     end)
     if ended then
+        waiting[key] = nil
         Settle(missing)
     end
     return ended or not pending

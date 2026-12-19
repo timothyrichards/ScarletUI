@@ -4,6 +4,7 @@
 -- of planning again, unless a recipe uses stock-limited materials) against the
 -- old planner kept below, and the price-name
 -- index run a few ms per frame against the old one-pass index.
+local mock = dofile("tests/mock.lua")
 ScarletUI = {}
 dofile("Modules/CraftProfit.lua")
 local CP = ScarletUI.CraftProfit
@@ -182,10 +183,8 @@ local function GetName(id)
     return names[id]
 end
 
--- Timers run when the test says; the clock moves 1 ms on each read, so a 2 ms
--- budget stops a step at its second check.
-local queue = {}
-C_Timer = { After = function(_, fn) queue[#queue + 1] = fn end }
+-- Timers run when the test says (mock.wait); the clock moves 1 ms on each
+-- read, so a 2 ms budget stops a step at its second check.
 local clock = 0
 debugprofilestop = function() clock = clock + 1 return clock end
 C_Item = { GetItemNameByID = GetName, GetItemInfo = function() end }
@@ -193,26 +192,20 @@ Auctionator = { Database = { db = database } }
 ScarletUI = {}
 dofile("Modules/Helpers.lua")
 
-local function RunTimers()
-    local frames = 0
-    while #queue > 0 do
-        local run = queue
-        queue = {}
-        for _, fn in ipairs(run) do fn() end
-        frames = frames + 1
-    end
-    return frames
-end
+local function RunTimers() mock.wait(0) end
+local function Done() mock.count("onDone") end
 
 local reference = { byName = {} }
 for pass = 1, 2 do
     OldIndex(reference, GetName, database)
-    local done = 0
-    assert(ScarletUI:IndexPriceItemNames(function() done = done + 1 end) == false, "a long pass goes on in later frames")
-    assert(ScarletUI:IndexPriceItemNames(function() done = done + 1 end) == false, "a call during a pass joins it")
-    local frames = RunTimers()
-    assert(done == 2, "each onDone runs once when the pass ends")
-    if pass == 1 then assert(frames > 5, "the first pass is spread over frames: " .. frames) end
+    local cost = mock.measure(function()
+        assert(ScarletUI:IndexPriceItemNames(Done) == false, "a long pass goes on in later frames")
+        assert(ScarletUI:IndexPriceItemNames(Done) == false, "a call during a pass joins it")
+        RunTimers()
+    end)
+    assert(cost.fired.onDone == 2, "each onDone runs once when the pass ends")
+    -- The calls' own frame, then more than five more.
+    if pass == 1 then assert(#cost.frames > 6, "the first pass is spread over frames: " .. #cost.frames) end
     for name, id in pairs(reference.byName) do
         assert(ScarletUI:PriceItemID(name) == id, ("pass %d: %s is %s, was %s"):format(pass, name,
             tostring(ScarletUI:PriceItemID(name)), id))
@@ -226,15 +219,24 @@ reference.unnamed = nil -- the old index read the database once; both start over
 ScarletUI = {}
 dofile("Modules/Helpers.lua")
 OldIndex(reference, GetName, database)
-local joined = 0
-assert(ScarletUI:IndexPriceItemNames(function() joined = joined + 1 end) == false and #queue == 1)
-assert(ScarletUI:IndexPriceItemNames(function() joined = joined + 1 end, true) == true and joined == 2)
+local cost = mock.measure(function()
+    assert(ScarletUI:IndexPriceItemNames(Done) == false and mock.pending() == 1)
+    assert(ScarletUI:IndexPriceItemNames(Done, true) == true)
+end)
+assert(cost.fired.onDone == 2 and #cost.frames == 1, "the tooltip's call ran the pass to its end")
 for name, id in pairs(reference.byName) do assert(ScarletUI:PriceItemID(name) == id, name) end
-RunTimers()
-assert(joined == 2 and #queue == 0)
+cost = mock.measure(RunTimers)
+assert(cost.fired.onDone == 0 and mock.pending() == 0)
+
+-- A failing onDone reports its error and the next one still runs (a tooltip's
+-- redraw waits on it).
+assert(ScarletUI:IndexPriceItemNames(function() error("boom") end) == false)
+ScarletUI:IndexPriceItemNames(Done)
+cost = mock.measure(RunTimers)
+assert(cost.fired.onDone == 1 and #mock.errors == 1 and tostring(mock.errors[1]):find("boom"), #mock.errors)
 
 -- Once every ID is named, a pass has nothing to go over: it ends at once and says so.
 for id = 1, 5000 do names[id] = names[id] or "item " .. id end
 ScarletUI:IndexPriceItemNames()
 RunTimers()
-assert(ScarletUI:IndexPriceItemNames(function() error("not called") end) == true and #queue == 0)
+assert(ScarletUI:IndexPriceItemNames(function() error("not called") end) == true and mock.pending() == 0)

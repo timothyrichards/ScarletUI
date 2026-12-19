@@ -25,6 +25,22 @@
 --                      length errors, as on Forever
 --   mock.wait(seconds) moves GetTime on and runs the timers that fall due
 --   mock.pending()     how many timers are still waiting
+--   mock.measure(fn)   runs fn, one change (events, calls, mock.wait), and
+--                      returns what it cost: { fired = { [name] = times },
+--                      frames = { ms, ... }, longest = ms }. fired counts each
+--                      call of a mock.Timed function and each mock.count(name)
+--                      by name (unfired names read 0). frames holds each
+--                      frame's time by debugprofilestop (fake it to simulate
+--                      the clock): the test's code between mock.wait calls is a
+--                      frame, and in mock.wait each batch of timers that fall
+--                      due together is one, a timer made in a frame running in
+--                      a later one, as C_Timer.After(0) does. A frame where
+--                      nothing was timed, counted, fired or run is left out.
+--                      Assert with it: one change, one refresh; every frame
+--                      under budget.
+--   mock.Timed         a drop-in ScarletUI.Timed (set ScarletUI.Timed = mock.Timed
+--                      before setup) whose functions mock.measure counts by name
+--   mock.count(name)   counts one `name` for mock.measure (a build, a redraw)
 --   mock.errors        what reached geterrorhandler() (Ace's safecall around
 --                      OnInitialize, OnEnable and callbacks), with tracebacks
 --   mock.CLIENTS       { "VANILLA", "TBC", "MOP", "FOREVER", "RETAIL" }
@@ -221,8 +237,54 @@ local combat, clock, timers = false, 0, {}
 
 function mock.combat(on) combat = on and true or false end
 
+-- mock.measure's state: the frame number now (a timer made in frame n runs in
+-- n + 1 at the earliest), and while measuring, the report and the frame's start.
+local frameNo, meter = 0, nil
+
+local function Busy() if meter then meter.busy = true end end
+
+local function EndFrame()
+    if meter and meter.start then
+        local took = debugprofilestop() - meter.start
+        if meter.busy then
+            meter.frames[#meter.frames + 1] = took
+            meter.longest = math.max(meter.longest, took)
+        end
+    end
+    frameNo = frameNo + 1
+    if meter then meter.start, meter.busy = debugprofilestop(), false end
+end
+
+function mock.count(name)
+    if meter then
+        meter.fired[name] = meter.fired[name] + 1
+        meter.busy = true
+    end
+end
+
+function mock.Timed(_, name, fn)
+    return function(...)
+        mock.count(name)
+        return fn(...)
+    end
+end
+
+function mock.measure(fn)
+    assert(not meter, "mock.measure does not nest")
+    meter = { fired = setmetatable({}, { __index = function() return 0 end }), frames = {}, longest = 0 }
+    EndFrame()
+    local ok, err = pcall(fn)
+    EndFrame()
+    local report = meter
+    meter = nil
+    report.start, report.busy = nil, nil
+    if not ok then error(err, 0) end
+    return report
+end
+
 local function Schedule(delay, fn, interval, iterations)
-    local timer = { at = clock + delay, fn = fn, interval = interval, left = iterations }
+    Busy()
+    local timer = { at = clock + delay, fn = fn, interval = interval, left = iterations, frame = frameNo + 1 }
     function timer.Cancel() timer.cancelled = true end
     function timer.IsCancelled() return timer.cancelled == true end
     timers[#timers + 1] = timer
@@ -231,6 +293,8 @@ end
 
 function mock.wait(seconds)
     local target = clock + seconds
+    EndFrame() -- the test's code so far was a frame
+    local frameAt = nil
     while true do
         local due, at
         for index, timer in ipairs(timers) do
@@ -241,13 +305,18 @@ function mock.wait(seconds)
         if not due then break end
         local timer = table.remove(timers, due)
         clock = math.max(clock, at)
+        if frameAt and (clock > frameAt or timer.frame > frameNo) then EndFrame() end
+        frameAt = clock
         if timer.interval and (not timer.left or timer.left > 1) then
             timer.left = timer.left and timer.left - 1
             timer.at = clock + math.max(timer.interval, 0.01)
+            timer.frame = frameNo + 1
             timers[#timers + 1] = timer
         end
+        Busy()
         timer.fn(timer)
     end
+    if frameAt then EndFrame() end
     clock = target
     for index = #timers, 1, -1 do
         if timers[index].cancelled then table.remove(timers, index) end
@@ -600,6 +669,7 @@ function mock.Frame(kind, name, parent, template, layer)
 end
 
 function mock.fire(event, ...)
+    Busy()
     local unit = ...
     for _, f in ipairs(mock.frames) do
         local byUnit = f.unitEvents[event]
