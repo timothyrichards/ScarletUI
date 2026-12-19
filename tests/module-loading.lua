@@ -1454,6 +1454,56 @@ assert(foodIcon.count.text == 3 and Eats() == "/use item:4593" and not foodList.
 foodAura = {}; Food("UNIT_AURA"); assert(not foodIcon.shown)
 foodAura = SECRET_AURA; Food("UNIT_AURA"); assert(not foodIcon.shown)
 foodAura = nil; Food("UNIT_AURA"); assert(foodIcon.shown)
+-- Low buffs: out of combat a Well Fed with little time left shows the food
+-- again, its time left counting down at the icon's top.
+do
+    local lowFrame
+    for _, widget in ipairs(foodWidgets) do
+        if widget.parent == foodIcon and widget.kind == "Frame" and widget.scripts.OnUpdate and widget ~= foodList then lowFrame = lowFrame or widget end
+    end
+    local rechecks, savedTimer = {}, C_Timer
+    C_Timer = { NewTimer = function(seconds, callback)
+        rechecks[#rechecks + 1] = { seconds = seconds, callback = callback }
+        return { Cancel = noop }
+    end }
+    local function Left(seconds, duration)
+        foodAura = { expirationTime = clock + seconds, duration = duration }
+        Food("UNIT_AURA")
+    end
+    ScarletUI.db.global.reminderLowMinutes = 10
+    -- 20 minutes left of 30: hidden, with a look due when it turns low.
+    Left(1200, 1800); assert(not foodIcon.shown and not lowFrame.shown and rechecks[#rechecks].seconds == 600.5)
+    -- The look comes; now under 10 minutes it shows, marked low.
+    clock = clock + 601; rechecks[#rechecks].callback()
+    assert(foodIcon.shown and lowFrame.shown and foodIcon.hint:find("Running low") and Eats() == "/use item:4593")
+    local function Shows(text)
+        for _, widget in ipairs(foodWidgets) do
+            if widget.kind == "FontString" and rawget(widget, "text") == text then return true end
+        end
+    end
+    lowFrame.scripts.OnUpdate(); assert(Shows("10m"))
+    clock = clock + 570; lowFrame.scripts.OnUpdate(); assert(Shows("29s"))
+    clock = clock - 1171
+    -- Eating again refreshes it, and the icon hides without a reload.
+    Left(1800, 1800); assert(not foodIcon.shown)
+    -- A 15-minute buff is low only for its last half: 8 minutes left is not, 7 is.
+    Left(480, 900); assert(not foodIcon.shown)
+    Left(420, 900); assert(foodIcon.shown and lowFrame.shown)
+    -- A time that can't be read, or no end at all, is never low.
+    foodAura = { expirationTime = SECRET_AURA, duration = 900 }; Food("UNIT_AURA"); assert(not foodIcon.shown)
+    foodAura = { expirationTime = 0, duration = 0 }; Food("UNIT_AURA"); assert(not foodIcon.shown)
+    -- In combat (not yet locked down) nothing turns low.
+    UnitAffectingCombat = function() return true end
+    Left(60, 1800); assert(not foodIcon.shown)
+    UnitAffectingCombat = function() return false end
+    Food("UNIT_AURA"); assert(foodIcon.shown and lowFrame.shown)
+    -- 0 turns it off; a missing buff shows as before, not marked low.
+    ScarletUI.db.global.reminderLowMinutes = 0
+    Food("UNIT_AURA"); assert(not foodIcon.shown)
+    foodAura = nil; Food("UNIT_AURA"); assert(foodIcon.shown and not lowFrame.shown and not foodIcon.hint:find("Running low"))
+    ScarletUI.db.global.reminderLowMinutes = nil
+    C_Timer = savedTimer
+end
 -- Hidden on entering combat, and nothing on the secure button changes until it ends.
 Food("PLAYER_REGEN_DISABLED"); assert(not foodIcon.shown)
 foodBags = { 2680 }; Food("BAG_UPDATE_DELAYED")
@@ -1692,6 +1742,38 @@ mainEnchant = 1800000; Weapon("UNIT_INVENTORY_CHANGED")
 assert(weaponIcon.itemID == 3241 and weaponSettings.items[17] == nil) -- the off hand has no pick
 mainEnchant = false; Weapon("UNIT_INVENTORY_CHANGED"); assert(weaponIcon.itemID == 2871)
 PickWeaponItem(2871); assert(weaponSettings.items[16] == nil and weaponIcon.itemID == 12404)
+-- Low buffs: an enchant under 10 minutes shows the hand again, a bare hand
+-- first. Its full length is the most seen left on that enchant ID.
+GetWeaponEnchantInfo = function()
+    return mainEnchant and true or false, mainEnchant or nil, nil, mainEnchant and 77 or nil,
+        offEnchant and true or false, offEnchant or nil, nil, offEnchant and 78 or nil
+end
+ScarletUI.db.global.reminderLowMinutes = 10
+offHand = 51
+mainEnchant, offEnchant = 1800000, 1800000; Weapon("UNIT_INVENTORY_CHANGED"); assert(not weaponIcon.shown)
+mainEnchant = 300000; Weapon("UNIT_INVENTORY_CHANGED")
+assert(weaponIcon.shown and Applies() == "/use item:12404\n/use 16" and weaponIcon.hint:find("Running low"))
+-- A bare off hand comes before the low main hand.
+offEnchant = false; Weapon("UNIT_INVENTORY_CHANGED"); assert(Applies() == "/use item:3241\n/use 17" and not weaponIcon.hint:find("Running low"))
+-- Reapplied: hidden again.
+offEnchant, mainEnchant = 1800000, 1800000; Weapon("UNIT_INVENTORY_CHANGED"); assert(not weaponIcon.shown)
+-- A short enchant first seen with 6 minutes left isn't low until half of that.
+offEnchant, mainEnchant = 1800000, false; offHand = nil; mainHand = 50
+GetWeaponEnchantInfo = function() return true, 360000, nil, 79, false end
+Weapon("UNIT_INVENTORY_CHANGED"); assert(not weaponIcon.shown)
+GetWeaponEnchantInfo = function() return true, 170000, nil, 79, false end
+Weapon("UNIT_INVENTORY_CHANGED"); assert(weaponIcon.shown)
+-- A few-second enchant (Windfury Totem) is never low.
+GetWeaponEnchantInfo = function() return true, 10000, nil, 80, false end
+Weapon("UNIT_INVENTORY_CHANGED"); assert(not weaponIcon.shown)
+GetWeaponEnchantInfo = function() return true, 4000, nil, 80, false end
+Weapon("UNIT_INVENTORY_CHANGED"); assert(not weaponIcon.shown)
+ScarletUI.db.global.reminderLowMinutes = nil
+mainEnchant, offEnchant = false, false
+GetWeaponEnchantInfo = function()
+    return mainEnchant and true or false, mainEnchant or nil, nil, nil, offEnchant and true or false, offEnchant or nil
+end
+Weapon("UNIT_INVENTORY_CHANGED"); assert(weaponIcon.shown and weaponIcon.itemID == 12404)
 -- Unreadable enchants keep it quiet. The file was loaded with issecretvalue set.
 local readEnchants = GetWeaponEnchantInfo
 GetWeaponEnchantInfo = function() return SECRET_AURA end

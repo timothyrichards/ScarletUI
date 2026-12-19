@@ -589,6 +589,27 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
                     self:UpdateRemindersAnchor()
                 end,
             },
+            reminderLowMinutes = {
+                name = "Low Buff Minutes",
+                desc = "Out of combat, show food, weapon, flask and elixir buffs again with their time left once it drops under this many minutes (or half the buff's length, if that is less); 0 turns it off.",
+                type = "range",
+                min = 0,
+                max = 30,
+                step = 1,
+                width = 1.5,
+                order = 0.2,
+                hidden = function()
+                    return not (self.xpFoodFrame or self.weaponReminderFrame or self.flaskReminderFrame or self.elixirReminderFrame)
+                end,
+                get = function(_) return database.reminderLowMinutes end,
+                set = function(_, val)
+                    database.reminderLowMinutes = val
+                    -- pairs: the icons this client lacks are holes.
+                    for _, icon in pairs({ self.xpFoodFrame, self.weaponReminderFrame, self.flaskReminderFrame, self.elixirReminderFrame }) do
+                        icon.Update()
+                    end
+                end,
+            },
             macrosHeader = {
                 name = "Macros",
                 type = "header",
