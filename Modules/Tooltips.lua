@@ -176,7 +176,7 @@ local function IndexMissing(tooltip, itemID, missing)
     for _, name in ipairs(missing) do
         pending = pending or not unfound[name]
     end
-    local key = itemID .. "\n" .. table.concat(missing, "\n")
+    local key = tostring(itemID) .. "\n" .. table.concat(missing, "\n")
     if waiting[key] then
         return not pending -- the pass is still running
     end

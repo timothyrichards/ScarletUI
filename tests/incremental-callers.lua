@@ -28,12 +28,19 @@ local SITES = { -- file = calls of IndexPriceItemNames
     ["Modules/Tooltips.lua"] = 3, -- login, IndexMissing's `now`, IndexMissing
     ["Modules/CraftProfit.lua"] = 1, -- BuildRoute
 }
-local TOC_FILES = {}
-for line in assert(io.open("ScarletUI-Camelot.toc")):lines() do
-    local file = line:match("^([%w\\/_%.]+%.lua)%s*$")
-    if file then TOC_FILES[#TOC_FILES + 1] = (file:gsub("\\", "/")) end
+-- Every .lua file any client's TOC loads.
+local TOC_FILES, seen = {}, {}
+for _, id in ipairs(mock.CLIENTS) do
+    for line in assert(io.open(mock.PROFILES[id].toc)):lines() do
+        local file = line:match("^([%w\\/_%.]+%.lua)%s*$")
+        file = file and file:gsub("\\", "/")
+        if file and not seen[file] then
+            seen[file] = true
+            TOC_FILES[#TOC_FILES + 1] = file
+        end
+    end
 end
-assert(#TOC_FILES > 10, "read the TOC")
+assert(seen["Modules/Bag.lua"] and seen["Modules/CraftProfit.lua"], "read every TOC")
 for _, file in ipairs(TOC_FILES) do
     local n = Count(file, ":IndexPriceItemNames%(")
     assert(n == (SITES[file] or 0), ("%s calls IndexPriceItemNames %d times, this test covers %d"):format(
@@ -139,4 +146,20 @@ cost = mock.measure(function() Finish({ ["Soul Pouch"] = 4 }) end)
 assert(cost.fired.redraw == 1, "the pass ended: redrawn " .. cost.fired.redraw)
 local writ = ShowWrit()
 assert(writ:find("Soul Pouch = %d+c$"), writ)
+
+-- A crate's rows on a tooltip without an item ID: waits the same way, without erroring.
+local NO_ID_ROWS = "- 2 Vision Dust\n- 2 Thorium Bar"
+local function ShowNoID()
+    shownID, lines = nil, 2
+    GameTooltipTextLeft1, GameTooltipTextLeft2 = Line("Supplies"), Line(NO_ID_ROWS)
+    Hover(GameTooltip, {})
+    return GameTooltipTextLeft2:GetText()
+end
+cost = mock.measure(function()
+    assert(ShowNoID() == NO_ID_ROWS, "rows without an item ID priced from an unfinished pass")
+    assert(ShowNoID() == NO_ID_ROWS, "rows without an item ID priced from an unfinished pass")
+end)
+assert(cost.fired["index pass"] >= 1 and cost.fired.redraw == 0)
+cost = mock.measure(function() Finish({ ["Thorium Bar"] = 3 }) end)
+assert(cost.fired.redraw == 1, "the pass ended: redrawn " .. cost.fired.redraw)
 assert(#mock.errors == 0, mock.errors[1])
