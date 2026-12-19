@@ -4,6 +4,49 @@ local AceConfig = LibStub("AceConfig-3.0")
 local AceConfigDialog = LibStub("AceConfigDialog-3.0")
 local AceConfigRegistry = LibStub("AceConfigRegistry-3.0")
 
+-- Slow handler timer (/sui perf): while on, any of our handlers that runs
+-- longer than ScarletUI.slowLimit milliseconds prints its name and time,
+-- measured with the client's debugprofilestop. Only our own functions are
+-- timed: Run, Timed and the event dispatcher below wrap nothing of Blizzard's
+-- or other add-ons'. Off (nil) it costs one check per call.
+local function Report(name, start, ...)
+    local ms = debugprofilestop() - start
+    if ScarletUI.slowLimit and ms >= ScarletUI.slowLimit then
+        ScarletUI:Print(("slow: %s took %.1f ms"):format(name, ms))
+    end
+    return ...
+end
+
+-- fn wrapped so the timer can see it; name is what it prints.
+function ScarletUI:Timed(name, fn)
+    return function(...)
+        if not ScarletUI.slowLimit then return fn(...) end
+        return Report(name, debugprofilestop(), fn(...))
+    end
+end
+
+-- Calls self[method](self), timed.
+local function Run(self, method, ...)
+    if not ScarletUI.slowLimit then return self[method](self, ...) end
+    return Report(method, debugprofilestop(), self[method](self, ...))
+end
+
+-- /sui perf [ms]: toggles the timer (default 5 ms), or sets its threshold.
+-- Saved, so it also times the load after a /reload.
+function ScarletUI:TogglePerf(arg)
+    local ms = tonumber(arg)
+    if ms and ms > 0 then
+        self.slowLimit = ms
+    elseif self.slowLimit then
+        self.slowLimit = nil
+    else
+        self.slowLimit = 5
+    end
+    self.db.global.slowHandlerMs = self.slowLimit
+    self:Print(self.slowLimit and ("Slow handler timer on: prints any Scarlet UI handler over %g ms. /sui perf again turns it off.")
+        :format(self.slowLimit) or "Slow handler timer off.")
+end
+
 -- Dialog to reload after addon settings are changed
 StaticPopupDialogs['SCARLET_UI_RELOAD_DIALOG'] = {
     text = '<Scarlet UI>\n\nRequires a reload to properly configure.\n\n|cffffd100IF YOU DO NOT RELOAD YOU WILL EXPERIENCE LUA ERRORS.|r',
@@ -44,6 +87,7 @@ function ScarletUI:OnInitialize()
     self:PrepareCVarSettings()
     self.db = self.db or AceDB:New("ScarletUIDB", self.defaults, true)
     self.db:SetProfile("Default")
+    self.slowLimit = self.db.global.slowHandlerMs
 
     -- Migrate old CVarModule.CVars to new overrides format
     if self.db.global.CVarModule.CVars then
@@ -156,9 +200,9 @@ function ScarletUI:OnEnable()
         self.lightWeightMode = true;
     end
 
-    self:InitializeEditMode()
+    Run(self, "InitializeEditMode")
 
-    self:Setup()
+    Run(self, "Setup")
 
     -- Once per account; /sui help and the welcome window say the rest.
     if not self.db.global.loginMessageShown then
@@ -169,53 +213,53 @@ end
 
 function ScarletUI:Setup()
     -- Set up debug frame
-    self:SetupDebugFrame()
+    Run(self, "SetupDebugFrame")
 
     -- Setup frames
-    self:SetupActionBarToggles()
-    self:SetupBagSort()
-    self:SetupBankCache()
-    self:SetupTracking()
-    self:SetupChat()
-    self:SetupCVars()
+    Run(self, "SetupActionBarToggles")
+    Run(self, "SetupBagSort")
+    Run(self, "SetupBankCache")
+    Run(self, "SetupTracking")
+    Run(self, "SetupChat")
+    Run(self, "SetupCVars")
     -- Bag loads on Era, TBC, and Mists; Nameplates also on Forever (threat numbers only).
     if self.SetupBags then
-        self:SetupBags()
-        self:SetupBank()
+        Run(self, "SetupBags")
+        Run(self, "SetupBank")
     end
-    self:SetupItemLevels()
-    self:SetupTidyIcons()
-    if self.SetupNameplates then self:SetupNameplates() end
-    if self.SetupRaidFrames then self:SetupRaidFrames() end -- Forever only, experimental
-    if self.SetupBetterLFG then self:SetupBetterLFG() end -- Forever only
-    self:SetupSpellCostPercent()
-    self:SetupZoneLevels()
-    self:SetupFiveSecondRule()
-    self:SetupQuestXPBar()
-    self:SetupXPPerHour()
-    self:SetupFishing()
-    self:SetupXPFood()
-    self:SetupWeaponReminder()
-    self:SetupFlaskReminder()
-    self:SetupElixirReminder()
-    self:SetupCampReminders()
-    self:SetupClassBuffs()
-    self:SetupConjureReminders()
-    self:SetupWarlockStones()
-    self:SetupConsumableMacros()
-    self:SetupSpecGearSets()
-    self:SetupGearSetBank()
-    self:SetupTalentBuild()
-    self:SetupStatDisplay()
-    self:SetupSealSlots()
-    self:SetupCraftProfit()
-    self:SetupTransmogTab()
-    self:SetupGameMenuButtons()
-    self:SetupAddonCPU()
-    self:SetupFrameTweaks()
-    self:SetupMinimapIcon()
-    self:SetupWelcome()
-    self:SetupWhatsNew()
+    Run(self, "SetupItemLevels")
+    Run(self, "SetupTidyIcons")
+    if self.SetupNameplates then Run(self, "SetupNameplates") end
+    if self.SetupRaidFrames then Run(self, "SetupRaidFrames") end -- Forever only, experimental
+    if self.SetupBetterLFG then Run(self, "SetupBetterLFG") end -- Forever only
+    Run(self, "SetupSpellCostPercent")
+    Run(self, "SetupZoneLevels")
+    Run(self, "SetupFiveSecondRule")
+    Run(self, "SetupQuestXPBar")
+    Run(self, "SetupXPPerHour")
+    Run(self, "SetupFishing")
+    Run(self, "SetupXPFood")
+    Run(self, "SetupWeaponReminder")
+    Run(self, "SetupFlaskReminder")
+    Run(self, "SetupElixirReminder")
+    Run(self, "SetupCampReminders")
+    Run(self, "SetupClassBuffs")
+    Run(self, "SetupConjureReminders")
+    Run(self, "SetupWarlockStones")
+    Run(self, "SetupConsumableMacros")
+    Run(self, "SetupSpecGearSets")
+    Run(self, "SetupGearSetBank")
+    Run(self, "SetupTalentBuild")
+    Run(self, "SetupStatDisplay")
+    Run(self, "SetupSealSlots")
+    Run(self, "SetupCraftProfit")
+    Run(self, "SetupTransmogTab")
+    Run(self, "SetupGameMenuButtons")
+    Run(self, "SetupAddonCPU")
+    Run(self, "SetupFrameTweaks")
+    Run(self, "SetupMinimapIcon")
+    Run(self, "SetupWelcome")
+    Run(self, "SetupWhatsNew")
 end
 
 function ScarletUI:MinimapClick(button)
@@ -310,6 +354,7 @@ local COMMANDS = {
     { "/sui move", "Open Blizzard Edit Mode.", function(self) return self.editMode end },
     { "/sui loot", "Move the loot roll frames; again to lock.", function() return GroupLootContainer end },
     { "/sui debug", "Toggle the debug frame." },
+    { "/sui perf", "Toggle the slow handler timer: prints any Scarlet UI handler over 5 ms (/sui perf 2: over 2 ms)." },
     { "/sui setcheck", "Print the gear sets of the item under the mouse." },
     { "/sui threatdebug", "Print what the threat calls return for each nameplate.", function(self) return self.PrintThreatDebug end },
     { "/sui raidframes", "Print what the raid frames turned off this session.", function(self) return self.PrintRaidFramesReport end },
@@ -341,6 +386,8 @@ function ScarletUI:SlashCommand(msg)
         self:OpenEditMode()
     elseif msg == "loot" then
         self:ToggleLootRollMover()
+    elseif msg == "perf" or msg:match("^perf ") then
+        self:TogglePerf(msg:match("^perf%s+(%S+)"))
     elseif msg == "debug" then
         self.debugContainer:SetShown(not self.debugContainer:IsShown())
     elseif msg == "threatdebug" and self.PrintThreatDebug then
@@ -359,19 +406,29 @@ end
 ScarletUI.frame = CreateFrame("Frame", "SUI_Frame", UIParent)
 ScarletUI.eventHandlers = {}
 
+ScarletUI.eventHandlerNames = {} -- handler = "File.lua:line" it was registered from, for /sui perf
+
 function ScarletUI:RegisterEventHandler(event, handler)
     if not self.eventHandlers[event] then
         self.eventHandlers[event] = {}
         self.frame:RegisterEvent(event)
     end
     table.insert(self.eventHandlers[event], handler)
+    -- The caller's line: "...\BankCache.lua:666: in ..." or '[string "@...\BankCache.lua"]:666: in ...'.
+    local site = debugstack and debugstack(2, 1, 0)
+    local file, line = (type(site) == "string" and site or ""):match('([%w_%-]+%.lua)"?%]?:(%d+)')
+    self.eventHandlerNames[handler] = file and file .. ":" .. line or "?"
 end
 
 ScarletUI.frame:SetScript("OnEvent", function(_, event, ...)
     local handlers = ScarletUI.eventHandlers[event]
     if handlers then
         for _, handler in ipairs(handlers) do
-            handler(event, ...)
+            if ScarletUI.slowLimit then
+                Report(event .. " (" .. ScarletUI.eventHandlerNames[handler] .. ")", debugprofilestop(), handler(event, ...))
+            else
+                handler(event, ...)
+            end
         end
     end
 end)

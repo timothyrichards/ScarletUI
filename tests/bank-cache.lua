@@ -3,6 +3,7 @@
 local function noop() end
 local handlers, timers, now = {}, {}, 1000
 ScarletUI = {
+    Timed = function(_, _, fn) return fn end,
     defaults = { global = {}, char = {} },
     RegisterEventHandler = function(_, event, fn)
         handlers[event] = handlers[event] or {}

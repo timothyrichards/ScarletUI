@@ -501,10 +501,10 @@ end
 function ScarletUI:ScheduleBankSnapshot()
     if pending then return end
     pending = true
-    C_Timer.After(0.2, function()
+    C_Timer.After(0.2, self:Timed("bank snapshot", function()
         pending = false
         self:SnapshotBank()
-    end)
+    end))
 end
 
 -- The logged-in character's summary, bags, and last-seen time, in
@@ -606,10 +606,10 @@ end
 function ScarletUI:ScheduleCharacterSnapshot()
     if pendingCharacter then return end
     pendingCharacter = true
-    C_Timer.After(0.2, function()
+    C_Timer.After(0.2, self:Timed("character snapshot", function()
         pendingCharacter = false
         self:SnapshotCharacter()
-    end)
+    end))
 end
 
 local function AddLines(tooltip, lines)
@@ -635,9 +635,8 @@ end
 
 local function HookTooltips()
     if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
-        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
-            AddBankCounts(tooltip, data and data.id)
-        end)
+        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, ScarletUI:Timed("bank counts tooltip",
+            function(tooltip, data) AddBankCounts(tooltip, data and data.id) end))
         return
     end
     for _, tooltip in ipairs({ GameTooltip, ItemRefTooltip }) do

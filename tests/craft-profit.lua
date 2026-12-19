@@ -35,6 +35,7 @@ C_TradeSkillUI = {
 
 local db = { global = { craftProfit = { enabled = true } }, char = { craftProfit = { professions = {} } }, factionrealm = {} }
 ScarletUI = {
+    Timed = function(_, _, fn) return fn end,
     db = db,
     GetWoWVersion = function() return "FOREVER" end,
     HasPriceSource = function() return true end,

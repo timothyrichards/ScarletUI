@@ -8,6 +8,7 @@ RAID_CLASS_COLORS = { MAGE = { r = 0.25, g = 0.78, b = 0.92 } }
 UISpecialFrames = {}
 local handlers, printed = {}, {}
 ScarletUI = {
+    Timed = function(_, _, fn) return fn end,
     RegisterEventHandler = function(_, event, fn)
         handlers[event] = handlers[event] or {}
         table.insert(handlers[event], fn)

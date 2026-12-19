@@ -241,10 +241,12 @@ function ScarletUI:SetupItemPriceTooltips()
         return
     end
     self.itemPricesHooked = true
+    -- Index the price names in the background (a few ms a frame) before the
+    -- first crate or writ tooltip needs them.
+    C_Timer.After(10, function() self:IndexPriceItemNames() end)
     if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall then
-        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
-            AddItemPrices(tooltip, data and data.id)
-        end)
+        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, self:Timed("item price tooltip",
+            function(tooltip, data) AddItemPrices(tooltip, data and data.id) end))
     else
         GameTooltip:HookScript("OnTooltipSetItem", function(tooltip)
             local _, link = tooltip:GetItem()

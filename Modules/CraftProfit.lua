@@ -237,26 +237,27 @@ local function PerLevel(r, s)
 end
 
 function CraftProfit.Route(skill, target, recipes)
-    local function Plan(known)
-        local pick, per, stuckAt = {}, {}, nil
+    -- Each level's pick: the lowest spend, then the highest chance, then the
+    -- first in `recipes`. Learning a recipe only offers it to each level, rather
+    -- than planning every level over every recipe again.
+    local order, pick, per, chanceAt = {}, {}, {}, {}
+    for i, r in ipairs(recipes) do order[r] = i end
+    for s = skill, target - 1 do per[s] = BIG end
+    local function Offer(r)
         for s = skill, target - 1 do
-            local best, bestCost, bestChance
-            for _, r in ipairs(recipes) do
-                if r.learned or known[r] then
-                    local spend, chance = PerLevel(r, s)
-                    if spend and (not best or spend < bestCost or (spend == bestCost and chance > bestChance)) then
-                        best, bestCost, bestChance = r, spend, chance
-                    end
-                end
+            local spend, chance = PerLevel(r, s)
+            local cur = pick[s]
+            if spend and (not cur or spend < per[s] or (spend == per[s]
+                and (chance > chanceAt[s] or (chance == chanceAt[s] and order[r] < order[cur])))) then
+                pick[s], per[s], chanceAt[s] = r, spend, chance
             end
-            pick[s], per[s] = best, bestCost or BIG
-            if not best then stuckAt = stuckAt or s end
         end
-        return pick, per, stuckAt
+    end
+    for _, r in ipairs(recipes) do
+        if r.learned then Offer(r) end
     end
 
     local known = {}
-    local pick, per, stuckAt = Plan(known)
     while true do -- each pass learns one more recipe, so it ends
         local best, bestSaving
         for _, r in ipairs(recipes) do
@@ -271,7 +272,11 @@ function CraftProfit.Route(skill, target, recipes)
         end
         if not best then break end
         known[best] = true
-        pick, per, stuckAt = Plan(known)
+        Offer(best)
+    end
+    local stuckAt
+    for s = skill, target - 1 do
+        if not pick[s] then stuckAt = s break end
     end
 
     local route = { steps = {}, learn = {}, materials = 0, sales = 0, recipesCost = 0, stuckAt = stuckAt }
@@ -698,7 +703,8 @@ local function BuildRoute(name, prof, target)
     local skill, auction, skip, bounds = prof.skill or 0, Settings().routeAuction, CharStore("skip"), CharStore("bounds")
     if indexedAt ~= prof.time then
         indexedAt = prof.time
-        ScarletUI:IndexPriceItemNames()
+        -- A pass that runs past this frame redraws the route when it ends.
+        ScarletUI:IndexPriceItemNames(function() Refresh() end)
     end
     local byOutput, names = {}, {}
     for _, r in ipairs(prof.recipes) do
@@ -1172,12 +1178,35 @@ local function CreateList(parent, strata)
         list.headers[i] = header
     end
 
-    list:SetScript("OnShow", RefreshList)
+    list:SetScript("OnShow", ScarletUI:Timed("Craft Profit list", RefreshList))
     lists[#lists + 1] = list
     return list
 end
 
 -- Scanning ---------------------------------------------------------------
+
+-- A recipe's reagents, product and yield never change in a session, so each
+-- recipe's schematic is read once: reading every recipe's on each list update
+-- (each craft and bag change while the window is open) is most of a scan's cost.
+local schematics = {} -- recipe ID = { reagents, output, yield }
+
+local function Schematic(id)
+    if schematics[id] then return schematics[id] end
+    local schematic = T.GetRecipeSchematic(id, false)
+    if not schematic then return nil end
+    local reagents = {}
+    for _, slot in ipairs(schematic.reagentSlotSchematics or {}) do
+        local basic = not Enum.CraftingReagentType or slot.reagentType == Enum.CraftingReagentType.Basic
+        local first = slot.reagents and slot.reagents[1]
+        if basic and first and first.itemID then
+            reagents[#reagents + 1] = { id = first.itemID, count = slot.quantityRequired }
+        end
+    end
+    local min = schematic.quantityMin or 1
+    schematics[id] = { reagents = reagents, output = schematic.outputItemID,
+        yield = (min + (schematic.quantityMax or min)) / 2 }
+    return schematics[id]
+end
 
 local function Scan()
     if not Settings().enabled or (T.IsTradeSkillLinked and T.IsTradeSkillLinked())
@@ -1193,18 +1222,10 @@ local function Scan()
     local recipes, learned, greyOff, bounds = {}, 0, 0, CharStore("bounds")
     for _, id in pairs(T.GetAllRecipeIDs()) do -- pairs: Guidelime saw nil gaps on Forever
         local info = T.GetRecipeInfo(id)
-        local schematic = info and not info.isDummyRecipe and not info.isRecraft
-            and T.GetRecipeSchematic(id, false)
+        local schematic = info and not info.isDummyRecipe and not info.isRecraft and Schematic(id)
         if schematic then
             local reagents = {}
-            for _, slot in ipairs(schematic.reagentSlotSchematics or {}) do
-                local basic = not Enum.CraftingReagentType or slot.reagentType == Enum.CraftingReagentType.Basic
-                local first = slot.reagents and slot.reagents[1]
-                if basic and first and first.itemID then
-                    reagents[#reagents + 1] = { id = first.itemID, count = slot.quantityRequired }
-                end
-            end
-            local min = schematic.quantityMin or 1
+            for i, reagent in ipairs(schematic.reagents) do reagents[i] = { id = reagent.id, count = reagent.count } end
             local difficulty = DIFFICULTY[info.relativeDifficulty]
             -- maxTrivialLevel is taken as the grey level; where the colour says otherwise, follow the colour.
             local grey = info.maxTrivialLevel
@@ -1223,8 +1244,8 @@ local function Scan()
                 icon = info.icon,
                 difficulty = difficulty,
                 skillUps = info.numSkillUps,
-                output = schematic.outputItemID,
-                yield = (min + (schematic.quantityMax or min)) / 2,
+                output = schematic.output,
+                yield = schematic.yield,
                 reagents = reagents,
                 grey = grey,
             }
@@ -1520,8 +1541,11 @@ function ScarletUI:SetupCraftProfit()
 
     EventUtil.ContinueOnAddOnLoaded("Blizzard_Professions", AttachProfessionPage)
 
-    local QueueScan, QueueRefresh = Debounce(0.5, Scan), Debounce(0.2, Refresh)
-    local QueueTrainer, QueueMerchant = Debounce(0.3, RecordTrainer), Debounce(0.3, RecordMerchant)
+    Refresh = self:Timed("Craft Profit refresh", Refresh)
+    local QueueScan = Debounce(0.5, self:Timed("Craft Profit scan", Scan))
+    local QueueRefresh = Debounce(0.2, function() Refresh() end)
+    local QueueTrainer = Debounce(0.3, self:Timed("Craft Profit trainer", RecordTrainer))
+    local QueueMerchant = Debounce(0.3, self:Timed("Craft Profit merchant", RecordMerchant))
     for _, event in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "GET_ITEM_INFO_RECEIVED",
         "TRAINER_SHOW", "TRAINER_UPDATE", "MERCHANT_SHOW", "MERCHANT_UPDATE" }) do
         window:RegisterEvent(event)

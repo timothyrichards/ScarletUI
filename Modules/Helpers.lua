@@ -202,12 +202,16 @@ end
 -- internal table, hence the guards). Names the client has not loaded yet are
 -- requested and picked up by a later pass. With BootyBayBroker alone, only
 -- names the client has cached resolve (it publishes no item list).
--- ponytail: one pass over the whole price database on the first call, then only
--- over IDs still unnamed; callers run it at most once per tooltip. Spread it
--- over frames if it ever hitches.
+-- A pass goes over the whole price database the first time (tens of thousands
+-- of IDs), then only over IDs still unnamed. It runs INDEX_BUDGET ms per frame
+-- and carries on in the next, so it never takes a whole frame; onDone runs when
+-- the pass ends.
 local itemIDByName, unnamed = {}, nil
+local INDEX_BUDGET = 2 -- milliseconds per frame
+local cursor, waiting = nil, {} -- the pass's next index into unnamed, and its onDone callbacks
 
-function ScarletUI:IndexPriceItemNames()
+-- Works through the pass for up to `budget` ms (nil: to the end). Returns true when it ends.
+function ScarletUI:IndexPriceItemNamesStep(budget)
     local GetName = C_Item and C_Item.GetItemNameByID or GetItemInfo
     local database = Auctionator and Auctionator.Database and Auctionator.Database.db
     if not unnamed and type(database) == "table" then
@@ -216,14 +220,41 @@ function ScarletUI:IndexPriceItemNames()
             unnamed[#unnamed + 1] = tonumber(key) -- other keys (pets, item levels) are not plain IDs
         end
     end
-    for i = unnamed and #unnamed or 0, 1, -1 do
-        local found = GetName(unnamed[i])
+    cursor = cursor or (unnamed and #unnamed or 0)
+    local stop = budget and debugprofilestop() + budget
+    -- Downwards, so swapping the last ID into a found one's place only moves an ID already tried.
+    while cursor > 0 do
+        local found = GetName(unnamed[cursor])
         if found then
-            itemIDByName[found] = unnamed[i]
-            unnamed[i] = unnamed[#unnamed]
+            itemIDByName[found] = unnamed[cursor]
+            unnamed[cursor] = unnamed[#unnamed]
             unnamed[#unnamed] = nil
         end
+        cursor = cursor - 1
+        if stop and cursor % 200 == 0 and debugprofilestop() >= stop then return false end
     end
+    cursor = nil
+    return true
+end
+
+local function Continue()
+    if not ScarletUI:IndexPriceItemNamesStep(INDEX_BUDGET) then
+        C_Timer.After(0, Continue)
+        return
+    end
+    local done = waiting
+    waiting = {}
+    for _, fn in ipairs(done) do fn() end
+end
+
+-- Starts a pass, or joins the one under way. True when the pass ended within
+-- this call; otherwise onDone (if given) runs when it ends, in a later frame.
+function ScarletUI:IndexPriceItemNames(onDone)
+    local running = cursor ~= nil
+    if not running and self:IndexPriceItemNamesStep(INDEX_BUDGET) then return true end
+    if onDone then waiting[#waiting + 1] = onDone end
+    if not running then C_Timer.After(0, Continue) end
+    return false
 end
 
 -- An item's ID by its name from the index above, else from the client's cache.
