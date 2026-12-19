@@ -212,7 +212,11 @@ It exits non-zero and names the failing files if any test fails. It needs Python
 folder; in a worktree, copy `Libs` from the main checkout.
 The tests use WoW API mocks; they do not prove in-game rendering or protected API
 behavior. After changes, verify every TOC entry exists and run `git diff --check`.
-Check login, `/sui`, `/sui move`, affected frames, and Lua errors in-game when possible.
+No session can run the game, so never claim an in-game check. End your final
+message with an "Owner checks" paragraph: what the owner should look at in game
+for this change (the window or command to open, what they should see, and a
+`/run` probe where one helps). In your report, map each testable acceptance
+criterion to the named test that covers it, so QA can verify it without the client.
 No separate build or lint tool is configured. `tools/` is not packaged.
 
 New tests stand alone (no `dofile` of another test, no state shared between
