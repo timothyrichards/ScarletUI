@@ -475,7 +475,7 @@ end
 -- and Remove on the Game Settings rows. `tip.name` says where it goes.
 local function OpenButton(parent, onClick)
     local button = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    button:SetSize(OPEN_WIDTH, 20)
+    button:SetSize(OPEN_WIDTH, 18) -- ends above a row's description line
     button:SetText("Open")
     button:SetScript("OnClick", function()
         PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
@@ -540,7 +540,7 @@ local function Row(parent)
         self.open:ClearAllPoints()
         -- At OPEN_X in the content whatever the indent: the row starts
         -- INDENT * indent in, and its text is that much narrower.
-        self.open:SetPoint("TOPLEFT", 12 + width - OPEN_WIDTH, -5)
+        self.open:SetPoint("TOPLEFT", 12 + width - OPEN_WIDTH, -4)
         if item.open then
             self.open.tip.name = "Open " .. tostring(item.open)
             width = width - OPEN_WIDTH - 6
