@@ -198,7 +198,7 @@ end
 
 -- LowLeft for an aura: one with no end (expirationTime 0) or a secret time is never low.
 local function AuraLow(aura, Recheck)
-    if type(aura) ~= "table" then return false end
+    if IsSecret(aura) or type(aura) ~= "table" then return false end
     local expires, duration = aura.expirationTime, aura.duration
     if IsSecret(expires) or IsSecret(duration) or not expires or expires == 0 then return false end
     return LowLeft(expires - GetTime(), duration, Recheck)
@@ -246,8 +246,11 @@ local function HasEatingAura()
 end
 
 -- The most milliseconds seen left on each enchant ID this session: the
--- client gives no full duration, so this stands in for it (LowLeft).
+-- client gives no full duration, so this stands in for it (LowLeft). Enchants
+-- never seen with more than ENCHANT_MIN_FULL left, such as Windfury Totem's
+-- few seconds, are never low.
 local enchantFull = {}
+local ENCHANT_MIN_FULL = 300000
 
 -- Whether each of HANDS has a temporary enchant, the milliseconds until
 -- the first runs out (nothing is known to fire when one does), and the
@@ -263,7 +266,9 @@ local function WeaponEnchants(Recheck)
         if has and left and (not soonest or left < soonest) then soonest = left end
         if has and left and id then
             enchantFull[id] = math.max(enchantFull[id] or 0, left)
-            lows[index] = LowLeft(left / 1000, enchantFull[id] / 1000, Recheck)
+            if enchantFull[id] >= ENCHANT_MIN_FULL then
+                lows[index] = LowLeft(left / 1000, enchantFull[id] / 1000, Recheck)
+            end
         end
         enchanted[index] = has
     end
@@ -696,6 +701,8 @@ function ScarletUI:SetupXPFood()
             -- A meal cut short in combat, where the Food aura could not be read, ends now.
             if wellFedAt and sawEating and HasEatingAura() == false then StopEating() end
             local aura, left = WellFedAura(), nil
+            -- A secret answer can't be tested or read: counted as buffed.
+            if IsSecret(aura) then return end
             if aura then
                 left = AuraLow(aura, Recheck)
                 if not left then return end

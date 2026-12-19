@@ -1763,6 +1763,11 @@ GetWeaponEnchantInfo = function() return true, 360000, nil, 79, false end
 Weapon("UNIT_INVENTORY_CHANGED"); assert(not weaponIcon.shown)
 GetWeaponEnchantInfo = function() return true, 170000, nil, 79, false end
 Weapon("UNIT_INVENTORY_CHANGED"); assert(weaponIcon.shown)
+-- A few-second enchant (Windfury Totem) is never low.
+GetWeaponEnchantInfo = function() return true, 10000, nil, 80, false end
+Weapon("UNIT_INVENTORY_CHANGED"); assert(not weaponIcon.shown)
+GetWeaponEnchantInfo = function() return true, 4000, nil, 80, false end
+Weapon("UNIT_INVENTORY_CHANGED"); assert(not weaponIcon.shown)
 ScarletUI.db.global.reminderLowMinutes = nil
 mainEnchant, offEnchant = false, false
 GetWeaponEnchantInfo = function()
