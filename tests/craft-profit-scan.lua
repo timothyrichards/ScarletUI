@@ -2,9 +2,9 @@
 -- Craft Profit's profession scan (Modules/CraftProfit.lua) runs a few ms a frame.
 -- A fake clock charges each recipe read what it costs in game (about 0.035 ms:
 -- 400 recipes took 11 to 14 ms in one go), and this checks, against v1.49.0:
--- * no "Craft Profit scan" step runs over 5 ms, where v1.49.0's took over 10;
+-- * no frame of a scan runs over 5 ms, where v1.49.0's scan step took over 10;
 -- * the scan saves the same recipes, costs and bounds;
--- * the list refreshes once, when the scan ends;
+-- * the list refreshes once, when the scan ends (mock.measure counts both);
 -- * closing the profession window or switching profession mid-scan stops it unsaved.
 local mock = dofile("tests/mock.lua")
 
@@ -25,7 +25,7 @@ local probe
 local function Load(source)
     mock.reset()
     clock, open = 0, "Blacksmithing"
-    probe = { steps = {}, refreshes = 0 }
+    probe = {}
     UISpecialFrames, SlashCmdList, Enum = {}, {}, {}
     EventUtil = { ContinueOnAddOnLoaded = function() end }
     SecondsToTime = function(s) return s .. " sec" end
@@ -65,15 +65,7 @@ local function Load(source)
     local db = { global = { craftProfit = { enabled = true } }, char = { craftProfit = { professions = {} } },
         factionrealm = {} }
     ScarletUI = {
-        Timed = function(_, name, fn)
-            return function(...)
-                local start = clock
-                local results = { fn(...) }
-                if name == "Craft Profit scan" then probe.steps[#probe.steps + 1] = clock - start end
-                if name == "Craft Profit refresh" then probe.refreshes = probe.refreshes + 1 end
-                return unpack(results)
-            end
-        end,
+        Timed = mock.Timed,
         db = db,
         GetWoWVersion = function() return "FOREVER" end,
         HasPriceSource = function() return true end,
@@ -88,12 +80,6 @@ local function Load(source)
     probe.db = db
 end
 
-local function Max(list)
-    local most = 0
-    for _, v in ipairs(list) do most = math.max(most, v) end
-    return most
-end
-
 local function Same(a, b, path)
     if type(a) ~= "table" or type(b) ~= "table" then
         assert(a == b, ("%s: %s ~= %s"):format(path, tostring(a), tostring(b)))
@@ -103,26 +89,30 @@ local function Same(a, b, path)
     for k in pairs(b) do assert(a[k] ~= nil, path .. "." .. tostring(k) .. " is new") end
 end
 
+local function Scan(event)
+    return mock.measure(function()
+        mock.fire(event)
+        mock.wait(1)
+    end)
+end
+
 -- v1.49.0: one step reads every recipe. A first scan, then a rescan with the schematics cached.
 Load(OLD)
-mock.fire("TRADE_SKILL_SHOW")
-mock.wait(1)
-mock.fire("TRADE_SKILL_LIST_UPDATE")
-mock.wait(1)
-assert(#probe.steps == 2 and probe.steps[2] > 10, "the harness should cost a rescan over 10 ms, got " .. Max(probe.steps))
+local cost = Scan("TRADE_SKILL_SHOW")
+assert(cost.fired["Craft Profit scan"] == 1, cost.fired["Craft Profit scan"])
+cost = Scan("TRADE_SKILL_LIST_UPDATE")
+assert(cost.fired["Craft Profit scan"] == 1 and cost.longest > 10,
+    "the harness should cost a rescan over 10 ms, got " .. cost.longest)
 local before = probe.db.char.craftProfit
 
--- Now: every step fits the budget, and the results are the same.
+-- Now: every frame fits the budget, and the results are the same.
 Load(NEW)
-mock.fire("TRADE_SKILL_SHOW")
-mock.wait(1)
-assert(#probe.steps > 3, #probe.steps)
-assert(Max(probe.steps) < 5, "a first-scan step took " .. Max(probe.steps) .. " ms")
-probe.steps = {}
-mock.fire("TRADE_SKILL_LIST_UPDATE")
-mock.wait(1)
-assert(#probe.steps > 3, #probe.steps)
-assert(Max(probe.steps) < 5, "a rescan step took " .. Max(probe.steps) .. " ms")
+cost = Scan("TRADE_SKILL_SHOW")
+assert(cost.fired["Craft Profit scan"] > 3, cost.fired["Craft Profit scan"])
+assert(cost.longest < 5, "a first-scan frame took " .. cost.longest .. " ms")
+cost = Scan("TRADE_SKILL_LIST_UPDATE")
+assert(cost.fired["Craft Profit scan"] > 3, cost.fired["Craft Profit scan"])
+assert(cost.longest < 5, "a rescan frame took " .. cost.longest .. " ms")
 Same(before, probe.db.char.craftProfit, "craftProfit")
 
 -- A real change (a skill-up) refreshes once, when the scan ends, not before.
@@ -134,14 +124,15 @@ C_TradeSkillUI.GetBaseProfessionInfo = function()
     info.skillLevel = 201
     return info
 end
-local refreshes = probe.refreshes
-probe.steps = {}
-mock.fire("TRADE_SKILL_LIST_UPDATE")
-mock.fire("BAG_UPDATE_DELAYED")
-mock.wait(1)
-assert(probe.refreshes == refreshes + 1, probe.refreshes - refreshes .. " refreshes")
--- The list build that follows runs in its own frame, not in the scan's last step.
-assert(#probe.steps > 3 and Max(probe.steps) < 5, "a scan step with the list shown took " .. Max(probe.steps) .. " ms")
+cost = mock.measure(function()
+    mock.fire("TRADE_SKILL_LIST_UPDATE")
+    mock.fire("BAG_UPDATE_DELAYED")
+    mock.wait(1)
+end)
+assert(cost.fired["Craft Profit refresh"] == 1, cost.fired["Craft Profit refresh"] .. " refreshes")
+-- The list build that follows runs in its own frame, not in the scan's last one.
+assert(cost.fired["Craft Profit scan"] > 3 and cost.longest < 5,
+    "a frame with the list shown took " .. cost.longest .. " ms")
 assert(probe.db.char.craftProfit.professions.Blacksmithing.skill == 201)
 
 -- Runs the queued scan's first step only: the 0.3 s queue, not the frames after it.

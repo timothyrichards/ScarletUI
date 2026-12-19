@@ -223,6 +223,8 @@ every client. `tests/option-toggles.lua` shows loading the whole addon from a TO
 on it. Older tests keep their own mocks; `tests/module-loading.lua` chains several
 tests through shared globals and is left that way for now.
 
+Chunked or incremental passes must be asserted with `mock.measure` (one change, one refresh; each frame under budget), and every caller must handle "not finished" (`tests/incremental-callers.lua`).
+
 Hand-kept data tables (item and spell IDs, writs) carry a comment naming their
 source and what was not checked in game.
 

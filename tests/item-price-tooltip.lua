@@ -4,7 +4,8 @@
 -- budgeted step, not a whole pass), the same item again costs under 1 ms, the
 -- lines are the ones the tooltip always showed, and the cached results go
 -- when prices can have changed (auction house closed, merchant, Auctionator's
--- database update, the day turning) or a setting is switched.
+-- database update, the day turning) or a setting is switched. Hover times and
+-- redraws are read with mock.measure, on the real clock.
 local mock = dofile("tests/mock.lua")
 
 debugprofilestop = function() return os.clock() * 1000 end
@@ -40,7 +41,7 @@ Auctionator = { Database = { db = database }, API = { v1 = {
 local handlers = {}
 ScarletUI = {
     db = { global = { crateFillCosts = true, writInfo = true, spellCostPercent = true } },
-    Timed = function(_, _, fn) return fn end,
+    Timed = mock.Timed,
     RegisterEventHandler = function(_, event, fn)
         handlers[event] = handlers[event] or {}
         table.insert(handlers[event], fn)
@@ -57,14 +58,14 @@ local function Line(text)
     return { GetText = function() return text end, SetText = function(_, t) text = t end,
         IsShown = function() return true end }
 end
-local shownID, refreshed, lines = nil, 0, 3
+local shownID, lines = nil, 3
 local added = {}
 GameTooltip = {
     NumLines = function() return lines end,
     IsForbidden = function() return false end,
     IsShown = function() return true end,
     GetItem = function() return "", "", shownID end,
-    RefreshData = function() refreshed = refreshed + 1 end,
+    RefreshData = function() mock.count("redraw") end,
     AddDoubleLine = function(_, left, right) added[#added + 1] = left .. " = " .. right end,
 }
 GameTooltipTextLeft1 = Line("Waylaid Supplies")
@@ -78,10 +79,16 @@ local function CrateTooltip(rows)
     GameTooltipTextLeft2 = Line("Use: Fill the crate:\n- 20 Vision Dust\n- 4 Greater Mystic Essence")
     GameTooltipTextLeft3 = Line(rows or "|cffffffff- 6 Small Radiant Shard|r")
 end
-local function Timed(fn)
-    local start = debugprofilestop()
-    fn()
-    return debugprofilestop() - start
+-- A hover's time: the longest frame of the change.
+local function Timed(fn) return mock.measure(fn).longest end
+-- A hover, then the frames that follow it (where an index pass under way
+-- carries on). Returns the hover's ms and the redraws.
+local function HoverAndFrames(id)
+    local cost = mock.measure(function()
+        Hover(GameTooltip, { id = id })
+        for _ = 1, 500 do mock.wait(0) end
+    end)
+    return cost.frames[1], cost.fired.redraw
 end
 local crateText = "Use: Fill the crate:\n- 20 Vision Dust\n    |cffffffff2000c|r\n"
     .. "|cff20ff20- 4 Greater Mystic Essence|r\n    |cffffffff1600c|r"
@@ -96,13 +103,14 @@ mock.wait(10)
 for _ = 1, 500 do mock.wait(0) end
 itemNames[3] = "Small Radiant Shard"
 CrateTooltip()
-local ms = Timed(function() Hover(GameTooltip, { id = CRATE }) end)
+-- The pass finishes in later frames and redraws the tooltip once.
+local Text2, Text3 = GameTooltipTextLeft2, GameTooltipTextLeft3
+local ms, redraws = HoverAndFrames(CRATE)
 assert(ms < 5, ("first hover took %.2f ms"):format(ms))
-assert(GameTooltipTextLeft3:GetText() == "|cffffffff- 6 Small Radiant Shard|r")
-assert(GameTooltipTextLeft2:GetText() == "Use: Fill the crate:\n- 20 Vision Dust\n- 4 Greater Mystic Essence")
--- The pass finishes in later frames and redraws the tooltip, which now prices.
-for _ = 1, 500 do mock.wait(0) end
-assert(refreshed == 1, "refreshed " .. refreshed)
+assert(redraws == 1, "redrawn " .. redraws)
+assert(Text3:GetText() == "|cffffffff- 6 Small Radiant Shard|r")
+assert(Text2:GetText() == "Use: Fill the crate:\n- 20 Vision Dust\n- 4 Greater Mystic Essence")
+-- The redraw now prices.
 CrateTooltip()
 ms = Timed(function() Hover(GameTooltip, { id = CRATE }) end)
 assert(ms < 5, ("first priced hover took %.2f ms"):format(ms))
@@ -131,9 +139,13 @@ ms = Timed(function() Hover(GameTooltip, { id = 6000 }) end)
 assert(ms < 1 and GameTooltipTextLeft2:GetText() == "Binds when picked up")
 
 -- 3. Writs: reputation and the requested items' price; cached the same way.
-local function Writ(id)
+local function Writ(id, thenFrames)
     added, shownID, lines = {}, id, 3
     GameTooltipTextLeft2, GameTooltipTextLeft3 = Line("Journeyman"), Line("A pending crafting order.")
+    if thenFrames then
+        local took, redrawn = HoverAndFrames(id)
+        return table.concat(added, "; "), took, redrawn
+    end
     local took = Timed(function() Hover(GameTooltip, { id = id }) end)
     return table.concat(added, "; "), took
 end
@@ -144,16 +156,13 @@ text, took = Writ(264037)
 assert(text == "Durotar Supply and Logistics = +75; 200 Crafted Solid Shot = 2000c" and took < 1, took)
 -- A writ whose item is unknown costs a budgeted step, not a whole pass, and
 -- adds nothing until the pass ends; then it is redrawn with "No price".
-refreshed = 0
-text, took = Writ(264160)
+text, took, redraws = Writ(264160, true)
 assert(text == "" and took < 5, text .. " " .. took)
-for _ = 1, 500 do mock.wait(0) end
-assert(refreshed == 1, "refreshed " .. refreshed)
-text, took = Writ(264160)
-assert(text == "Durotar Supply and Logistics = +200; Soul Pouch = No price" and took < 5, text .. " " .. took)
+assert(redraws == 1, "redrawn " .. redraws)
 -- Missed by a finished pass: drawn at once; the next pass redraws only if it finds it.
-for _ = 1, 500 do mock.wait(0) end
-assert(refreshed == 1, "refreshed " .. refreshed)
+text, took, redraws = Writ(264160, true)
+assert(text == "Durotar Supply and Logistics = +200; Soul Pouch = No price" and took < 5, text .. " " .. took)
+assert(redraws == 0, "redrawn " .. redraws)
 
 -- A crate row whose item a finished pass cannot name: the other rows are
 -- priced once that pass ends, as the whole pass in the hover did.
@@ -162,18 +171,16 @@ local function MissingCrate()
     shownID, lines = MISSING_CRATE, 2
     GameTooltipTextLeft2 = Line("- 20 Vision Dust\n- 3 Unknown Ore")
 end
-refreshed = 0
 MissingCrate()
-Hover(GameTooltip, { id = MISSING_CRATE })
-assert(GameTooltipTextLeft2:GetText() == "- 20 Vision Dust\n- 3 Unknown Ore")
-for _ = 1, 500 do mock.wait(0) end
-assert(refreshed == 1)
+Text2 = GameTooltipTextLeft2
+_, redraws = HoverAndFrames(MISSING_CRATE)
+assert(Text2:GetText() == "- 20 Vision Dust\n- 3 Unknown Ore")
+assert(redraws == 1, "redrawn " .. redraws)
 MissingCrate()
-Hover(GameTooltip, { id = MISSING_CRATE })
-assert(GameTooltipTextLeft2:GetText() == "|cff20ff20- 20 Vision Dust|r\n    |cffffffff2000c|r\n- 3 Unknown Ore",
-    GameTooltipTextLeft2:GetText())
-for _ = 1, 500 do mock.wait(0) end
-assert(refreshed == 1, "no redraw loop")
+Text2 = GameTooltipTextLeft2
+_, redraws = HoverAndFrames(MISSING_CRATE)
+assert(Text2:GetText() == "|cff20ff20- 20 Vision Dust|r\n    |cffffffff2000c|r\n- 3 Unknown Ore", Text2:GetText())
+assert(redraws == 0, "no redraw loop")
 
 -- A tooltip that cannot redraw (OnTooltipSetItem clients, no RefreshData)
 -- runs the whole pass in the hover, as before, and prices at once.

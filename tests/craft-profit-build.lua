@@ -9,6 +9,7 @@
 -- * a refresh with nothing changed reads no prices and touches no row;
 -- * one change (a craft: several TRADE_SKILL_LIST_UPDATEs and a bag update,
 --   plus items other add-ons load) gives one build.
+-- Refreshes, builds and index passes are counted with mock.measure.
 local mock = dofile("tests/mock.lua")
 
 local function GitShow(path)
@@ -32,7 +33,7 @@ end
 local function Load(source, budget)
     mock.reset()
     seed = 42
-    local probe = { prices = 0, menus = 0, refreshes = 0, texts = 0, indexed = {} }
+    local probe = { prices = 0, texts = 0, indexed = {} }
     local NAMES, AH, VENDOR, HELD = {}, {}, {}, {}
     for id = 1000, 1039 do
         NAMES[id] = "Mat " .. id
@@ -71,7 +72,7 @@ local function Load(source, budget)
     debugprofilestop = function() ms = ms + 0.05 return ms end -- each call a little later
     mock.templates.WowStyle1DropdownTemplate = function(f)
         f.SetupMenu = function() end
-        f.GenerateMenu = function() probe.menus = probe.menus + 1 end -- once per build
+        f.GenerateMenu = function() mock.count("build") end -- once per build
     end
     C_Item = {
         GetItemInfo = function(id)
@@ -103,13 +104,7 @@ local function Load(source, budget)
     local db = { global = { craftProfit = { enabled = true } }, char = { craftProfit = { professions = {} } },
         factionrealm = { craftProfitPrices = { [2010] = { [-3] = 50, [-2] = 60 } } } }
     ScarletUI = {
-        Timed = function(_, name, fn)
-            if name ~= "Craft Profit refresh" then return fn end
-            return function(...)
-                probe.refreshes = probe.refreshes + 1
-                return fn(...)
-            end
-        end,
+        Timed = mock.Timed,
         db = db,
         GetWoWVersion = function() return "FOREVER" end,
         HasPriceSource = function() return true end,
@@ -123,7 +118,12 @@ local function Load(source, budget)
             return AH[id], AH[id] and id % 3, AH[id] and id % 2 == 0 and id * 100 or nil
         end,
         PriceItemID = function(_, name) for id, n in pairs(NAMES) do if n == name then return id end end end,
-        IndexPriceItemNames = function(_, onDone) probe.indexed[#probe.indexed + 1] = onDone end,
+        -- A pass that is still running: it ends when the test calls its onDone.
+        IndexPriceItemNames = function(_, onDone)
+            mock.count("index pass")
+            probe.indexed[#probe.indexed + 1] = onDone
+            return false
+        end,
     }
     assert(loadstring(source, "CraftProfit.lua"))()
     if budget then ScarletUI.CraftProfit.BUDGET = budget end
@@ -180,6 +180,9 @@ local function Views(list, probe)
     return shots
 end
 
+-- A build frame at a 1 ms budget: the budget, one recipe's overshoot, and the 0.05 ms reads.
+local BUILD_FRAME_MS = 1.5
+
 local function Same(a, b, label)
     for i = 1, math.max(#a, #b) do
         assert(a[i] == b[i], ("%s, line %d:\n  v1.47.1: %s\n  now:     %s"):format(label, i, tostring(a[i]), tostring(b[i])))
@@ -197,97 +200,87 @@ for i = 1, #VIEWS do Same(before[i], now[i], "view " .. i) end
 
 -- Spread over frames: 1 ms a frame is about 20 recipes, so a build takes several.
 list, probe = Load(NEW, 1)
-local frames = 0
-local After = C_Timer.After
-C_Timer.After = function(delay, fn)
-    if delay == 0 then frames = frames + 1 end
-    return After(delay, fn)
-end
-now = Views(list, probe)
-assert(frames > 5 * #VIEWS, frames)
+local cost = mock.measure(function() now = Views(list, probe) end)
+assert(cost.fired["Craft Profit list"] > 5 * #VIEWS, cost.fired["Craft Profit list"])
+assert(cost.longest < BUILD_FRAME_MS, ("a build frame took %.2f ms"):format(cost.longest))
 for i = 1, #VIEWS do Same(before[i], now[i], "view " .. i .. " over frames") end
-C_Timer.After = After
 
 -- Nothing changed: reopening and refreshing read no prices and draw nothing.
 for _, routeMode in ipairs({ false, true }) do
     probe.db.global.craftProfit.route = routeMode or nil
     list.mode.scripts.OnClick(list.mode); list.mode.scripts.OnClick(list.mode)
     mock.wait(1)
-    local shot, menus = Snapshot(list), probe.menus
+    local shot = Snapshot(list)
     probe.prices, probe.texts = 0, 0
     for _, row in ipairs(list.rows) do
         row.name.SetText = function(self, text) probe.texts = probe.texts + 1; self.text = text end
     end
     local frameCount = #mock.frames
-    ScarletUICraftProfit:Hide()
-    ScarletUICraftProfit:Show()
-    list.scripts.OnShow(list)
-    mock.fire("GET_ITEM_INFO_RECEIVED", 1000, true) -- loaded by someone else
-    mock.fire("GET_ITEM_INFO_RECEIVED", 99999, false)
-    mock.fire("TRADE_SKILL_LIST_UPDATE") -- a rescan that finds the same recipes
-    mock.wait(1)
+    cost = mock.measure(function()
+        ScarletUICraftProfit:Hide()
+        ScarletUICraftProfit:Show()
+        list.scripts.OnShow(list)
+        mock.fire("GET_ITEM_INFO_RECEIVED", 1000, true) -- loaded by someone else
+        mock.fire("GET_ITEM_INFO_RECEIVED", 99999, false)
+        mock.fire("TRADE_SKILL_LIST_UPDATE") -- a rescan that finds the same recipes
+        mock.wait(1)
+    end)
     Same(shot, Snapshot(list), "after a rescan")
-    assert(probe.menus == menus and probe.prices == 0 and probe.texts == 0 and #mock.frames == frameCount,
-        ("nothing changed, yet %d builds, %d price reads, %d texts"):format(probe.menus - menus, probe.prices, probe.texts))
+    assert(cost.fired.build == 0 and probe.prices == 0 and probe.texts == 0 and #mock.frames == frameCount,
+        ("nothing changed, yet %d builds, %d price reads, %d texts"):format(cost.fired.build, probe.prices, probe.texts))
 end
 
 -- A rescan that reads nothing new starts no price-name index pass.
-local passes = #probe.indexed
-mock.fire("TRADE_SKILL_LIST_UPDATE")
-mock.wait(1)
-assert(#probe.indexed == passes, "an unchanged rescan indexed names again")
+cost = mock.measure(function()
+    mock.fire("TRADE_SKILL_LIST_UPDATE")
+    mock.wait(1)
+end)
+assert(cost.fired["index pass"] == 0, "an unchanged rescan indexed names again")
 
 -- One craft (a skill-up): three list updates and a bag update in a burst give one refresh and one build.
-local refreshes, menus = probe.refreshes, probe.menus
 local Base = C_TradeSkillUI.GetBaseProfessionInfo
 C_TradeSkillUI.GetBaseProfessionInfo = function()
     local info = Base()
     info.skillLevel = 201
     return info
 end
-mock.fire("TRADE_SKILL_LIST_UPDATE")
-mock.fire("BAG_UPDATE_DELAYED")
-mock.fire("TRADE_SKILL_LIST_UPDATE")
-mock.fire("GET_ITEM_INFO_RECEIVED", 1002, true)
-mock.fire("TRADE_SKILL_LIST_UPDATE")
-mock.wait(1)
-assert(probe.refreshes == refreshes + 1 and probe.menus == menus + 1,
-    ("%d refreshes, %d builds"):format(probe.refreshes - refreshes, probe.menus - menus))
+cost = mock.measure(function()
+    mock.fire("TRADE_SKILL_LIST_UPDATE")
+    mock.fire("BAG_UPDATE_DELAYED")
+    mock.fire("TRADE_SKILL_LIST_UPDATE")
+    mock.fire("GET_ITEM_INFO_RECEIVED", 1002, true)
+    mock.fire("TRADE_SKILL_LIST_UPDATE")
+    mock.wait(1)
+end)
+assert(cost.fired["Craft Profit refresh"] == 1 and cost.fired.build == 1,
+    ("%d refreshes, %d builds"):format(cost.fired["Craft Profit refresh"], cost.fired.build))
 
--- The skill-up was a real change: the route indexes names again. A pass that names
--- nothing the route looked for redraws nothing; one that names Plans: Recipe 5 redraws once.
-assert(#probe.indexed == passes + 1, #probe.indexed - passes)
-menus = probe.menus
-probe.indexed[#probe.indexed]()
-mock.wait(1)
-assert(probe.menus == menus, "a pass that found nothing new rebuilt")
+-- The skill-up was a real change: the route indexes names again, and the pass is
+-- still running when the build ends. A pass that names nothing the route looked
+-- for redraws nothing; one that names Plans: Recipe 5 redraws once.
+assert(cost.fired["index pass"] == 1, cost.fired["index pass"])
+local function Builds(fn) return mock.measure(fn).fired.build end
+assert(Builds(function() probe.indexed[#probe.indexed](); mock.wait(1) end) == 0,
+    "a pass that found nothing new rebuilt")
 probe.NAMES[5005] = "Plans: Recipe 5"
-probe.indexed[#probe.indexed]()
-mock.wait(1)
-assert(probe.menus == menus + 1, probe.menus - menus)
+local builds = Builds(function() probe.indexed[#probe.indexed](); mock.wait(1) end)
+assert(builds == 1, builds)
 
 -- At the auction house, opening the list reads prices again (the sources scan there
 -- without an event); closing it does too. Elsewhere reopening reads nothing.
-menus = probe.menus
-ScarletUICraftProfit:Hide(); ScarletUICraftProfit:Show(); list.scripts.OnShow(list)
-assert(probe.menus == menus)
+local function Reopen() ScarletUICraftProfit:Hide(); ScarletUICraftProfit:Show(); list.scripts.OnShow(list) end
+assert(Builds(Reopen) == 0)
 mock.fire("AUCTION_HOUSE_SHOW")
-ScarletUICraftProfit:Hide(); ScarletUICraftProfit:Show(); list.scripts.OnShow(list)
-mock.wait(1)
-assert(probe.menus == menus + 1, probe.menus - menus)
-mock.fire("AUCTION_HOUSE_CLOSED")
-mock.wait(1)
-assert(probe.menus == menus + 2, probe.menus - menus)
-ScarletUICraftProfit:Hide(); ScarletUICraftProfit:Show(); list.scripts.OnShow(list)
-assert(probe.menus == menus + 2)
+builds = Builds(function() Reopen(); mock.wait(1) end)
+assert(builds == 1, builds)
+builds = Builds(function() mock.fire("AUCTION_HOUSE_CLOSED"); mock.wait(1) end)
+assert(builds == 1, builds)
+assert(Builds(Reopen) == 0)
 
 -- An item the list waits for (Recipe 11's product hadn't loaded) rebuilds once when it arrives;
 -- an item the server doesn't know isn't asked for again, so it can't loop.
-menus = probe.menus
-mock.fire("GET_ITEM_INFO_RECEIVED", 2011, false)
-mock.wait(1)
-assert(probe.menus == menus + 1, probe.menus - menus)
-mock.fire("GET_ITEM_INFO_RECEIVED", 2011, false)
-mock.wait(1)
-assert(probe.menus == menus + 1, "an unknown item rebuilt again")
+builds = Builds(function() mock.fire("GET_ITEM_INFO_RECEIVED", 2011, false); mock.wait(1) end)
+assert(builds == 1, builds)
+assert(Builds(function() mock.fire("GET_ITEM_INFO_RECEIVED", 2011, false); mock.wait(1) end) == 0,
+    "an unknown item rebuilt again")
 assert(#mock.errors == 0)
