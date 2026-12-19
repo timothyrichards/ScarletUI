@@ -240,3 +240,28 @@ for id = 1, 5000 do names[id] = names[id] or "item " .. id end
 ScarletUI:IndexPriceItemNames()
 RunTimers()
 assert(ScarletUI:IndexPriceItemNames(function() error("not called") end) == true and mock.pending() == 0)
+
+-- ScarletUI.Pause(ms): a slice stops before a step that would run past it,
+-- unless nothing has run yet this slice (a step longer than a slice gets
+-- one of its own). On a simulated clock, 3 ms a slice: each step records the
+-- slice it ran in.
+do
+    local slice = 0
+    ScarletUI = { Timed = function(_, _, fn) return function(...) slice = slice + 1 return fn(...) end end }
+    dofile("Modules/Helpers.lua")
+    local sim, realClock = 0, debugprofilestop
+    debugprofilestop = function() return sim end
+    local ranIn, done = {}, false
+    ScarletUI:Spread("test", function()
+        for _, ms in ipairs({ 1, 1, 2, 5, 0.5 }) do
+            ScarletUI.Pause(ms)
+            ranIn[#ranIn + 1] = slice
+            sim = sim + ms
+        end
+    end, function() done = true end)
+    mock.wait(0)
+    -- Slice 1: 1 + 1, then the 2 would end at 4. Slice 2: the 2, then the 5
+    -- would overrun. Slice 3: the 5 alone. Slice 4: the 0.5.
+    assert(done and table.concat(ranIn, ",") == "1,1,2,3,4", table.concat(ranIn, ","))
+    debugprofilestop = realClock
+end

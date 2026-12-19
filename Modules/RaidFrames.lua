@@ -314,8 +314,8 @@ local options = {} -- our buttons' copy of DefaultCompactUnitFrameOptions
 local miniOptions = {} -- our pets' copy of DefaultCompactMiniFrameOptions
 local fadeRange, wantPhase = {}, {} -- each copy's range fading and phase icon options (CopyOptions)
 local mini = {}    -- our pet buttons: Blizzard's mini frame setup and options (Layout)
--- Buttons changed in combat, redone when it ends: "unit" (a new unit: SetUnit
--- again) or true (a full update: FullUpdate again). A set, so a button
+-- Buttons changed in combat, redone when it ends: "unit" (a new unit: Draw's
+-- full one) or true (a full update: FullUpdate again). A set, so a button
 -- updated many times in combat is redone once.
 local pending = {}
 local recolor = {} -- buttons whose health color waited for a secret: redrawn when combat ends
@@ -762,8 +762,22 @@ end
 -- Blizzard's mini frame setup and options, as its raid container gives its
 -- pet frames (Blizzard_CompactRaidFrameContainer.lua:6): half the height,
 -- no status text or auras.
+-- Blizzard's setup depends on the unit only through its role (the power bar
+-- with displayOnlyHealerPowerBars, DefaultCompactUnitFrameSetup), so a new
+-- unit or a roster refresh lays the button out again only when the role
+-- differs from the one it was laid out for (NeedsLayout). A role that can't
+-- be compared (a secret) counts as different.
+local laidRole = {} -- button -> its unit's role at its last Layout
+local function Role(button)
+    return button.unit and UnitGroupRolesAssigned and UnitGroupRolesAssigned(button.unit) or "NONE"
+end
+local function NeedsLayout(button)
+    local ok, differs = pcall(function() return laidRole[button] ~= Role(button) end)
+    return not ok or differs
+end
 local function Layout(button)
     if InCombatLockdown() then return end
+    laidRole[button] = Role(button)
     Call(nil, mini[button] and DefaultCompactMiniFrameSetup or DefaultCompactUnitFrameSetup, button)
     button.updateAllSetupFunc = Layout -- for any Blizzard UpdateAll that still reaches it
     CopyOptions()
@@ -859,11 +873,80 @@ local function PetEvents(button)
     if mini[button] and button.unit then button:RegisterUnitEvent("UNIT_PET", Owner(button.unit)) end
 end
 
+-- A button's update, now: "unit" its full update for its unit, "setup" its
+-- full update, true a refresh (Blizzard's setup only if NeedsLayout or
+-- combat left it pending). In combat: its displays (and with "unit" its
+-- auras), and pending for the redo at its end.
+local Draw = Entry("raid frame update", function(button, kind)
+    local out = not InCombatLockdown()
+    if out and kind == true and not pending[button] and not NeedsLayout(button) then
+        CopyOptions() -- as Blizzard's UpdateAll reads its options again, without the setup
+        Call(nil, CompactUnitFrame_UpdateInVehicle, button)
+        SafeUpdateAll(button)
+        return
+    end
+    FullUpdate(button)
+    if kind == "unit" then
+        if out then
+            pending[button] = nil -- done in full
+            -- Forced, so it also anchors after a move that failed in combat.
+            Call(nil, UpdatePrivateAuras, button, true)
+        else
+            pending[button] = "unit"
+            MoveAuras(button, button.unit)
+        end
+    elseif out and pending[button] == true then
+        pending[button] = nil
+    end
+end)
+
+-- A button with a new unit, drawn before any refresh: its displays and
+-- private auras; out of combat its setup follows (dirty "setup") only when
+-- NeedsLayout or combat left it pending. In combat: as Draw's "unit".
+local DrawUnit = Entry("raid frame new unit", function(button, dirty)
+    if InCombatLockdown() then
+        Draw(button, "unit")
+        return
+    end
+    Call(nil, CompactUnitFrame_UpdateInVehicle, button)
+    SafeUpdateAll(button)
+    Call(nil, UpdatePrivateAuras, button, true)
+    if pending[button] == "unit" then pending[button] = nil end
+    if pending[button] or NeedsLayout(button) then dirty[button] = "setup" end
+end)
+
+-- Waiting for Work (below): fresh, buttons with a new unit; dirty, the rest
+-- ("setup" or true, see Draw).
+local fresh, dirty, working, starting = {}, {}, nil, nil
+local Work
+local function StartWork()
+    starting = nil
+    if working then return end
+    working = true
+    ScarletUI:Spread("raid frame updates", Work, function() working = nil end)
+end
+local function Kick()
+    if not working and not starting then
+        starting = true
+        C_Timer.After(0, StartWork)
+    end
+end
+local function Queue(button, kind)
+    if kind == "unit" then
+        fresh[button], dirty[button] = true, nil
+    elseif not fresh[button] and dirty[button] ~= "setup" then
+        dirty[button] = kind
+    end
+    Kick()
+end
+
 -- CompactUnitFrame_SetUnit one step at a time: in Blizzard's, the first update
 -- that fails stops the rest, private auras included. The header has set the
--- unit attribute and SetupButton the clicks. A button changed in combat is
--- done again in full when combat ends. Only a new unit resets the vehicle
--- display: the redo after combat keeps it, and UpdateInVehicle corrects it.
+-- unit attribute and SetupButton the clicks. The old unit's private auras go
+-- at once (no private auras rather than another player's); the rest is
+-- queued (Draw). A button changed in combat is done again in full when
+-- combat ends. Only a new unit resets the vehicle display: the redo after
+-- combat keeps it, and UpdateInVehicle corrects it.
 local function SetUnit(button, unit)
     if unit ~= button.unit then
         button.unit, button.displayedUnit, button.inVehicle, button.hasValidVehicleDisplay = unit, unit, false, false
@@ -873,15 +956,9 @@ local function SetUnit(button, unit)
     button.aurasDirty, button.healthDirty, button.healPredictionDirty, button.needsUpdate = nil, nil, nil, nil
     Call(nil, unit and CompactUnitFrame_RegisterEvents or CompactUnitFrame_UnregisterEvents, button)
     PetEvents(button)
-    FullUpdate(button)
-    if InCombatLockdown() then
-        report.combatChanges = report.combatChanges + 1
-        pending[button] = "unit"
-        MoveAuras(button, unit)
-    else
-        -- Forced, so it also anchors after a move that failed in combat.
-        Call(nil, UpdatePrivateAuras, button, true)
-    end
+    if InCombatLockdown() then report.combatChanges = report.combatChanges + 1 end
+    Call(nil, RemoveAuras, button)
+    Queue(button, "unit")
 end
 
 local OnAttributeChanged = Entry("OnAttributeChanged", function(self, name, value)
@@ -896,7 +973,7 @@ local OnEvent = Entry("OnEvent", function(self, event, ...)
     if full then
         if self.unit and (full == true or unit == self.unit or unit == self.displayedUnit
             or full == "vehicle" and unit == "player" or event == "UNIT_PET" and mini[self] and unit == Owner(self.unit)) then
-            FullUpdate(self)
+            Queue(self, true) -- every button on each roster change: spread (Work)
         end
         return
     end
@@ -1431,33 +1508,79 @@ local function ScheduleCheck()
     end
 end
 
--- The redo after combat, a few ms of buttons per frame: in a raid every
--- roster change in combat marks every button, and all of them in one frame
--- took 40 ms (2026-12-18). The layout (or only the groups' fit) comes in the
+-- The buttons' updates, a few ms a frame (ScarletUI:Spread, so no xpcall
+-- here: a coroutine can't yield across one): a roster change gives every
+-- button in a raid a new unit or a full update, and each one's (Blizzard's
+-- setup and every display) in the same frame froze the game for 274 ms
+-- (2026-12-19), as the redo after combat did for 40 ms (2026-12-18). Queued
+-- buttons first, in combat too (displays only); out of combat then what
+-- combat left pending, then the layout (or only the groups' fit) in the
 -- frame after the last button, as the buttons' sizes are set by their redo.
--- Combat starting again stops it; what is left waits for that combat's end.
-local REDO_MS = 4
-local redoQueued
-local Redo
-Redo = ScarletUI:Timed("raid frames after combat", Entry("combat end redo", function()
-    redoQueued = nil
-    if not headers or InCombatLockdown() then return end
-    if next(pending) then
-        local stop = debugprofilestop() + REDO_MS
-        for button, kind in pairs(pending) do -- out of combat neither adds to pending
-            pending[button] = nil
-            report.redone = report.redone + 1
-            if kind == "unit" then SetUnit(button, button.unit) else FullUpdate(button) end
-            if debugprofilestop() > stop then break end
-        end
-        redoQueued = true
-        C_Timer.After(0, Redo)
-    elseif layoutPending then
+-- Combat starting stops the redo; what is left waits for that combat's end.
+-- The roster pass (GROUP_ROSTER_UPDATE) comes first, as its relayout may give
+-- buttons new units; so may the layout at the end: drawn in the next round.
+-- Each step runs in an Entry (no yield inside), so a failure is named and
+-- the rest still runs.
+local rosterPending
+local RosterPass = ScarletUI:Timed("raid frames roster change", Entry("roster change", function()
+    rosterPending = nil
+    if groups and (GroupKind() ~= groups.kind or ScarletUI.db.global.raidFrames.smallRaidVertical
+        and (GetNumGroupMembers() <= 10) ~= groups.small) then
         ScarletUI:ApplyRaidFrameLayout()
-    elseif fitAfterCombat then
-        PlaceGroups()
     end
 end))
+local Relayout = Entry("raid frames relayout", function()
+    if InCombatLockdown() then return end
+    -- Cleared first, so one that fails is not tried again every frame.
+    if layoutPending then
+        layoutPending = nil
+        ScarletUI:ApplyRaidFrameLayout()
+    else
+        fitAfterCombat = nil
+        PlaceGroups()
+    end
+end)
+-- A slice stops before a step its kind's last cost says would overrun it
+-- (one never timed counts as a whole slice): Blizzard's setup is a few ms.
+local estimate = {} -- step -> its last cost in ms
+local function NextStep()
+    if rosterPending then return "roster" end
+    if next(fresh) then return "unit" end
+    local _, kind = next(dirty)
+    if kind then return kind == true and "refresh" or "setup" end
+    if not InCombatLockdown() and next(pending) then return "redo" end
+end
+Work = function()
+    while headers do
+        local step = NextStep()
+        if not step then
+            if InCombatLockdown() or not (layoutPending or fitAfterCombat) then return end
+            coroutine.yield()
+            Relayout()
+        else
+            ScarletUI.Pause(estimate[step] or ScarletUI.SPREAD_MS)
+            step = NextStep() -- combat may have started meanwhile
+            local start = debugprofilestop()
+            if step == "roster" then
+                RosterPass()
+            elseif step == "unit" then
+                local button = next(fresh)
+                fresh[button] = nil
+                DrawUnit(button, dirty)
+            elseif step == "redo" then
+                local button, kind = next(pending)
+                pending[button] = nil
+                report.redone = report.redone + 1
+                Draw(button, kind == true and "setup" or kind) -- the redo is always in full
+            elseif step then
+                local button, kind = next(dirty)
+                dirty[button] = nil
+                Draw(button, kind)
+            end
+            if step then estimate[step] = debugprofilestop() - start end
+        end
+    end
+end
 
 local OnCombatEnd = Entry("combat end", function()
     if waiting then
@@ -1469,7 +1592,7 @@ local OnCombatEnd = Entry("combat end", function()
     local redraw = {} -- the guard may mark its button again
     for button in pairs(recolor) do redraw[button], recolor[button] = true, nil end
     for button in pairs(redraw) do Step(button, "CompactUnitFrame_UpdateHealthColor") end
-    if not redoQueued then Redo() end
+    StartWork() -- carries on if already running
 end)
 
 -- The client names the add-on whose code tainted the call, which for ours can
@@ -1568,14 +1691,17 @@ ScarletUI.SetupRaidFrames = Entry("SetupRaidFrames", function(self)
         -- and, with Vertical Groups in Small Raids, when the raid crosses 10.
         -- In combat ApplyRaidFrameLayout waits for it to end, then recounts;
         -- the frames show, fill and sit in place without it (the headers' own
-        -- update, on the placement made before combat).
-        self:RegisterEventHandler("GROUP_ROSTER_UPDATE", Entry("roster change", function()
-            if groups and (GroupKind() ~= groups.kind or self.db.global.raidFrames.smallRaidVertical
-                and (GetNumGroupMembers() <= 10) ~= groups.small) then
-                self:ApplyRaidFrameLayout()
-            end
+        -- update, on the placement made before combat). One pass (RosterPass,
+        -- in Work) in the next frame for a burst of roster events, after the
+        -- headers have listed the new roster (their own GROUP_ROSTER_UPDATE),
+        -- so the relayout finds the units in place. The combat check reads
+        -- the group as the event left it, so it is scheduled at once.
+        self:RegisterEventHandler("GROUP_ROSTER_UPDATE", function()
+            if not headers then return end
             if InCombatLockdown() then ScheduleCheck() end
-        end))
+            rosterPending = true
+            Kick()
+        end)
         self:RegisterEventHandler("PLAYER_SPECIALIZATION_CHANGED", function(_, unit)
             if unit == nil or unit == "player" then ScheduleFollow() end
         end)
