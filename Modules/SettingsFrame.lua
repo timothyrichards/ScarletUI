@@ -27,10 +27,7 @@ local RULE = { 0.6, 0.48, 0.28, 0.4 }
 local RULE_END = 12   -- a rule stops this far short of the content's right edge
 local INDENT = 22     -- a row's step in from the switch it hangs under
 local GUIDE_X = 14    -- an indent's guide line, from the left of the row it hangs under
-local OPEN_WIDTH = 50 -- a search result's Open button
--- Where every Open button starts in the content, rows' and block headers'
--- alike: the right end of a row's text, clear of its control.
-local OPEN_X = 12 + TEXT_WIDTH - OPEN_WIDTH
+local OPEN_WIDTH = 50 -- a search result block's Open button, at the header's right end
 
 -- Left-hand navigation: three headers, pages A to Z under each, every name a
 -- place on screen or a thing you do. An entry lists the option groups (paths
@@ -520,10 +517,17 @@ local function Row(parent)
     w.flash = w:CreateTexture(nil, "BACKGROUND")
     w.flash:SetAllPoints()
     w.flash:SetColorTexture(1, 0.82, 0, 0.12)
-    -- In search results, Open at the end of the name line goes to this
-    -- setting on its page (`item.open`, where it lives: "Page > Tab").
-    w.open = OpenButton(w, function() ScarletUI:OpenSettingsPage(w.path, { w.path }) end)
-    w.open.tip.desc = "Go to this setting on its page."
+    -- In search results a click on the row goes to this setting on its page
+    -- (`item.open`, where it lives: "Page > Tab"); elsewhere it is the
+    -- control's (`w.Activate`, set by toggles and colours).
+    w:SetScript("OnClick", function(self)
+        if self.opens then
+            PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+            ScarletUI:OpenSettingsPage(self.path, { self.path })
+        elseif self.Activate and not self.disabled then
+            self:Activate()
+        end
+    end)
     Tooltip(w, w)
     function w:Base(item)
         local option = item.option
@@ -536,15 +540,7 @@ local function Row(parent)
         local width = TEXT_WIDTH - INDENT * (item.indent or 0)
         self.sub:SetWidth(width)
         self.path = item.path
-        self.open:SetShown(item.open and item.path and true or false)
-        self.open:ClearAllPoints()
-        -- At OPEN_X in the content whatever the indent: the row starts
-        -- INDENT * indent in, and its text is that much narrower.
-        self.open:SetPoint("TOPLEFT", 12 + width - OPEN_WIDTH, -4)
-        if item.open then
-            self.open.tip.name = "Open " .. tostring(item.open)
-            width = width - OPEN_WIDTH - 6
-        end
+        self.opens = item.open and item.path and true or false
         -- A feature's on/off switch stands out from its settings.
         self.label:SetFontObject(item.disabled and "GameFontDisable" or item.master and "GameFontNormal" or "GameFontHighlight")
         local perCharacter = type(option.arg) == "table" and option.arg.perCharacter or false
@@ -563,6 +559,7 @@ local function Row(parent)
         for i = #self.marks, 1, -1 do self.marks[i] = nil end
         if item.changed then self.marks[#self.marks + 1] = "Changed from its default." end
         if perCharacter then self.marks[#self.marks + 1] = "Saved per character." end
+        if self.opens then self.marks[#self.marks + 1] = "Click the name to open " .. tostring(item.open) .. " at this setting." end
         self.sub:SetText(short or "")
         self.sub:SetAlpha(item.disabled and 0.5 or 1)
         self.height = short and self.sub:GetStringHeight() + 34 or 30
@@ -639,9 +636,9 @@ function Widgets.result(parent)
     rule:SetHeight(1)
     rule:SetPoint("BOTTOMLEFT", 0, 0)
     rule:SetPoint("BOTTOMRIGHT", -RULE_END, 0)
-    -- In the rows' Open column, so the block's buttons line up.
+    -- At the rule's right end, clear of the rows' controls below.
     local open = OpenButton(w, function() ScarletUI:OpenSettingsPage(w.paths[1], w.paths) end)
-    open:SetPoint("BOTTOMLEFT", OPEN_X, 3)
+    open:SetPoint("BOTTOMRIGHT", -RULE_END, 3)
     open.tip.desc = "Go to these settings on their page."
     w.open = open
     function w:Apply(item)
@@ -651,7 +648,7 @@ function Widgets.result(parent)
         label:SetText(item.result)
         open.tip.name = "Open " .. item.result
         -- The name and the page list's header stop short of Open.
-        local room = OPEN_X - 4 - 8 - (item.section and (where:GetStringWidth() or 0) + 6 or 0)
+        local room = WIDTH - RULE_END - OPEN_WIDTH - 4 - 8 - (item.section and (where:GetStringWidth() or 0) + 6 or 0)
         local text = label.GetUnboundedStringWidth and label:GetUnboundedStringWidth() or label:GetStringWidth()
         label:SetWidth(math.max(1, math.min(math.ceil(text), room)))
         open:SetShown(item.paths and #item.paths > 0 or false)
@@ -864,7 +861,7 @@ function Widgets.toggle(parent)
         Set(w.option, checked)
     end)
     -- The whole row is the click target.
-    w:SetScript("OnClick", function() if not w.disabled then check:Click() end end)
+    function w:Activate() check:Click() end
     Tooltip(check, w)
     function w:Apply(item)
         self:Base(item)
@@ -1078,7 +1075,7 @@ function Widgets.color(parent)
             cancelFunc = function() Set(option, r, g, b, a) end,
         })
     end)
-    w:SetScript("OnClick", function() if not w.disabled then swatch:Click() end end)
+    function w:Activate() swatch:Click() end
     Tooltip(swatch, w)
     function w:Apply(item)
         self:Base(item)

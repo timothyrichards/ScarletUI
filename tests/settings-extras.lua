@@ -136,11 +136,8 @@ assert(result, "The block names the page and the tab")
 local section = result.parent
 assert(Visible("Items & Professions") and Visible("Action Bars") and Visible("On Screen"), "Page list headers in grey")
 assert(section.open:IsVisible() and section.paths[1] == "bagModuleSettings.sortSettings.shareSorting")
--- Every Open is the window's small button, in one column, and says where it goes.
-local function OpenX(widget)
-    local at, own = widget.points[#widget.points], widget.open.points[#widget.open.points]
-    return at[4] + own[2]
-end
+-- Open is the window's small button, at the right end of each block header
+-- only, and says where it goes; matching rows have none.
 local function TipOf(control)
     GameTooltip.text = nil
     control.scripts.OnEnter(control)
@@ -148,15 +145,11 @@ local function TipOf(control)
 end
 assert(section.open.template == "UIPanelButtonTemplate" and section.open.text == "Open", "A button, not a text link")
 assert(TipOf(section.open) == "Open Bags & Bank > Sorting")
-local openX, rows = OpenX(section), 0
+local at = section.open.points[#section.open.points]
+assert(at[1] == "BOTTOMRIGHT" and at[2] < 0, "At the header's right end")
 for _, f in ipairs(mock.frames) do
-    if f.open and f.open ~= section.open and f.open:IsVisible() then
-        assert(f.open.template == "UIPanelButtonTemplate", "Rows and headers share the button")
-        assert(OpenX(f) == openX, "Every Open lines up")
-        rows = rows + 1
-    end
+    assert(not (f.open and f.Base), "No Open on rows")
 end
-assert(rows >= 3, "Rows and other blocks checked too")
 -- 2. The page list counts matches per page while searching.
 assert(NavButton("bags").count.text == 1 and NavButton("bags").count.shown)
 assert(NavButton("actionBarTogglesSettings").count.text == 1)
@@ -173,15 +166,25 @@ assert(scrollers[2].offset >= 0)
 mock.wait(2)
 assert(not RowOf("Share Sorting Across Characters").flash.shown, "The light goes")
 assert(not NavButton("bags").count.shown, "No counts once the search clears")
--- Each match has its own Open, which goes to that setting.
+-- A click on a matching row goes to that setting, not to its control.
 Search("share")
 local match = RowOf("Share Bars Across Characters")
-assert(match.open:IsVisible() and match.path == "actionBarTogglesSettings.share")
-assert(TipOf(match.open) == "Open Action Bars", TipOf(match.open))
-match.open.scripts.OnClick(match.open)
+local activated, Activate = 0, match.Activate
+match.Activate = function() activated = activated + 1 end
+assert(match.path == "actionBarTogglesSettings.share")
+local said = false
+for _, mark in ipairs(match.marks) do said = said or mark == "Click the name to open Action Bars at this setting." end
+assert(said, "Its tooltip says a click opens it")
+match.scripts.OnClick(match)
+assert(activated == 0, "The click opens, it does not toggle")
 assert(NavButton("actionBarTogglesSettings").selected.shown, "Its own page")
-assert(RowOf("Share Bars Across Characters").flash.shown and not RowOf("Share Bars Across Characters").open:IsVisible(),
-    "Lit, and no Open on its page")
+match = RowOf("Share Bars Across Characters")
+assert(match.flash.shown, "Lit on its page")
+for _, mark in ipairs(match.marks) do assert(not mark:find("^Click"), "No open hint on its page") end
+match.Activate = function() activated = activated + 1 end
+match.scripts.OnClick(match)
+assert(activated == 1, "On its page a click on the row is the control's again")
+match.Activate = Activate
 mock.wait(2)
 print("PASS: search results say where they live, open there, and the page list counts matches")
 
