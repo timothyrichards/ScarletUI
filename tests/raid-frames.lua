@@ -272,6 +272,7 @@ end
 local function Assign(button, unit)
     button.attributes.unit = unit
     button.scripts.OnAttributeChanged(button, "unit", unit)
+    mock.wait(0) -- its update comes in the next frames (SetUnit queues it)
 end
 -- The state driver: it resolves a driver at once, and again on each tick,
 -- securely (its OnAttributeChanged and OnUpdate), showing or hiding the frame
@@ -681,6 +682,16 @@ local function Fire(event, ...)
     if event == "PLAYER_REGEN_ENABLED" then mock.wait(0) end
 end
 
+-- Our timed functions (ScarletUI:Timed, ScarletUI:Spread's slices), counted
+-- by name for mock.measure and still timed by /sui perf.
+local realTimed = ScarletUI.Timed
+ScarletUI.Timed = function(self, name, fn)
+    local timed = realTimed(self, name, fn)
+    return function(...)
+        mock.count(name)
+        return timed(...)
+    end
+end
 dofile("Modules/RaidFrames.lua")
 local settings = ScarletUI.db.global.raidFrames
 local ORIGINAL = ScarletUI.originalUIDefaults.global.raidFrames
@@ -1005,7 +1016,8 @@ assert(Room(2) == 0 and Room(3) == -0.1 and Room(8) == -0.1)
 roster.raid[11] = "raid11"
 for i = 21, 25 do roster.raid[#roster.raid + 1] = "raid" .. i end
 Tick()
-assert(Room(3) == -0.1 and mock.pending() == 1, "one fit for two groups that changed size")
+-- Two timers: the fit, and the new units' updates (spread over frames).
+assert(Room(3) == -0.1 and mock.pending() == 2, "one fit for two groups that changed size")
 mock.wait(0)
 assert(Room(3) == 0 and Room(4) == -0.1 and Room(5) == 0)
 BoxIs(2 * 102, TITLE + 5 * 40) -- Edit Mode's box, whatever the raid
@@ -1211,6 +1223,7 @@ local width = box.width
 roster.raid[17] = "raid17"
 Tick()
 Fire("GROUP_ROSTER_UPDATE")
+mock.wait(0) -- the roster pass and the buttons' updates
 assert(mock.pending() == 0 and box.width == width)
 local extraRedone -- the redos below, in the report's count
 local function Redone()
@@ -1266,6 +1279,7 @@ do
         for _, b in ipairs(buttons) do b.OnEvent(b, "GROUP_ROSTER_UPDATE") end
         ScarletUI:ApplyRaidFrameLayout()
     end
+    mock.wait(0) -- the buttons' displays, drawn in combat over a few frames
     assert(next(setups) == nil, "no setup in combat")
     mock.combat(false)
     local list = ScarletUI.eventHandlers.PLAYER_REGEN_ENABLED
@@ -1689,13 +1703,13 @@ alternateRule = true
 assert(HealthColor() == "0.6,0.2,0.8", "attackable under the alternate color rule")
 attackable, alternateRule = false, false
 DefaultCompactUnitFrameOptions.useClassColors = false
-button.OnEvent(button, "GROUP_ROSTER_UPDATE") -- copies the options again
+button.OnEvent(button, "GROUP_ROSTER_UPDATE"); mock.wait(0) -- copies the options again
 assert(HealthColor() == "0,1,0", "class colors off: the friendly color")
 DefaultCompactUnitFrameOptions.healthBarColorOverride = { r = 0.2, g = 0.3, b = 0.4 }
-button.OnEvent(button, "GROUP_ROSTER_UPDATE")
+button.OnEvent(button, "GROUP_ROSTER_UPDATE"); mock.wait(0)
 assert(HealthColor() == "0.2,0.3,0.4", "the override")
 DefaultCompactUnitFrameOptions.useClassColors, DefaultCompactUnitFrameOptions.healthBarColorOverride = true, nil
-button.OnEvent(button, "GROUP_ROSTER_UPDATE")
+button.OnEvent(button, "GROUP_ROSTER_UPDATE"); mock.wait(0)
 assert(HealthColor() == "1,1,1" and #printed == 0 and #mock.errors == errors)
 
 -- Range fading, as Blizzard's: half alpha only when checked and out.
@@ -1729,17 +1743,17 @@ dead, connected = false, false
 assert(Status(50) == "Offline")
 connected = true
 DefaultCompactUnitFrameOptions.healthText = "losthealth"
-button.OnEvent(button, "GROUP_ROSTER_UPDATE") -- copies the options again
+button.OnEvent(button, "GROUP_ROSTER_UPDATE"); mock.wait(0) -- copies the options again
 assert(Status(38) == "-62" and button.statusText.alpha == 1)
 assert(Status(100) == "-0" and button.statusText.alpha == 0, "hidden at full health")
 DefaultCompactUnitFrameOptions.healthText = "health"
-button.OnEvent(button, "GROUP_ROSTER_UPDATE")
+button.OnEvent(button, "GROUP_ROSTER_UPDATE"); mock.wait(0)
 assert(Status(38) == 38 and button.statusText.alpha == 1)
 DefaultCompactUnitFrameOptions.displayStatusText = false
-button.OnEvent(button, "GROUP_ROSTER_UPDATE")
+button.OnEvent(button, "GROUP_ROSTER_UPDATE"); mock.wait(0)
 assert(not (Status(38) and button.statusText.shown))
 DefaultCompactUnitFrameOptions.displayStatusText, DefaultCompactUnitFrameOptions.healthText = true, "perc"
-button.OnEvent(button, "GROUP_ROSTER_UPDATE")
+button.OnEvent(button, "GROUP_ROSTER_UPDATE"); mock.wait(0)
 
 -- Health and heal prediction wait for the next frame, as Blizzard's.
 prediction.mine, prediction.others, prediction.absorb, prediction.healAbsorb = 10, 5, 20, 3
@@ -1814,7 +1828,7 @@ assert(button.privateAuraUnit == nil and AuraUnit(button) == nil, "off party1, a
 assert(#printed == 3 and printed[3]:find("moving auras to a new unit in combat failed", 1, true))
 assert(#mock.errors == errors + 1, "an expected failure skips the error handler")
 Assign(button, "party1") -- back again; the move is off now and skipped
-button.OnEvent(button, "GROUP_ROSTER_UPDATE") -- in combat: displays only
+button.OnEvent(button, "GROUP_ROSTER_UPDATE"); mock.wait(0) -- in combat: displays only
 assert(calls.setup == setups and AuraUnit(button) == nil and #printed == 3)
 mock.combat(false)
 broken.aura = false
@@ -1853,8 +1867,10 @@ assert(text:find("Blocked: Show() (2x)", 1, true) and not text:find("Hide()", 1,
 assert(text:find("Other error (2x):", 1, true) and text:find("something else (in OnEvent UNIT_AURA, CompactUnitFrame_OnEvent)", 1, true))
 assert(text:find("the center icons broke (in OnEvent UNIT_DISTANCE_CHECK_UPDATE, CompactUnitFrame_UpdateDistance)", 1, true))
 -- Redone: the one above, Group 6 filling with Anchor Corner Bottom Left,
--- and the player's button after Edit Mode closed in combat (FollowWoW).
-assert(text:find("Group changes in combat: 3, redone after combat: " .. 3 + extraRedone .. ".", 1, true))
+-- and the player's button after Edit Mode closed in combat (FollowWoW), and
+-- the five units Group 4 got just before combat, drawn in it ("In combat the
+-- groups wait").
+assert(text:find("Group changes in combat: 3, redone after combat: " .. 8 + extraRedone .. ".", 1, true))
 assert(calls.onEvent == 1, "only the event no step list covers reached Blizzard's OnEvent")
 
 -- Blizzard's OnEvent answers the nameplate cast bar CVar with its full SetUnit
@@ -1897,14 +1913,117 @@ assert(AuraUnit(button) == "party3" and button.privateAuraUnit == "party3")
 -- the button for a redo when combat ends, and the redo keeps the vehicle.
 vehicles.party3 = "partypet3"
 button.OnEvent(button, "UNIT_ENTERED_VEHICLE", "party3")
+mock.wait(0)
 assert(button.unit == "party3" and button.displayedUnit == "partypet3" and button:GetAttribute("unit") == "partypet3")
 Fire("PLAYER_REGEN_DISABLED")
 mock.combat(true)
-button.OnEvent(button, "GROUP_ROSTER_UPDATE")
+button.OnEvent(button, "GROUP_ROSTER_UPDATE"); mock.wait(0)
 mock.combat(false)
 Fire("PLAYER_REGEN_ENABLED")
 assert(button.displayedUnit == "partypet3", "the redo after combat keeps the vehicle")
 for name in pairs(calls) do assert(not name:find("protected in combat"), name) end
+
+-- A party becomes a 40-player raid (2026-12-19: one GROUP_ROSTER_UPDATE took
+-- 274 ms in our handler: the relayout gave every button its new unit, and
+-- each one's full update ran then). Blizzard's setup is charged 2 ms a
+-- button. The client's burst, three times in one frame: the headers' own
+-- update (the driver's tick), every button's full-update event, our handler.
+-- One roster pass for the burst, every frame under 5 ms, each button
+-- updated once; then each group shows its five, each with its displays
+-- drawn for it (the role icon: the name is off by now, "name failed" above)
+-- and its private auras. In combat: displays only, nothing protected, and
+-- the setups and the layout once combat ends.
+do
+    local callsAt = {}
+    for name, count in pairs(calls) do callsAt[name] = count end
+    SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.SeparateGroupsVertical)
+    local function Party()
+        groupKind, roster.party, roster.raid = "party", { "player", "party1", "party2", "party3", "party4" }, {}
+        Tick()
+        ScarletUI:ApplyRaidFrameLayout()
+        mock.wait(0)
+    end
+    Party()
+    local sim, setups, drawn, layouts = 0, {}, {}, 0
+    local realClock, realSetup, realRole, realApply = debugprofilestop, DefaultCompactUnitFrameSetup,
+        CompactUnitFrame_UpdateRoleIcon, ScarletUI.ApplyRaidFrameLayout
+    debugprofilestop = function() return sim end
+    DefaultCompactUnitFrameSetup = function(frame)
+        sim = sim + 2
+        setups[frame] = (setups[frame] or 0) + 1
+        realSetup(frame)
+    end
+    CompactUnitFrame_UpdateRoleIcon = function(frame)
+        drawn[frame] = frame.unit
+        realRole(frame)
+    end
+    ScarletUI.ApplyRaidFrameLayout = function(...)
+        if not InCombatLockdown() then layouts = layouts + 1 end
+        return realApply(...)
+    end
+    local buttons = {}
+    for _, header in ipairs({ party, raid, unpack(groups) }) do
+        local i, b = 1, header:GetAttribute("child1")
+        while b do
+            buttons[#buttons + 1] = b
+            i = i + 1
+            b = header:GetAttribute("child" .. i)
+        end
+    end
+    local function Raid()
+        groupKind, roster.raid = "raid", {}
+        for i = 1, 40 do roster.raid[i] = "raid" .. i end
+        return mock.measure(function()
+            for _ = 1, 3 do
+                Tick()
+                for _, b in ipairs(buttons) do if b.unit then b.OnEvent(b, "GROUP_ROSTER_UPDATE") end end
+                Fire("GROUP_ROSTER_UPDATE")
+            end
+            mock.wait(0)
+        end)
+    end
+    local function ShowsRaid(inCombat)
+        for k = 1, 8 do
+            for i = 1, 5 do
+                local b, unit = groups[k]:GetAttribute("child" .. i), "raid" .. (k - 1) * 5 + i
+                assert(b.shown and b.unit == unit and b:GetAttribute("unit") == unit, unit)
+                assert(drawn[b] == unit, "drawn for " .. unit)
+                assert(inCombat or AuraUnit(b) == unit and setups[b] == 1, "one full update for " .. unit)
+            end
+        end
+        assert(not Lists(party) and not Lists(raid), "the party header hides; the combined one lists nobody")
+    end
+    local errors = #mock.errors
+    local cost = Raid()
+    assert(cost.fired["raid frames roster change"] == 1, "one roster pass for the burst")
+    assert(cost.longest < 5, "a frame took " .. cost.longest .. " ms")
+    assert(#cost.frames > 10, "spread over frames: " .. #cost.frames)
+    assert(layouts == 1, layouts)
+    ShowsRaid()
+    -- In combat.
+    Party()
+    setups, drawn, layouts = {}, {}, 0
+    Fire("PLAYER_REGEN_DISABLED")
+    mock.combat(true)
+    cost = Raid()
+    assert(cost.fired["raid frames roster change"] == 1 and cost.longest < 5, cost.longest)
+    assert(next(setups) == nil and layouts == 0, "no setup or layout in combat")
+    ShowsRaid(true)
+    for name in pairs(calls) do assert(not name:find("protected in combat"), name) end
+    mock.combat(false)
+    Fire("PLAYER_REGEN_ENABLED")
+    ShowsRaid()
+    assert(layouts == 1, "the layout once combat ends: " .. layouts)
+    assert(#mock.errors == errors, tostring(mock.errors[#mock.errors]))
+    debugprofilestop, DefaultCompactUnitFrameSetup, CompactUnitFrame_UpdateRoleIcon = realClock, realSetup, realRole
+    ScarletUI.ApplyRaidFrameLayout = realApply
+    SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.CombineGroupsVertical)
+    groupKind, roster.party = nil, {}
+    Tick()
+    ScarletUI:ApplyRaidFrameLayout()
+    mock.wait(0)
+    for name in pairs(calls) do calls[name] = callsAt[name] end
+end
 
 -- The options page: the switch first, labelled experimental, the rest locked until it is on.
 local page = ScarletUI:Options().args.raidFramesSettings
@@ -2170,6 +2289,7 @@ Fire("PLAYER_REGEN_DISABLED")
 mock.combat(true)
 roster.raid[11] = "raid11"
 Tick()
+mock.wait(0) -- its update, in the next frames
 assert(RaidButton(11).shown and RaidButton(11).unit == "raid11" and RaidButton(11).points[1][2] == RaidButton(10))
 assert(AuraUnit(RaidButton(11)) == "raid11", "its private auras moved with it")
 roster.raid[11] = nil
@@ -2182,9 +2302,11 @@ assert(#mock.errors == errors)
 -- each button outlives every anchor move (Blizzard's clears the container's).
 roster.raid[1], roster.raid[2] = "raid2", "raid1"
 Tick()
+mock.wait(0)
 assert(RaidButton(1).unit == "raid2" and RaidButton(2).unit == "raid1" and AuraUnit(RaidButton(1)) == "raid2")
 roster.raid[1], roster.raid[2] = "raid1", "raid2"
 Tick()
+mock.wait(0)
 assert(RaidButton(1).unit == "raid1" and AuraUnit(RaidButton(1)) == "raid1" and #mock.errors == errors)
 -- A layout change lays the raid out again, by the header's own update.
 local updates = ScarletUIRaidHeader.updates
@@ -2198,6 +2320,7 @@ ScarletUI:ApplyRaidFrameLayout()
 -- Shows: the units a header's buttons show in order; each one's private
 -- auras follow it, and a button without a unit has none.
 local function Shows(name, count)
+    mock.wait(0) -- the buttons' updates come in the frames after a unit change
     local list = {}
     for i = 1, count do
         local b = _G[name .. "UnitButton" .. i]
@@ -2366,8 +2489,10 @@ pet:Show()
 assert(pet.unitEvents.UNIT_PET == "party2", "kept after Blizzard's OnShow and OnHide registration")
 local setups = calls.miniSetup
 mock.fire("UNIT_PET", "party1")
+mock.wait(0)
 assert(calls.miniSetup == setups, "another's pet")
 mock.fire("UNIT_PET", "party2")
+mock.wait(0)
 assert(calls.miniSetup == setups + 1)
 -- In combat the option waits for combat to end (the header's attributes are protected).
 Fire("PLAYER_REGEN_DISABLED")
@@ -2458,6 +2583,7 @@ do
     local function Change()
         Fire("GROUP_ROSTER_UPDATE")
         Tick()
+        mock.wait(0) -- the roster pass and the buttons' updates, in the next frames
     end
     Fire("PLAYER_REGEN_DISABLED")
     mock.combat(true)
@@ -2577,7 +2703,7 @@ do
     printed = {}
     ScarletUI:PrintRaidFramesReport()
     assert(Printed("- Frames checked a second after a group change in combat: 9x, not showing:"))
-    -- Out of combat, joining places them at once.
+    -- Out of combat, joining places them in the next frame.
     groupKind, roster.party = nil, {}
     looks.PartyFrame.GetPoint = { "TOPLEFT", hidden, "TOPRIGHT", 30, -170 }
     Change()
