@@ -1,0 +1,182 @@
+-- Run from the addon root: lua tests/item-price-tooltip.lua
+-- The item price tooltip (Modules/Tooltips.lua, timed as "item price
+-- tooltip"): with a large Auctionator database, a first hover stays within a
+-- few ms even when a crate row's name is unknown (the name index runs a
+-- budgeted step, not a whole pass), the same item again costs under 1 ms, the
+-- lines are the ones the tooltip always showed, and the cached results go
+-- when prices can have changed (auction house closed, merchant, Auctionator's
+-- database update, the day turning) or a setting is switched.
+local mock = dofile("tests/mock.lua")
+
+debugprofilestop = function() return os.clock() * 1000 end
+GetMoneyString = function(copper) return copper .. "c" end
+UnitRace, UnitFactionGroup = function() return "", "", 2 end, function() return "Horde" end
+ITEM_QUALITY_COLORS = {}
+Enum = Enum or {}
+Enum.TooltipDataType = { Spell = 1, Macro = 2, Item = 3 }
+local postCalls = {}
+TooltipDataProcessor = { AddTooltipPostCall = function(kind, fn) postCalls[kind] = fn end }
+local serverTime = 86400 * 20000
+GetServerTime = function() return serverTime end
+
+-- 60,000 IDs in the price database, of which the client has named 1 to 4.
+-- The client's GetItemNameByID costs a few hundred ns; the format stands in
+-- for that, so a whole index pass in a hover shows as the ~10 ms seen in game.
+local itemNames = { "Vision Dust", "Greater Mystic Essence", "Small Radiant Shard", "Crafted Solid Shot" }
+C_Item = { GetItemNameByID = function(id)
+    local _ = ("item:%d:%d"):format(id, id) .. ("%d"):format(id)
+    return itemNames[id]
+end, GetItemInfo = function() end }
+local database = {}
+for id = 1, 60000 do database[tostring(id)] = {} end
+local auctionPrices = { 100, 400, 9999, 10 }
+local dbUpdate
+Auctionator = { Database = { db = database }, API = { v1 = {
+    GetVendorPriceByItemID = function(_, id) return id == 3 and 500 or nil end,
+    GetAuctionPriceByItemID = function(_, id) return auctionPrices[id] end,
+    GetAuctionAgeByItemID = function(_, id) return auctionPrices[id] and 2 end,
+    RegisterForDBUpdate = function(_, fn) dbUpdate = fn end,
+} } }
+
+local handlers = {}
+ScarletUI = {
+    db = { global = { crateFillCosts = true, writInfo = true, spellCostPercent = true } },
+    Timed = function(_, _, fn) return fn end,
+    RegisterEventHandler = function(_, event, fn)
+        handlers[event] = handlers[event] or {}
+        table.insert(handlers[event], fn)
+    end,
+}
+local function Fire(event)
+    for _, fn in ipairs(handlers[event] or {}) do fn(event) end
+end
+dofile("Modules/Helpers.lua")
+dofile("Modules/Writs.lua")
+dofile("Modules/Tooltips.lua")
+
+local function Line(text)
+    return { GetText = function() return text end, SetText = function(_, t) text = t end,
+        IsShown = function() return true end }
+end
+local shownID, refreshed, lines = nil, 0, 3
+local added = {}
+GameTooltip = {
+    NumLines = function() return lines end,
+    IsForbidden = function() return false end,
+    IsShown = function() return true end,
+    GetItem = function() return "", "", shownID end,
+    RefreshData = function() refreshed = refreshed + 1 end,
+    AddDoubleLine = function(_, left, right) added[#added + 1] = left .. " = " .. right end,
+}
+GameTooltipTextLeft1 = Line("Waylaid Supplies")
+ScarletUI:SetupItemPriceTooltips()
+assert(dbUpdate, "registers for Auctionator's database updates")
+local Hover = postCalls[3]
+
+local CRATE = 5000
+local function CrateTooltip(rows)
+    shownID, lines = CRATE, 3
+    GameTooltipTextLeft2 = Line("Use: Fill the crate:\n- 20 Vision Dust\n- 4 Greater Mystic Essence")
+    GameTooltipTextLeft3 = Line(rows or "|cffffffff- 6 Small Radiant Shard|r")
+end
+local function Timed(fn)
+    local start = debugprofilestop()
+    fn()
+    return debugprofilestop() - start
+end
+local crateText = "Use: Fill the crate:\n- 20 Vision Dust\n    |cffffffff2000c|r\n"
+    .. "|cff20ff20- 4 Greater Mystic Essence|r\n    |cffffffff1600c|r"
+local shardText = "|cffffffff- 6 Small Radiant Shard|r\n    |cffffffff3000c|r"
+
+-- 1. The login index (10 s after setup) has run; the shard's name only
+-- loads afterwards. The first hover pays a budgeted index step, not a pass
+-- over the ~60,000 unnamed IDs, and the shard row waits for the pass.
+itemNames[3] = nil
+mock.wait(10)
+for _ = 1, 500 do mock.wait(0) end
+itemNames[3] = "Small Radiant Shard"
+CrateTooltip()
+local ms = Timed(function() Hover(GameTooltip, { id = CRATE }) end)
+assert(ms < 5, ("first hover took %.2f ms"):format(ms))
+assert(GameTooltipTextLeft3:GetText() == "|cffffffff- 6 Small Radiant Shard|r")
+-- The pass finishes in later frames and redraws the tooltip, which now prices.
+for _ = 1, 500 do mock.wait(0) end
+assert(refreshed == 1, "refreshed " .. refreshed)
+CrateTooltip()
+ms = Timed(function() Hover(GameTooltip, { id = CRATE }) end)
+assert(ms < 5, ("first priced hover took %.2f ms"):format(ms))
+assert(GameTooltipTextLeft2:GetText() == crateText, GameTooltipTextLeft2:GetText())
+assert(GameTooltipTextLeft3:GetText() == shardText, GameTooltipTextLeft3:GetText())
+
+-- 2. The same item again (Blizzard redraws it several times a hover): under 1 ms,
+-- same lines; a post call on lines already decorated changes nothing.
+-- os.clock is coarse, so this averages 200 hovers.
+local REPEATS = 200
+ms = Timed(function()
+    for _ = 1, REPEATS do
+        CrateTooltip()
+        Hover(GameTooltip, { id = CRATE })
+    end
+end) / REPEATS
+assert(ms < 1, ("repeat hover took %.3f ms"):format(ms))
+assert(GameTooltipTextLeft2:GetText() == crateText and GameTooltipTextLeft3:GetText() == shardText)
+Hover(GameTooltip, { id = CRATE })
+assert(GameTooltipTextLeft2:GetText() == crateText and GameTooltipTextLeft3:GetText() == shardText)
+-- An item with no crate rows: nothing added, also cheap the second time.
+shownID, lines = 6000, 2
+GameTooltipTextLeft2 = Line("Binds when picked up")
+Hover(GameTooltip, { id = 6000 })
+ms = Timed(function() Hover(GameTooltip, { id = 6000 }) end)
+assert(ms < 1 and GameTooltipTextLeft2:GetText() == "Binds when picked up")
+
+-- 3. Writs: reputation and the requested items' price; cached the same way.
+local function Writ(id)
+    added, shownID, lines = {}, id, 3
+    GameTooltipTextLeft2, GameTooltipTextLeft3 = Line("Journeyman"), Line("A pending crafting order.")
+    local took = Timed(function() Hover(GameTooltip, { id = id }) end)
+    return table.concat(added, "; "), took
+end
+local text, took = Writ(264037)
+assert(text == "Durotar Supply and Logistics = +75; 200 Crafted Solid Shot = 2000c", text)
+assert(took < 5)
+text, took = Writ(264037)
+assert(text == "Durotar Supply and Logistics = +75; 200 Crafted Solid Shot = 2000c" and took < 1, took)
+-- A writ whose item is unknown costs a budgeted step, not a whole pass.
+text, took = Writ(264160)
+assert(text == "Durotar Supply and Logistics = +200; Soul Pouch = No price" and took < 5, text .. " " .. took)
+
+-- 4. New prices show only once they can have changed.
+auctionPrices[1], auctionPrices[4] = 50, 20
+CrateTooltip()
+Hover(GameTooltip, { id = CRATE })
+assert(GameTooltipTextLeft2:GetText() == crateText, "cached until prices change")
+Fire("AUCTION_HOUSE_CLOSED")
+CrateTooltip()
+Hover(GameTooltip, { id = CRATE })
+assert(GameTooltipTextLeft2:GetText() == "Use: Fill the crate:\n|cff20ff20- 20 Vision Dust|r\n    |cffffffff1000c|r\n"
+    .. "- 4 Greater Mystic Essence\n    |cffffffff1600c|r", GameTooltipTextLeft2:GetText())
+assert(Writ(264037) == "Durotar Supply and Logistics = +75; 200 Crafted Solid Shot = 4000c")
+auctionPrices[4] = 30
+assert(Writ(264037):find("= 4000c$"))
+dbUpdate() -- Auctionator's scan while the auction house is still open
+assert(Writ(264037):find("= 6000c$"))
+auctionPrices[4] = 40
+Fire("MERCHANT_CLOSED")
+assert(Writ(264037):find("= 8000c$"))
+auctionPrices[4] = 50
+serverTime = serverTime + 86400 -- a new day
+assert(Writ(264037):find("= 10000c$"))
+
+-- 5. Settings are read on every hover.
+ScarletUI.db.global.crateFillCosts = false
+CrateTooltip()
+Hover(GameTooltip, { id = CRATE })
+assert(GameTooltipTextLeft2:GetText() == "Use: Fill the crate:\n- 20 Vision Dust\n- 4 Greater Mystic Essence")
+ScarletUI.db.global.crateFillCosts = true
+CrateTooltip()
+Hover(GameTooltip, { id = CRATE })
+assert(GameTooltipTextLeft2:GetText():find("1000c"))
+ScarletUI.db.global.writInfo = false
+assert(Writ(264037) == "")
+ScarletUI.db.global.writInfo = true
+assert(Writ(264037) ~= "")

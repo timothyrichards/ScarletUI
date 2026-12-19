@@ -110,58 +110,145 @@ end
 -- Supply crates (Waylaid Crate) list the bundles that fill them as "- 20 Vision
 -- Dust" rows. Each row gets its total cost (ScarletUI:BuyPrice, vendor price
 -- first) and the cheapest row turns green. Names map to item IDs through
--- ScarletUI:PriceItemID, indexing at most once per hover; a name the client has
--- not loaded yet is picked up on a later hover.
+-- ScarletUI:PriceItemID; a name not indexed yet starts (or joins) an index
+-- pass that runs a few ms in the hover and the rest in later frames, and the
+-- tooltip is refreshed if the pass finds it. A name the client has not loaded
+-- yet is picked up on a later hover.
+--
+-- Hover cost: the price results (crate row costs, a writ's item and price) are
+-- cached per item and reused until the prices can have changed: the auction
+-- house or a merchant closes (scans and vendor prices), Auctionator reports a
+-- database update, a price source loads, or the day turns. Settings and colors
+-- are read on every hover, so changing them shows at once.
 local GetItemInfo = C_Item and C_Item.GetItemInfo or GetItemInfo -- no global on Mainline
 local CHEAPEST_COLOR = "|cff20ff20"
+local priceCache, cacheDay = {}, nil
 
-local function AddCrateCosts(tooltip)
+local function ClearPriceCache()
+    priceCache = {}
+end
+ScarletUI.ClearItemPriceCache = ClearPriceCache
+
+-- The cache for this hover, emptied first if the day turned or a price source
+-- came or went.
+local cacheAuctionator, cacheBooty
+local function PriceCache()
+    local day = GetServerTime and math.floor(GetServerTime() / 86400)
+    local auctionator = Auctionator and Auctionator.API and Auctionator.API.v1
+    local booty = BootyBayBrokerAPI
+    if day ~= cacheDay or auctionator ~= cacheAuctionator or booty ~= cacheBooty then
+        cacheDay, cacheAuctionator, cacheBooty, priceCache = day, auctionator, booty, {}
+    end
+    return priceCache
+end
+
+-- Names not indexed yet: one index step now; when the pass ends in a later
+-- frame and has found one of them, the tooltip is redrawn if it still shows
+-- the item. True when the pass ended now (the names can be looked up again).
+local function IndexMissing(tooltip, itemID, missing)
+    return ScarletUI:IndexPriceItemNames(function()
+        local found
+        for _, name in ipairs(missing) do
+            found = found or ScarletUI:PriceItemID(name)
+        end
+        if not found or not tooltip.RefreshData or not tooltip:IsShown() or not tooltip.GetItem then
+            return
+        end
+        local shownID = select(3, tooltip:GetItem())
+        if shownID == itemID then
+            tooltip:RefreshData()
+        end
+    end)
+end
+
+-- The crate's bundle rows and their costs: { rows = { [row] = copper }, cheapest = copper },
+-- false for a tooltip with no priced rows, nil when it is already decorated.
+-- complete is false while a row's name is still unknown.
+local function ReadCrateCosts(tooltip, itemID)
+    local bundles, missing = {}, {}
+    for i = 2, tooltip:NumLines() do
+        local text = _G["GameTooltipTextLeft" .. i]:GetText()
+        if text and not IsSecret(text) then
+            if text:find(CHEAPEST_COLOR, 1, true) then
+                return nil -- already decorated
+            end
+            for row in text:gmatch("[^\r\n]+") do
+                local count, name = row:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):match("^%- (%d+) (.-)%s*$")
+                if name then
+                    bundles[row] = { count = count, name = name, itemID = ScarletUI:PriceItemID(name) }
+                    if not bundles[row].itemID then
+                        missing[#missing + 1] = name
+                    end
+                end
+            end
+        end
+    end
+    if #missing > 0 and IndexMissing(tooltip, itemID, missing) then
+        for _, bundle in pairs(bundles) do
+            bundle.itemID = bundle.itemID or ScarletUI:PriceItemID(bundle.name)
+        end
+    end
+    local rows, cheapest, complete = {}, nil, true
+    for row, bundle in pairs(bundles) do
+        complete = complete and bundle.itemID ~= nil
+        local price = ScarletUI:BuyPrice(bundle.itemID)
+        if price then
+            rows[row] = price * bundle.count
+            cheapest = math.min(cheapest or rows[row], rows[row])
+        end
+    end
+    return cheapest and { rows = rows, cheapest = cheapest } or false, complete
+end
+
+local function AddCrateCosts(tooltip, itemID)
     if tooltip ~= GameTooltip or not ScarletUI.db.global.crateFillCosts or tooltip:IsForbidden() then
         return
     end
-    -- The list may be one row per tooltip line or one line with line breaks.
-    local bundles, indexed = {}, false
-    for i = 2, tooltip:NumLines() do
+    -- The line count is in the key so a tooltip drawn before its item loaded
+    -- (fewer lines) is not taken for the whole one.
+    local lines = tooltip:NumLines()
+    local key = itemID and itemID .. ":" .. lines
+    local cache = PriceCache()
+    local costs = key and cache[key]
+    if costs == nil then
+        local complete
+        costs, complete = ReadCrateCosts(tooltip, itemID)
+        if costs == nil then
+            return -- already decorated
+        end
+        if key and complete then
+            cache[key] = costs
+        end
+    end
+    if not costs then
+        return
+    end
+    -- Decorated texts are kept per original text, so the same item shown again
+    -- (Blizzard redraws a tooltip several times per hover) only swaps them in.
+    local texts = {}
+    for i = 2, lines do
         local text = _G["GameTooltipTextLeft" .. i]:GetText()
         if text and not IsSecret(text) then
             if text:find(CHEAPEST_COLOR, 1, true) then
                 return -- already decorated
             end
-            for row in text:gmatch("[^\r\n]+") do
-                local count, name = row:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):match("^%- (%d+) (.-)%s*$")
-                if name then
-                    if not ScarletUI:PriceItemID(name) and not indexed then
-                        indexed = true
-                        ScarletUI:IndexPriceItemNames(nil, true)
-                    end
-                    bundles[row] = { count = count, itemID = ScarletUI:PriceItemID(name) }
-                end
-            end
+            texts[i] = text
         end
     end
-    local costs, cheapest = {}, nil
-    for row, bundle in pairs(bundles) do
-        local price = ScarletUI:BuyPrice(bundle.itemID)
-        if price then
-            costs[row] = price * bundle.count
-            cheapest = math.min(cheapest or costs[row], costs[row])
-        end
-    end
-    if not cheapest then
-        return
-    end
-    for i = 2, tooltip:NumLines() do
-        local line = _G["GameTooltipTextLeft" .. i]
-        local text = line:GetText()
-        if text and not IsSecret(text) then
-            line:SetText((text:gsub("[^\r\n]+", function(row)
-                local cost = costs[row]
+    costs.texts = costs.texts or {}
+    for i, text in pairs(texts) do
+        local decorated = costs.texts[text]
+        if not decorated then
+            decorated = text:gsub("[^\r\n]+", function(row)
+                local cost = costs.rows[row]
                 if cost then
-                    return (cost == cheapest and CHEAPEST_COLOR .. row .. "|r" or row)
+                    return (cost == costs.cheapest and CHEAPEST_COLOR .. row .. "|r" or row)
                         .. "\n    |cffffffff" .. GetMoneyString(cost, true) .. "|r"
                 end
-            end)))
+            end)
+            costs.texts[text] = decorated
         end
+        _G["GameTooltipTextLeft" .. i]:SetText(decorated)
     end
     return true
 end
@@ -188,14 +275,23 @@ local function AddWritInfo(tooltip, itemID)
     local rep = ChatTypeInfo and ChatTypeInfo.COMBAT_FACTION_CHANGE or { r = 0.5, g = 0.5, b = 1 }
     tooltip:AddDoubleLine(WRIT_FACTIONS[UnitFactionGroup("player")] or "Reputation", "+" .. reputation,
         rep.r, rep.g, rep.b, rep.r, rep.g, rep.b)
-    if not ScarletUI:PriceItemID(name) then
-        ScarletUI:IndexPriceItemNames(nil, true)
+    -- The requested item's ID and price, cached per writ once the name is known.
+    local cache = PriceCache()
+    local priced = cache[itemID]
+    if not priced then
+        local wanted = ScarletUI:PriceItemID(name)
+        if not wanted and IndexMissing(tooltip, itemID, { name }) then
+            wanted = ScarletUI:PriceItemID(name)
+        end
+        priced = { itemID = wanted, price = ScarletUI:BuyPrice(wanted) }
+        if wanted then
+            cache[itemID] = priced
+        end
     end
-    local itemID = ScarletUI:PriceItemID(name)
+    local itemID, price = priced.itemID, priced.price
     -- Quality color once the item is cached; white until a later hover finds it, as with names.
     local quality = itemID and select(3, GetItemInfo(itemID))
     local color = quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality] or { r = 1, g = 1, b = 1 }
-    local price = ScarletUI:BuyPrice(itemID)
     tooltip:AddDoubleLine((count > 1 and count .. " " or "") .. name,
         price and GetMoneyString(price * count, true) or "No price", color.r, color.g, color.b, 1, 1, 1)
     return true
@@ -206,7 +302,7 @@ local function AddItemPrices(tooltip, itemID)
     if not ScarletUI:HasPriceSource() then
         return
     end
-    local crate = AddCrateCosts(tooltip)
+    local crate = AddCrateCosts(tooltip, itemID)
     return AddWritInfo(tooltip, itemID) or crate
 end
 
@@ -244,6 +340,15 @@ function ScarletUI:SetupItemPriceTooltips()
     -- Index the price names in the background (a few ms a frame) before the
     -- first crate or writ tooltip needs them.
     C_Timer.After(10, function() self:IndexPriceItemNames() end)
+    -- New prices empty the tooltip cache: the sources scan at the auction
+    -- house, Auctionator records vendor prices at a merchant.
+    for _, event in ipairs({ "AUCTION_HOUSE_CLOSED", "MERCHANT_SHOW", "MERCHANT_UPDATE", "MERCHANT_CLOSED" }) do
+        self:RegisterEventHandler(event, ClearPriceCache)
+    end
+    local api = Auctionator and Auctionator.API and Auctionator.API.v1
+    if api and api.RegisterForDBUpdate then
+        api.RegisterForDBUpdate("ScarletUI", ClearPriceCache)
+    end
     if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall then
         TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, self:Timed("item price tooltip",
             function(tooltip, data) AddItemPrices(tooltip, data and data.id) end))
