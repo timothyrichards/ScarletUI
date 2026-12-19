@@ -1,13 +1,14 @@
 -- Run from the addon root: lua tests/spread-work.lua
 -- Work made cheaper per frame gives the same results, in the same order, as
 -- before: Craft Profit's route (learning a recipe now updates the plan instead
--- of planning again) against the old planner kept below, and the price-name
+-- of planning again, unless a recipe uses stock-limited materials) against the
+-- old planner kept below, and the price-name
 -- index run a few ms per frame against the old one-pass index.
 ScarletUI = {}
 dofile("Modules/CraftProfit.lua")
 local CP = ScarletUI.CraftProfit
 
--- The planner as of v1.46.1, verbatim.
+-- The planner as of v1.46.2, verbatim.
 local Old = {}
 do
     local CraftProfit = { SkillUpChance = CP.SkillUpChance }
@@ -21,18 +22,28 @@ do
         return math.max(0, r.cost - r.value) / (chance * ups), chance, ups
     end
 
-    function CraftProfit.Route(skill, target, recipes)
+    function CraftProfit.Route(skill, target, recipes, stock)
+        local function Fits(r, used, crafts)
+            for id, n in pairs(r.limits or {}) do
+                if (used[id] or 0) + n * crafts > ((stock or {})[id] or 0) + 1e-9 then return false end
+            end
+            return true
+        end
         local function Plan(known)
-            local pick, per, stuckAt = {}, {}, nil
+            local pick, per, stuckAt, used = {}, {}, nil, {}
             for s = skill, target - 1 do
-                local best, bestCost, bestChance
+                local best, bestCost, bestChance, bestUps
                 for _, r in ipairs(recipes) do
                     if r.learned or known[r] then
-                        local spend, chance = PerLevel(r, s)
-                        if spend and (not best or spend < bestCost or (spend == bestCost and chance > bestChance)) then
-                            best, bestCost, bestChance = r, spend, chance
+                        local spend, chance, ups = PerLevel(r, s)
+                        if spend and Fits(r, used, 1 / (chance * ups))
+                            and (not best or spend < bestCost or (spend == bestCost and chance > bestChance)) then
+                            best, bestCost, bestChance, bestUps = r, spend, chance, ups
                         end
                     end
+                end
+                for id, n in pairs(best and best.limits or {}) do
+                    used[id] = (used[id] or 0) + n / (bestChance * bestUps)
                 end
                 pick[s], per[s] = best, bestCost or BIG
                 if not best then stuckAt = stuckAt or s end
@@ -89,7 +100,7 @@ end
 
 -- Random recipe sets, with deliberate ties (few costs, shared colour levels).
 math.randomseed(7)
-local function Recipes(n)
+local function Recipes(n, withLimits)
     local list = {}
     for i = 1, n do
         local yellow = 100 + 10 * math.random(0, 12)
@@ -101,6 +112,7 @@ local function Recipes(n)
             learnAt = not learned and 100 + 10 * math.random(0, 14) or nil,
             learnCost = not learned and 100 * math.random(0, 30) or nil,
         }
+        if withLimits and math.random() < 0.3 then list[i].limits = { [math.random(1, 3)] = math.random(1, 3) } end
     end
     return list
 end
@@ -118,11 +130,13 @@ local function Same(a, b, where)
 end
 
 local learnedSome = 0
-for case = 1, 300 do
-    local recipes = Recipes(math.random(1, 40))
+for case = 1, 400 do
+    local withLimits = case > 300 -- the last 100 use materials held in limited stock
+    local recipes = Recipes(math.random(1, 40), withLimits)
+    local stock = withLimits and { 20 * math.random(0, 5), 20 * math.random(0, 5), 20 * math.random(0, 5) } or nil
     local skill = 100 + math.random(0, 150)
     local target = skill + math.random(1, 120)
-    local old, new = Old.Route(skill, target, recipes), CP.Route(skill, target, recipes)
+    local old, new = Old.Route(skill, target, recipes, stock), CP.Route(skill, target, recipes, stock)
     Same(old.steps, new.steps, "case " .. case .. " steps")
     assert(#old.learn == #new.learn, "case " .. case)
     for i, r in ipairs(old.learn) do assert(new.learn[i] == r, "case " .. case .. " learn order") end

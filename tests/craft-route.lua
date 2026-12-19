@@ -109,6 +109,22 @@ assert(route.stuckAt == 255 and route.steps[#route.steps].to == 255)
 route = CP.Route(260, 260, { low })
 assert(#route.steps == 0 and route.total == 0)
 
+-- A held, unpriced material is free but only as far as it goes: 6 held, 2 per
+-- craft, shared by two orange recipes, so 3 crafts in all, then the dear one.
+local free1 = R({ yellow = 300, grey = 320, cost = 0, learned = true, limits = { [7] = 2 } })
+local free2 = R({ yellow = 300, grey = 320, cost = 0, learned = true, limits = { [7] = 2 } })
+local paid = R({ yellow = 300, grey = 320, cost = 500, learned = true })
+route = CP.Route(250, 260, { free1, free2, paid }, { [7] = 6 })
+local freeCrafts = 0
+for _, step in ipairs(route.steps) do
+    if step.recipe ~= paid then freeCrafts = freeCrafts + step.crafts end
+end
+assert(freeCrafts == 3 and route.steps[#route.steps].recipe == paid and route.steps[#route.steps].crafts == 7)
+assert(route.materials == 7 * 500 and not route.stuckAt)
+-- Nothing held: the limited recipes are never picked.
+route = CP.Route(250, 260, { free1, paid }, {})
+assert(#route.steps == 1 and route.steps[1].recipe == paid)
+
 -- Intermediates: 1 stone (10c, or crafted from a 100c rough stone 2), 3 bar (40c),
 -- 4 bolt (30c, or two crafted from one bar: 20c each).
 local prices = { [1] = 10, [2] = 100, [3] = 40, [4] = 30 }
@@ -188,8 +204,9 @@ C_TradeSkillUI = {
     OpenRecipe = function(id) C_TradeSkillUI.opened = id end,
 }
 
-local db = { global = { craftProfit = { enabled = true, showAll = true } }, char = { craftProfit = { professions = {} } },
-    factionrealm = {} }
+-- routeAuction: the removed Count auction sales box, saved ticked; dropped at setup.
+local db = { global = { craftProfit = { enabled = true, showAll = true, routeAuction = true } },
+    char = { craftProfit = { professions = {} } }, factionrealm = {} }
 ScarletUI = {
     Timed = function(_, _, fn) return fn end,
     db = db,
@@ -204,6 +221,7 @@ ScarletUI = {
 dofile("Modules/CraftProfit.lua")
 CP = ScarletUI.CraftProfit
 ScarletUI:SetupCraftProfit()
+assert(db.global.craftProfit.routeAuction == nil)
 ScarletUICraftProfit:Show()
 mock.fire("TRADE_SKILL_SHOW")
 mock.wait(1)
@@ -263,14 +281,13 @@ end
 -- Notes are ordinary one-line rows after the list, never one wrapping block.
 assert(list.notes == nil)
 local notes = Notes()
-assert(#notes == 1 and notes[1].name.text == "Craft counts (~) are estimates" and rows[#rows] == notes[1])
-
--- Counting auction sales makes Copper Mace pay for itself, so learning Iron Mace no longer saves anything.
-db.global.craftProfit.routeAuction = true
-list.mode.scripts.OnClick(list.mode); list.mode.scripts.OnClick(list.mode) -- refresh via two toggles
-rows = Rows()
-assert(rows[1].entry.kind == "step" and rows[1].name.text == "Copper Mace" and rows[1].entry.step.cost < 0)
-db.global.craftProfit.routeAuction = nil
+-- No trainer visit is on record yet, so one hint to open it.
+local TRAINER_HINT = "Open your trainer with Unavailable ticked for its recipes"
+assert(#notes == 2 and notes[1].name.text == TRAINER_HINT, notes[1].name.text)
+assert(notes[2].name.text == "Craft counts (~) are estimates" and rows[#rows] == notes[2])
+-- What is made always counts at what a vendor pays; no auction sales box.
+assert(list.parts.text:find("Sold to vendor", 1, true) and list.auction == nil)
+for _, f in ipairs(mock.frames) do assert(f.text ~= "Count auction sales") end
 
 -- A trainer's fee replaces the auction price, with its skill.
 IsTradeskillTrainer = function() return true end
@@ -283,6 +300,9 @@ mock.wait(1)
 assert(db.global.craftProfit.learn["Iron Mace"].cost == 2000 and not db.global.craftProfit.learn["Copper Mace"])
 rows = Rows()
 assert(rows[1].cols[2].text == "trainer" and rows[1].cols[4].text == CP.Money(2000))
+-- It listed an unavailable recipe, so Unavailable was ticked: the hint is gone for good.
+assert(db.global.craftProfit.trainerUnavailable.Blacksmithing)
+for _, row in ipairs(Notes()) do assert(row.name.text ~= TRAINER_HINT) end
 
 -- Right-click leaves Iron Mace out; the route falls back to Copper Mace; a row brings it back.
 rows[1].scripts.OnClick(rows[1], "RightButton")
@@ -314,10 +334,17 @@ local function TipHas(text)
     for _, line in ipairs(tip) do if line == text then return true end end
 end
 
--- 300 Lava Core and 301 Fiery Core have no price; 302 Bound Core binds on pickup;
--- 303 Ghost Ore and 401 Ore 1 haven't loaded; 402..420 Ore 2..20 have no price.
+-- 300 Lava Core and 301 Fiery Core have no price now but had one; 302 Bound Core
+-- binds on pickup; 303 Ghost Ore and 401 Ore 1 haven't loaded; 402..420 Ore 2..20
+-- have no price now but had one. 304 Dreamscale and 305 Frozen Rune have never
+-- had a price (no one sells them); 10 Frozen Runes are held.
 NAMES[300], NAMES[301], NAMES[302] = "Lava Core", "Fiery Core", "Bound Core"
+NAMES[304], NAMES[305] = "Dreamscale", "Frozen Rune"
 for i = 2, 20 do NAMES[400 + i] = "Ore " .. i end
+local priced = { [300] = true, [301] = true, [302] = true, [303] = true }
+for i = 1, 20 do priced[400 + i] = true end
+db.factionrealm.craftProfitPriced = priced
+C_Item.GetItemCount = function(id) return id == 100 and 3 or id == 305 and 10 or 0 end
 NAMES[901] = "Plans: Far Helm"
 C_TooltipInfo.GetItemByID = function(id)
     if id == 901 then return { lines = { { leftText = "Requires Blacksmithing (280)" } } } end
@@ -329,8 +356,11 @@ local EXTRA = {
     [7] = { "Bound Helm", { 302 } },                    -- binds on pickup, none held: not counted
     [8] = { "Ghost Helm", { 303 } },
     [9] = { "Old Helm", { 300 }, grey = 250 },          -- grey at 250, below skill: not counted
-    [30] = { "Mystery Helm", { 100 }, learned = false }, -- no learn price or level
+    [30] = { "Mystery Helm", { 100 }, learned = false }, -- no learn price or level: not a candidate
     [31] = { "Far Helm", { 300 }, learned = false },     -- learned at 280, past the target: not counted
+    [32] = { "Dream Helm", { 304 } },                   -- no one sells Dreamscale: not referenced
+    [33] = { "Rune Helm", { 305 } },                    -- Frozen Runes held: free, up to 10 crafts
+    [34] = { "Rune Plate", { 305 }, count = 20 },       -- needs 20, 10 held: not referenced
 }
 for i = 1, 20 do EXTRA[9 + i] = { "Ore Helm " .. i, { 400 + i } } end
 local ids = { 1, 2 }
@@ -347,7 +377,7 @@ C_TradeSkillUI.GetRecipeSchematic = function(id)
     local r = EXTRA[id]
     if not r then return oldSchematic(id) end
     local slots = {}
-    for _, item in ipairs(r[2]) do slots[#slots + 1] = { reagents = { { itemID = item } }, quantityRequired = 1 } end
+    for _, item in ipairs(r[2]) do slots[#slots + 1] = { reagents = { { itemID = item } }, quantityRequired = r.count or 1 } end
     return { outputItemID = 500 + id, reagentSlotSchematics = slots }
 end
 list.mode.scripts.OnClick(list.mode) -- back to the route
@@ -357,16 +387,29 @@ mock.wait(1)
 notes = Notes()
 local texts = {}
 for _, row in ipairs(notes) do texts[#texts + 1] = row.name.text end
-assert(texts[1] == "1 unlearned recipe has no known price or learn level", texts[1])
-assert(texts[2] == "Visit your trainer (Unavailable ticked) and recipe vendors")
--- Lava Helm, Lava Boots, Lava Belt, Fire Belt, Ghost Helm and the 20 Ore Helms.
-assert(texts[3] == "25 recipes left out: a material has no price", texts[3])
-assert(texts[4] == "Craft counts (~) are estimates" and #texts == 4)
+-- Lava Helm, Lava Boots, Lava Belt, Fire Belt, Ghost Helm and the 20 Ore Helms. Nothing
+-- about Mystery Helm, Bound Helm, Dream Helm or Rune Plate, and no trainer hint (visited).
+assert(texts[1] == "25 recipes left out: no current price (scan the AH)", texts[1])
+assert(texts[2] == "Craft counts (~) are estimates" and #texts == 2, #texts)
+for _, row in ipairs(Rows()) do
+    assert(not row.name.text:find("Dream") and not row.name.text:find("Mystery") and not row.name.text:find("Rune Plate"))
+end
+
+-- Rune Helm costs nothing to make from held Frozen Runes, so the route takes it, but only
+-- for as many crafts as 10 runes allow; nothing to buy for them.
+local runeCrafts, runeRow = 0, nil
+for _, row in ipairs(Rows()) do
+    if row.entry.kind == "step" and row.name.text == "Rune Helm" then runeCrafts = runeCrafts + row.entry.step.crafts end
+    if row.entry.kind == "buy" and row.name.text == "Frozen Rune" then runeRow = row end
+end
+assert(runeCrafts > 0 and runeCrafts <= 10, runeCrafts)
+assert(runeRow and runeRow.entry.buy.held == runeCrafts and runeRow.entry.buy.buy == 0)
 
 -- The tooltip names the materials, most first, 15 at most; one not loaded yet shows no raw id.
-local leftOut = notes[3]
+local leftOut = notes[1]
 leftOut.scripts.OnEnter(leftOut)
-assert(tip[1] == texts[3] and tip[3] == "Lava Core: 3 recipes" and tip[4] == "Fiery Core: 2 recipes", tip[3])
+assert(tip[1] == texts[1] and tip[3] == "Lava Core: 3 recipes" and tip[4] == "Fiery Core: 2 recipes", tip[3])
+assert(tip[2]:find("had a price before", 1, true))
 local lines = 0
 for _, line in ipairs(tip) do
     if line:find(": 1 recipe$") then lines = lines + 1 end
@@ -379,17 +422,18 @@ NAMES[401] = "Ore 1"
 mock.fire("GET_ITEM_INFO_RECEIVED", 401, true)
 mock.wait(1)
 assert(TipHas("Ore 1: 1 recipe"))
--- The server doesn't know Ghost Ore: Ghost Helm can't matter and leaves the count.
+-- The server doesn't know Ghost Ore: no scan can price it, so Ghost Helm drops out silently.
 mock.fire("GET_ITEM_INFO_RECEIVED", 303, false)
 mock.wait(1)
-assert(Notes()[3].name.text == "24 recipes left out: a material has no price" and TipHas("+7 more"))
+assert(Notes()[1].name.text == "24 recipes left out: no current price (scan the AH)" and TipHas("+7 more"))
 leftOut.scripts.OnLeave(leftOut)
 
--- The unlearned note's tooltip names the recipe and the hint.
+-- A material that has never had a price leaves its recipes out without a word.
+db.factionrealm.craftProfitPriced = {}
+list.mode.scripts.OnClick(list.mode); list.mode.scripts.OnClick(list.mode)
 notes = Notes()
-notes[1].scripts.OnEnter(notes[1])
-assert(TipHas("Mystery Helm"))
-notes[1].scripts.OnLeave(notes[1])
+assert(#notes == 1 and notes[1].name.text == "Craft counts (~) are estimates", notes[1].name.text)
+db.factionrealm.craftProfitPriced = priced
 
 -- Every kind of note fits one row: a capped profession with no unlearned recipes, a recipe
 -- not read, grey levels off and trainer recipes the game doesn't list; then one stuck at 100.
@@ -407,7 +451,7 @@ for _, name in ipairs({ "Blacksmithing", "Mining", "Herbalism" }) do
         assert(#row.name.text <= 60 and not row.name.text:find("\n"), row.name.text)
     end
 end
-assert(#seen == 4 + 6 + 3, #seen)
+assert(#seen == 2 + 6 + 3, #seen)
 
 -- A rescan reads each recipe's schematic once a session: the next list update
 -- gives the same recipes in the same order without asking for it again.
