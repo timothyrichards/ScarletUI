@@ -16,6 +16,10 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.50.0", lines = {
+        "Craft Profit: on Forever, the Level route now knows exactly where each recipe turns yellow and grey, taken from the game's own data, so its craft counts and recipe picks are no longer guesses.",
+        "A recipe added in a later patch still gets an estimate from the colours you've seen until the add-on's data is updated.",
+    } },
     { version = "1.49.4", lines = {
         "Tooltips: hovering supply crates and Craftsman's Writs no longer stutters the game. Their costs are now worked out once per item and reused until prices change.",
     } },
