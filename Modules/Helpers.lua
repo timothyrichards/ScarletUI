@@ -287,24 +287,30 @@ end
 -- Work spread over frames: Spread runs fn in a coroutine for SPREAD_MS this
 -- frame (the first slice at once) and carries on in the next frames, each
 -- slice timed under `name` (/sui perf). ScarletUI.Pause() in fn's loops yields
--- once the frame's time is up; outside a slice it does nothing. onDone runs
+-- once the frame's time is up; ScarletUI.Pause(ms) also when a step expected
+-- to take ms would run past it, unless nothing has run yet this slice (a
+-- step longer than a slice gets one of its own). Outside a slice it does
+-- nothing. onDone runs
 -- when fn ends, after an error too (which goes to the error handler).
 -- Used by the character snapshot (BankCache.lua) and the item level refresh
 -- (ItemLevel.lua); Craft Profit keeps its own jobs.
 ScarletUI.SPREAD_MS = 3
-local sliceEnd -- while a slice runs: the debugprofilestop() time to pause at
+local sliceStart, sliceEnd -- while a slice runs: when it started, and the debugprofilestop() time to pause at
 local function Now() return debugprofilestop and debugprofilestop() or 0 end
-function ScarletUI.Pause()
-    if sliceEnd and Now() >= sliceEnd then coroutine.yield() end
+function ScarletUI.Pause(ms)
+    if not sliceEnd then return end
+    local now = Now()
+    if now >= sliceEnd or ms and now > sliceStart and now + ms > sliceEnd then coroutine.yield() end
 end
 
 function ScarletUI:Spread(name, fn, onDone)
     local job, Slice = coroutine.create(fn), nil
     Slice = self:Timed(name, function()
-        local outer = sliceEnd
-        sliceEnd = Now() + ScarletUI.SPREAD_MS
+        local outerStart, outerEnd = sliceStart, sliceEnd
+        sliceStart = Now()
+        sliceEnd = sliceStart + ScarletUI.SPREAD_MS
         local ok, err = coroutine.resume(job)
-        sliceEnd = outer
+        sliceStart, sliceEnd = outerStart, outerEnd
         if ok and coroutine.status(job) ~= "dead" then
             C_Timer.After(0, Slice)
             return

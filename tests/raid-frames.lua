@@ -149,6 +149,8 @@ end
 -- The group: which header lists whom ("raid", "party" or nil). roles: each
 -- unit's group role (nil: none). A raid unit's group is its number's, 5 a group.
 local groupKind, roster, roles = nil, { raid = {}, party = {} }, {}
+-- A unit's group role: Blizzard's setup reads it (the power bar), so ours lays a button out again when it changes.
+UnitGroupRolesAssigned = function(unit) return roles[unit] or "NONE" end
 -- GetNumGroupMembers, as WoW's: the raid's or the party's members (0 alone).
 -- The roster can have gaps. memberCounts: how often it was called.
 local memberCounts = 0
@@ -1925,14 +1927,17 @@ for name in pairs(calls) do assert(not name:find("protected in combat"), name) e
 
 -- A party becomes a 40-player raid (2026-12-19: one GROUP_ROSTER_UPDATE took
 -- 274 ms in our handler: the relayout gave every button its new unit, and
--- each one's full update ran then). Blizzard's setup is charged 2 ms a
--- button. The client's burst, three times in one frame: the headers' own
--- update (the driver's tick), every button's full-update event, our handler.
--- One roster pass for the burst, every frame under 5 ms, each button
--- updated once; then each group shows its five, each with its displays
--- drawn for it (the role icon: the name is off by now, "name failed" above)
--- and its private auras. In combat: displays only, nothing protected, and
--- the setups and the layout once combat ends.
+-- each one's full update ran then). Charged on a simulated clock: Blizzard's
+-- setup 2 ms, a button's displays 0.3 ms, what SetUnit still does at once
+-- (events, auras off) 0.1 ms, and our relayout 0.1 ms a header. The
+-- client's burst, three times in one frame: the headers' own update (the
+-- driver's tick), every button's full-update event, our handler. One roster
+-- pass for the burst, every frame under 5 ms, each button drawn once, and
+-- Blizzard's setup only where the setup can differ: the healers (the power
+-- bar). Then each group shows its five, with their displays and private
+-- auras. In combat: displays only, nothing protected, the setups and the
+-- layout once combat ends. A re-sort in a full raid draws the two buttons
+-- with new units before refreshing the rest.
 do
     local callsAt = {}
     for name, count in pairs(calls) do callsAt[name] = count end
@@ -1944,22 +1949,31 @@ do
         mock.wait(0)
     end
     Party()
-    local sim, setups, drawn, layouts = 0, {}, {}, 0
-    local realClock, realSetup, realRole, realApply = debugprofilestop, DefaultCompactUnitFrameSetup,
-        CompactUnitFrame_UpdateRoleIcon, ScarletUI.ApplyRaidFrameLayout
+    for i = 1, 40, 5 do roles["raid" .. i] = "HEALER" end
+    local sim, setups, drawn, order, layouts = 0, {}, {}, {}, 0
+    local real = { clock = debugprofilestop, setup = DefaultCompactUnitFrameSetup, role = CompactUnitFrame_UpdateRoleIcon,
+        apply = ScarletUI.ApplyRaidFrameLayout, register = CompactUnitFrame_RegisterEvents,
+        unregister = CompactUnitFrame_UnregisterEvents }
     debugprofilestop = function() return sim end
     DefaultCompactUnitFrameSetup = function(frame)
         sim = sim + 2
         setups[frame] = (setups[frame] or 0) + 1
-        realSetup(frame)
+        real.setup(frame)
     end
-    CompactUnitFrame_UpdateRoleIcon = function(frame)
+    CompactUnitFrame_UpdateRoleIcon = function(frame) -- once in each button's displays
+        sim = sim + 0.3
+        order[#order + 1] = { frame, drawn[frame] ~= frame.unit }
         drawn[frame] = frame.unit
-        realRole(frame)
+        real.role(frame)
     end
+    CompactUnitFrame_RegisterEvents = function(frame) sim = sim + 0.1; return real.register(frame) end
+    CompactUnitFrame_UnregisterEvents = function(frame) sim = sim + 0.1; return real.unregister(frame) end
     ScarletUI.ApplyRaidFrameLayout = function(...)
-        if not InCombatLockdown() then layouts = layouts + 1 end
-        return realApply(...)
+        if not InCombatLockdown() then
+            layouts = layouts + 1
+            sim = sim + 0.1 * 12
+        end
+        return real.apply(...)
     end
     local buttons = {}
     for _, header in ipairs({ party, raid, unpack(groups) }) do
@@ -1970,9 +1984,7 @@ do
             b = header:GetAttribute("child" .. i)
         end
     end
-    local function Raid()
-        groupKind, roster.raid = "raid", {}
-        for i = 1, 40 do roster.raid[i] = "raid" .. i end
+    local function Burst()
         return mock.measure(function()
             for _ = 1, 3 do
                 Tick()
@@ -1982,13 +1994,21 @@ do
             mock.wait(0)
         end)
     end
+    local function Raid()
+        groupKind, roster.raid = "raid", {}
+        for i = 1, 40 do roster.raid[i] = "raid" .. i end
+        return Burst()
+    end
     local function ShowsRaid(inCombat)
         for k = 1, 8 do
             for i = 1, 5 do
                 local b, unit = groups[k]:GetAttribute("child" .. i), "raid" .. (k - 1) * 5 + i
                 assert(b.shown and b.unit == unit and b:GetAttribute("unit") == unit, unit)
                 assert(drawn[b] == unit, "drawn for " .. unit)
-                assert(inCombat or AuraUnit(b) == unit and setups[b] == 1, "one full update for " .. unit)
+                if not inCombat then
+                    assert(AuraUnit(b) == unit, unit .. "'s private auras")
+                    assert(setups[b] == (i == 1 and 1 or nil), "Blizzard's setup only for a healer: " .. unit)
+                end
             end
         end
         assert(not Lists(party) and not Lists(raid), "the party header hides; the combined one lists nobody")
@@ -1997,9 +2017,21 @@ do
     local cost = Raid()
     assert(cost.fired["raid frames roster change"] == 1, "one roster pass for the burst")
     assert(cost.longest < 5, "a frame took " .. cost.longest .. " ms")
-    assert(#cost.frames > 10, "spread over frames: " .. #cost.frames)
+    assert(#cost.frames > 3, "spread over frames: " .. #cost.frames)
     assert(layouts == 1, layouts)
     ShowsRaid()
+    -- A re-sort: raid1 and raid2 swap buttons. Those two first, then the refreshes.
+    order = {}
+    roster.raid[1], roster.raid[2] = "raid2", "raid1"
+    cost = Burst()
+    assert(cost.longest < 5, "a frame took " .. cost.longest .. " ms")
+    assert(order[1][2] and order[2][2] and order[1][1].unit and order[2][1].unit, "the new units first")
+    assert(#order >= 40, #order)
+    for i = 3, #order do assert(not order[i][2], "then refreshes only") end
+    assert(groups[1]:GetAttribute("child1").unit == "raid2" and drawn[groups[1]:GetAttribute("child1")] == "raid2")
+    assert(drawn[groups[1]:GetAttribute("child2")] == "raid1")
+    roster.raid[1], roster.raid[2] = "raid1", "raid2"
+    Burst()
     -- In combat.
     Party()
     setups, drawn, layouts = {}, {}, 0
@@ -2012,11 +2044,19 @@ do
     for name in pairs(calls) do assert(not name:find("protected in combat"), name) end
     mock.combat(false)
     Fire("PLAYER_REGEN_ENABLED")
-    ShowsRaid()
+    for _, b in ipairs(buttons) do assert((setups[b] or 0) <= 1, "one setup at most after combat") end
+    for k = 1, 8 do
+        for i = 1, 5 do
+            local b, unit = groups[k]:GetAttribute("child" .. i), "raid" .. (k - 1) * 5 + i
+            assert(AuraUnit(b) == unit and setups[b] == 1, unit .. " redone in full after combat")
+        end
+    end
     assert(layouts == 1, "the layout once combat ends: " .. layouts)
     assert(#mock.errors == errors, tostring(mock.errors[#mock.errors]))
-    debugprofilestop, DefaultCompactUnitFrameSetup, CompactUnitFrame_UpdateRoleIcon = realClock, realSetup, realRole
-    ScarletUI.ApplyRaidFrameLayout = realApply
+    debugprofilestop, DefaultCompactUnitFrameSetup, CompactUnitFrame_UpdateRoleIcon = real.clock, real.setup, real.role
+    CompactUnitFrame_RegisterEvents, CompactUnitFrame_UnregisterEvents = real.register, real.unregister
+    ScarletUI.ApplyRaidFrameLayout = real.apply
+    for i = 1, 40, 5 do roles["raid" .. i] = nil end
     SetEditMode("Raid", "RaidGroupDisplayType", DISPLAY.CombineGroupsVertical)
     groupKind, roster.party = nil, {}
     Tick()
@@ -2487,13 +2527,16 @@ assert(pet.unit == "partypet2" and pet.unitEvents.UNIT_PET == "party2")
 pet:Hide()
 pet:Show()
 assert(pet.unitEvents.UNIT_PET == "party2", "kept after Blizzard's OnShow and OnHide registration")
-local setups = calls.miniSetup
+-- Its displays redrawn, without Blizzard's setup: that depends on the role only.
+local setups, drawn, roleIcon = calls.miniSetup, 0, CompactUnitFrame_UpdateRoleIcon
+CompactUnitFrame_UpdateRoleIcon = function(frame) if frame == pet then drawn = drawn + 1 end end
 mock.fire("UNIT_PET", "party1")
 mock.wait(0)
-assert(calls.miniSetup == setups, "another's pet")
+assert(drawn == 0, "another's pet")
 mock.fire("UNIT_PET", "party2")
 mock.wait(0)
-assert(calls.miniSetup == setups + 1)
+assert(drawn == 1 and calls.miniSetup == setups)
+CompactUnitFrame_UpdateRoleIcon = roleIcon
 -- In combat the option waits for combat to end (the header's attributes are protected).
 Fire("PLAYER_REGEN_DISABLED")
 mock.combat(true)
