@@ -16,6 +16,9 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.50.4", lines = {
+        "Raid frames: someone joining or leaving, or a party becoming a raid, no longer stutters the game. The frames now update in short steps over a few frames, players who moved first.",
+    } },
     { version = "1.50.3", lines = {
         "Tooltips: Craftsman's Writs now show the reputation they give since the December 8 hotfix: 175 for Journeyman, 225 for Expert and 300 for Artisan.",
     } },
