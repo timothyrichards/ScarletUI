@@ -27,15 +27,20 @@ EnchantText.WEAPON_GAP = 5
 
 -- Slots each expansion can enchant (by Enchanting or by arcanums, inscriptions,
 -- armor kits, spellthread and scopes). Hand-kept, not copied from ElvUI's list (it
--- wasn't installed to compare against): neck, trinkets, shirt, tabard and
--- belt never count. `rings` is true where anyone can enchant them, "enchanter" where
--- only an enchanter can (only checked for the player, since inspect can't see professions).
+-- wasn't installed to compare against): trinkets, shirt, tabard and belt never
+-- count, and neck only on Forever, which added necklace enchants. `rings` is true where
+-- anyone can enchant them, "enchanter" where only an enchanter can (only checked for
+-- the player, since inspect can't see professions).
 local CLASSIC_ARMOR = { Head = true, Shoulder = true, Back = true, Chest = true, Wrist = true, Hands = true, Legs = true, Feet = true }
+local FOREVER_ARMOR = { Neck = true }
+for slot in pairs(CLASSIC_ARMOR) do
+    FOREVER_ARMOR[slot] = true
+end
 local VANILLA = { armor = CLASSIC_ARMOR, rings = false, shield = true, holdable = false, scope = true }
 local BURNING_CRUSADE = { armor = CLASSIC_ARMOR, rings = "enchanter", shield = true, holdable = false, scope = true }
 EnchantText.RULES = {
     VANILLA = VANILLA,
-    FOREVER = VANILLA,
+    FOREVER = { armor = FOREVER_ARMOR, rings = false, shield = true, holdable = false, scope = true },
     TBC = BURNING_CRUSADE,
     WOTLK = BURNING_CRUSADE,
     CATA = { armor = CLASSIC_ARMOR, rings = "enchanter", shield = true, holdable = true, scope = true },

@@ -86,7 +86,10 @@ local function Can(client, slot, id, enchanter)
     return E.CanEnchant(R[client], slot, item[2], item[3], item[1], enchanter)
 end
 assert(Can("FOREVER", "Head", 1) and Can("VANILLA", "Back", 10))
-assert(not Can("FOREVER", "Neck", 2) and not Can("FOREVER", "Trinket0", 11))
+assert(Can("FOREVER", "Neck", 2) and not Can("FOREVER", "Trinket0", 11), "Forever has necklace enchants")
+for _, client in ipairs({ "VANILLA", "TBC", "WOTLK", "CATA", "MOP", "RETAIL" }) do
+    assert(not Can(client, "Neck", 2), client .. " has no necklace enchants")
+end
 assert(not Can("VANILLA", "Finger0", 3, true), "no ring enchants in Vanilla")
 assert(Can("TBC", "Finger1", 3, true) and not Can("TBC", "Finger1", 3, false), "TBC rings are enchanter-only")
 assert(Can("MOP", "Finger0", 3, true) and not Can("MOP", "Finger0", 3))
@@ -173,7 +176,9 @@ local back = Label("Character", "Back")
 assert(back.text == "No enchant" and back.color[1] == 1 and back.color[2] < 0.3, "missing enchants are red")
 local shield = Label("Character", "SecondaryHand")
 assert(shield.text == "No enchant" and shield.point == "TOP>BOTTOM" and shield.width == 42, "every weapon's text goes under it")
-assert(Label("Character", "Neck") == nil and Label("Character", "Trinket0") == nil and Label("Character", "Finger0") == nil)
+local neck = Label("Character", "Neck")
+assert(neck.text == "No enchant" and neck.shown and neck.point == "LEFT>RIGHT", "Forever flags a bare necklace")
+assert(Label("Character", "Trinket0") == nil and Label("Character", "Finger0") == nil)
 assert(Label("Character", "Ranged") == nil, "wands take no scope")
 assert(Label("Character", "Hands") == nil, "empty slots stay blank")
 print("PASS: character window enchants, No enchant on enchantable slots only, toward the model or under the weapon")
@@ -193,6 +198,7 @@ loaded = true
 table.remove(timers)()
 assert(head.shown and head.text == "+8 Stamina")
 assert(not Label("Character", "Back").shown and not Label("Character", "MainHand").shown, "unequipped slots clear")
+assert(not Label("Character", "Neck").shown)
 print("PASS: enchant cache, retry for uncached items, cleared slots")
 
 -- Events while an item loads never give up on its enchant; the timed retries stop after three.
@@ -231,10 +237,22 @@ Equip("target", { Finger0 = "item:3::0", Back = "item:10:1900:0" })
 ScarletUI:UpdateEnchantTexts("Inspect", "target")
 assert(Label("Inspect", "Finger0") == nil, "inspect can't tell whether the player enchants")
 assert(Label("Inspect", "Back").text == "Crusader")
+Equip("player", { Neck = "item:2::0" })
+ScarletUI:UpdateEnchantTexts("Character", "player")
+assert(not Label("Character", "Neck").shown, "TBC never flags a necklace")
 IsPlayerSpell = function() return false end
 ScarletUI:UpdateEnchantTexts("Character", "player")
 assert(not Label("Character", "Finger0").shown, "rings need Enchanting in TBC")
 print("PASS: TBC rings for enchanters, scopes, inspect window")
+-- Forever: a necklace on inspect is flagged when bare and shows its enchant when not.
+version = { "FOREVER", 16001 }
+Equip("target", { Neck = "item:2::0" })
+ScarletUI:UpdateEnchantTexts("Inspect", "target")
+assert(Label("Inspect", "Neck").text == "No enchant" and Label("Inspect", "Neck").shown)
+Equip("target", { Neck = "item:2:1900:0" })
+ScarletUI:UpdateEnchantTexts("Inspect", "target")
+assert(Label("Inspect", "Neck").text == "Crusader", "an enchanted necklace isn't flagged")
+print("PASS: Forever necklace enchants, ignored on other clients")
 -- Forever: another unit's links can be secrets in combat; they are never parsed.
 local SECRET = {}
 issecretvalue = function(value) return value == SECRET end
