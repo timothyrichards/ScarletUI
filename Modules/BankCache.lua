@@ -101,32 +101,60 @@ local function EquipmentSets()
     return { exact = exact, byID = byID }
 end
 
--- What `containers` hold: items in slot order and the total per item ID.
--- Nil while they have no slots, which means not loaded or cannot be seen.
-function BankCache.ReadContainers(containers)
-    local items, counts, size = {}, {}, 0
-    local sets = EquipmentSets()
-    for _, bag in ipairs(containers) do
-        local slots = NumSlots(bag)
-        size = size + slots
-        for slot = 1, slots do
-            local link, count, icon, itemID = SlotItem(bag, slot)
-            itemID = itemID or ItemID(link)
-            if itemID and not IsSecret(itemID) then
-                count = count or 1
-                local item = { link = link or ("item:" .. itemID), count = count, icon = icon }
-                local names = sets and (sets.exact[bag .. ":" .. slot] or sets.byID[itemID])
-                if names then
-                    item.sets = { unpack(names) }
-                    table.sort(item.sets)
-                end
-                items[#items + 1] = item
-                counts[itemID] = (counts[itemID] or 0) + count
+-- One bag's filled slots in order: { size, items, ids } (ids[i] is items[i]'s item ID).
+local function ReadBag(bag, sets)
+    local items, ids, slots = {}, {}, NumSlots(bag)
+    for slot = 1, slots do
+        local link, count, icon, itemID = SlotItem(bag, slot)
+        itemID = itemID or ItemID(link)
+        if itemID and not IsSecret(itemID) then
+            local item = { link = link or ("item:" .. itemID), count = count or 1, icon = icon }
+            local names = sets and (sets.exact[bag .. ":" .. slot] or sets.byID[itemID])
+            if names then
+                item.sets = { unpack(names) }
+                table.sort(item.sets)
             end
+            items[#items + 1], ids[#items + 1] = item, itemID
+        end
+    end
+    return { size = slots, items = items, ids = ids }
+end
+
+-- Bag reads (reads[bag], from ReadBag) joined in `containers` order. Nil while
+-- they have no slots, which means not loaded or cannot be seen.
+local function Join(reads, containers)
+    local items, counts, size = {}, {}, 0
+    for _, bag in ipairs(containers) do
+        local read = reads[bag]
+        size = size + read.size
+        for i, item in ipairs(read.items) do
+            items[#items + 1] = item
+            counts[read.ids[i]] = (counts[read.ids[i]] or 0) + item.count
         end
     end
     if size == 0 then return end
     return { items = items, counts = counts, size = size }
+end
+
+-- Whether two plain values hold the same thing, tables compared by contents.
+local function Same(a, b)
+    if a == b then return true end
+    if type(a) ~= "table" or type(b) ~= "table" then return false end
+    for key, value in pairs(a) do
+        if not Same(value, b[key]) then return false end
+    end
+    for key in pairs(b) do
+        if a[key] == nil then return false end
+    end
+    return true
+end
+
+-- What `containers` hold: items in slot order and the total per item ID.
+-- Nil while they have no slots, which means not loaded or cannot be seen.
+function BankCache.ReadContainers(containers)
+    local sets, reads = EquipmentSets(), {}
+    for _, bag in ipairs(containers) do reads[bag] = ReadBag(bag, sets) end
+    return Join(reads, containers)
 end
 
 -- What the open bank holds, or nil when it cannot be read.
@@ -192,6 +220,7 @@ end
 -- ponytail: matched by the English name, so other locales read nil (no bonus);
 -- match its spell ID instead if that matters.
 local wellRested -- { tree, node } once found, false when the loaded trees lack it
+local lacking = {} -- [tree] = true: read with names, and Well Rested is not in it
 -- A trait definition's name: its override unless empty (Blizzard's
 -- TalentUtil.GetTalentName skips "" too), else its spell's.
 local function DefinitionName(definition)
@@ -207,12 +236,15 @@ function BankCache.WellRestedRank()
         local info = config and C_Traits.GetNodeInfo(config, wellRested[2])
         return info and info.activeRank
     end
-    local named = 0 -- trees with a readable name: an early read may have none yet
+    -- A tree is read again only until it has readable names: an early read may
+    -- have none yet. Every node of a tree is a few API tables, so not every snapshot.
+    local named = 0
     local trees = { legacy.LEGACY_TREE_ADVENTURE_ID, legacy.LEGACY_TREE_PROGRESSION_ID, legacy.LEGACY_TREE_PROFESSIONS_ID }
     for _, tree in ipairs(trees) do
-        local config = C_Traits.GetConfigIDByTreeID(tree)
-        local treeNamed = false
+        local config = not lacking[tree] and C_Traits.GetConfigIDByTreeID(tree)
+        local treeNamed = lacking[tree] or false
         for _, node in ipairs(config and C_Traits.GetTreeNodes(tree) or {}) do
+            ScarletUI.Pause() -- in a spread snapshot; each node is a few API tables
             local info = C_Traits.GetNodeInfo(config, node)
             for _, entryID in ipairs(info and info.entryIDs or {}) do
                 local entry = C_Traits.GetEntryInfo(config, entryID)
@@ -225,7 +257,7 @@ function BankCache.WellRestedRank()
                 end
             end
         end
-        if treeNamed then named = named + 1 end
+        if treeNamed then named, lacking[tree] = named + 1, true end
     end
     if named == #trees then wellRested = false end
 end
@@ -514,19 +546,44 @@ end
 -- ponytail: a change in the last 0.2s before logout or /reload (its queued
 -- snapshot never runs) is lost until the next login; resting also reads false
 -- at logout, so no field is known safe to read then. Fix only if it bites.
+-- Only what an event marked is read again: the bags BAG_UPDATE names (each
+-- bag's last read is kept in bagReads), the summary on any other event. With
+-- nothing marked it reads nothing, and a read that matches the saved entry
+-- saves nothing (the time stays that of the last change; the viewer counts the
+-- logged-in character as online, and logout sets the time). Marks are taken
+-- as each part is read, so an event during a spread snapshot marks it again.
+local bagReads, dirtyBags, summaryDirty = {}, { all = true }, true
 function ScarletUI:SnapshotCharacter(atLogout)
     if not self.db.global.bankCacheModule.enabled then return end
     local global, key = self.db.global, self.db.keys.char
     global.characterCache = global.characterCache or {}
-    local previous = global.characterCache[key] or {}
-    if atLogout and previous.time then
+    local previous = global.characterCache[key]
+    if atLogout and previous and previous.time then
         previous.time = time()
         return
     end
+    if previous and not summaryDirty and not next(dirtyBags) then return end
+    previous = previous or {}
+    local containers = BankCache.BagContainers()
+    local bagsChanged, all = not previous.bags, dirtyBags.all
+    local sets -- read once, with the first bag
+    dirtyBags.all = nil
+    for _, bag in ipairs(containers) do
+        if all or dirtyBags[bag] or not bagReads[bag] then
+            dirtyBags[bag] = nil
+            if sets == nil then sets = EquipmentSets() or false end
+            local read = ReadBag(bag, sets)
+            if not Same(read, bagReads[bag]) then bagReads[bag], bagsChanged = read, true end
+            ScarletUI.Pause()
+        end
+    end
+    summaryDirty = false
     local entry = BankCache.ReadCharacter(previous, moneyChanged)
-    entry.realm, entry.time = self.db.keys.realm, time()
-    entry.bags = BankCache.ReadContainers(BankCache.BagContainers()) or previous.bags
-    entry.equipped = BankCache.ReadEquipped(BankCache.BagContainers()) or previous.equipped
+    entry.realm, entry.time = self.db.keys.realm, previous.time
+    entry.bags = bagsChanged and Join(bagReads, containers) or previous.bags
+    entry.equipped = BankCache.ReadEquipped(containers) or previous.equipped
+    if Same(entry, previous) then return end
+    entry.time = time()
     global.characterCache[key] = entry
     if viewer and viewer:IsShown() then viewer:Refresh() end
 end
@@ -603,13 +660,32 @@ function ScarletUI:ShowRestedReminder()
     if #lines > 0 then ShowRestedWindow(lines) end
 end
 
+-- One snapshot per burst of events: an event while one is queued puts it off
+-- another 0.2s (up to WAITS times, so a steady stream still saves), as an
+-- equipment swap or a set equip sends bag, set and inventory events over
+-- more than 0.2s.
+local WAITS = 5
+-- The snapshot itself is spread over frames (ScarletUI:Spread): at login it
+-- reads every bag and looks for Well Rested in the legacy talent trees.
+local characterAgain, characterWaits, snapshotRunning = false, 0, false
+local function SnapshotDone() snapshotRunning = false end
+local function Snapshot() ScarletUI:SnapshotCharacter() end
+local function RunCharacter()
+    if snapshotRunning or (characterAgain and characterWaits < WAITS) then
+        characterAgain, characterWaits = false, characterWaits + 1
+        C_Timer.After(0.2, RunCharacter)
+        return
+    end
+    pendingCharacter, snapshotRunning = false, true
+    ScarletUI:Spread("character snapshot", Snapshot, SnapshotDone)
+end
 function ScarletUI:ScheduleCharacterSnapshot()
-    if pendingCharacter then return end
-    pendingCharacter = true
-    C_Timer.After(0.2, self:Timed("character snapshot", function()
-        pendingCharacter = false
-        self:SnapshotCharacter()
-    end))
+    if pendingCharacter then
+        characterAgain = true
+        return
+    end
+    pendingCharacter, characterAgain, characterWaits = true, false, 0
+    C_Timer.After(0.2, RunCharacter)
 end
 
 local function AddLines(tooltip, lines)
@@ -670,8 +746,22 @@ function ScarletUI:SetupBankCache()
         self:RegisterEventHandler("PLAYERBANKBAGSLOTS_CHANGED", Update) -- a bank bag swapped or bought
     end
     HookTooltips()
-    local function Character(event)
+    -- What each event can change: BAG_UPDATE its bag (a carried one: bank
+    -- bags, tabs and the keyring are not in the snapshot, and a mark on one
+    -- would never be cleared); a set change every bag's set names; login
+    -- everything; the rest the summary.
+    local function Character(event, bag)
         if event == "PLAYER_MONEY" then moneyChanged = true end
+        if event == "BAG_UPDATE" and bag then
+            for _, carried in ipairs(BankCache.BagContainers()) do
+                if carried == bag then dirtyBags[bag] = true end
+            end
+        elseif event == "BAG_UPDATE" or event == "EQUIPMENT_SETS_CHANGED" then
+            dirtyBags.all = true
+        else
+            summaryDirty = true
+            if event == nil or event == "PLAYER_ENTERING_WORLD" then dirtyBags.all = true end
+        end
         self:ScheduleCharacterSnapshot()
     end
     for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "BAG_UPDATE", "PLAYER_MONEY", "PLAYER_XP_UPDATE", "UPDATE_EXHAUSTION",

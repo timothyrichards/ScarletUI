@@ -100,6 +100,7 @@ end
 
 ScarletUI = { db = { global = { highlightCheapestItem = true, cheapestItemCount = 1, cheapestItemExclusions = {},
     bagSortModule = {} }, defaults = { global = {} } } }
+dofile("Modules/Helpers.lua") -- ScarletUI.Pause, ScarletUI:Spread
 ScarletUI.InCombat = function() return false end
 ScarletUI.IsBagSortSupported = function() return true end
 ScarletUI.GetBagSort = function() return false end

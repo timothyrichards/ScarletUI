@@ -69,7 +69,8 @@ for _, modern in ipairs({ false, true }) do
     ContainerFrameCombinedBags = { EnumerateValidItems = function() return ipairs({ first, second }) end }
     BankFrameItem1 = bank
     BankFrame = { IsShown = function() return true end, GetChildren = function() return bank end }
-    ScarletUI = { retail = modern, db = { global = { itemLevelBag = true } }, events = {} }
+    ScarletUI = { retail = modern, db = { global = { itemLevelBag = true } }, events = {}, Timed = function(_, _, fn) return fn end }
+    dofile("Modules/Helpers.lua") -- ScarletUI.Pause, ScarletUI:Spread
     ScarletUI.RegisterEventHandler = function(self, event, callback) self.events[event] = callback end
     dofile("Modules/ItemLevel.lua")
     dofile("Modules/CheapestItem.lua")
@@ -121,6 +122,7 @@ ContainerFrameCombinedBags = { EnumerateValidItems = function()
 end }
 ContainerFrame1Item1, ContainerFrame1Item2 = cheap, pricey
 ScarletUI = { db = { global = { highlightCheapestItem = true, cheapestItemExclusions = {} } }, bagSlots = { [2] = custom } }
+dofile("Modules/Helpers.lua") -- ScarletUI.Pause, ScarletUI:Spread
 local printed = {}
 ScarletUI.Print = function(_, text) printed[#printed + 1] = text end
 LibStub = function() return { NotifyChange = noop } end
@@ -281,6 +283,7 @@ for _, modern in ipairs({ true, false }) do
         ContainerFrame1Item1, ContainerFrame1Item2 = gear, junk
     end
     ScarletUI = { db = { global = { highlightCheapestItem = false, cheapestItemExclusions = {} } } }
+    dofile("Modules/Helpers.lua") -- ScarletUI.Pause, ScarletUI:Spread
     dofile("Modules/CheapestItem.lua")
     ScarletUI:UpdateCheapestItem()
     assert(junk.junkCoin.shown and junk.gray, "Junk not grayed with a coin")
@@ -323,6 +326,7 @@ for _, api in ipairs({ "namespaced", "legacy", "baseOnly", "uncached", "baseFall
     InspectFrame.unit = "party3"
     InspectMainHandSlot = button()
     ScarletUI = { db = { global = { itemLevelInspect = true } }, retail = true }
+    dofile("Modules/Helpers.lua") -- ScarletUI.Pause, ScarletUI:Spread
     ScarletUI.GetWoWVersion = function() return "FOREVER", 16001 end
     dofile("Modules/ItemLevel.lua")
     ScarletUI:InspectFrameItemLevel()
