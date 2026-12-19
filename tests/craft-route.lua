@@ -451,7 +451,8 @@ for _, name in ipairs({ "Blacksmithing", "Mining", "Herbalism" }) do
         assert(#row.name.text <= 60 and not row.name.text:find("\n"), row.name.text)
     end
 end
-assert(#seen == 2 + 6 + 3, #seen)
+-- Mining and Herbalism have no recipe the route can use, so no estimated yellow and no estimates note.
+assert(#seen == 2 + 5 + 2, #seen)
 
 -- A rescan reads each recipe's schematic once a session: the next list update
 -- gives the same recipes in the same order without asking for it again.
@@ -478,3 +479,45 @@ assert(SameTable(before, after))
 assert(after[1].output == 201 and after[1].yield == 1 and #after[1].reagents == 1)
 assert(after[1].reagents[1].id == 100 and after[1].reagents[1].count == 4 and after[2].reagents[1].count == 2)
 assert(after[1].reagents ~= before[1].reagents, "each scan has its own reagent tables")
+
+-- Blizzard's thresholds in the route --------------------------------------
+-- The shipped table (Forever only) lists Copper Mace as yellow at 280, grey at
+-- 300, so from 255 it is orange: 15 crafts at 190c each beat learning Iron Mace.
+-- Iron Mace isn't in the table: its yellow is still judged from the colours,
+-- so the estimates note stays.
+C_TradeSkillUI.GetAllRecipeIDs = function() return { 1, 2 } end
+mock.fire("TRADE_SKILL_LIST_UPDATE")
+mock.wait(1)
+db.char.craftProfit.selected = "Blacksmithing"
+CP.THRESHOLDS = { [1] = 280300 }
+list.mode.scripts.OnClick(list.mode); list.mode.scripts.OnClick(list.mode)
+assert(db.global.craftProfit.route)
+local function Steps()
+    local steps = {}
+    for _, row in ipairs(Rows()) do if row.entry.kind == "step" then steps[#steps + 1] = row end end
+    return steps
+end
+local function NoteTexts()
+    local t = {}
+    for _, row in ipairs(Notes()) do t[row.name.text] = true end
+    return t
+end
+local steps = Steps()
+assert(#steps == 1 and steps[1].name.text == "Copper Mace" and steps[1].cols[2].text == "255-270", #steps)
+assert(steps[1].cols[3].text == "~15" and steps[1].entry.step.recipe.exact == true)
+assert(steps[1].entry.step.recipe.yellow == 280 and steps[1].entry.step.recipe.grey == 300)
+steps[1].scripts.OnEnter(steps[1])
+assert(TipHas("Skill-up chance 100% at 255. Yellow at 280, grey at 300."))
+assert(NoteTexts()["Craft counts (~) are estimates"])
+-- Both in the table: no estimates note.
+CP.THRESHOLDS = { [1] = 280300, [2] = 285300 }
+list.mode.scripts.OnClick(list.mode); list.mode.scripts.OnClick(list.mode)
+assert(not NoteTexts()["Craft counts (~) are estimates"])
+-- No table (any client but Forever, or a recipe new since it was built): the colour estimate as before.
+CP.THRESHOLDS = nil
+list.mode.scripts.OnClick(list.mode); list.mode.scripts.OnClick(list.mode)
+steps = Steps()
+assert(steps[1].name.text == "Iron Mace" and steps[1].entry.step.recipe.exact == false)
+assert(steps[1].entry.step.recipe.yellow == 275 and NoteTexts()["Craft counts (~) are estimates"])
+steps[1].scripts.OnEnter(steps[1])
+assert(TipHas("Skill-up chance 100% at 255. Estimated yellow at 275, grey at 300."))
