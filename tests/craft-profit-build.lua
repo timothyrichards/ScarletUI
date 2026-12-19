@@ -1,0 +1,293 @@
+-- Run from the addon root: python tools/run-tests.py
+-- Craft Profit's list build (Modules/CraftProfit.lua) is spread over frames and
+-- skipped when nothing changed. This loads the module as released in v1.47.1
+-- (from git) and the current one into the same fake Forever client with a
+-- big profession, and checks:
+-- * the profit list (every sort, Show all on and off) and the Level route show
+--   the same rows, texts, colours and order as v1.47.1, also when the build
+--   runs over many frames;
+-- * a refresh with nothing changed reads no prices and touches no row;
+-- * one change (a craft: several TRADE_SKILL_LIST_UPDATEs and a bag update,
+--   plus items other add-ons load) gives one build.
+local mock = dofile("tests/mock.lua")
+
+local function GitShow(path)
+    local pipe = assert(io.popen('git show v1.47.1:' .. path .. ' 2>&1'))
+    local text = pipe:read("*a")
+    pipe:close()
+    assert(text:find("local CraftProfit = {}", 1, true), "git show v1.47.1 failed: " .. text:sub(1, 200))
+    return text
+end
+local OLD = GitShow("Modules/CraftProfit.lua")
+local NEW = assert(io.open("Modules/CraftProfit.lua")):read("*a")
+
+-- A seeded generator, so both versions see the same profession.
+local seed
+local function Random(n)
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    return seed % n + 1
+end
+
+-- Loads `source` into a fresh fake client. Returns the /cp list and a table of probes.
+local function Load(source, budget)
+    mock.reset()
+    seed = 42
+    local probe = { prices = 0, menus = 0, refreshes = 0, texts = 0, indexed = {} }
+    local NAMES, AH, VENDOR, HELD = {}, {}, {}, {}
+    for id = 1000, 1039 do
+        NAMES[id] = "Mat " .. id
+        if Random(6) > 1 then AH[id] = Random(500) * 10 end -- a few have no price
+        if Random(8) == 1 then VENDOR[id] = Random(100) end
+        if Random(3) == 1 then HELD[id] = Random(40) end
+    end
+    local RECIPES, TIPS = {}, {}
+    for id = 1, 120 do
+        local reagents = {}
+        for _ = 1, Random(3) do reagents[#reagents + 1] = { itemID = 999 + Random(40), count = Random(4) } end
+        local output = id <= 8 and 999 + id or 2000 + id -- the first eight make materials
+        NAMES[output] = NAMES[output] or ("Item " .. id)
+        if Random(4) > 1 then AH[output] = Random(3000) * 10 end
+        local learned = id % 5 ~= 0
+        RECIPES[id] = { name = "Recipe " .. id, learned = learned, maxTrivialLevel = 150 + Random(150),
+            relativeDifficulty = learned and Random(4) - 1 or nil, numSkillUps = Random(3) == 1 and 2 or 1,
+            output = output, reagents = reagents, icon = 100 + id }
+        if not learned then
+            NAMES[5000 + id] = "Plans: Recipe " .. id
+            AH[5000 + id] = Random(200) * 100
+            TIPS[5000 + id] = "Requires Blacksmithing (" .. (180 + Random(60)) .. ")"
+        end
+    end
+    NAMES[2011] = nil -- one product hasn't loaded
+    NAMES[5005] = nil -- nor one recipe item, so the route can't find it by name
+    probe.NAMES = NAMES
+
+    UISpecialFrames, SlashCmdList, Enum = {}, {}, {}
+    EventUtil = { ContinueOnAddOnLoaded = function() end }
+    SecondsToTime = function(s) return s .. " sec" end
+    GameTooltip_Hide = function() end
+    GameTooltip = mock.Frame("GameTooltip")
+    time = function() return 1800000000 end
+    local ms = 0
+    debugprofilestop = function() ms = ms + 0.05 return ms end -- each call a little later
+    mock.templates.WowStyle1DropdownTemplate = function(f)
+        f.SetupMenu = function() end
+        f.GenerateMenu = function() probe.menus = probe.menus + 1 end -- once per build
+    end
+    C_Item = {
+        GetItemInfo = function(id)
+            if not NAMES[id] then return nil end
+            return NAMES[id], nil, nil, nil, nil, nil, nil, nil, nil, nil, (id % 7) * 3, nil, nil, id % 11 == 0 and 1 or 0
+        end,
+        GetItemInfoInstant = function(id) return id, nil, nil, nil, 134400 end,
+        GetItemCount = function(id) return HELD[id] or 0 end,
+    }
+    C_TooltipInfo = { GetItemByID = function(id) return TIPS[id] and { lines = { { leftText = TIPS[id] } } } end }
+    C_TradeSkillUI = {
+        GetBaseProfessionInfo = function() return { professionName = "Blacksmithing", skillLevel = 200, maxSkillLevel = 300 } end,
+        GetChildProfessionInfo = function() end,
+        GetAllRecipeIDs = function()
+            local ids = {}
+            for id = 1, #RECIPES do ids[id] = id end
+            return ids
+        end,
+        GetRecipeInfo = function(id) return RECIPES[id] end,
+        GetRecipeSchematic = function(id)
+            local r = RECIPES[id]
+            local slots = {}
+            for i, reagent in ipairs(r.reagents) do
+                slots[i] = { reagents = { { itemID = reagent.itemID } }, quantityRequired = reagent.count }
+            end
+            return { outputItemID = r.output, reagentSlotSchematics = slots, quantityMin = 1, quantityMax = id % 3 + 1 }
+        end,
+    }
+    local db = { global = { craftProfit = { enabled = true } }, char = { craftProfit = { professions = {} } },
+        factionrealm = { craftProfitPrices = { [2010] = { [-3] = 50, [-2] = 60 } } } }
+    ScarletUI = {
+        Timed = function(_, name, fn)
+            if name ~= "Craft Profit refresh" then return fn end
+            return function(...)
+                probe.refreshes = probe.refreshes + 1
+                return fn(...)
+            end
+        end,
+        db = db,
+        GetWoWVersion = function() return "FOREVER" end,
+        HasPriceSource = function() return true end,
+        BuyPrice = function(_, id)
+            probe.prices = probe.prices + 1
+            return VENDOR[id] or AH[id]
+        end,
+        VendorPrice = function(_, id) return VENDOR[id] end,
+        AuctionPrice = function(_, id)
+            probe.prices = probe.prices + 1
+            return AH[id], AH[id] and id % 3, AH[id] and id % 2 == 0 and id * 100 or nil
+        end,
+        PriceItemID = function(_, name) for id, n in pairs(NAMES) do if n == name then return id end end end,
+        IndexPriceItemNames = function(_, onDone) probe.indexed[#probe.indexed + 1] = onDone end,
+    }
+    assert(loadstring(source, "CraftProfit.lua"))()
+    if budget then ScarletUI.CraftProfit.BUDGET = budget end
+    ScarletUI:SetupCraftProfit()
+    ScarletUICraftProfit:Show()
+    mock.fire("TRADE_SKILL_SHOW")
+    mock.wait(1)
+    local list
+    for _, f in ipairs(mock.frames) do
+        if f.parent == ScarletUICraftProfit and f.rows then list = f end
+    end
+    probe.db = db
+    return list, probe
+end
+
+-- Every shown row's texts and colours, in order, and the route's totals.
+local function Snapshot(list)
+    local out = {}
+    local function Color(c) return c and table.concat(c, ",") or "-" end
+    for _, row in ipairs(list.rows) do
+        if row.shown then
+            local line = { tostring(row.icon.file), row.name.text, Color(row.name.textColor) }
+            for c = 1, 4 do line[#line + 1] = tostring(row.cols[c].text) .. "|" .. Color(row.cols[c].textColor) end
+            out[#out + 1] = table.concat(line, " / ")
+        end
+    end
+    out[#out + 1] = tostring(list.total.text) .. " / " .. tostring(list.parts.text)
+    out[#out + 1] = table.concat({ list.headers[1].text, list.headers[2].text, list.headers[5].text }, ",")
+    return out
+end
+
+-- The views compared: each sort both ways with Show all on, one with it off, then the route.
+local VIEWS = {}
+for _, key in ipairs({ "profit", "name", "cost", "value", "ret" }) do
+    VIEWS[#VIEWS + 1] = { sortKey = key, sortAscending = false, showAll = true }
+    VIEWS[#VIEWS + 1] = { sortKey = key, sortAscending = true, showAll = true }
+end
+VIEWS[#VIEWS + 1] = { sortKey = "profit", showAll = false }
+VIEWS[#VIEWS + 1] = { route = true, target = 260 }
+VIEWS[#VIEWS + 1] = { route = true, target = 300 }
+
+-- Shows each view (switching mode there and back redraws) and returns the snapshots.
+local function Views(list, probe)
+    local shots = {}
+    for _, view in ipairs(VIEWS) do
+        local settings = probe.db.global.craftProfit
+        settings.sortKey, settings.sortAscending, settings.showAll = view.sortKey, view.sortAscending, view.showAll
+        settings.route = not view.route or nil
+        probe.db.char.craftProfit.targets = { Blacksmithing = view.target }
+        list.mode.scripts.OnClick(list.mode)
+        mock.wait(1) -- a build spread over frames finishes
+        shots[#shots + 1] = Snapshot(list)
+    end
+    return shots
+end
+
+local function Same(a, b, label)
+    for i = 1, math.max(#a, #b) do
+        assert(a[i] == b[i], ("%s, line %d:\n  v1.47.1: %s\n  now:     %s"):format(label, i, tostring(a[i]), tostring(b[i])))
+    end
+end
+
+local oldList, oldProbe = Load(OLD)
+local before = Views(oldList, oldProbe)
+assert(#before[1] > 90 and #before[#before] > 10, "the profession is big and the route has rows")
+
+-- Built in one go (the default budget is never reached here: each call is 0.05 ms).
+local list, probe = Load(NEW, 1000)
+local now = Views(list, probe)
+for i = 1, #VIEWS do Same(before[i], now[i], "view " .. i) end
+
+-- Spread over frames: 1 ms a frame is about 20 recipes, so a build takes several.
+list, probe = Load(NEW, 1)
+local frames = 0
+local After = C_Timer.After
+C_Timer.After = function(delay, fn)
+    if delay == 0 then frames = frames + 1 end
+    return After(delay, fn)
+end
+now = Views(list, probe)
+assert(frames > 5 * #VIEWS, frames)
+for i = 1, #VIEWS do Same(before[i], now[i], "view " .. i .. " over frames") end
+C_Timer.After = After
+
+-- Nothing changed: reopening and refreshing read no prices and draw nothing.
+for _, routeMode in ipairs({ false, true }) do
+    probe.db.global.craftProfit.route = routeMode or nil
+    list.mode.scripts.OnClick(list.mode); list.mode.scripts.OnClick(list.mode)
+    mock.wait(1)
+    local shot, menus = Snapshot(list), probe.menus
+    probe.prices, probe.texts = 0, 0
+    for _, row in ipairs(list.rows) do
+        row.name.SetText = function(self, text) probe.texts = probe.texts + 1; self.text = text end
+    end
+    local frameCount = #mock.frames
+    ScarletUICraftProfit:Hide()
+    ScarletUICraftProfit:Show()
+    list.scripts.OnShow(list)
+    mock.fire("GET_ITEM_INFO_RECEIVED", 1000, true) -- loaded by someone else
+    mock.fire("GET_ITEM_INFO_RECEIVED", 99999, false)
+    mock.fire("TRADE_SKILL_LIST_UPDATE") -- a rescan that finds the same recipes
+    mock.wait(1)
+    Same(shot, Snapshot(list), "after a rescan")
+    assert(probe.menus == menus and probe.prices == 0 and probe.texts == 0 and #mock.frames == frameCount,
+        ("nothing changed, yet %d builds, %d price reads, %d texts"):format(probe.menus - menus, probe.prices, probe.texts))
+end
+
+-- A rescan that reads nothing new starts no price-name index pass.
+local passes = #probe.indexed
+mock.fire("TRADE_SKILL_LIST_UPDATE")
+mock.wait(1)
+assert(#probe.indexed == passes, "an unchanged rescan indexed names again")
+
+-- One craft (a skill-up): three list updates and a bag update in a burst give one refresh and one build.
+local refreshes, menus = probe.refreshes, probe.menus
+local Base = C_TradeSkillUI.GetBaseProfessionInfo
+C_TradeSkillUI.GetBaseProfessionInfo = function()
+    local info = Base()
+    info.skillLevel = 201
+    return info
+end
+mock.fire("TRADE_SKILL_LIST_UPDATE")
+mock.fire("BAG_UPDATE_DELAYED")
+mock.fire("TRADE_SKILL_LIST_UPDATE")
+mock.fire("GET_ITEM_INFO_RECEIVED", 1002, true)
+mock.fire("TRADE_SKILL_LIST_UPDATE")
+mock.wait(1)
+assert(probe.refreshes == refreshes + 1 and probe.menus == menus + 1,
+    ("%d refreshes, %d builds"):format(probe.refreshes - refreshes, probe.menus - menus))
+
+-- The skill-up was a real change: the route indexes names again. A pass that names
+-- nothing the route looked for redraws nothing; one that names Plans: Recipe 5 redraws once.
+assert(#probe.indexed == passes + 1, #probe.indexed - passes)
+menus = probe.menus
+probe.indexed[#probe.indexed]()
+mock.wait(1)
+assert(probe.menus == menus, "a pass that found nothing new rebuilt")
+probe.NAMES[5005] = "Plans: Recipe 5"
+probe.indexed[#probe.indexed]()
+mock.wait(1)
+assert(probe.menus == menus + 1, probe.menus - menus)
+
+-- At the auction house, opening the list reads prices again (the sources scan there
+-- without an event); closing it does too. Elsewhere reopening reads nothing.
+menus = probe.menus
+ScarletUICraftProfit:Hide(); ScarletUICraftProfit:Show(); list.scripts.OnShow(list)
+assert(probe.menus == menus)
+mock.fire("AUCTION_HOUSE_SHOW")
+ScarletUICraftProfit:Hide(); ScarletUICraftProfit:Show(); list.scripts.OnShow(list)
+mock.wait(1)
+assert(probe.menus == menus + 1, probe.menus - menus)
+mock.fire("AUCTION_HOUSE_CLOSED")
+mock.wait(1)
+assert(probe.menus == menus + 2, probe.menus - menus)
+ScarletUICraftProfit:Hide(); ScarletUICraftProfit:Show(); list.scripts.OnShow(list)
+assert(probe.menus == menus + 2)
+
+-- An item the list waits for (Recipe 11's product hadn't loaded) rebuilds once when it arrives;
+-- an item the server doesn't know isn't asked for again, so it can't loop.
+menus = probe.menus
+mock.fire("GET_ITEM_INFO_RECEIVED", 2011, false)
+mock.wait(1)
+assert(probe.menus == menus + 1, probe.menus - menus)
+mock.fire("GET_ITEM_INFO_RECEIVED", 2011, false)
+mock.wait(1)
+assert(probe.menus == menus + 1, "an unknown item rebuilt again")
+assert(#mock.errors == 0)

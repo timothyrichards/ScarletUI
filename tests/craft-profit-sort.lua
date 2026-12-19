@@ -62,6 +62,9 @@ local function Open()
     window:Show()
     list.scripts.OnShow(list)
 end
+for _, header in ipairs(list.headers) do
+    header.arrow.SetTexCoord = function(self, ...) self.coords = { ... } end
+end
 SlashCmdList.SCARLETUICRAFTPROFIT()
 list.scripts.OnShow(list)
 assert(window.width == 540 and window:IsShown())
@@ -76,9 +79,7 @@ assert(#buttons == 5)
 local headerText = {}
 for i, header in ipairs(list.headers) do
     headerText[i] = header.text
-    header.arrow.SetTexCoord = function(self, ...) self.coords = { ... } end
 end
-list.scripts.OnShow(list) -- again, to record the arrows
 assert(table.concat(headerText, " ") == "Recipe Cost Value Profit Return")
 -- Every column's text and header share a right edge.
 for c = 1, 4 do
@@ -135,7 +136,7 @@ assert(Order() == "Chain Anvil Bolt Dagger Edge")
 local reversed = {}
 for i = #recipes, 1, -1 do reversed[#reversed + 1] = recipes[i] end
 ScarletUI.db.char.craftProfit.professions.Blacksmithing.recipes = reversed
-mock.fire("GET_ITEM_INFO_RECEIVED")
+mock.fire("AUCTION_HOUSE_CLOSED")
 mock.wait(1)
 assert(Order() == "Chain Anvil Bolt Dagger Edge")
 -- Remembered in the saved settings, with Show all.
@@ -161,7 +162,7 @@ assert(Click(4) == "Chain Anvil Edge Bolt Dagger")
 
 -- Sorting keeps Show all's filter: only the profitable three without it.
 ScarletUI.db.global.craftProfit.showAll = false
-mock.fire("GET_ITEM_INFO_RECEIVED")
+mock.fire("AUCTION_HOUSE_CLOSED")
 mock.wait(1)
 assert(Order() == "Anvil Edge Bolt")
 assert(Click(5) == "Bolt Anvil Edge")
@@ -177,7 +178,7 @@ assert(#mock.errors == 0)
 -- and the tooltip says why. Materials keep today's price.
 ScarletUI.db.factionrealm.craftProfitPrices[12] = { [-2] = 300, [-1] = 320 }
 ScarletUI.db.global.craftProfit.showAll = true
-mock.fire("GET_ITEM_INFO_RECEIVED")
+mock.fire("AUCTION_HOUSE_CLOSED")
 mock.wait(1)
 local bolt = Row("Bolt")
 assert(bolt.entry.value == 304 and bolt.entry.cost == 1000, bolt.entry.value) -- median 320 * 0.95
