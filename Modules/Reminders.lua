@@ -22,6 +22,9 @@
 -- later, where a flask replaces elixirs, the bar never asks for both. Buffs are
 -- read out of combat only.
 --
+-- Food, weapon enhancements, flasks and elixirs also show again out of combat
+-- while their buff is up but low (see LowLeft), with the time left on the icon.
+--
 -- Camp items, Forever only: a second page of the bar, one icon per profession
 -- for the campfire kits and camp items in the bags. A switch at the front of
 -- the bar flips between the pages.
@@ -166,14 +169,39 @@ local CAMP = {
 -- Only asked out of combat, where the player's own auras are readable; a
 -- secret answer counts as buffed so the reminder stays quiet. Forever's Well
 -- Fed spells are asked for by ID, any other by the name they all share.
-local function HasBuff()
+-- Returns the aura found (possibly secret), or nothing.
+local function WellFedAura()
     for _, spellID in ipairs(WELL_FED) do
         local aura = C_UnitAuras.GetPlayerAuraBySpellID(spellID)
-        if IsSecret(aura) or aura ~= nil then return true end
+        if IsSecret(aura) or aura ~= nil then return aura end
     end
     local name, byName = SpellName(WELL_FED_NAME), C_UnitAuras.GetAuraDataBySpellName
     local aura = name and byName and byName("player", name)
-    return IsSecret(aura) or aura ~= nil
+    if IsSecret(aura) or aura then return aura end
+end
+
+-- Low buffs: out of combat a buff that is still up shows its reminder again
+-- once its time left is under `db.global.reminderLowMinutes` (0 is off), or
+-- under half its full duration if that is less, so a short buff isn't low
+-- from the moment it lands. The seconds left while it is low, otherwise false;
+-- `Recheck(seconds)`, if given, is told when a buff that isn't low yet will be,
+-- since nothing fires then. Nothing is low while the time can't be read.
+local function LowLeft(left, duration, Recheck)
+    local minutes = ScarletUI.db.global.reminderLowMinutes
+    if not minutes or minutes <= 0 or not left or not duration or duration <= 0 then return false end
+    if InCombatLockdown() or UnitAffectingCombat("player") then return false end
+    local threshold = math.min(minutes * 60, duration / 2)
+    if left < threshold then return math.max(left, 0) end
+    if Recheck then Recheck(left - threshold) end
+    return false
+end
+
+-- LowLeft for an aura: one with no end (expirationTime 0) or a secret time is never low.
+local function AuraLow(aura, Recheck)
+    if type(aura) ~= "table" then return false end
+    local expires, duration = aura.expirationTime, aura.duration
+    if IsSecret(expires) or IsSecret(duration) or not expires or expires == 0 then return false end
+    return LowLeft(expires - GetTime(), duration, Recheck)
 end
 
 -- The level a buff food needs, or nothing for any other item. A food not in
@@ -217,20 +245,29 @@ local function HasEatingAura()
     return false
 end
 
--- Whether each of HANDS has a temporary enchant, and the milliseconds until
--- the first runs out (nothing is known to fire when one does). Nil when
+-- The most milliseconds seen left on each enchant ID this session: the
+-- client gives no full duration, so this stands in for it (LowLeft).
+local enchantFull = {}
+
+-- Whether each of HANDS has a temporary enchant, the milliseconds until
+-- the first runs out (nothing is known to fire when one does), and the
+-- seconds left on each hand whose enchant is low (see LowLeft). Nil when
 -- unreadable, which counts as enchanted, so reminders stay quiet.
-local function WeaponEnchants()
+local function WeaponEnchants(Recheck)
     local info = { GetWeaponEnchantInfo() }
     if IsSecret(info[1]) or IsSecret(info[5]) then return end
     -- Main hand first; an off hand's fields follow the main hand's four.
-    local enchanted, soonest = {}, nil
+    local enchanted, soonest, lows = {}, nil, {}
     for index in ipairs(HANDS) do
-        local has, left = info[index * 4 - 3], info[index * 4 - 2]
+        local has, left, id = info[index * 4 - 3], info[index * 4 - 2], info[index * 4]
         if has and left and (not soonest or left < soonest) then soonest = left end
+        if has and left and id then
+            enchantFull[id] = math.max(enchantFull[id] or 0, left)
+            lows[index] = LowLeft(left / 1000, enchantFull[id] / 1000, Recheck)
+        end
         enchanted[index] = has
     end
-    return enchanted, soonest
+    return enchanted, soonest, lows
 end
 
 -- The weapon in `slot` and its subclass: not a shield, held item, or fishing pole.
@@ -425,9 +462,11 @@ end
 
 -- One reminder icon on the bar. `spec` has the frame `name`, the `label` under it,
 -- the tooltip lines `hint` and `pickHint`,
--- `Settings()` returning its saved table (enabled), `Find(settings)`
--- returning the usable items, the one to show, the macro that uses it, and
--- optionally a hint for it, and `Pick(settings, itemID)` for a click in the
+-- `Settings()` returning its saved table (enabled), `Find(settings, Recheck)`
+-- returning the usable items, the one to show, the macro that uses it,
+-- optionally a hint for it, nothing, and the seconds left on its buff when
+-- it shows because that is low (LowLeft; `Recheck` goes to it), and
+-- `Pick(settings, itemID)` for a click in the
 -- list. A `spell` spec casts a spell instead: its `Find` returns nothing, the
 -- spell ID, the unit to cast it on, a hint, and a number for the corner;
 -- right-click casts it and there is no list. A `spells` spec is item-like, but its
@@ -500,6 +539,29 @@ local function CreateReminder(spec)
         if away >= LIST_CLOSE_DELAY then list:Hide() end
     end)
 
+    -- A low buff's time left, counting down in gold at the icon's top. Not a
+    -- secure frame, so it may change at any time; it hides with the icon.
+    local low = CreateFrame("Frame", nil, icon)
+    low:SetAllPoints(icon)
+    low:Hide()
+    local lowText, endsAt, lastText = low:CreateFontString(nil, "OVERLAY", "NumberFontNormal"), 0, nil
+    lowText:SetPoint("TOP", 0, -2)
+    lowText:SetTextColor(1, 0.82, 0)
+    low:SetScript("OnUpdate", function()
+        local left = math.max(endsAt - GetTime(), 0)
+        local text = left >= 60 and math.ceil(left / 60) .. "m" or math.ceil(left) .. "s"
+        if text ~= lastText then lastText = text; lowText:SetText(text) end
+    end)
+
+    -- The timer that updates the icon when a buff turns low; the soonest asked for wins.
+    local recheck, recheckAt
+    local function Recheck(seconds)
+        local at = GetTime() + seconds
+        if recheck and recheckAt <= at then return end
+        if recheck then recheck:Cancel() end
+        recheck, recheckAt = C_Timer.NewTimer(seconds + 0.5, function() icon.Update() end), at
+    end
+
     icon.Place = PlaceBar
     icon.page = spec.page or "buffs"
     icon.active = false
@@ -516,15 +578,20 @@ local function CreateReminder(spec)
     function icon.Update()
         -- Hidden on entering combat; nothing on a secure button may change until it ends.
         if combat or InCombatLockdown() then return end
+        if recheck then recheck:Cancel() end
+        recheck = nil
         local settings = spec.Settings()
-        local items, shown, macro, hint, count
+        local items, shown, macro, hint, count, left
         -- The dead and ghosts cannot use items.
         if settings.enabled and not UnitIsDeadOrGhost("player") then
-            items, shown, macro, hint, count = spec.Find(settings)
+            items, shown, macro, hint, count, left = spec.Find(settings, Recheck)
         end
         icon.items = items or {}
         -- Whether it has something to show; LayOutBar shows it on its page.
         icon.active = shown ~= nil
+        left = shown and left or nil
+        endsAt, lastText = left and GetTime() + left or 0, nil
+        low:SetShown(left ~= nil)
         LayOutBar()
         if not shown then
             list:Hide()
@@ -532,6 +599,7 @@ local function CreateReminder(spec)
             return
         end
         icon.hint = hint or spec.hint
+        if left then icon.hint = (icon.hint or "") .. "\nRunning low: it may not last another fight." end
         if spec.spell then
             -- `macro` is the unit here.
             icon.spellID = shown
@@ -622,18 +690,22 @@ function ScarletUI:SetupXPFood()
         pickHint = "Click to pick; click again for the best one.",
         Settings = function() return self.db.global.xpFoodModule end,
         -- The buff foods the character can eat, highest required level first.
-        Find = function(settings)
+        Find = function(settings, Recheck)
             -- Out of combat the countdown rides on the icon again.
             timer:SetParent(icon)
             -- A meal cut short in combat, where the Food aura could not be read, ends now.
             if wellFedAt and sawEating and HasEatingAura() == false then StopEating() end
-            if HasBuff() then return end
+            local aura, left = WellFedAura(), nil
+            if aura then
+                left = AuraLow(aura, Recheck)
+                if not left then return end
+            end
             local level = UnitLevel("player")
             local foods, shown = FindItems(function(itemID)
                 local required = FoodLevel(itemID)
                 return required and required <= level and required
             end, settings.food)
-            return foods, shown, shown and "/use item:" .. shown
+            return foods, shown, shown and "/use item:" .. shown, nil, nil, left
         end,
         -- Clicking the picked food again goes back to the best one.
         Pick = function(settings, itemID)
@@ -717,17 +789,19 @@ function ScarletUI:SetupWeaponReminder()
         Settings = function() return self.db.global.weaponReminderModule end,
         -- The first hand holding a weapon with no temporary enchant that an
         -- enhancement in the bags fits, highest required level first.
-        Find = function(settings)
+        Find = function(settings, Recheck)
             if expiry then expiry:Cancel() end
             expiry = nil
-            local enchanted, soonest = WeaponEnchants()
+            local enchanted, soonest, lows = WeaponEnchants(Recheck)
             if not enchanted then return end
             if soonest then expiry = C_Timer.NewTimer(soonest / 1000 + 1, icon.Update) end
 
             local level, _, class = UnitLevel("player"), UnitClass("player")
-            for index, hand in ipairs(HANDS) do
+            -- A bare hand first, then one whose enchant is low.
+            for pass = 1, 2 do for index, hand in ipairs(HANDS) do
                 local weapon, subclass
-                if not enchanted[index] then weapon, subclass = Weapon(hand.slot) end
+                local left = pass == 2 and lows[index] or nil
+                if pass == 1 and not enchanted[index] or left then weapon, subclass = Weapon(hand.slot) end
                 if weapon then
                     local items, shown = FindItems(function(itemID)
                         local kind = ENHANCEMENTS[itemID]
@@ -739,10 +813,10 @@ function ScarletUI:SetupWeaponReminder()
                     if shown then
                         slot = hand.slot
                         return items, shown, "/use item:" .. shown .. "\n/use " .. slot,
-                            "Right-click to apply to your " .. hand.name .. ", left-click to choose."
+                            "Right-click to apply to your " .. hand.name .. ", left-click to choose.", nil, left
                     end
                 end
-            end
+            end end
         end,
         -- Picked per hand. Clicking the picked item again goes back to the best one.
         Pick = function(settings, itemID)
@@ -803,16 +877,17 @@ local function ElixirInfo(itemID)
     return elixirInfo[itemID]
 end
 
--- Whether an elixir's buff is up: true, false, or nil when it can't be told
--- (a secret answer). Asked out of combat only.
+-- Whether an elixir's buff is up: true and its aura, false, or nil when it
+-- can't be told (a secret answer). Asked out of combat only.
 local function ElixirUp(elixir)
     local aura = C_UnitAuras.GetPlayerAuraBySpellID(elixir.spell)
     if IsSecret(aura) then return nil end
-    if aura then return true end
+    if aura then return true, aura end
     local byName = C_UnitAuras.GetAuraDataBySpellName
     aura = byName and type(elixir.buff) == "string" and byName("player", elixir.buff)
     if IsSecret(aura) then return nil end
-    return aura and true or false
+    if aura then return true, aura end
+    return false
 end
 
 -- Strongest first: the required level, then the item level, then the item ID.
@@ -823,25 +898,28 @@ local function Stronger(a, b)
 end
 
 -- The item IDs to drink among `elixirs` (all flasks or all elixirs: { id,
--- buff, flask, level, ilvl, active, refused }), next first: of those giving
--- the same buff only the strongest counts, and none whose buff is up. Only one
--- flask is active at a time (a second replaces it), so none while one is up
--- (`flaskUp`: one not in the list). Not refused first, then the strongest.
+-- buff, flask, level, ilvl, active, low, refused }), next first: of those giving
+-- the same buff only the strongest counts, and none whose buff is up and not
+-- low. Only one flask is active at a time (a second replaces it), so none while
+-- one is up (`flaskUp`: one not in the list), and only the low one while that
+-- is low. Not refused first, then missing before low, then the strongest.
 -- ponytail: elixirs that overwrite each other (battle and guardian on later
 -- clients) can take turns being shown; remember what was drunk if that matters.
 local function MissingElixirs(elixirs, flaskUp)
-    local strongest = {}
+    local strongest, lowFlask = {}, false
     for _, item in ipairs(elixirs) do
         local other = strongest[item.buff]
         if not other or Stronger(item, other) then strongest[item.buff] = item end
         flaskUp = flaskUp or item.flask and item.active
+        lowFlask = lowFlask or item.flask and item.low and true
     end
     local list = {}
     for _, item in pairs(strongest) do
-        if not (item.active or item.flask and flaskUp) then list[#list + 1] = item end
+        if not (item.active or item.flask and (flaskUp or lowFlask and not item.low)) then list[#list + 1] = item end
     end
     table.sort(list, function(a, b)
         if a.refused ~= b.refused then return not a.refused end
+        if not a.low ~= not b.low then return not a.low end
         return Stronger(a, b)
     end)
     for index, item in ipairs(list) do list[index] = item.id end
@@ -861,42 +939,52 @@ end
 
 -- The flasks (`flask` true) or elixirs in the bags to drink, next first, or nil
 -- while a buff can't be told; `loading` is filled with the items whose data is
--- still loading. Where a flask replaces elixirs the bar never asks for both: no
+-- still loading, `low` with the seconds left on those whose buff is low
+-- (`Recheck` goes to LowLeft). One up but low counts as up for the other
+-- kind. Where a flask replaces elixirs the bar never asks for both: no
 -- flask while an elixir is up, and no elixir while a flask is up or one is to
 -- drink.
-local function Drinkable(flask, loading)
+local function Drinkable(flask, loading, low, Recheck)
     local level = UnitLevel("player")
     wipe(loading)
+    wipe(low)
     local ids = FindItems(function(itemID)
         local info = ElixirInfo(itemID)
         if info == nil then loading[itemID] = true end
         return info and info.level <= level and 0
     end)
     local exclusive = FlasksReplaceElixirs()
-    -- [is a flask] = its kind in the bags, and whether one of the kind is up.
+    -- [is a flask] = its kind in the bags, whether one of the kind is up, and
+    -- whether one is up and not low.
     local kinds, up, inBags = { [true] = {}, [false] = {} }, { [true] = false, [false] = false }, {}
+    local healthy = { [true] = false, [false] = false }
     for _, itemID in ipairs(ids) do
         local info = elixirInfo[itemID]
-        local active = ElixirUp(info)
+        local active, aura = ElixirUp(info)
         if active == nil then return end
         if active then refused[itemID] = nil end
+        local left = active and AuraLow(aura, Recheck)
+        if left then low[itemID] = left end
         local list = kinds[info.flask]
         list[#list + 1] = {
             id = itemID, buff = info.buff, flask = info.flask, level = info.level, ilvl = info.ilvl,
-            active = active, refused = refused[itemID] or false,
+            active = active and not left, low = left, refused = refused[itemID] or false,
         }
         inBags[itemID] = true
         up[info.flask] = up[info.flask] or active
+        healthy[info.flask] = healthy[info.flask] or active and not left
     end
     -- One seen this session can be up with none left in the bags.
     for itemID, info in pairs(elixirInfo) do
         if info and not inBags[itemID] and (info.flask or exclusive) then
             local active = ElixirUp(info)
             if active == nil then return end
+            -- Low or not: there is none in the bags to refresh it with.
             up[info.flask] = up[info.flask] or active
+            healthy[info.flask] = healthy[info.flask] or active
         end
     end
-    local flasks = MissingElixirs(kinds[true], up[true])
+    local flasks = MissingElixirs(kinds[true], healthy[true])
     if exclusive and up[false] then flasks = {} end
     if flask then return flasks end
     -- A flask to drink holds the elixirs back only while its icon is switched on.
@@ -909,25 +997,26 @@ end
 -- the line until their buff is seen.
 local function CreateDrinkReminder(flask)
     local kind = flask and "Flask" or "Elixir"
-    -- Items whose data was loading at this icon's last look, by item ID.
-    local loading = {}
+    -- Items whose data was loading at this icon's last look, by item ID, and
+    -- the seconds left on those whose buff is low.
+    local loading, low = {}, {}
     return CreateReminder({
         name = "ScarletUI" .. kind .. "Reminder",
         label = kind,
         hint = "Right-click to drink, left-click to choose.",
         pickHint = "Click to pick; click again for the next one.",
         Settings = function() return ScarletUI.db.global[kind:lower() .. "ReminderModule"] end,
-        Find = function(settings)
+        Find = function(settings, Recheck)
             -- Forever can answer a plain nil for an aura while the player is
             -- in combat but not yet locked down: wait for combat to end.
             if issecretvalue and UnitAffectingCombat("player") then return end
-            local items = Drinkable(flask, loading)
+            local items = Drinkable(flask, loading, low, Recheck)
             if not items then return end
             local shown = items[1]
             for _, itemID in ipairs(items) do
                 if itemID == settings.item then shown = itemID end
             end
-            return items, shown, shown and "/use item:" .. shown
+            return items, shown, shown and "/use item:" .. shown, nil, nil, shown and low[shown]
         end,
         -- Clicking the picked one again goes back to the next in line.
         Pick = function(settings, itemID)
