@@ -12,15 +12,29 @@
 local CraftProfit = {}
 ScarletUI.CraftProfit = CraftProfit
 
--- A list's rows are built in a coroutine that runs BUDGET ms a frame and
--- carries on in the next (see RefreshList), so a big profession never takes a
--- whole frame. Pause() in a loop yields there once the frame's time is up;
--- outside a build it does nothing.
+-- A list's rows and a profession scan are each built in a coroutine that runs
+-- BUDGET ms a frame and carries on in the next (see RefreshList and StartScan),
+-- so a big profession never takes a whole frame. Pause() in a loop yields there
+-- once the frame's time is up, and returns true after it did; outside a job it
+-- does nothing.
 CraftProfit.BUDGET = 3 -- milliseconds per frame
-local deadline -- while a build runs: the debugprofilestop() time to pause at
+local deadline -- while a job runs: the debugprofilestop() time to pause at
 local function Now() return debugprofilestop and debugprofilestop() or 0 end
 local function Pause()
-    if deadline and Now() >= deadline then coroutine.yield() end
+    if deadline and Now() >= deadline then
+        coroutine.yield()
+        return true
+    end
+end
+
+-- Runs a job for this frame's BUDGET. Returns ok and, when ok, whether it has more
+-- to do; else the error with its traceback.
+local function Resume(job, ...)
+    deadline = Now() + CraftProfit.BUDGET
+    local ok, err = coroutine.resume(job, ...)
+    deadline = nil
+    if not ok then return false, debug.traceback(job, err) end
+    return true, coroutine.status(job) ~= "dead"
 end
 
 -- Pricing rules with no WoW API calls, so the tests can run them.
@@ -1154,14 +1168,12 @@ local function Step(list, job, ...)
         list.job = nil -- left half drawn: drawnKey is nil, so showing it builds again
         return
     end
-    deadline = Now() + CraftProfit.BUDGET
-    local ok, err = coroutine.resume(job, ...)
-    deadline = nil
+    local ok, more = Resume(job, ...)
     if not ok then
         list.job = nil
-        error(debug.traceback(job, err), 0)
+        error(more, 0)
     end
-    if coroutine.status(job) ~= "dead" then
+    if more then
         C_Timer.After(0, function() Continue(list, job) end)
         return
     end
@@ -1366,16 +1378,20 @@ end
 -- Whether two scans read the same (plain tables of numbers, strings and booleans).
 local function Same(a, b)
     if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+    Pause()
     for k, v in pairs(a) do if not Same(v, b[k]) then return false end end
     for k in pairs(b) do if a[k] == nil then return false end end
     return true
 end
 
+-- Whether the open window shows the player's own profession: not a linked, guild or NPC one.
+local function OwnWindow()
+    return Settings().enabled and not ((T.IsTradeSkillLinked and T.IsTradeSkillLinked())
+        or (T.IsTradeSkillGuild and T.IsTradeSkillGuild()) or (T.IsNPCCrafting and T.IsNPCCrafting()))
+end
+
 local function Scan()
-    if not Settings().enabled or (T.IsTradeSkillLinked and T.IsTradeSkillLinked())
-        or (T.IsTradeSkillGuild and T.IsTradeSkillGuild()) or (T.IsNPCCrafting and T.IsNPCCrafting()) then
-        return
-    end
+    if not OwnWindow() then return end
     local prof = T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
     if not prof or not prof.professionName or prof.professionName == "" then return end
     local child = T.GetChildProfessionInfo and T.GetChildProfessionInfo()
@@ -1384,6 +1400,11 @@ local function Scan()
     local level = skill.skillLevel or 0
     local recipes, learned, greyOff, bounds = {}, 0, 0, CharStore("bounds")
     for _, id in pairs(T.GetAllRecipeIDs()) do -- pairs: Guidelime saw nil gaps on Forever
+        -- After a pause the window may show another profession, or someone else's: this scan is stale.
+        if Pause() then
+            local open = T.GetBaseProfessionInfo()
+            if not open or open.professionName ~= prof.professionName or not OwnWindow() then return end
+        end
         local info = T.GetRecipeInfo(id)
         local schematic = info and not info.isDummyRecipe and not info.isRecraft and Schematic(id)
         if schematic then
@@ -1437,6 +1458,35 @@ local function Scan()
         Changed()
     end
     scanned = name
+end
+
+-- The scan under way, if any. A new scan or TRADE_SKILL_CLOSE drops it.
+local scanJob
+local ScanStep -- RunScan, timed as "Craft Profit scan" in SetupCraftProfit
+
+-- Runs the scan for this frame's BUDGET; it carries on next frame. When it ends
+-- there, the lists refresh in the frame after, so their build doesn't share the
+-- scan's frame (a scan that ends in its first step leaves that to the event
+-- queue, which refreshes after it).
+local function RunScan(job, first)
+    if scanJob ~= job then return end
+    local ok, more = Resume(job)
+    if not ok then
+        scanJob = nil
+        error(more, 0)
+    end
+    if more then
+        C_Timer.After(0, function() ScanStep(job) end)
+        return
+    end
+    scanJob = nil
+    if not first then C_Timer.After(0, function() Refresh() end) end
+end
+ScanStep = RunScan
+
+local function StartScan()
+    scanJob = coroutine.create(Scan)
+    RunScan(scanJob, true)
 end
 
 -- What trainers and merchants show: learning costs and the skill each recipe
@@ -1731,15 +1781,16 @@ function ScarletUI:SetupCraftProfit()
             local run = tasks
             tasks = {}
             for fn in pairs(run) do fn() end
-            Refresh()
+            if not scanJob then Refresh() end -- else the scan refreshes when it ends
         end)
     end
-    local QueuedScan = self:Timed("Craft Profit scan", Scan)
+    local QueuedScan = self:Timed("Craft Profit scan", StartScan)
+    ScanStep = self:Timed("Craft Profit scan", RunScan)
     local QueuedTrainer = self:Timed("Craft Profit trainer", RecordTrainer)
     local QueuedMerchant = self:Timed("Craft Profit merchant", RecordMerchant)
     for _, event in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "GET_ITEM_INFO_RECEIVED",
         "TRAINER_SHOW", "TRAINER_UPDATE", "MERCHANT_SHOW", "MERCHANT_UPDATE", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
-        "BAG_UPDATE_DELAYED" }) do
+        "BAG_UPDATE_DELAYED", "TRADE_SKILL_CLOSE" }) do
         window:RegisterEvent(event)
     end
     window:SetScript("OnEvent", function(_, event, itemID, success)
@@ -1762,6 +1813,12 @@ function ScarletUI:SetupCraftProfit()
             auctionHouseOpen = nil
             Changed() -- the price sources scan at the auction house
             Queue()
+        elseif event == "TRADE_SKILL_CLOSE" then
+            -- The recipes are gone with the window: a scan still under way stops unsaved.
+            if scanJob then
+                scanJob = nil
+                Queue() -- the refresh it would have run
+            end
         elseif event == "BAG_UPDATE_DELAYED" then
             bagVersion = bagVersion + 1 -- only the route reads bags
             Queue()
