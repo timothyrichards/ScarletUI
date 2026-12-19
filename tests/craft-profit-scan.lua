@@ -35,7 +35,7 @@ local function Load(source)
     debugprofilestop = function() clock = clock + 0.001 return clock end
     mock.templates.WowStyle1DropdownTemplate = function(f)
         f.SetupMenu = function() end
-        f.GenerateMenu = function() end
+        f.GenerateMenu = function() clock = clock + 3 end -- a list build's first frame costs its budget
     end
     C_Item = { GetItemInfo = function(id) return "Item " .. id end, GetItemInfoInstant = function(id) return id end,
         GetItemCount = function() return 0 end }
@@ -135,10 +135,13 @@ C_TradeSkillUI.GetBaseProfessionInfo = function()
     return info
 end
 local refreshes = probe.refreshes
+probe.steps = {}
 mock.fire("TRADE_SKILL_LIST_UPDATE")
 mock.fire("BAG_UPDATE_DELAYED")
 mock.wait(1)
 assert(probe.refreshes == refreshes + 1, probe.refreshes - refreshes .. " refreshes")
+-- The list build that follows runs in its own frame, not in the scan's last step.
+assert(#probe.steps > 3 and Max(probe.steps) < 5, "a scan step with the list shown took " .. Max(probe.steps) .. " ms")
 assert(probe.db.char.craftProfit.professions.Blacksmithing.skill == 201)
 
 -- Runs the queued scan's first step only: the 0.3 s queue, not the frames after it.
@@ -164,6 +167,17 @@ C_TradeSkillUI.GetRecipeInfo = function() error("read recipes after the window c
 for _, fn in ipairs(later) do fn() end
 mock.wait(1)
 assert(probe.db.char.craftProfit.professions.Blacksmithing == saved, "a stopped scan saved")
+assert(#mock.errors == 0, mock.errors[1])
+
+-- Opening someone else's window of the same profession mid-scan stops the scan too.
+C_TradeSkillUI.GetRecipeInfo = nil
+Load(NEW)
+mock.fire("TRADE_SKILL_SHOW")
+local later3 = FirstStep()
+C_TradeSkillUI.IsTradeSkillLinked = function() return true end
+for _, fn in ipairs(later3) do fn() end
+mock.wait(1)
+assert(next(probe.db.char.craftProfit.professions) == nil, "a scan of a linked window saved")
 assert(#mock.errors == 0, mock.errors[1])
 
 -- Switching profession mid-scan stops the old scan without saving it under either name.

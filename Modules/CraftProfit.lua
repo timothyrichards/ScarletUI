@@ -1384,11 +1384,14 @@ local function Same(a, b)
     return true
 end
 
+-- Whether the open window shows the player's own profession: not a linked, guild or NPC one.
+local function OwnWindow()
+    return Settings().enabled and not ((T.IsTradeSkillLinked and T.IsTradeSkillLinked())
+        or (T.IsTradeSkillGuild and T.IsTradeSkillGuild()) or (T.IsNPCCrafting and T.IsNPCCrafting()))
+end
+
 local function Scan()
-    if not Settings().enabled or (T.IsTradeSkillLinked and T.IsTradeSkillLinked())
-        or (T.IsTradeSkillGuild and T.IsTradeSkillGuild()) or (T.IsNPCCrafting and T.IsNPCCrafting()) then
-        return
-    end
+    if not OwnWindow() then return end
     local prof = T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
     if not prof or not prof.professionName or prof.professionName == "" then return end
     local child = T.GetChildProfessionInfo and T.GetChildProfessionInfo()
@@ -1397,10 +1400,10 @@ local function Scan()
     local level = skill.skillLevel or 0
     local recipes, learned, greyOff, bounds = {}, 0, 0, CharStore("bounds")
     for _, id in pairs(T.GetAllRecipeIDs()) do -- pairs: Guidelime saw nil gaps on Forever
-        -- After a pause the window may show another profession: this scan is stale.
+        -- After a pause the window may show another profession, or someone else's: this scan is stale.
         if Pause() then
             local open = T.GetBaseProfessionInfo()
-            if not open or open.professionName ~= prof.professionName then return end
+            if not open or open.professionName ~= prof.professionName or not OwnWindow() then return end
         end
         local info = T.GetRecipeInfo(id)
         local schematic = info and not info.isDummyRecipe and not info.isRecraft and Schematic(id)
@@ -1461,9 +1464,10 @@ end
 local scanJob
 local ScanStep -- RunScan, timed as "Craft Profit scan" in SetupCraftProfit
 
--- Runs the scan for this frame's BUDGET; it carries on next frame, and refreshes
--- the lists when it ends there (a scan that ends in its first step leaves that to
--- the event queue, which refreshes after it).
+-- Runs the scan for this frame's BUDGET; it carries on next frame. When it ends
+-- there, the lists refresh in the frame after, so their build doesn't share the
+-- scan's frame (a scan that ends in its first step leaves that to the event
+-- queue, which refreshes after it).
 local function RunScan(job, first)
     if scanJob ~= job then return end
     local ok, more = Resume(job)
@@ -1476,7 +1480,7 @@ local function RunScan(job, first)
         return
     end
     scanJob = nil
-    if not first then Refresh() end
+    if not first then C_Timer.After(0, function() Refresh() end) end
 end
 ScanStep = RunScan
 
