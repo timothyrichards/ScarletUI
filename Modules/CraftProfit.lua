@@ -195,8 +195,8 @@ function CraftProfit.Observe(b, skill, difficulty, grey)
     if not (lo and hi and lo > hi) then b.lo, b.hi = lo, hi end
 end
 
--- ponytail: midpoint of what the colours seen allow; exact values need the
--- client's yellow threshold, which Forever doesn't expose.
+-- Fallback for a recipe the shipped table lacks (see YellowGrey): the midpoint
+-- of what the colours seen allow.
 function CraftProfit.Yellow(b, grey, learnAt)
     local hi = math.min(b.hi or grey, grey)
     -- Seen only green: no floor, so take the yellow band as no wider than the green one
@@ -205,6 +205,19 @@ function CraftProfit.Yellow(b, grey, learnAt)
     local lo = math.max(floor, learnAt or 1)
     if lo > hi then return hi end
     return math.floor((lo + hi) / 2)
+end
+
+-- A recipe's yellow and grey skill, and whether they are Blizzard's own: from
+-- CraftProfit.THRESHOLDS (spell id = yellow * 1000 + grey, generated from the
+-- client's SkillLineAbility table by tools/craft-thresholds.py and loaded on
+-- Forever only) when it has the recipe; else the scanned grey and Yellow()'s
+-- estimate from the colours seen (b), as for a recipe new since the table was built.
+-- Returns nil grey when neither knows it.
+function CraftProfit.YellowGrey(id, b, scannedGrey, learnAt)
+    local packed = CraftProfit.THRESHOLDS and CraftProfit.THRESHOLDS[id]
+    if packed then return math.floor(packed / 1000), packed % 1000, true end
+    if not scannedGrey then return nil end
+    return CraftProfit.Yellow(b or {}, scannedGrey, learnAt), scannedGrey, false
 end
 
 -- Copper per unit of an item: buying it, or crafting it from a learned recipe in
@@ -585,8 +598,9 @@ local function ShowRouteTooltip(row)
         local recipe = input.recipe
         GameTooltip:AddLine(recipe.name)
         GameTooltip:AddLine(("Skill %d to %d: about %d crafts"):format(step.from, step.to, step.crafts), 1, 1, 1)
-        GameTooltip:AddLine(("Skill-up chance %d%% at %d. Estimated yellow at %d, grey at %d."):format(
-            CraftProfit.SkillUpChance(step.from, input.yellow, input.grey) * 100, step.from, input.yellow, input.grey),
+        GameTooltip:AddLine(("Skill-up chance %d%% at %d. %s at %d, grey at %d."):format(
+            CraftProfit.SkillUpChance(step.from, input.yellow, input.grey) * 100, step.from,
+            input.exact and "Yellow" or "Estimated yellow", input.yellow, input.grey),
             unpack(GREY))
         GameTooltip:AddLine("Each craft:", 1, 0.82, 0)
         AddReagents(recipe.reagents, 1)
@@ -840,16 +854,17 @@ local function BuildRoute(name, prof, target)
     -- isn't held: a scan won't change those. Held such material counts as free, up
     -- to the units held. One that had a price before but has none now is a note.
     local inputs, blocked, leftOut, unlearned, skipped, rescan, stock = {}, {}, 0, 0, 0, false, {}
-    local priced = Priced()
+    local priced, estimated = Priced(), 0
     for _, r in ipairs(prof.recipes) do
         Pause()
         local learned = r.learned ~= false
         if not learned then unlearned = unlearned + 1 end
-        if not r.grey then
+        local _, grey = CraftProfit.YellowGrey(r.id, nil, r.grey)
+        if not grey then
             rescan = true
-        elseif r.grey > skill and skip[r.id] then
+        elseif grey > skill and skip[r.id] then
             skipped = skipped + 1
-        elseif r.grey > skill then
+        elseif grey > skill then
             local learn = learned and {} or LearnInfo(name, r)
             local stale, unsold, limits = {}, false, nil
             for _, reagent in ipairs(r.reagents) do
@@ -874,9 +889,10 @@ local function BuildRoute(name, prof, target)
             else
                 local function Cost(id) return unitCost(id) or (stock[id] and 0) end
                 local cost, value = CraftProfit.Evaluate(r, Cost, Value)
+                local yellow, _, exact = CraftProfit.YellowGrey(r.id, bounds[r.id], r.grey, learn.learnAt)
+                if not exact then estimated = estimated + 1 end
                 inputs[#inputs + 1] = {
-                    recipe = r, reagents = r.reagents, learned = learned, grey = r.grey,
-                    yellow = CraftProfit.Yellow(bounds[r.id] or {}, r.grey, learn.learnAt),
+                    recipe = r, reagents = r.reagents, learned = learned, grey = grey, yellow = yellow, exact = exact,
                     cost = cost, value = value, skillUps = r.skillUps, limits = limits,
                     learnAt = learn.learnAt, learnCost = learn.cost, learnInfo = learn,
                 }
@@ -929,8 +945,10 @@ local function BuildRoute(name, prof, target)
                 if more > 0 then GameTooltip:AddLine(("+%d more"):format(more), unpack(GREY)) end
             end)
     end
-    Note("Craft counts (~) are estimates", "The game doesn't tell where a recipe turns yellow, so it is judged "
-        .. "from the colours seen as you level.")
+    if estimated > 0 then
+        Note("Craft counts (~) are estimates", "The game doesn't tell where a recipe turns yellow, so it is judged "
+            .. "from the colours seen as you level.")
+    end
     return route, notes, skipped
 end
 
@@ -1413,7 +1431,8 @@ local function Scan()
             local difficulty = DIFFICULTY[info.relativeDifficulty]
             -- maxTrivialLevel is taken as the grey level; where the colour says otherwise, follow the colour.
             local grey = info.maxTrivialLevel
-            if info.learned ~= false and difficulty and grey then
+            -- Recipes in the shipped table take their grey from it (YellowGrey), so they need no fix-up.
+            if info.learned ~= false and difficulty and grey and not (CraftProfit.THRESHOLDS and CraftProfit.THRESHOLDS[id]) then
                 if difficulty ~= "trivial" and grey <= level then
                     grey, greyOff = level + 1, greyOff + 1
                 elseif difficulty == "trivial" and grey > level then

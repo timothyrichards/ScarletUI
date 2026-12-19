@@ -8,7 +8,8 @@ and source are authoritative when client versions change.
 
 All manifests load the same addon files in the same order, except that Vanilla,
 TBC, and Mists append `Modules\Bag.lua` and `Modules\Nameplates.lua`, and Forever
-appends `Modules\Nameplates.lua`, `Modules\RaidFrames.lua`, and `Modules\BetterLFG.lua`:
+appends `Modules\Nameplates.lua`, `Modules\RaidFrames.lua`, `Modules\BetterLFG.lua`, and
+`Modules\CraftProfitThresholds.lua` (generated data: see `docs/craft-thresholds.md`):
 
 | Manifest | Client | Interface |
 | --- | --- | --- |
