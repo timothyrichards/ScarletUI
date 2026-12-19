@@ -746,12 +746,16 @@ function ScarletUI:SetupBankCache()
         self:RegisterEventHandler("PLAYERBANKBAGSLOTS_CHANGED", Update) -- a bank bag swapped or bought
     end
     HookTooltips()
-    -- What each event can change: BAG_UPDATE its bag; a set change every bag's
-    -- set names; login everything; the rest the summary.
+    -- What each event can change: BAG_UPDATE its bag (a carried one: bank
+    -- bags, tabs and the keyring are not in the snapshot, and a mark on one
+    -- would never be cleared); a set change every bag's set names; login
+    -- everything; the rest the summary.
     local function Character(event, bag)
         if event == "PLAYER_MONEY" then moneyChanged = true end
         if event == "BAG_UPDATE" and bag then
-            dirtyBags[bag] = true
+            for _, carried in ipairs(BankCache.BagContainers()) do
+                if carried == bag then dirtyBags[bag] = true end
+            end
         elseif event == "BAG_UPDATE" or event == "EQUIPMENT_SETS_CHANGED" then
             dirtyBags.all = true
         else

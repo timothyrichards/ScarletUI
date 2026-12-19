@@ -272,6 +272,17 @@ cost = mock.measure(function()
 end)
 assert(cost.fired.snapshot == 1 and reads == 0 and nodeReads == 0)
 assert(ScarletUI.db.global.characterCache["Scarlet - Realm"] == saved)
+-- A bank bag's or the keyring's update marks nothing: the next snapshot reads nothing.
+Fire("BAG_UPDATE", 6)
+Fire("BAG_UPDATE", -1)
+mock.wait(1)
+reads, nodeReads = 0, 0
+ScarletUI:SnapshotCharacter()
+assert(reads == 0 and nodeReads == 0 and ScarletUI.db.global.characterCache["Scarlet - Realm"] == saved)
+local Read = BankCache.ReadCharacter
+BankCache.ReadCharacter = function() error("read the summary with nothing changed") end
+ScarletUI:SnapshotCharacter()
+BankCache.ReadCharacter = Read
 -- A bag update reads that bag only (the item level refresh reads every bag
 -- for its labels, so only the snapshot's reads are counted).
 local Original, snapshotReads = ScarletUI.SnapshotCharacter, 0
