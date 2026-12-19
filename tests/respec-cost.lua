@@ -53,7 +53,7 @@ end
 ScarletUI:SetupRespecCost()
 local label = assert(ScarletUI.respecCostLabel)
 assert(label.parent == talents and label.points[1][2] == secondary and label.points[1][3] == "RIGHT")
-assert(label.text.text == "Respec: ?" and label.shown)
+assert(label.text.text == "Respec: ?" and label.text.shown and label.mouse)
 
 -- 4. The reset dialog is recorded with its time; glyph and pet resets aren't.
 mock.fire("CONFIRM_TALENT_WIPE", 50000, 1)
@@ -78,14 +78,22 @@ now, money = now + 300, money - 200000
 mock.fire("PLAYER_MONEY")
 assert(not ScarletUI.db.char.respecCost.paid and label.text.text == "Respec: 20g 0s")
 
--- 7. Off, or inspecting: hidden.
+-- 7. Off, or inspecting: text hidden and no mouse, the frame itself still
+-- shown so its OnShow and OnUpdate keep running.
 ScarletUI.db.global.respecCost = false
 ScarletUI:UpdateRespecCost()
-assert(not label.shown)
+assert(not label.text.shown and not label.mouse and label.shown)
 ScarletUI.db.global.respecCost, inspecting = true, true
 ScarletUI:UpdateRespecCost()
-assert(not label.shown)
+assert(not label.text.shown and label.shown)
+-- Closing the window ends inspect mode; reopening shows the label again.
+talents:Hide()
 inspecting = false
-ScarletUI:UpdateRespecCost()
-assert(label.shown)
+talents:Show()
+label.scripts.OnShow(label) -- the client fires it on a shown child when the parent shows
+assert(label.text.shown and label.mouse)
+-- Inspect mode entered while open is caught by the OnUpdate check.
+inspecting = true
+label.scripts.OnUpdate(label, 0.6)
+assert(not label.text.shown)
 print("respec-cost ok")

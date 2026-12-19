@@ -55,7 +55,11 @@ function ScarletUI:SetupRespecCost()
     local function Update()
         if not label then return end
         local talents = label:GetParent()
-        label:SetShown(self.db.global.respecCost and not talents:IsInspecting())
+        -- The frame stays shown (so OnShow and OnUpdate run whenever the window
+        -- is open); only its text and mouse follow the setting and inspect mode.
+        local on = self.db.global.respecCost and not talents:IsInspecting()
+        label.text:SetShown(on)
+        label:EnableMouse(on)
         label.text:SetText(ScarletUI.RespecCostText(self.db.char.respecCost))
         label:SetWidth(label.text:GetStringWidth())
     end
@@ -95,8 +99,15 @@ function ScarletUI:SetupRespecCost()
         label:SetPoint("LEFT", tab or tabs, "RIGHT", 12, 0)
         label.text = label:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         label.text:SetPoint("LEFT")
-        label:EnableMouse(true)
         label:SetScript("OnShow", Update)
+        -- Inspect mode can change while the window is open; no event says so.
+        local elapsed = 0
+        label:SetScript("OnUpdate", function(_, delta)
+            elapsed = elapsed + delta
+            if elapsed < 0.5 then return end
+            elapsed = 0
+            Update()
+        end)
         label:SetScript("OnEnter", function()
             GameTooltip:SetOwner(label, "ANCHOR_BOTTOM")
             GameTooltip:SetText("Respec cost")
