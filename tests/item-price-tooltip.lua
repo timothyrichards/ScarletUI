@@ -1,6 +1,5 @@
 -- Run from the addon root: lua tests/item-price-tooltip.lua
--- The item price tooltip (Modules/Tooltips.lua, timed as "item price
--- tooltip"): with a large Auctionator database, a first hover stays within a
+-- The item price tooltip (Modules/Tooltips.lua, timed as "item price\n-- tooltip"): with a large Auctionator database, a first hover stays within a
 -- few ms even when a crate row's name is unknown (the name index runs a
 -- budgeted step, not a whole pass), the same item again costs under 1 ms, the
 -- lines are the ones the tooltip always showed, and the cached results go
@@ -90,7 +89,8 @@ local shardText = "|cffffffff- 6 Small Radiant Shard|r\n    |cffffffff3000c|r"
 
 -- 1. The login index (10 s after setup) has run; the shard's name only
 -- loads afterwards. The first hover pays a budgeted index step, not a pass
--- over the ~60,000 unnamed IDs, and the shard row waits for the pass.
+-- over the ~60,000 unnamed IDs, and no row is priced from a partial index
+-- (a cheapest mark without the shard could be wrong): the crate waits.
 itemNames[3] = nil
 mock.wait(10)
 for _ = 1, 500 do mock.wait(0) end
@@ -99,6 +99,7 @@ CrateTooltip()
 local ms = Timed(function() Hover(GameTooltip, { id = CRATE }) end)
 assert(ms < 5, ("first hover took %.2f ms"):format(ms))
 assert(GameTooltipTextLeft3:GetText() == "|cffffffff- 6 Small Radiant Shard|r")
+assert(GameTooltipTextLeft2:GetText() == "Use: Fill the crate:\n- 20 Vision Dust\n- 4 Greater Mystic Essence")
 -- The pass finishes in later frames and redraws the tooltip, which now prices.
 for _ = 1, 500 do mock.wait(0) end
 assert(refreshed == 1, "refreshed " .. refreshed)
@@ -141,9 +142,51 @@ assert(text == "Durotar Supply and Logistics = +75; 200 Crafted Solid Shot = 200
 assert(took < 5)
 text, took = Writ(264037)
 assert(text == "Durotar Supply and Logistics = +75; 200 Crafted Solid Shot = 2000c" and took < 1, took)
--- A writ whose item is unknown costs a budgeted step, not a whole pass.
+-- A writ whose item is unknown costs a budgeted step, not a whole pass, and
+-- adds nothing until the pass ends; then it is redrawn with "No price".
+refreshed = 0
+text, took = Writ(264160)
+assert(text == "" and took < 5, text .. " " .. took)
+for _ = 1, 500 do mock.wait(0) end
+assert(refreshed == 1, "refreshed " .. refreshed)
 text, took = Writ(264160)
 assert(text == "Durotar Supply and Logistics = +200; Soul Pouch = No price" and took < 5, text .. " " .. took)
+-- Missed by a finished pass: drawn at once; the next pass redraws only if it finds it.
+for _ = 1, 500 do mock.wait(0) end
+assert(refreshed == 1, "refreshed " .. refreshed)
+
+-- A crate row whose item a finished pass cannot name: the other rows are
+-- priced once that pass ends, as the whole pass in the hover did.
+local MISSING_CRATE = 5001
+local function MissingCrate()
+    shownID, lines = MISSING_CRATE, 2
+    GameTooltipTextLeft2 = Line("- 20 Vision Dust\n- 3 Unknown Ore")
+end
+refreshed = 0
+MissingCrate()
+Hover(GameTooltip, { id = MISSING_CRATE })
+assert(GameTooltipTextLeft2:GetText() == "- 20 Vision Dust\n- 3 Unknown Ore")
+for _ = 1, 500 do mock.wait(0) end
+assert(refreshed == 1)
+MissingCrate()
+Hover(GameTooltip, { id = MISSING_CRATE })
+assert(GameTooltipTextLeft2:GetText() == "|cff20ff20- 20 Vision Dust|r\n    |cffffffff2000c|r\n- 3 Unknown Ore",
+    GameTooltipTextLeft2:GetText())
+for _ = 1, 500 do mock.wait(0) end
+assert(refreshed == 1, "no redraw loop")
+
+-- A tooltip that cannot redraw (OnTooltipSetItem clients, no RefreshData)
+-- runs the whole pass in the hover, as before, and prices at once.
+local refreshData = GameTooltip.RefreshData
+GameTooltip.RefreshData = nil
+itemNames[60000] = "Late Ore"
+shownID, lines = 5002, 2
+GameTooltipTextLeft2 = Line("- 20 Vision Dust\n- 2 Late Ore")
+auctionPrices[60000] = 1
+Hover(GameTooltip, { id = 5002 })
+assert(GameTooltipTextLeft2:GetText() == "- 20 Vision Dust\n    |cffffffff2000c|r\n|cff20ff20- 2 Late Ore|r\n    |cffffffff2c|r",
+    GameTooltipTextLeft2:GetText())
+GameTooltip.RefreshData = refreshData
 
 -- 4. New prices show only once they can have changed.
 auctionPrices[1], auctionPrices[4] = 50, 20

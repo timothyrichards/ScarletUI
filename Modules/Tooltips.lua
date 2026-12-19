@@ -112,7 +112,7 @@ end
 -- first) and the cheapest row turns green. Names map to item IDs through
 -- ScarletUI:PriceItemID; a name not indexed yet starts (or joins) an index
 -- pass that runs a few ms in the hover and the rest in later frames, and the
--- tooltip is refreshed if the pass finds it. A name the client has not loaded
+-- rows are drawn when it ends (IndexMissing). A name the client has not loaded
 -- yet is picked up on a later hover.
 --
 -- Hover cost: the price results (crate row costs, a writ's item and price) are
@@ -142,23 +142,50 @@ local function PriceCache()
     return priceCache
 end
 
--- Names not indexed yet: one index step now; when the pass ends in a later
--- frame and has found one of them, the tooltip is redrawn if it still shows
--- the item. True when the pass ended now (the names can be looked up again).
+-- Names a finished index pass did not find; until then a name is pending.
+local unfound = {}
+
+-- Looks the names up again after a pass; true if one of them turned up.
+local function Settle(missing)
+    local found = false
+    for _, name in ipairs(missing) do
+        local itemID = ScarletUI:PriceItemID(name)
+        unfound[name] = not itemID or nil
+        found = found or itemID ~= nil
+    end
+    return found
+end
+
+-- Names not indexed yet. True when the lines can be drawn now: the pass ended
+-- in this call, or every missing name was already missed by a finished pass
+-- (drawn without it, as the whole pass in the hover always did). Otherwise the
+-- caller draws nothing yet: one index step runs now, the pass ends in later
+-- frames, and the tooltip is then redrawn if it still shows the item, so a
+-- row is never priced or highlighted from a partial index. A tooltip that
+-- cannot redraw (no RefreshData: OnTooltipSetItem clients) runs the whole
+-- pass here instead, as before.
 local function IndexMissing(tooltip, itemID, missing)
-    return ScarletUI:IndexPriceItemNames(function()
-        local found
-        for _, name in ipairs(missing) do
-            found = found or ScarletUI:PriceItemID(name)
-        end
-        if not found or not tooltip.RefreshData or not tooltip:IsShown() or not tooltip.GetItem then
+    if not tooltip.RefreshData then
+        ScarletUI:IndexPriceItemNames(nil, true)
+        return true
+    end
+    local pending = false
+    for _, name in ipairs(missing) do
+        pending = pending or not unfound[name]
+    end
+    local ended = ScarletUI:IndexPriceItemNames(function()
+        -- A redraw only when it changes something, so redraws cannot loop.
+        if not (Settle(missing) or pending) or not tooltip:IsShown() or not tooltip.GetItem then
             return
         end
-        local shownID = select(3, tooltip:GetItem())
-        if shownID == itemID then
+        if select(3, tooltip:GetItem()) == itemID then
             tooltip:RefreshData()
         end
     end)
+    if ended then
+        Settle(missing)
+    end
+    return ended or not pending
 end
 
 -- The crate's bundle rows and their costs: { rows = { [row] = copper }, cheapest = copper },
@@ -183,7 +210,10 @@ local function ReadCrateCosts(tooltip, itemID)
             end
         end
     end
-    if #missing > 0 and IndexMissing(tooltip, itemID, missing) then
+    if #missing > 0 then
+        if not IndexMissing(tooltip, itemID, missing) then
+            return false, false -- drawn when the pass ends
+        end
         for _, bundle in pairs(bundles) do
             bundle.itemID = bundle.itemID or ScarletUI:PriceItemID(bundle.name)
         end
@@ -265,6 +295,24 @@ local function AddWritInfo(tooltip, itemID)
         return
     end
     local name, count = writ[2], writ[3] or 1
+    -- The requested item's ID and price, cached per writ once the name is known.
+    -- While the index pass that may find the name runs, the writ adds nothing
+    -- yet (it is redrawn when the pass ends), so "No price" is never shown early.
+    local cache = PriceCache()
+    local priced = cache[itemID]
+    if not priced then
+        local wanted = ScarletUI:PriceItemID(name)
+        if not wanted then
+            if not IndexMissing(tooltip, itemID, { name }) then
+                return
+            end
+            wanted = ScarletUI:PriceItemID(name)
+        end
+        priced = { itemID = wanted, price = ScarletUI:BuyPrice(wanted) }
+        if wanted then
+            cache[itemID] = priced
+        end
+    end
     local reputation = ScarletUI.WRIT_REPUTATION[writ[1]]
     -- ponytail: Human Diplomacy (+10%) assumed to apply to writs and round down,
     -- unchecked in game; Forever's Diplomat legacy talent is not counted.
@@ -275,19 +323,6 @@ local function AddWritInfo(tooltip, itemID)
     local rep = ChatTypeInfo and ChatTypeInfo.COMBAT_FACTION_CHANGE or { r = 0.5, g = 0.5, b = 1 }
     tooltip:AddDoubleLine(WRIT_FACTIONS[UnitFactionGroup("player")] or "Reputation", "+" .. reputation,
         rep.r, rep.g, rep.b, rep.r, rep.g, rep.b)
-    -- The requested item's ID and price, cached per writ once the name is known.
-    local cache = PriceCache()
-    local priced = cache[itemID]
-    if not priced then
-        local wanted = ScarletUI:PriceItemID(name)
-        if not wanted and IndexMissing(tooltip, itemID, { name }) then
-            wanted = ScarletUI:PriceItemID(name)
-        end
-        priced = { itemID = wanted, price = ScarletUI:BuyPrice(wanted) }
-        if wanted then
-            cache[itemID] = priced
-        end
-    end
     local itemID, price = priced.itemID, priced.price
     -- Quality color once the item is cached; white until a later hover finds it, as with names.
     local quality = itemID and select(3, GetItemInfo(itemID))
