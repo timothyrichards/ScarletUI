@@ -16,6 +16,9 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.49.2", page = "generalSettings.itemLevel", lines = {
+        "Enchants: on Forever, the character and inspect windows now show a necklace's enchant, and No enchant in red when it has none, like your other enchantable gear.",
+    } },
     { version = "1.49.1", lines = {
         "Settings window: the Open buttons in search results now look like the window's other buttons and line up in one column. Hover one to see which page and tab it opens.",
         "Craft Profit: reading a profession's recipes no longer stutters the game. It now takes a few short steps over several frames instead of one long one.",
