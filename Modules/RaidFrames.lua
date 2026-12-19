@@ -314,7 +314,10 @@ local options = {} -- our buttons' copy of DefaultCompactUnitFrameOptions
 local miniOptions = {} -- our pets' copy of DefaultCompactMiniFrameOptions
 local fadeRange, wantPhase = {}, {} -- each copy's range fading and phase icon options (CopyOptions)
 local mini = {}    -- our pet buttons: Blizzard's mini frame setup and options (Layout)
-local pending = {} -- buttons changed in combat: SetUnit again when it ends
+-- Buttons changed in combat, redone when it ends: "unit" (a new unit: SetUnit
+-- again) or true (a full update: FullUpdate again). A set, so a button
+-- updated many times in combat is redone once.
+local pending = {}
 local recolor = {} -- buttons whose health color waited for a secret: redrawn when combat ends
 local seen = {}    -- error text -> times seen
 local report = { off = {}, other = {}, blocked = {}, blockedOrder = {}, combatChanges = 0, redone = 0, checks = 0,
@@ -783,7 +786,7 @@ end
 -- this redo at its end: party frames that came up only after combat.
 local function FullUpdate(button)
     if InCombatLockdown() then
-        pending[button] = true
+        pending[button] = pending[button] or true
     else
         Layout(button)
         Call(nil, CompactUnitFrame_UpdateInVehicle, button)
@@ -873,6 +876,7 @@ local function SetUnit(button, unit)
     FullUpdate(button)
     if InCombatLockdown() then
         report.combatChanges = report.combatChanges + 1
+        pending[button] = "unit"
         MoveAuras(button, unit)
     else
         -- Forced, so it also anchors after a move that failed in combat.
@@ -1182,14 +1186,15 @@ end
 -- title's room waits for combat to end.
 local ACROSS = { TOPLEFT = "TOPRIGHT", TOPRIGHT = "TOPLEFT", BOTTOMLEFT = "BOTTOMRIGHT", BOTTOMRIGHT = "BOTTOMLEFT" }
 local STACK = { TOPLEFT = "BOTTOMLEFT", TOPRIGHT = "BOTTOMRIGHT", BOTTOMLEFT = "TOPLEFT", BOTTOMRIGHT = "TOPRIGHT" }
-local groups, fitPending -- groups: { vertical, border, separate, corner, box, boxGroups, small }, set by ApplyRaidFrameLayout
+local groups, fitPending, fitAfterCombat -- groups: { vertical, border, separate, corner, box, boxGroups, small }, set by ApplyRaidFrameLayout
 local function PlaceGroups()
     fitPending = nil
     if not groups then return end
     if InCombatLockdown() then
-        layoutPending = true
+        fitAfterCombat = true -- only the fit, not the whole layout
         return
     end
+    fitAfterCombat = nil
     local vertical, border, separate, corner = groups.vertical, groups.border, groups.separate, groups.corner
     local nextCorner = (vertical and ACROSS or STACK)[corner]
     local flip, atTop = corner:find("RIGHT") and -1 or 1, corner:find("TOP") ~= nil
@@ -1426,6 +1431,34 @@ local function ScheduleCheck()
     end
 end
 
+-- The redo after combat, a few ms of buttons per frame: in a raid every
+-- roster change in combat marks every button, and all of them in one frame
+-- took 40 ms (2026-12-18). The layout (or only the groups' fit) comes in the
+-- frame after the last button, as the buttons' sizes are set by their redo.
+-- Combat starting again stops it; what is left waits for that combat's end.
+local REDO_MS = 4
+local redoQueued
+local Redo
+Redo = ScarletUI:Timed("raid frames after combat", Entry("combat end redo", function()
+    redoQueued = nil
+    if not headers or InCombatLockdown() then return end
+    if next(pending) then
+        local stop = debugprofilestop() + REDO_MS
+        for button, kind in pairs(pending) do -- out of combat neither adds to pending
+            pending[button] = nil
+            report.redone = report.redone + 1
+            if kind == "unit" then SetUnit(button, button.unit) else FullUpdate(button) end
+            if debugprofilestop() > stop then break end
+        end
+        redoQueued = true
+        C_Timer.After(0, Redo)
+    elseif layoutPending then
+        ScarletUI:ApplyRaidFrameLayout()
+    elseif fitAfterCombat then
+        PlaceGroups()
+    end
+end))
+
 local OnCombatEnd = Entry("combat end", function()
     if waiting then
         waiting = nil
@@ -1433,15 +1466,10 @@ local OnCombatEnd = Entry("combat end", function()
     end
     SetVisibility()
     if faulted then ScheduleCheck() end
-    for button in pairs(pending) do
-        pending[button] = nil
-        report.redone = report.redone + 1
-        SetUnit(button, button.unit)
-    end
     local redraw = {} -- the guard may mark its button again
     for button in pairs(recolor) do redraw[button], recolor[button] = true, nil end
     for button in pairs(redraw) do Step(button, "CompactUnitFrame_UpdateHealthColor") end
-    if layoutPending then ScarletUI:ApplyRaidFrameLayout() end
+    if not redoQueued then Redo() end
 end)
 
 -- The client names the add-on whose code tainted the call, which for ours can

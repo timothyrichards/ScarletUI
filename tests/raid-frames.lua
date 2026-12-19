@@ -677,6 +677,8 @@ for event, list in pairs(ScarletUI.eventHandlers) do existing[event] = #list end
 local function Fire(event, ...)
     local list = ScarletUI.eventHandlers[event] or {}
     for i = (existing[event] or 0) + 1, #list do list[i](event, ...) end
+    -- The redo after combat runs a few ms per frame: let those frames pass.
+    if event == "PLAYER_REGEN_ENABLED" then mock.wait(0) end
 end
 
 dofile("Modules/RaidFrames.lua")
@@ -1210,6 +1212,80 @@ roster.raid[17] = "raid17"
 Tick()
 Fire("GROUP_ROSTER_UPDATE")
 assert(mock.pending() == 0 and box.width == width)
+local extraRedone -- the redos below, in the report's count
+local function Redone()
+    printed = {}
+    ScarletUI:PrintRaidFramesReport()
+    for _, text in ipairs(printed) do
+        local n = text:match("redone after combat: (%d+)")
+        if n then return tonumber(n) end
+    end
+end
+-- Leaving combat in a 25-player raid (2026-12-18: 40.4 ms in one call). Each
+-- button's redo is charged 1.5 ms, about the owner's 40 ms over a raid's
+-- buttons: every call stays under a frame at 60 fps (16 ms), each button is
+-- redone once for three roster changes, the layout asked three times runs
+-- once, after the buttons, and nothing protected runs in combat.
+do
+    roster.raid = {}
+    for i = 1, 25 do roster.raid[i] = "raid" .. i end
+    Tick()
+    mock.wait(0)
+    local sim, setups, layouts, slowest = 0, {}, 0, 0
+    local realClock, realSetup, realApply = debugprofilestop, DefaultCompactUnitFrameSetup, ScarletUI.ApplyRaidFrameLayout
+    debugprofilestop = function() return sim end
+    DefaultCompactUnitFrameSetup = function(frame)
+        sim = sim + 1.5
+        setups[frame] = (setups[frame] or 0) + 1
+        realSetup(frame)
+    end
+    ScarletUI.ApplyRaidFrameLayout = function(...)
+        if not InCombatLockdown() then
+            layouts = layouts + 1
+            for _ in pairs(setups) do return realApply(...) end
+            error("the layout ran before the buttons' redo")
+        end
+        return realApply(...)
+    end
+    local buttons = {}
+    for _, header in ipairs({ raid, unpack(groups) }) do
+        local i, b = 1, header:GetAttribute("child1")
+        while b do
+            if b.unit then buttons[#buttons + 1] = b end
+            i = i + 1
+            b = header:GetAttribute("child" .. i)
+        end
+    end
+    assert(#buttons >= 25, #buttons)
+    local redoneBefore = Redone()
+    printed, errors = {}, #mock.errors
+    ScarletUI.slowLimit = 16
+    Fire("PLAYER_REGEN_DISABLED")
+    mock.combat(true)
+    for _ = 1, 3 do
+        for _, b in ipairs(buttons) do b.OnEvent(b, "GROUP_ROSTER_UPDATE") end
+        ScarletUI:ApplyRaidFrameLayout()
+    end
+    assert(next(setups) == nil, "no setup in combat")
+    mock.combat(false)
+    local list = ScarletUI.eventHandlers.PLAYER_REGEN_ENABLED
+    for i = (existing.PLAYER_REGEN_ENABLED or 0) + 1, #list do
+        local start = sim
+        list[i]("PLAYER_REGEN_ENABLED")
+        slowest = math.max(slowest, sim - start)
+    end
+    assert(slowest < 16, "combat end took " .. slowest .. " ms")
+    mock.wait(0) -- the rest, a frame at a time, each timed by /sui perf
+    for _, text in ipairs(printed) do assert(not text:find("^slow:"), text) end
+    for _, b in ipairs(buttons) do assert(setups[b] == 1, "one redo per button") end
+    assert(layouts == 1, layouts)
+    extraRedone = Redone() - redoneBefore
+    assert(extraRedone == #buttons, extraRedone)
+    for name in pairs(calls) do assert(not name:find("protected in combat"), name) end
+    assert(#mock.errors == errors, tostring(mock.errors[#mock.errors]))
+    ScarletUI.slowLimit = nil
+    debugprofilestop, DefaultCompactUnitFrameSetup, ScarletUI.ApplyRaidFrameLayout = realClock, realSetup, realApply
+end
 looks.PartyFrame.GetPoint = { "TOPLEFT", manager, "TOPRIGHT", 30, -170 }
 looks.CompactRaidFrameContainer.GetPoint = { "TOPLEFT", manager, "TOPRIGHT", 30, -150 }
 groupKind, roster.raid = nil, {}
@@ -1778,7 +1854,7 @@ assert(text:find("Other error (2x):", 1, true) and text:find("something else (in
 assert(text:find("the center icons broke (in OnEvent UNIT_DISTANCE_CHECK_UPDATE, CompactUnitFrame_UpdateDistance)", 1, true))
 -- Redone: the one above, Group 6 filling with Anchor Corner Bottom Left,
 -- and the player's button after Edit Mode closed in combat (FollowWoW).
-assert(text:find("Group changes in combat: 3, redone after combat: 3.", 1, true))
+assert(text:find("Group changes in combat: 3, redone after combat: " .. 3 + extraRedone .. ".", 1, true))
 assert(calls.onEvent == 1, "only the event no step list covers reached Blizzard's OnEvent")
 
 -- Blizzard's OnEvent answers the nameplate cast bar CVar with its full SetUnit
