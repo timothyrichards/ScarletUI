@@ -16,6 +16,9 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.47.1", lines = {
+        "Craft Profit does its heavy work in smaller pieces, so the Level route and profession scans should no longer cause a brief hitch.",
+    } },
     { version = "1.47.0", page = "generalSettings.interface.talents", lines = {
         "Talents: the talent window now shows what a class trainer charges to reset your talents, right of the Primary and Secondary tabs. The game only tells the price when you open the reset dialog at a trainer, so open it once on each character (you can cancel). Hover the label to see when the price was last seen.",
         "Switching between Primary and Secondary is free. Turn the label off with Respec Cost on the Character & Gear page.",
