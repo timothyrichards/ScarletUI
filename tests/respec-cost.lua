@@ -29,7 +29,9 @@ assert(Text({ cost = 0, seen = 1 }) == "Respec: free")
 assert(Tooltip(nil)[2]:find("open the reset dialog at a class trainer"))
 assert(Tooltip({ cost = 1, seen = 1 })[2]:find("^Last seen"))
 assert(Tooltip({ cost = 1, seen = 1, paid = 2 })[2]:find("^You paid"))
-assert(Tooltip(nil)[3]:find("free"), "switching specs is free")
+for _, r in ipairs({ false, { cost = 1, seen = 1 }, { cost = 1, seen = 1, paid = 2 } }) do
+    assert(#Tooltip(r or nil) == 2, "no line about free spec switching")
+end
 
 -- 2. Not Forever: nothing.
 ScarletUI:SetupRespecCost()
