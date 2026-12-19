@@ -186,6 +186,7 @@ function ScarletUI:FindCheapestBagItems(count)
     local excluded = self.db.global.cheapestItemExclusions
     for bag = BACKPACK_CONTAINER, NUM_BAG_SLOTS do
         for slot = 1, C_Container.GetContainerNumSlots(bag) do
+            ScarletUI.Pause() -- in ItemLevel.lua's spread refresh
             local info = C_Container.GetContainerItemInfo(bag, slot)
             if info and not setItems[info.itemID] and not excluded[info.itemID] then
                 local sellPrice, classID, subclassID, _, _, _, isCraftingReagent = select(11, GetItemInfo(info.itemID))
@@ -282,6 +283,7 @@ function ScarletUI:UpdateCheapestItem()
             for _, button in frame:EnumerateValidItems() do
                 if button then
                     MarkBlizzardButton(button, button:GetBagID(), cheapest)
+                    ScarletUI.Pause()
                 end
             end
         elseif frame then
@@ -291,6 +293,7 @@ function ScarletUI:UpdateCheapestItem()
                 local button = _G[frame:GetName() .. "Item" .. j]
                 if button then
                     MarkBlizzardButton(button, frameBag, cheapest)
+                    ScarletUI.Pause()
                 end
             end
         end

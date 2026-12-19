@@ -60,6 +60,7 @@ local function ModernContainer()
     }
 end
 
+dofile("Modules/Helpers.lua") -- ScarletUI.Pause, ScarletUI:Spread
 dofile("Modules/BankCache.lua")
 dofile("Modules/CraftProfit.lua") -- its money format
 dofile("Modules/XPPerHour.lua") -- its max-level check
@@ -377,6 +378,8 @@ bags[0][2][3] = nil
 Fire("PLAYER_MONEY")
 Fire("BAG_UPDATE", 0)
 assert(#timers == 1)
+RunTimers() -- the second event put the snapshot off once
+assert(#timers == 1 and ScarletUI.db.global.characterCache["Scarlet - Realm"].money == 123456)
 RunTimers()
 me = ScarletUI.db.global.characterCache["Scarlet - Realm"]
 assert(me.money == 99 and me.bags.counts[4306] == nil and me.time == 3100)
@@ -388,7 +391,8 @@ Fire("TRAIT_CONFIG_UPDATED")
 RunTimers()
 assert(ScarletUI.db.global.characterCache["Scarlet - Realm"].wellRested == 3)
 legacy.loaded = false
-ScarletUI:SnapshotCharacter()
+Fire("TRAIT_CONFIG_UPDATED")
+RunTimers()
 assert(ScarletUI.db.global.characterCache["Scarlet - Realm"].wellRested == 3)
 legacy.loaded = true
 -- Logout saves the time at once (no timer runs then) and reads nothing else:
@@ -414,14 +418,16 @@ issecretvalue = function(value) return value == SECRET end
 player.xp, player.money, player.zone = SECRET, SECRET, ""
 local savedBag0 = bags[0]
 bags[0] = nil
-ScarletUI:SnapshotCharacter()
+Fire("PLAYER_ENTERING_WORLD")
+RunTimers()
 me = ScarletUI.db.global.characterCache["Scarlet - Realm"]
 assert(me.xp == 300 and me.money == 99 and me.zone == "Orgrimmar" and me.bags.counts[2589] == 4)
 issecretvalue, bags[0] = nil, savedBag0
 player.xp, player.money, player.zone, player.resting = 300, 123456, "Orgrimmar", true
 -- Max level: no rested XP to show.
 GetMaxPlayerLevel = function() return 42 end
-ScarletUI:SnapshotCharacter()
+Fire("PLAYER_LEVEL_UP")
+RunTimers()
 assert(ScarletUI.db.global.characterCache["Scarlet - Realm"].maxLevel == true)
 GetMaxPlayerLevel = nil
 -- Switched off, nothing is saved.
@@ -903,7 +909,9 @@ radios[1].pick()
 -- A snapshot while it is shown refreshes it.
 radios[2].pick()
 bags[0] = { 16, { [1] = { 2592, 7 } } }
-ScarletUI:SnapshotCharacter()
+Fire("BAG_UPDATE", 0)
+RunTimers()
+RunTimers() -- setup ran twice above, so two handlers: the second put it off once
 assert(S(1).link == Link(2592))
 -- A character that is gone falls back to the current one.
 ScarletUI.db.global.bankCacheModule.viewerChoice = "Gone - Realm"

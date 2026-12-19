@@ -310,6 +310,7 @@ function ScarletUI:LoopBagButtons(containerFrame)
                 end
 
                 ItemLevelText(itemLink, itemLocation, button, hide)
+                ScarletUI.Pause() -- in the spread refresh (Queue below)
             end
         end
     end
@@ -363,6 +364,7 @@ function ScarletUI:UpdateBankItemLevels()
                     itemLocation = nil
                 end
                 ItemLevelText(itemLink, itemLocation, button, hide)
+                ScarletUI.Pause()
             end
         end
     end
@@ -381,6 +383,7 @@ function ScarletUI:UpdateBankItemLevels()
                 itemLocation = nil
             end
             ItemLevelText(itemLink, itemLocation, frame, hide)
+            ScarletUI.Pause()
         end
         for _, child in ipairs({ frame:GetChildren() }) do
             scanForItemButtons(child, depth + 1)
@@ -394,7 +397,8 @@ function ScarletUI:UpdateBankItemLevels()
     end
 end
 
-function ScarletUI:BagItemLevel()
+-- The item level labels and gear set outlines on every bag and bank button.
+local function BagLabels(self)
     local hide = not self.db.global.itemLevelBag
 
     if self.retail then
@@ -419,6 +423,7 @@ function ScarletUI:BagItemLevel()
                     local itemButton = self.bagSlots and self.bagSlots[index]
                     if itemButton then
                         ItemLevelText(itemLink, nil, itemButton, hide)
+                        ScarletUI.Pause()
                     end
                 end
             end
@@ -433,6 +438,7 @@ function ScarletUI:BagItemLevel()
                 local itemButton = self.bankSlots[index]
                 if itemButton then
                     ItemLevelText(itemLink, nil, itemButton, hide)
+                    ScarletUI.Pause()
                 end
             end
 
@@ -444,6 +450,7 @@ function ScarletUI:BagItemLevel()
                     local itemButton = self.bankSlots[index]
                     if itemButton then
                         ItemLevelText(itemLink, nil, itemButton, hide)
+                        ScarletUI.Pause()
                     end
                 end
             end
@@ -463,6 +470,7 @@ function ScarletUI:BagItemLevel()
 
                     if itemButton then
                         ItemLevelText(itemLink, nil, itemButton, hide)
+                        ScarletUI.Pause()
                     end
                 end
             end
@@ -479,25 +487,56 @@ function ScarletUI:BagItemLevel()
 
                 if itemButton then
                     ItemLevelText(itemLink, nil, itemButton, hide)
+                    ScarletUI.Pause()
                 end
             end
         end
     end
+end
 
+function ScarletUI:BagItemLevel()
+    BagLabels(self)
     self:UpdateCheapestItem()
+end
+
+-- Refreshes asked for by events, run once per burst, one step after another:
+-- the character frame, the bag labels, then the cheapest-item glow, each
+-- spread over frames (ScarletUI:Spread; the bag loops Pause). An equipment
+-- swap sends inventory, bag and set events together, and each ran all of it
+-- at once (a set change alone took 7 ms, 2026-12-19).
+local STEPS = {
+    { "character", function() ScarletUI:CharacterFrameItemLevel() end },
+    { "bags", function() BagLabels(ScarletUI) end },
+    { "cheapest", function() ScarletUI:UpdateCheapestItem() end },
+}
+local queued, busy = {}, false
+local Next
+local function StepDone()
+    busy = false
+    if next(queued) then C_Timer.After(0, Next) end
+end
+Next = function()
+    for _, step in ipairs(STEPS) do
+        if queued[step[1]] then
+            queued[step[1]], busy = nil, true
+            ScarletUI:Spread("item levels", step[2], StepDone)
+            return
+        end
+    end
+end
+local function Queue(character, bags)
+    local idle = not busy and not next(queued)
+    if character then queued.character = true end
+    if bags then queued.bags, queued.cheapest = true, true end
+    if idle then C_Timer.After(0, Next) end
 end
 
 function ScarletUI:SetupItemLevels()
     if not self.itemLevelEventRegistered then
         self.itemLevelEventRegistered = true
 
-        self:RegisterEventHandler("PLAYER_EQUIPMENT_CHANGED", function()
-            ScarletUI:CharacterFrameItemLevel()
-        end)
-
-        self:RegisterEventHandler("UNIT_INVENTORY_CHANGED", function()
-            ScarletUI:CharacterFrameItemLevel()
-        end)
+        self:RegisterEventHandler("PLAYER_EQUIPMENT_CHANGED", function() Queue(true) end)
+        self:RegisterEventHandler("UNIT_INVENTORY_CHANGED", function() Queue(true) end)
 
         self:RegisterEventHandler("INSPECT_READY", function()
             if not ScarletUI.inspectOpened then
@@ -507,11 +546,7 @@ function ScarletUI:SetupItemLevels()
             end
         end)
 
-        self:RegisterEventHandler("BAG_UPDATE", function()
-            C_Timer.After(0, function()
-                ScarletUI:BagItemLevel()
-            end)
-        end)
+        self:RegisterEventHandler("BAG_UPDATE", function() Queue(false, true) end)
 
         -- The cheapest-item highlight waits for bag items whose info the client hasn't loaded.
         self:RegisterEventHandler("GET_ITEM_INFO_RECEIVED", function(_, itemID, success)
@@ -524,8 +559,7 @@ function ScarletUI:SetupItemLevels()
         if C_EquipmentSet and C_EquipmentSet.GetEquipmentSetIDs then
             self:RegisterEventHandler("EQUIPMENT_SETS_CHANGED", function()
                 gearSets = nil
-                ScarletUI:CharacterFrameItemLevel()
-                ScarletUI:BagItemLevel()
+                Queue(true, true)
             end)
         end
 

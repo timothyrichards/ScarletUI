@@ -50,7 +50,8 @@ local function outline(b)
     end
 end
 
-ScarletUI = { db = { global = { itemSetOutline = true } }, events = {} }
+ScarletUI = { db = { global = { itemSetOutline = true } }, events = {}, Timed = function(_, _, fn) return fn end }
+dofile("Modules/Helpers.lua") -- ScarletUI.Pause, ScarletUI:Spread
 ScarletUI.RegisterEventHandler = function(self, event, callback) self.events[event] = callback end
 dofile("Modules/CheapestItem.lua") -- ScarletUI.SetItemGlow
 dofile("Modules/ItemLevel.lua")
@@ -60,7 +61,8 @@ EventRegistry = { RegisterCallback = noop }
 ScarletUI.retail = true
 local redrawn = 0
 ScarletUI.CharacterFrameItemLevel = function() redrawn = redrawn + 1 end
-ScarletUI.BagItemLevel = function() redrawn = redrawn + 1 end
+ScarletUI.UpdateCheapestItem = function() redrawn = redrawn + 1 end -- the bag refresh's last step
+C_Timer = { After = function(_, fn) fn() end }
 ScarletUI:SetupItemLevels()
 assert(ScarletUI.events.EQUIPMENT_SETS_CHANGED, "EQUIPMENT_SETS_CHANGED not registered")
 
