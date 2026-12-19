@@ -1419,6 +1419,7 @@ function ScarletUI:GetNameplatesModuleSettingsPage(database, defaults, order)
         desc = "Shown even when others cast them; separate spell names with commas (per character).",
         width = "full",
         order = 4,
+        arg = { perCharacter = true },
         disabled = Needs("debuffTracker", "track"),
         get = function(_) return characterDatabase.priorityDebuffs end,
         set = function(_, value)

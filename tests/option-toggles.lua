@@ -460,6 +460,39 @@ for _, client in ipairs(mock.CLIENTS) do
     if list ~= EXPECTED[client] then
         failures[#failures + 1] = client .. " pages: " .. list
     end
+    -- The window's extras against the real AceDB defaults: a dot on a setting
+    -- changed from its default, the page's Defaults (its confirmation is
+    -- accepted here) putting it back, the per-character tag, and the reload
+    -- bar in place of the popup while the window is open.
+    local function RowNamed(name)
+        for _, f in ipairs(mock.frames) do
+            if f.kind == "FontString" and f.text == name and f:IsVisible() and f.parent.dot then return f.parent end
+        end
+    end
+    local mana = Group("generalSettings.interface.tooltips").args.spellCostPercent
+    mana.set({}, false)
+    ScarletUI:OpenSettingsPage("generalSettings.interface.tooltips")
+    local row = RowNamed("Mana Cost in Tooltips")
+    if not (row and row.dot:IsShown()) then failures[#failures + 1] = client .. ": no dot on a changed setting" end
+    local title
+    for _, f in ipairs(mock.frames) do if f.defaults and f:IsVisible() then title = f end end
+    title.defaults.scripts.OnClick(title.defaults)
+    ScarletUI:OpenSettingsPage("generalSettings.interface.tooltips")
+    if mana.get({}) ~= true then failures[#failures + 1] = client .. ": Defaults left Mana Cost in Tooltips off" end
+    row = RowNamed("Mana Cost in Tooltips")
+    if not row or row.dot:IsShown() then failures[#failures + 1] = client .. ": a dot at the default" end
+    if #mock.errors > 0 then failures[#failures + 1] = client .. ": " .. table.concat(mock.errors, "\n") end
+    if ScarletUI:OpenSettingsPage("statDisplaySettings") then
+        local melee, switch = RowNamed("Melee"), RowNamed("Stat Display")
+        if not (melee and melee.tag:IsShown() and switch and not switch.tag:IsShown()) then
+            failures[#failures + 1] = client .. ": Melee has no Per character tag"
+        end
+    end
+    local show, popups = StaticPopup_Show, 0
+    StaticPopup_Show = function(which) if which == "SCARLET_UI_RELOAD_DIALOG" then popups = popups + 1 end end
+    ScarletUI:ShowReloadDialog()
+    StaticPopup_Show = show
+    if popups > 0 then failures[#failures + 1] = client .. ": a reload popup over the open window" end
     -- An old link opens a page wherever its group has settings on this
     -- client, and offers no button where it has none.
     for _, path in ipairs(OLD_LINKS) do

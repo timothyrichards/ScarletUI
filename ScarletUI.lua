@@ -49,9 +49,9 @@ end
 
 -- Dialog to reload after addon settings are changed
 StaticPopupDialogs['SCARLET_UI_RELOAD_DIALOG'] = {
-    text = '<Scarlet UI>\n\nRequires a reload to properly configure.\n\n|cffffd100IF YOU DO NOT RELOAD YOU WILL EXPERIENCE LUA ERRORS.|r',
-    button1 = 'Reload',
-    button2 = 'Lua Errors',
+    text = '<Scarlet UI>\n\nThis change applies after a reload.',
+    button1 = 'Reload Now',
+    button2 = 'Later',
     OnAccept = function()
         ReloadUI()
     end,

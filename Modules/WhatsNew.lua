@@ -16,6 +16,12 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.49.0", lines = {
+        "Settings window: search results now say which page and tab each setting is on, with an Open button that takes you there. The page list shows how many matches each page has.",
+        "A setting you have changed from its default has a small gold dot in front of its name, and settings saved per character say \"Per character\".",
+        "Each page has a Defaults button that puts that page's settings back to their defaults, after asking.",
+        "A setting that needs a reload no longer opens a popup. A Reload Now bar appears at the bottom of the settings window instead, so you can finish what you are doing and reload once.",
+    } },
     { version = "1.48.0", page = "remindersSettings", lines = {
         "Reminders: food, weapon, flask and elixir icons now come back out of combat when the buff is still up but running low, so you can refresh it before the next pull. A low one shows its time left in gold at the top of the icon.",
         "It's 10 minutes by default (a short buff only counts as low for its last half). Change it, or set it to 0 to turn it off, with Low Buff Minutes on the Reminders page.",

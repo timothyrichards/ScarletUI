@@ -688,6 +688,7 @@ function ScarletUI:GetStatDisplaySettingsPage(database, order)
             type = "toggle",
             width = 1,
             order = roleOrder,
+            arg = { perCharacter = true }, -- the settings window tags it
             get = function(_) return self:IsStatRoleShown(key) end,
             set = function(_, val)
                 self.db.char.statDisplay.roles[key] = val
