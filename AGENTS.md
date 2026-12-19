@@ -219,6 +219,8 @@ for this change (the window or command to open, what they should see, and a
 criterion to the named test that covers it, so QA can verify it without the client.
 No separate build or lint tool is configured. `tools/` is not packaged.
 
+Tests never shell out (no `io.popen` or `os.execute`, so no git): compare against
+a baseline stored in the test or under `tests/fixtures/`; `tests/source-lint.lua` checks.
 New tests stand alone (no `dofile` of another test, no state shared between
 files) and build on `tests/mock.lua`, whose header documents its API: recording
 frames, timers, combat lockdown, secret values, the protected-frame rules, and
