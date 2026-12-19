@@ -16,6 +16,9 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.49.4", lines = {
+        "Tooltips: hovering supply crates and Craftsman's Writs no longer stutters the game. Their costs are now worked out once per item and reused until prices change.",
+    } },
     { version = "1.49.3", lines = {
         "Settings window: in search results, each group now has one Open button at the right end of its header. To go straight to a single setting, click its name.",
     } },
