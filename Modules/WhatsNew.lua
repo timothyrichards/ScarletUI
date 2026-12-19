@@ -16,6 +16,10 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.46.2", lines = {
+        "Craft Profit: the Level route no longer warns about recipes whose materials nobody sells, such as raid drops. It still uses them when you already hold enough, and only asks for an auction house scan when a material that had a price has none now.",
+        "Craft Profit: the Count auction sales box is gone. The Level route always counts what you craft as sold to a vendor.",
+    } },
     { version = "1.46.1", lines = {
         "Craft Profit: the Level route's notes are short lines instead of a wall of text. Hover one for the detail, such as which unpriced materials hold the most recipes back.",
     } },
