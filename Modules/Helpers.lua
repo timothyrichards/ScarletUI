@@ -237,20 +237,33 @@ function ScarletUI:IndexPriceItemNamesStep(budget)
     return true
 end
 
-local function Continue()
-    if not ScarletUI:IndexPriceItemNamesStep(INDEX_BUDGET) then
-        C_Timer.After(0, Continue)
-        return
-    end
+local function Finish()
     local done = waiting
     waiting = {}
     for _, fn in ipairs(done) do fn() end
 end
 
+local function Continue()
+    if not cursor then return end -- a call with `now` finished the pass
+    if not ScarletUI:IndexPriceItemNamesStep(INDEX_BUDGET) then
+        C_Timer.After(0, Continue)
+        return
+    end
+    Finish()
+end
+
 -- Starts a pass, or joins the one under way. True when the pass ended within
 -- this call; otherwise onDone (if given) runs when it ends, in a later frame.
-function ScarletUI:IndexPriceItemNames(onDone)
+-- With `now` the pass runs to its end in this call, as the index always did:
+-- for a tooltip that needs a name before it shows.
+function ScarletUI:IndexPriceItemNames(onDone, now)
     local running = cursor ~= nil
+    if now then
+        if onDone then waiting[#waiting + 1] = onDone end
+        self:IndexPriceItemNamesStep(nil)
+        Finish()
+        return true
+    end
     if not running and self:IndexPriceItemNamesStep(INDEX_BUDGET) then return true end
     if onDone then waiting[#waiting + 1] = onDone end
     if not running then C_Timer.After(0, Continue) end

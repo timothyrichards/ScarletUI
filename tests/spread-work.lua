@@ -219,6 +219,20 @@ for pass = 1, 2 do
     end
     cacheFilled = true
 end
+-- A tooltip asks for the pass now: a pass under way runs to its end in that
+-- call, with every onDone, and its next-frame step then does nothing.
+for id = 5001, 9000 do database[tostring(id)], names[id] = {}, "late " .. id end
+reference.unnamed = nil -- the old index read the database once; both start over
+ScarletUI = {}
+dofile("Modules/Helpers.lua")
+OldIndex(reference, GetName, database)
+local joined = 0
+assert(ScarletUI:IndexPriceItemNames(function() joined = joined + 1 end) == false and #queue == 1)
+assert(ScarletUI:IndexPriceItemNames(function() joined = joined + 1 end, true) == true and joined == 2)
+for name, id in pairs(reference.byName) do assert(ScarletUI:PriceItemID(name) == id, name) end
+RunTimers()
+assert(joined == 2 and #queue == 0)
+
 -- Once every ID is named, a pass has nothing to go over: it ends at once and says so.
 for id = 1, 5000 do names[id] = names[id] or "item " .. id end
 ScarletUI:IndexPriceItemNames()
