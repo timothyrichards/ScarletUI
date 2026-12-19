@@ -29,6 +29,7 @@ end
 mock.templates.UIPanelButtonTemplate = function(f)
     f.enabled = true
     function f:SetEnabled(on) self.enabled = on and true or false end
+    function f:SetMotionScriptsWhileDisabled(on) self.motionWhileDisabled = on end
 end
 local scrollers = {}
 mock.templates.ScrollFrameTemplate = function(f)
@@ -151,6 +152,15 @@ assert(scrollers[2].offset >= 0)
 mock.wait(2)
 assert(not RowOf("Share Sorting Across Characters").flash.shown, "The light goes")
 assert(not NavButton("bags").count.shown, "No counts once the search clears")
+-- Each match has its own Open, which goes to that setting.
+Search("share")
+local match = RowOf("Share Bars Across Characters")
+assert(match.open:IsVisible() and match.path == "actionBarTogglesSettings.share")
+match.open.scripts.OnClick(match.open)
+assert(NavButton("actionBarTogglesSettings").selected.shown, "Its own page")
+assert(RowOf("Share Bars Across Characters").flash.shown and not RowOf("Share Bars Across Characters").open:IsVisible(),
+    "Lit, and no Open on its page")
+mock.wait(2)
 print("PASS: search results say where they live, open there, and the page list counts matches")
 
 -- 3. A setting that needs a reload raises the bar, never the popup, even mid-drag.
@@ -185,6 +195,7 @@ for _, f in ipairs(mock.frames) do if f.Drag and f:IsVisible() then slider = f e
 slider:Drag(16)
 mock.wait(0)
 assert(RowOf("Font Size").dot.shown, "Changed: a dot")
+assert(RowOf("Font Size").dot.file == "Interface\\COMMON\\Indicator-Yellow", tostring(RowOf("Font Size").dot.file))
 slider:Drag(14)
 mock.wait(0)
 assert(not RowOf("Font Size").dot.shown, "Back at its default: no dot")
@@ -207,6 +218,7 @@ db.bars.share = false
 slider:Drag(14) -- (no change)
 assert(ScarletUI:OpenSettingsPage("chatModuleSettings"))
 assert(not Title().defaults.enabled, "Nothing changed on Chat: Defaults is off")
+assert(Title().defaults.motionWhileDisabled, "Its tooltip still shows while it is off")
 db.chat.fontSize = 18
 ScarletUI:RefreshSettings()
 mock.wait(0)

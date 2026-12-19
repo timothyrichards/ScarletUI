@@ -27,6 +27,7 @@ local RULE = { 0.6, 0.48, 0.28, 0.4 }
 local RULE_END = 12   -- a rule stops this far short of the content's right edge
 local INDENT = 22     -- a row's step in from the switch it hangs under
 local GUIDE_X = 14    -- an indent's guide line, from the left of the row it hangs under
+local OPEN_WIDTH = 50 -- a search result row's Open link
 
 -- Left-hand navigation: three headers, pages A to Z under each, every name a
 -- place on screen or a thing you do. An entry lists the option groups (paths
@@ -488,7 +489,7 @@ local function Row(parent)
     w.sub:SetTextColor(0.65, 0.65, 0.65)
     -- A dot ahead of the name while the setting differs from its default.
     w.dot = w:CreateTexture(nil, "OVERLAY")
-    w.dot:SetTexture("Interface\COMMON\Indicator-Yellow")
+    w.dot:SetTexture("Interface\\COMMON\\Indicator-Yellow")
     w.dot:SetSize(12, 12)
     w.dot:SetPoint("RIGHT", w.label, "LEFT", 0, 0)
     -- "Per character" after the name of a setting saved per character
@@ -501,6 +502,19 @@ local function Row(parent)
     w.flash = w:CreateTexture(nil, "BACKGROUND")
     w.flash:SetAllPoints()
     w.flash:SetColorTexture(1, 0.82, 0, 0.12)
+    -- In search results, Open at the end of the name line goes to this
+    -- setting on its page (`item.open`).
+    w.open = CreateFrame("Button", nil, w)
+    w.open:SetSize(OPEN_WIDTH, 14)
+    w.open.label = w.open:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    w.open.label:SetPoint("RIGHT")
+    w.open.label:SetText("Open >")
+    Hover(w.open)
+    w.open:SetScript("OnClick", function()
+        PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+        ScarletUI:OpenSettingsPage(w.path, { w.path })
+    end)
+    Tooltip(w.open, { name = "Open", desc = "Go to this setting on its page." })
     Tooltip(w, w)
     function w:Base(item)
         local option = item.option
@@ -512,6 +526,11 @@ local function Row(parent)
         -- An indented row gives up its indent from the text, not the control.
         local width = TEXT_WIDTH - INDENT * (item.indent or 0)
         self.sub:SetWidth(width)
+        self.path = item.path
+        self.open:SetShown(item.open and item.path and true or false)
+        self.open:ClearAllPoints()
+        self.open:SetPoint("TOPLEFT", 12 + width - OPEN_WIDTH, -8)
+        if item.open then width = width - OPEN_WIDTH - 6 end
         -- A feature's on/off switch stands out from its settings.
         self.label:SetFontObject(item.disabled and "GameFontDisable" or item.master and "GameFontNormal" or "GameFontHighlight")
         local perCharacter = type(option.arg) == "table" and option.arg.perCharacter or false
@@ -571,6 +590,8 @@ function Widgets.title(parent)
         ConfirmDefaults(w.page)
     end)
     w.defaults = defaults
+    -- Its tooltip says why while it is greyed out.
+    if defaults.SetMotionScriptsWhileDisabled then defaults:SetMotionScriptsWhileDisabled(true) end
     local tip = { name = "Defaults" }
     Tooltip(defaults, tip)
     function w:Apply(item)
@@ -579,7 +600,9 @@ function Widgets.title(parent)
         self.page = item.page
         defaults:SetShown(item.page ~= nil)
         defaults:SetEnabled(item.resettable and not ScarletUI:InCombat() or false)
-        tip.desc = item.resettable and "Put every setting on this page, on all its tabs, back to its default. Asks first."
+        -- The window re-renders on entering and leaving combat (Build's OnEvent).
+        tip.desc = ScarletUI:InCombat() and "Not in combat."
+            or item.resettable and "Put every setting on this page, on all its tabs, back to its default. Asks first."
             or "Every setting on this page is at its default."
         self.height = 38 + (item.desc and desc:GetStringHeight() + 4 or 0)
     end
@@ -1508,7 +1531,10 @@ function Render()
                         items[#items + 1] = row
                         if row.option or row.cvar then
                             n = n + 1
-                            if row.path then block.paths[#block.paths + 1] = row.path end
+                            if row.path then
+                                block.paths[#block.paths + 1] = row.path
+                                row.open = row.option ~= nil
+                            end
                         end
                     end
                 end
