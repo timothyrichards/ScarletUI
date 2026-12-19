@@ -150,10 +150,10 @@ local function Writ(id, thenFrames)
     return table.concat(added, "; "), took
 end
 local text, took = Writ(264037)
-assert(text == "Durotar Supply and Logistics = +75; 200 Crafted Solid Shot = 2000c", text)
+assert(text == "Durotar Supply and Logistics = +175; 200 Crafted Solid Shot = 2000c", text)
 assert(took < 5)
 text, took = Writ(264037)
-assert(text == "Durotar Supply and Logistics = +75; 200 Crafted Solid Shot = 2000c" and took < 1, took)
+assert(text == "Durotar Supply and Logistics = +175; 200 Crafted Solid Shot = 2000c" and took < 1, took)
 -- A writ whose item is unknown costs a budgeted step, not a whole pass, and
 -- adds nothing until the pass ends; then it is redrawn with "No price".
 text, took, redraws = Writ(264160, true)
@@ -161,7 +161,7 @@ assert(text == "" and took < 5, text .. " " .. took)
 assert(redraws == 1, "redrawn " .. redraws)
 -- Missed by a finished pass: drawn at once; the next pass redraws only if it finds it.
 text, took, redraws = Writ(264160, true)
-assert(text == "Durotar Supply and Logistics = +200; Soul Pouch = No price" and took < 5, text .. " " .. took)
+assert(text == "Durotar Supply and Logistics = +300; Soul Pouch = No price" and took < 5, text .. " " .. took)
 assert(redraws == 0, "redrawn " .. redraws)
 
 -- A crate row whose item a finished pass cannot name: the other rows are
@@ -205,7 +205,7 @@ CrateTooltip()
 Hover(GameTooltip, { id = CRATE })
 assert(GameTooltipTextLeft2:GetText() == "Use: Fill the crate:\n|cff20ff20- 20 Vision Dust|r\n    |cffffffff1000c|r\n"
     .. "- 4 Greater Mystic Essence\n    |cffffffff1600c|r", GameTooltipTextLeft2:GetText())
-assert(Writ(264037) == "Durotar Supply and Logistics = +75; 200 Crafted Solid Shot = 4000c")
+assert(Writ(264037) == "Durotar Supply and Logistics = +175; 200 Crafted Solid Shot = 4000c")
 auctionPrices[4] = 30
 assert(Writ(264037):find("= 4000c$"))
 dbUpdate() -- Auctionator's scan while the auction house is still open

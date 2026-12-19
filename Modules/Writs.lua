@@ -11,10 +11,9 @@
 --   name differ (Elixir of Ogre Strength, Pearl-handled Dagger, Gyromatic
 --   Micro-Adjustor, Potion of Demon Slaying), the quest's item name is kept,
 --   since prices are looked up by it.
--- - Reputation (75 / 125 / 200): conquestcapped.com (updated 2026-11-15),
---   wow-professions.com, and leprestore.com (2026-10-26, beta data) agree;
---   Wowhead's tooltips do not show it. Mobalytics refused the request. Not
---   checked in game.
+-- - Reputation (175 / 225 / 300, was 75 / 125 / 200): Blizzard's WoW: Forever
+--   hotfix notes of 2026-12-08 (us.forums.blizzard.com/en/wow/p/31244767),
+--   one value per tier; games.gg's write-up agrees. Not checked in game.
 -- - Cross-checked against conquestcapped.com, which names all 44 Journeyman,
 --   all 60 Expert, and 15 of 45 Artisan writs: same IDs, names, and tiers. The
 --   other 30 Artisan writs are on Wowhead only. So is 264011 (Elixir of Ogre's
@@ -173,4 +172,4 @@ ScarletUI.WRITS = {
     [264159] = { 3, "Ghostweave Vest" },
     [264160] = { 3, "Soul Pouch" },
 }
-ScarletUI.WRIT_REPUTATION = { 75, 125, 200 }
+ScarletUI.WRIT_REPUTATION = { 175, 225, 300 }
