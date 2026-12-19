@@ -20,6 +20,9 @@ local NOTES = {
         "Reminders: food, weapon, flask and elixir icons now come back out of combat when the buff is still up but running low, so you can refresh it before the next pull. A low one shows its time left in gold at the top of the icon.",
         "It's 10 minutes by default (a short buff only counts as low for its last half). Change it, or set it to 0 to turn it off, with Low Buff Minutes on the Reminders page.",
     } },
+    { version = "1.47.4", lines = {
+        "Raid frames: leaving combat in a raid no longer causes a brief hitch. The frames now catch up over a few frames instead of all at once.",
+    } },
     { version = "1.47.3", lines = {
         "Craft Profit opens without a hitch, even for a big profession, and no longer redraws itself over and over while items load. It updates when something changes: a scan, a craft, your bags, or leaving the auction house.",
     } },
