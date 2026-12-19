@@ -265,7 +265,8 @@ local chatReloads = 0
 ScarletUI.ShowReloadDialog = function() chatReloads = chatReloads + 1 end
 local dockSelections = 0
 FCFDock_SelectWindow = function() dockSelections = dockSelections + 1 end
-C_Timer = { NewTimer = function(_, callback) callback() end }
+C_Timer = { NewTimer = function(_, callback) callback() end, After = function() end }
+debugprofilestop = function() return os.clock() * 1000 end
 ScarletUI.lightWeightMode, ScarletUI.editMode = false, false
 ScarletUI:SetupChat()
 assert(#CHAT_FRAMES == 4)

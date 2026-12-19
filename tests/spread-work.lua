@@ -1,0 +1,240 @@
+-- Run from the addon root: lua tests/spread-work.lua
+-- Work made cheaper per frame gives the same results, in the same order, as
+-- before: Craft Profit's route (learning a recipe now updates the plan instead
+-- of planning again, unless a recipe uses stock-limited materials) against the
+-- old planner kept below, and the price-name
+-- index run a few ms per frame against the old one-pass index.
+ScarletUI = {}
+dofile("Modules/CraftProfit.lua")
+local CP = ScarletUI.CraftProfit
+
+-- The planner as of v1.46.2, verbatim.
+local Old = {}
+do
+    local CraftProfit = { SkillUpChance = CP.SkillUpChance }
+    local BIG = 1e12
+
+    local function PerLevel(r, s)
+        if not r.learned and s < r.learnAt then return nil end
+        local chance = CraftProfit.SkillUpChance(s, r.yellow, r.grey)
+        if chance <= 0 then return nil end
+        local ups = s < r.yellow and math.max(r.skillUps or 1, 1) or 1
+        return math.max(0, r.cost - r.value) / (chance * ups), chance, ups
+    end
+
+    function CraftProfit.Route(skill, target, recipes, stock)
+        local function Fits(r, used, crafts)
+            for id, n in pairs(r.limits or {}) do
+                if (used[id] or 0) + n * crafts > ((stock or {})[id] or 0) + 1e-9 then return false end
+            end
+            return true
+        end
+        local function Plan(known)
+            local pick, per, stuckAt, used = {}, {}, nil, {}
+            for s = skill, target - 1 do
+                local best, bestCost, bestChance, bestUps
+                for _, r in ipairs(recipes) do
+                    if r.learned or known[r] then
+                        local spend, chance, ups = PerLevel(r, s)
+                        if spend and Fits(r, used, 1 / (chance * ups))
+                            and (not best or spend < bestCost or (spend == bestCost and chance > bestChance)) then
+                            best, bestCost, bestChance, bestUps = r, spend, chance, ups
+                        end
+                    end
+                end
+                for id, n in pairs(best and best.limits or {}) do
+                    used[id] = (used[id] or 0) + n / (bestChance * bestUps)
+                end
+                pick[s], per[s] = best, bestCost or BIG
+                if not best then stuckAt = stuckAt or s end
+            end
+            return pick, per, stuckAt
+        end
+
+        local known = {}
+        local pick, per, stuckAt = Plan(known)
+        while true do -- each pass learns one more recipe, so it ends
+            local best, bestSaving
+            for _, r in ipairs(recipes) do
+                if not r.learned and not known[r] then
+                    local saving = -r.learnCost
+                    for s = math.max(skill, r.learnAt), target - 1 do
+                        local spend = PerLevel(r, s)
+                        if spend then saving = saving + math.max(0, per[s] - spend) end
+                    end
+                    if saving > 0 and (not best or saving > bestSaving) then best, bestSaving = r, saving end
+                end
+            end
+            if not best then break end
+            known[best] = true
+            pick, per, stuckAt = Plan(known)
+        end
+
+        local route = { steps = {}, learn = {}, materials = 0, sales = 0, recipesCost = 0, stuckAt = stuckAt }
+        local step, used = nil, {}
+        for s = skill, (stuckAt or target) - 1 do
+            local r = pick[s]
+            local _, chance, ups = PerLevel(r, s)
+            if not step or step.recipe ~= r then
+                step = { recipe = r, from = s, expected = 0 }
+                route.steps[#route.steps + 1] = step
+                if not r.learned and not used[r] then
+                    used[r] = true
+                    route.learn[#route.learn + 1] = r
+                    route.recipesCost = route.recipesCost + r.learnCost
+                end
+            end
+            step.to, step.expected = s + 1, step.expected + 1 / (chance * ups)
+        end
+        for _, s in ipairs(route.steps) do
+            s.crafts = math.ceil(s.expected - 1e-9)
+            s.cost = s.crafts * (s.recipe.cost - s.recipe.value)
+            route.materials = route.materials + s.crafts * s.recipe.cost
+            route.sales = route.sales + s.crafts * s.recipe.value
+        end
+        route.total = route.materials - route.sales + route.recipesCost
+        return route
+    end
+    Old.Route = CraftProfit.Route
+end
+
+-- Random recipe sets, with deliberate ties (few costs, shared colour levels).
+math.randomseed(7)
+local function Recipes(n, withLimits)
+    local list = {}
+    for i = 1, n do
+        local yellow = 100 + 10 * math.random(0, 12)
+        local learned = math.random() < 0.4
+        list[i] = {
+            name = "r" .. i, yellow = yellow, grey = yellow + 10 * math.random(1, 5),
+            cost = 50 * math.random(0, 4), value = 50 * math.random(0, 2), skillUps = math.random(1, 2),
+            learned = learned,
+            learnAt = not learned and 100 + 10 * math.random(0, 14) or nil,
+            learnCost = not learned and 100 * math.random(0, 30) or nil,
+        }
+        if withLimits and math.random() < 0.3 then list[i].limits = { [math.random(1, 3)] = math.random(1, 3) } end
+    end
+    return list
+end
+
+local function Same(a, b, where)
+    assert(type(a) == type(b), where)
+    if type(a) ~= "table" then
+        assert(a == b, where .. ": " .. tostring(a) .. " vs " .. tostring(b))
+        return
+    end
+    for k, v in pairs(a) do
+        if k == "recipe" then assert(v == b[k], where .. ".recipe") else Same(v, b[k], where .. "." .. tostring(k)) end
+    end
+    for k in pairs(b) do assert(a[k] ~= nil, where .. "." .. tostring(k) .. " is new") end
+end
+
+local learnedSome = 0
+for case = 1, 400 do
+    local withLimits = case > 300 -- the last 100 use materials held in limited stock
+    local recipes = Recipes(math.random(1, 40), withLimits)
+    local stock = withLimits and { 20 * math.random(0, 5), 20 * math.random(0, 5), 20 * math.random(0, 5) } or nil
+    local skill = 100 + math.random(0, 150)
+    local target = skill + math.random(1, 120)
+    local old, new = Old.Route(skill, target, recipes, stock), CP.Route(skill, target, recipes, stock)
+    Same(old.steps, new.steps, "case " .. case .. " steps")
+    assert(#old.learn == #new.learn, "case " .. case)
+    for i, r in ipairs(old.learn) do assert(new.learn[i] == r, "case " .. case .. " learn order") end
+    for _, key in ipairs({ "total", "materials", "sales", "recipesCost", "stuckAt" }) do
+        assert(old[key] == new[key], "case " .. case .. " " .. key)
+    end
+    if #new.learn > 0 then learnedSome = learnedSome + 1 end
+end
+assert(learnedSome > 30, "the cases should learn recipes: " .. learnedSome)
+
+-- Price-name index ---------------------------------------------------------
+
+-- The index as of v1.46.1, verbatim apart from its state being passed in.
+local function OldIndex(state, GetName, database)
+    if not state.unnamed and type(database) == "table" then
+        state.unnamed = {}
+        for key in pairs(database) do
+            state.unnamed[#state.unnamed + 1] = tonumber(key)
+        end
+    end
+    local unnamed = state.unnamed
+    for i = unnamed and #unnamed or 0, 1, -1 do
+        local found = GetName(unnamed[i])
+        if found then
+            state.byName[found] = unnamed[i]
+            unnamed[i] = unnamed[#unnamed]
+            unnamed[#unnamed] = nil
+        end
+    end
+end
+
+-- 5000 price IDs plus keys that are not plain IDs; some names shared, some
+-- not loaded until the second pass.
+local database, names, loadedLater = { ["p:7"] = {}, ["g:1:2"] = {} }, {}, {}
+for id = 1, 5000 do
+    database[tostring(id)] = {}
+    if id % 7 ~= 0 then names[id] = "item " .. (id % 3 == 0 and id or id % 400) end -- many share a name
+    if id % 11 == 0 then loadedLater[id] = true end
+end
+local cacheFilled = false
+local function GetName(id)
+    if loadedLater[id] and not cacheFilled then return nil end
+    return names[id]
+end
+
+-- Timers run when the test says; the clock moves 1 ms on each read, so a 2 ms
+-- budget stops a step at its second check.
+local queue = {}
+C_Timer = { After = function(_, fn) queue[#queue + 1] = fn end }
+local clock = 0
+debugprofilestop = function() clock = clock + 1 return clock end
+C_Item = { GetItemNameByID = GetName, GetItemInfo = function() end }
+Auctionator = { Database = { db = database } }
+ScarletUI = {}
+dofile("Modules/Helpers.lua")
+
+local function RunTimers()
+    local frames = 0
+    while #queue > 0 do
+        local run = queue
+        queue = {}
+        for _, fn in ipairs(run) do fn() end
+        frames = frames + 1
+    end
+    return frames
+end
+
+local reference = { byName = {} }
+for pass = 1, 2 do
+    OldIndex(reference, GetName, database)
+    local done = 0
+    assert(ScarletUI:IndexPriceItemNames(function() done = done + 1 end) == false, "a long pass goes on in later frames")
+    assert(ScarletUI:IndexPriceItemNames(function() done = done + 1 end) == false, "a call during a pass joins it")
+    local frames = RunTimers()
+    assert(done == 2, "each onDone runs once when the pass ends")
+    if pass == 1 then assert(frames > 5, "the first pass is spread over frames: " .. frames) end
+    for name, id in pairs(reference.byName) do
+        assert(ScarletUI:PriceItemID(name) == id, ("pass %d: %s is %s, was %s"):format(pass, name,
+            tostring(ScarletUI:PriceItemID(name)), id))
+    end
+    cacheFilled = true
+end
+-- A tooltip asks for the pass now: a pass under way runs to its end in that
+-- call, with every onDone, and its next-frame step then does nothing.
+for id = 5001, 9000 do database[tostring(id)], names[id] = {}, "late " .. id end
+reference.unnamed = nil -- the old index read the database once; both start over
+ScarletUI = {}
+dofile("Modules/Helpers.lua")
+OldIndex(reference, GetName, database)
+local joined = 0
+assert(ScarletUI:IndexPriceItemNames(function() joined = joined + 1 end) == false and #queue == 1)
+assert(ScarletUI:IndexPriceItemNames(function() joined = joined + 1 end, true) == true and joined == 2)
+for name, id in pairs(reference.byName) do assert(ScarletUI:PriceItemID(name) == id, name) end
+RunTimers()
+assert(joined == 2 and #queue == 0)
+
+-- Once every ID is named, a pass has nothing to go over: it ends at once and says so.
+for id = 1, 5000 do names[id] = names[id] or "item " .. id end
+ScarletUI:IndexPriceItemNames()
+RunTimers()
+assert(ScarletUI:IndexPriceItemNames(function() error("not called") end) == true and #queue == 0)

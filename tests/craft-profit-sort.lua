@@ -9,6 +9,7 @@ local mock = dofile("tests/mock.lua")
 local function noop() end
 
 ScarletUI = {
+    Timed = function(_, _, fn) return fn end,
     db = { global = { craftProfit = { enabled = true, showAll = true } }, char = { craftProfit = { professions = {} } },
         factionrealm = {} },
 }

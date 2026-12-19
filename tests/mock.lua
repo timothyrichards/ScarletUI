@@ -695,6 +695,7 @@ local function Install()
     geterrorhandler = function() return mock.OnError end
     securecallfunction = function(fn, ...) return fn(...) end
     debugstack = function() return "" end
+    debugprofilestop = function() return os.clock() * 1000 end
     hooksecurefunc = function(target, method, hook)
         if type(target) == "string" then target, method, hook = _G, target, method end
         local original = target[method]

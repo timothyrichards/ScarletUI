@@ -208,6 +208,7 @@ C_TradeSkillUI = {
 local db = { global = { craftProfit = { enabled = true, showAll = true, routeAuction = true } },
     char = { craftProfit = { professions = {} } }, factionrealm = {} }
 ScarletUI = {
+    Timed = function(_, _, fn) return fn end,
     db = db,
     GetWoWVersion = function() return "FOREVER" end,
     HasPriceSource = function() return true end,
@@ -451,3 +452,29 @@ for _, name in ipairs({ "Blacksmithing", "Mining", "Herbalism" }) do
     end
 end
 assert(#seen == 2 + 6 + 3, #seen)
+
+-- A rescan reads each recipe's schematic once a session: the next list update
+-- gives the same recipes in the same order without asking for it again.
+local schematicCalls, Schematic = 0, C_TradeSkillUI.GetRecipeSchematic
+C_TradeSkillUI.GetRecipeSchematic = function(...)
+    schematicCalls = schematicCalls + 1
+    return Schematic(...)
+end
+mock.fire("TRADE_SKILL_LIST_UPDATE")
+mock.wait(1)
+local before = profs.Blacksmithing.recipes
+mock.fire("TRADE_SKILL_LIST_UPDATE")
+mock.wait(1)
+local after = profs.Blacksmithing.recipes
+assert(after ~= before and schematicCalls == 0, schematicCalls)
+local function SameTable(a, b)
+    if type(a) ~= "table" then return a == b end
+    for k, v in pairs(a) do if not SameTable(v, b[k]) then return false end end
+    for k in pairs(b) do if a[k] == nil then return false end end
+    return true
+end
+assert(SameTable(before, after))
+-- As read from the schematic: reagents, product and yield.
+assert(after[1].output == 201 and after[1].yield == 1 and #after[1].reagents == 1)
+assert(after[1].reagents[1].id == 100 and after[1].reagents[1].count == 4 and after[2].reagents[1].count == 2)
+assert(after[1].reagents ~= before[1].reagents, "each scan has its own reagent tables")
