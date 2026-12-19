@@ -136,6 +136,27 @@ assert(result, "The block names the page and the tab")
 local section = result.parent
 assert(Visible("Items & Professions") and Visible("Action Bars") and Visible("On Screen"), "Page list headers in grey")
 assert(section.open:IsVisible() and section.paths[1] == "bagModuleSettings.sortSettings.shareSorting")
+-- Every Open is the window's small button, in one column, and says where it goes.
+local function OpenX(widget)
+    local at, own = widget.points[#widget.points], widget.open.points[#widget.open.points]
+    return at[4] + own[2]
+end
+local function TipOf(control)
+    GameTooltip.text = nil
+    control.scripts.OnEnter(control)
+    return GameTooltip.text
+end
+assert(section.open.template == "UIPanelButtonTemplate" and section.open.text == "Open", "A button, not a text link")
+assert(TipOf(section.open) == "Open Bags & Bank > Sorting")
+local openX, rows = OpenX(section), 0
+for _, f in ipairs(mock.frames) do
+    if f.open and f.open ~= section.open and f.open:IsVisible() then
+        assert(f.open.template == "UIPanelButtonTemplate", "Rows and headers share the button")
+        assert(OpenX(f) == openX, "Every Open lines up")
+        rows = rows + 1
+    end
+end
+assert(rows >= 3, "Rows and other blocks checked too")
 -- 2. The page list counts matches per page while searching.
 assert(NavButton("bags").count.text == 1 and NavButton("bags").count.shown)
 assert(NavButton("actionBarTogglesSettings").count.text == 1)
@@ -156,6 +177,7 @@ assert(not NavButton("bags").count.shown, "No counts once the search clears")
 Search("share")
 local match = RowOf("Share Bars Across Characters")
 assert(match.open:IsVisible() and match.path == "actionBarTogglesSettings.share")
+assert(TipOf(match.open) == "Open Action Bars", TipOf(match.open))
 match.open.scripts.OnClick(match.open)
 assert(NavButton("actionBarTogglesSettings").selected.shown, "Its own page")
 assert(RowOf("Share Bars Across Characters").flash.shown and not RowOf("Share Bars Across Characters").open:IsVisible(),
