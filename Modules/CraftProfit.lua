@@ -12,6 +12,17 @@
 local CraftProfit = {}
 ScarletUI.CraftProfit = CraftProfit
 
+-- A list's rows are built in a coroutine that runs BUDGET ms a frame and
+-- carries on in the next (see RefreshList), so a big profession never takes a
+-- whole frame. Pause() in a loop yields there once the frame's time is up;
+-- outside a build it does nothing.
+CraftProfit.BUDGET = 3 -- milliseconds per frame
+local deadline -- while a build runs: the debugprofilestop() time to pause at
+local function Now() return debugprofilestop and debugprofilestop() or 0 end
+local function Pause()
+    if deadline and Now() >= deadline then coroutine.yield() end
+end
+
 -- Pricing rules with no WoW API calls, so the tests can run them.
 CraftProfit.AH_CUT = 0.95
 -- ponytail: flat tolerance. A skill-up recipe counts as break-even when it
@@ -70,8 +81,9 @@ end
 -- The local calendar day a price was read on, counted as Auctionator counts its
 -- scan days (so its age in days lines up), from the age in seconds when the
 -- source tells it, else in days. nil without an age: then the day is unknown.
+local zero -- the scan days' day 0 in this clock's time zone, read once
 function CraftProfit.ScanDay(now, days, seconds)
-    local zero = time({ year = 2020, month = 1, day = 1, hour = 0 })
+    zero = zero or time({ year = 2020, month = 1, day = 1, hour = 0 })
     if seconds then return math.floor((now - seconds - zero) / 86400) end
     return days and math.floor((now - zero) / 86400) - days
 end
@@ -278,6 +290,7 @@ function CraftProfit.Route(skill, target, recipes, stock)
     for _, r in ipairs(recipes) do limited = limited or (r.limits and next(r.limits) ~= nil) end
     local order, pick, per, chanceAt, stuckAt = {}, {}, {}, {}, nil
     local function Offer(r)
+        Pause()
         for s = skill, target - 1 do
             local spend, chance = PerLevel(r, s)
             local cur = pick[s]
@@ -302,6 +315,7 @@ function CraftProfit.Route(skill, target, recipes, stock)
         local best, bestSaving
         for _, r in ipairs(recipes) do
             if not r.learned and not known[r] then
+                Pause()
                 local saving = -r.learnCost
                 for s = math.max(skill, r.learnAt), target - 1 do
                     local spend = PerLevel(r, s)
@@ -406,7 +420,7 @@ local COLORS = {
     trivial = { 0.5, 0.5, 0.5 },
 }
 local T, DIFFICULTY -- set in SetupCraftProfit
-local window, requestSync, Refresh
+local window, requestSync, Refresh, Changed
 local hovered -- the list row under the mouse
 local scanned -- the open profession the last scan read; nil after TRADE_SKILL_SHOW
 local lists = {} -- the pop-up window's list and the profession page's list
@@ -432,15 +446,33 @@ local function Buy(id)
     return ScarletUI:BuyPrice(id)
 end
 
+local missingItems = {} -- items the server said it doesn't know (GET_ITEM_INFO_RECEIVED)
+-- Items a build read before the client had them: only their arrival (GET_ITEM_INFO_RECEIVED)
+-- refreshes the list, not every item any add-on or the price-name index loads.
+local awaited = {}
+
+local function Loaded(id, name, ...)
+    if not name and not missingItems[id] then awaited[id] = true end
+    return name, ...
+end
+
+-- C_Item.GetItemInfo, noting an item not loaded yet.
+local function ItemInfo(id)
+    return Loaded(id, C_Item.GetItemInfo(id))
+end
+
 local function VendorSell(id)
-    return select(11, C_Item.GetItemInfo(id))
+    return select(11, ItemInfo(id))
 end
 
 -- A product's auction price for valuing it, recorded in its history (per realm
 -- and faction, like the auction house): CraftProfit.Steady's results, then
 -- today's price and its age in days. nil without an auction price. Materials
 -- keep today's price (Buy): that is what buying them costs now.
-local function ProductPrice(id)
+-- Each build reads an item's once (productMemo is emptied as a build starts):
+-- a row and its spike mark ask for the same item.
+local productMemo = {}
+local function ReadProductPrice(id)
     local price, age, seconds = ScarletUI:AuctionPrice(id)
     if not price then return nil end
     local saved = ScarletUI.db.factionrealm
@@ -453,16 +485,19 @@ local function ProductPrice(id)
     return value, usual, days, spike, price, age
 end
 
+local function ProductPrice(id)
+    if not productMemo[id] then productMemo[id] = { ReadProductPrice(id) } end
+    return unpack(productMemo[id], 1, 6)
+end
+
 -- The better of the auction price after the cut and the vendor sell price.
 local function Sell(id)
     return CraftProfit.SaleValue((ProductPrice(id)), VendorSell(id), true)
 end
 
-local missingItems = {} -- items the server said it doesn't know (GET_ITEM_INFO_RECEIVED)
-
 -- An item's name; until it loads, asks the client for it (GET_ITEM_INFO_RECEIVED refreshes).
 local function ItemName(id)
-    local name = C_Item.GetItemInfo(id)
+    local name = ItemInfo(id)
     if name then return name end
     if C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
     return missingItems[id] and "Unknown item" or RETRIEVING_ITEM_INFO or "Loading..."
@@ -505,18 +540,6 @@ local function PriceSource(id)
     local price, days, seconds = ScarletUI:AuctionPrice(id)
     if price then return "AH " .. AgeText(days, seconds), IsOld(days, seconds, 24) end
     return "no price", true
-end
-
-local function Debounce(delay, fn)
-    local queued
-    return function()
-        if queued then return end
-        queued = true
-        C_Timer.After(delay, function()
-            queued = false
-            fn()
-        end)
-    end
 end
 
 local function ProfessionNames()
@@ -662,6 +685,7 @@ local function Entries()
     local entries = {}
     if not prof then return nil, entries end
     for _, recipe in ipairs(prof.recipes) do
+        Pause()
         if recipe.learned ~= false then -- unlearned recipes are only for the level route
             local cost, value, profit = CraftProfit.Evaluate(recipe, Buy, Sell)
             local skillUp = recipe.difficulty ~= nil and recipe.difficulty ~= "trivial"
@@ -694,7 +718,10 @@ end
 local function ItemLearnAt(itemID, profName)
     if learnAtByItem[itemID] == nil then
         local data = C_TooltipInfo and C_TooltipInfo.GetItemByID and C_TooltipInfo.GetItemByID(itemID)
-        if not (data and data.lines) then return nil end -- not loaded yet; asked again on the next refresh
+        if not (data and data.lines) then -- not loaded yet: its arrival rebuilds
+            if not missingItems[itemID] then awaited[itemID] = true end
+            return nil
+        end
         local found = false
         for _, line in ipairs(data.lines) do
             local text = line.leftText
@@ -740,8 +767,8 @@ end
 -- A material no one can sell you: the server doesn't know it, or it binds on
 -- pickup and you hold none. An item not loaded yet counts as buyable for now.
 local function CantBuy(id)
-    if not C_Item.GetItemInfo(id) then return missingItems[id] or false end
-    return select(14, C_Item.GetItemInfo(id)) == 1 and Held(id) == 0
+    if not ItemInfo(id) then return missingItems[id] or false end
+    return select(14, ItemInfo(id)) == 1 and Held(id) == 0
 end
 
 -- Whether a trainer visit for this profession listed recipes above the skill
@@ -765,7 +792,10 @@ local function BuildRoute(name, prof, target)
     if indexedAt ~= prof.time then
         indexedAt = prof.time
         -- A pass that runs past this frame redraws the route when it ends.
-        ScarletUI:IndexPriceItemNames(function() Refresh() end)
+        ScarletUI:IndexPriceItemNames(function()
+            Changed() -- recipe items found by name
+            Refresh()
+        end)
     end
     local byOutput, names = {}, {}
     for _, r in ipairs(prof.recipes) do
@@ -787,6 +817,7 @@ local function BuildRoute(name, prof, target)
     local inputs, blocked, leftOut, unlearned, skipped, rescan, stock = {}, {}, 0, 0, 0, false, {}
     local priced = Priced()
     for _, r in ipairs(prof.recipes) do
+        Pause()
         local learned = r.learned ~= false
         if not learned then unlearned = unlearned + 1 end
         if not r.grey then
@@ -891,7 +922,6 @@ local function StepColor(input, s)
 end
 
 -- The selected profession's route as list rows.
--- ponytail: rebuilt on each refresh; cache by (scan time, target, options) if it hitches.
 local function RouteEntries()
     local name = Cache().selected
     local prof = Cache().professions[name]
@@ -919,6 +949,7 @@ local function RouteEntries()
             cols = { nil, nil, CraftProfit.Money(route.spend) } })
     end
     for _, buy in ipairs(route.buys) do
+        Pause()
         local _, old = PriceSource(buy.id)
         Add({ kind = "buy", buy = buy, icon = select(5, C_Item.GetItemInfoInstant(buy.id)), name = ItemName(buy.id),
             cols = { buy.held > 0 and "have " .. buy.held or nil, buy.buy > 0 and "buy " .. buy.buy or nil,
@@ -968,11 +999,13 @@ local function Row(list, i)
         local entry = self.entry
         if entry.kind == "reset" then
             wipe(CharStore("skip"))
+            Changed()
             Refresh()
         elseif button == "RightButton" and (entry.kind == "step" or entry.kind == "learn") then
             -- Leave a recipe out of the route, such as one whose price looks wrong.
             CharStore("skip")[entry.recipe.id] = true
             GameTooltip:Hide()
+            Changed()
             Refresh()
         elseif button == "LeftButton" and entry.recipe and entry.recipe.learned ~= false then
             T.OpenRecipe(entry.recipe.id)
@@ -1022,9 +1055,32 @@ local function DrawRouteRow(row, entry)
     end
 end
 
-local function RefreshList(list)
-    local cache = Cache()
+-- What a list's rows are built from, besides the prices and data that bump
+-- `version` when they change (Changed): a list already drawn from the same key
+-- is left as it is. It includes the time in 5-minute steps, for price ages.
+local version, bagVersion = 0, 0
+function Changed() version = version + 1 end
+
+local function Key()
+    local cache, settings = Cache(), Settings()
     if not cache.professions[cache.selected] then cache.selected = ProfessionNames()[1] end
+    local name = cache.selected
+    local prof = cache.professions[name]
+    local parts = { tostring(name), version, math.floor(time() / 300) }
+    if settings.route then
+        -- The route counts what bags and bank hold.
+        parts[#parts + 1] = ("route %d %s"):format(bagVersion, prof and Target(name, prof) or "-")
+    else
+        local key, ascending = SortKey()
+        parts[#parts + 1] = ("profit %s %s %s"):format(tostring(settings.showAll), key, tostring(ascending))
+    end
+    return table.concat(parts, " ")
+end
+
+-- The whole build: runs in a coroutine (Pause in its loops), so a slow one spreads over frames.
+local function Draw(list)
+    productMemo = {}
+    local cache = Cache()
     list.dropdown:GenerateMenu()
     local routeMode = Settings().route
     list.mode:SetText(routeMode and "Profits" or "Level route")
@@ -1041,21 +1097,18 @@ local function RefreshList(list)
         header:SetText(headers[i])
         header.button:SetShown(not routeMode)
     end
+    local key, ascending = SortKey()
+    for i, header in ipairs(list.headers) do
+        header.arrow:SetShown(not routeMode and SORT_KEYS[i] == key)
+        -- The texture points down: highest first.
+        header.arrow:SetTexCoord(0, 0.5625, ascending and 1 or 0, ascending and 0 or 1)
+    end
 
     local prof, entries, route
     if routeMode then
         prof, entries, route = RouteEntries()
     else
         prof, entries = Entries()
-    end
-    if prof then
-        list.status:SetText(("%d/%d   |cff999999scanned %s ago|r"):format(prof.skill or 0, prof.max or 0,
-            SecondsToTime(math.max(time() - prof.time, 1))))
-        list.empty:SetText("Nothing profitable or break-even with a skill-up right now.\n"
-            .. "Tick Show all to see every recipe by profit, or scan the auction house with Auctionator or BootyBayBroker.")
-    else
-        list.status:SetText("")
-        list.empty:SetText("Open a profession window to scan its recipes.")
     end
     if route then
         if not list.target:HasFocus() then list.target:SetText(Target(cache.selected, prof)) end
@@ -1070,28 +1123,68 @@ local function RefreshList(list)
     end
 
     for i, entry in ipairs(entries) do
+        Pause()
         local row = Row(list, i)
         row.entry = entry
         if entry.kind then DrawRouteRow(row, entry) else DrawProfitRow(row, entry) end
         row:Show()
-    end
-    local key, ascending = SortKey()
-    for i, header in ipairs(list.headers) do
-        header.arrow:SetShown(not routeMode and SORT_KEYS[i] == key)
-        -- The texture points down: highest first.
-        header.arrow:SetTexCoord(0, 0.5625, ascending and 1 or 0, ascending and 0 or 1)
     end
     for i = #entries + 1, #list.rows do list.rows[i]:Hide() end
     list.content:SetHeight(math.max(#entries * ROW_H, 1))
     list.empty:SetShown(#entries == 0 and not (route and prof))
 end
 
+-- Runs a list's build for this frame's BUDGET; it carries on next frame
+-- through Continue (Step, timed as "Craft Profit list" in SetupCraftProfit).
+local Continue
+local function Step(list, job, ...)
+    if list.job ~= job then return end -- a newer build replaced it
+    if not list:IsVisible() then
+        list.job = nil -- left half drawn: drawnKey is nil, so showing it builds again
+        return
+    end
+    deadline = Now() + CraftProfit.BUDGET
+    local ok, err = coroutine.resume(job, ...)
+    deadline = nil
+    if not ok then
+        list.job = nil
+        error(debug.traceback(job, err), 0)
+    end
+    if coroutine.status(job) ~= "dead" then
+        C_Timer.After(0, function() Continue(list, job) end)
+        return
+    end
+    list.job, list.drawnKey = nil, list.jobKey
+    -- A row's tooltip follows the redraw, such as an item name that just loaded.
+    if hovered and hovered:IsVisible() then ShowTooltip(hovered) end
+end
+Continue = Step
+
+-- Brings a list up to date: nothing when it is drawn (or being built) from the
+-- same key, else a build that starts now and runs on in later frames if needed.
+local function RefreshList(list)
+    local key = Key()
+    local prof = Cache().professions[Cache().selected]
+    -- The scan's age moves on by itself, so the status line is set every time.
+    if prof then
+        list.status:SetText(("%d/%d   |cff999999scanned %s ago|r"):format(prof.skill or 0, prof.max or 0,
+            SecondsToTime(math.max(time() - prof.time, 1))))
+        list.empty:SetText("Nothing profitable or break-even with a skill-up right now.\n"
+            .. "Tick Show all to see every recipe by profit, or scan the auction house with Auctionator or BootyBayBroker.")
+    else
+        list.status:SetText("")
+        list.empty:SetText("Open a profession window to scan its recipes.")
+    end
+    if key == (list.job and list.jobKey or list.drawnKey) then return end
+    local job = coroutine.create(Draw)
+    list.job, list.jobKey, list.drawnKey = job, key, nil
+    Step(list, job, list) -- the first resume hands Draw its list
+end
+
 function Refresh()
     for _, list in ipairs(lists) do
         if list:IsVisible() then RefreshList(list) end
     end
-    -- A row's tooltip follows the redraw, such as an item name that just loaded.
-    if hovered and hovered:IsVisible() then ShowTooltip(hovered) end
 end
 
 local function CreateList(parent, strata)
@@ -1255,6 +1348,14 @@ local function Schematic(id)
     return schematics[id]
 end
 
+-- Whether two scans read the same (plain tables of numbers, strings and booleans).
+local function Same(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+    for k, v in pairs(a) do if not Same(v, b[k]) then return false end end
+    for k in pairs(b) do if a[k] == nil then return false end end
+    return true
+end
+
 local function Scan()
     if not Settings().enabled or (T.IsTradeSkillLinked and T.IsTradeSkillLinked())
         or (T.IsTradeSkillGuild and T.IsTradeSkillGuild()) or (T.IsNPCCrafting and T.IsNPCCrafting()) then
@@ -1303,15 +1404,21 @@ local function Scan()
     if learned == 0 then return end -- list not loaded yet
 
     local cache, name = Cache(), prof.professionName
-    cache.professions[name] = {
-        skill = skill.skillLevel, max = skill.maxSkillLevel, time = time(), recipes = recipes,
-        greyOff = greyOff > 0 and greyOff or nil,
-    }
+    local new = { skill = skill.skillLevel, max = skill.maxSkillLevel, recipes = recipes,
+        greyOff = greyOff > 0 and greyOff or nil }
+    local old = cache.professions[name]
+    new.time = old and old.time
+    -- TRADE_SKILL_LIST_UPDATE also fires on bag changes that change no recipe: then only the time moves.
+    if not Same(old, new) then Changed() end
+    new.time = time()
+    cache.professions[name] = new
     -- Follow the window only when it opens or switches profession: TRADE_SKILL_LIST_UPDATE
     -- also fires on crafts, skill-ups and bag changes, which must keep the player's pick.
-    if name ~= scanned then cache.selected = name end
+    if name ~= scanned then
+        cache.selected = name
+        Changed()
+    end
     scanned = name
-    Refresh()
 end
 
 -- What trainers and merchants show: learning costs and the skill each recipe
@@ -1331,7 +1438,7 @@ local function RecordTrainer()
             if kind == "unavailable" and learn[name].prof then Store("trainerUnavailable")[learn[name].prof] = true end
         end
     end
-    Refresh()
+    Changed()
 end
 
 local RECIPE_CLASS = Enum and Enum.ItemClass and Enum.ItemClass.Recipe or 9
@@ -1349,7 +1456,7 @@ local function RecordMerchant()
             end
         end
     end
-    Refresh()
+    Changed()
 end
 
 -- Profession window page -------------------------------------------------
@@ -1592,25 +1699,54 @@ function ScarletUI:SetupCraftProfit()
     EventUtil.ContinueOnAddOnLoaded("Blizzard_Professions", AttachProfessionPage)
 
     Refresh = self:Timed("Craft Profit refresh", Refresh)
-    local QueueScan = Debounce(0.5, self:Timed("Craft Profit scan", Scan))
-    local QueueRefresh = Debounce(0.2, function() Refresh() end)
-    local QueueTrainer = Debounce(0.3, self:Timed("Craft Profit trainer", RecordTrainer))
-    local QueueMerchant = Debounce(0.3, self:Timed("Craft Profit merchant", RecordMerchant))
+    Continue = self:Timed("Craft Profit list", Step)
+    -- Every event joins one queue: the events of one change (a craft fires several
+    -- TRADE_SKILL_LIST_UPDATEs and a BAG_UPDATE_DELAYED) give one refresh, after
+    -- the reads they asked for. A refresh with nothing changed redraws nothing.
+    local tasks, queued = {}, false
+    local function Queue(task)
+        if task then tasks[task] = true end
+        if queued then return end
+        queued = true
+        C_Timer.After(0.3, function()
+            queued = false
+            local run = tasks
+            tasks = {}
+            for fn in pairs(run) do fn() end
+            Refresh()
+        end)
+    end
+    local QueuedScan = self:Timed("Craft Profit scan", Scan)
+    local QueuedTrainer = self:Timed("Craft Profit trainer", RecordTrainer)
+    local QueuedMerchant = self:Timed("Craft Profit merchant", RecordMerchant)
     for _, event in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "GET_ITEM_INFO_RECEIVED",
-        "TRAINER_SHOW", "TRAINER_UPDATE", "MERCHANT_SHOW", "MERCHANT_UPDATE" }) do
+        "TRAINER_SHOW", "TRAINER_UPDATE", "MERCHANT_SHOW", "MERCHANT_UPDATE", "AUCTION_HOUSE_CLOSED",
+        "BAG_UPDATE_DELAYED" }) do
         window:RegisterEvent(event)
     end
     window:SetScript("OnEvent", function(_, event, itemID, success)
-        if event == "TRADE_SKILL_SHOW" then scanned = nil end -- opening picks the opened profession
         if event == "GET_ITEM_INFO_RECEIVED" then
-            if itemID and not success then missingItems[itemID] = true end
-            QueueRefresh()
+            -- Any item anyone loads fires this; only the ones a build waits for count.
+            if not itemID or (issecretvalue and issecretvalue(itemID)) then return end
+            if not success then missingItems[itemID] = true end
+            if awaited[itemID] then
+                awaited[itemID] = nil
+                Changed()
+                Queue()
+            end
         elseif event == "TRAINER_SHOW" or event == "TRAINER_UPDATE" then
-            QueueTrainer()
+            Queue(QueuedTrainer)
         elseif event == "MERCHANT_SHOW" or event == "MERCHANT_UPDATE" then
-            QueueMerchant()
+            Queue(QueuedMerchant)
+        elseif event == "AUCTION_HOUSE_CLOSED" then
+            Changed() -- the price sources scan at the auction house
+            Queue()
+        elseif event == "BAG_UPDATE_DELAYED" then
+            bagVersion = bagVersion + 1 -- only the route reads bags
+            Queue()
         else
-            QueueScan()
+            if event == "TRADE_SKILL_SHOW" then scanned = nil end -- opening picks the opened profession
+            Queue(QueuedScan)
         end
     end)
 
