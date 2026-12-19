@@ -16,6 +16,10 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.48.0", page = "remindersSettings", lines = {
+        "Reminders: food, weapon, flask and elixir icons now come back out of combat when the buff is still up but running low, so you can refresh it before the next pull. A low one shows its time left in gold at the top of the icon.",
+        "It's 10 minutes by default (a short buff only counts as low for its last half). Change it, or set it to 0 to turn it off, with Low Buff Minutes on the Reminders page.",
+    } },
     { version = "1.47.3", lines = {
         "Craft Profit opens without a hitch, even for a big profession, and no longer redraws itself over and over while items load. It updates when something changes: a scan, a craft, your bags, or leaving the auction house.",
     } },
