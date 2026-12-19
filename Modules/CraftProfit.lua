@@ -421,6 +421,7 @@ local COLORS = {
 }
 local T, DIFFICULTY -- set in SetupCraftProfit
 local window, requestSync, Refresh, Changed
+local auctionHouseOpen -- between AUCTION_HOUSE_SHOW and AUCTION_HOUSE_CLOSED
 local hovered -- the list row under the mouse
 local scanned -- the open profession the last scan read; nil after TRADE_SKILL_SHOW
 local lists = {} -- the pop-up window's list and the profession page's list
@@ -704,13 +705,16 @@ end
 -- Hand-kept: the in-game name prefixes of recipe items, not checked per profession.
 local RECIPE_PREFIXES = { "Plans", "Pattern", "Recipe", "Formula", "Schematic", "Manual", "Design" }
 local learnAtByItem = {}
-local indexedAt -- the scan time the price item names were last indexed for
+local scanVersion = 0 -- bumped by a scan that reads something new
+local indexedAt -- the scanVersion the price item names were last indexed for
+local unnamed = {} -- recipes whose recipe item the last route build couldn't find by name
 
 local function RecipeItem(name)
     local id = Store("recipeItems")[name]
     for _, prefix in ipairs(RECIPE_PREFIXES) do
         id = id or ScarletUI:PriceItemID(prefix .. ": " .. name)
     end
+    if not id then unnamed[name] = true end
     return id
 end
 
@@ -789,12 +793,19 @@ local TIP_LINES = 15 -- a note's tooltip lists at most this many, then "+N more"
 -- The route and the notes on what it left out, in plain words.
 local function BuildRoute(name, prof, target)
     local skill, skip, bounds = prof.skill or 0, CharStore("skip"), CharStore("bounds")
-    if indexedAt ~= prof.time then
-        indexedAt = prof.time
-        -- A pass that runs past this frame redraws the route when it ends.
+    unnamed = {}
+    if indexedAt ~= scanVersion then
+        indexedAt = scanVersion
+        -- A pass that runs past this frame redraws the route when it ends, if
+        -- it named a recipe item the route looked for.
         ScarletUI:IndexPriceItemNames(function()
-            Changed() -- recipe items found by name
-            Refresh()
+            for recipeName in pairs(unnamed) do
+                if RecipeItem(recipeName) then
+                    Changed()
+                    Refresh()
+                    return
+                end
+            end
         end)
     end
     local byOutput, names = {}, {}
@@ -1318,7 +1329,11 @@ local function CreateList(parent, strata)
         list.headers[i] = header
     end
 
-    list:SetScript("OnShow", ScarletUI:Timed("Craft Profit list", RefreshList))
+    list:SetScript("OnShow", ScarletUI:Timed("Craft Profit list", function(self)
+        -- The price sources scan at the auction house, with no event to say so.
+        if auctionHouseOpen then Changed() end
+        RefreshList(self)
+    end))
     lists[#lists + 1] = list
     return list
 end
@@ -1409,7 +1424,10 @@ local function Scan()
     local old = cache.professions[name]
     new.time = old and old.time
     -- TRADE_SKILL_LIST_UPDATE also fires on bag changes that change no recipe: then only the time moves.
-    if not Same(old, new) then Changed() end
+    if not Same(old, new) then
+        scanVersion = scanVersion + 1
+        Changed()
+    end
     new.time = time()
     cache.professions[name] = new
     -- Follow the window only when it opens or switches profession: TRADE_SKILL_LIST_UPDATE
@@ -1720,7 +1738,7 @@ function ScarletUI:SetupCraftProfit()
     local QueuedTrainer = self:Timed("Craft Profit trainer", RecordTrainer)
     local QueuedMerchant = self:Timed("Craft Profit merchant", RecordMerchant)
     for _, event in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "GET_ITEM_INFO_RECEIVED",
-        "TRAINER_SHOW", "TRAINER_UPDATE", "MERCHANT_SHOW", "MERCHANT_UPDATE", "AUCTION_HOUSE_CLOSED",
+        "TRAINER_SHOW", "TRAINER_UPDATE", "MERCHANT_SHOW", "MERCHANT_UPDATE", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
         "BAG_UPDATE_DELAYED" }) do
         window:RegisterEvent(event)
     end
@@ -1738,7 +1756,10 @@ function ScarletUI:SetupCraftProfit()
             Queue(QueuedTrainer)
         elseif event == "MERCHANT_SHOW" or event == "MERCHANT_UPDATE" then
             Queue(QueuedMerchant)
+        elseif event == "AUCTION_HOUSE_SHOW" then
+            auctionHouseOpen = true
         elseif event == "AUCTION_HOUSE_CLOSED" then
+            auctionHouseOpen = nil
             Changed() -- the price sources scan at the auction house
             Queue()
         elseif event == "BAG_UPDATE_DELAYED" then
