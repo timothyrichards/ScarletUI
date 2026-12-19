@@ -430,7 +430,8 @@ print("PASS: a page reopens on the tab last chosen")
 -- returns to the tab.
 Search("purgeable")
 assert(Tabs() == "" and not Panel(), "Search results are untabbed")
-assert(Shown("Show Purgeable Buffs") == 1 and Shown("Auras") == 1)
+-- Each block says where it lives: page, then the tab.
+assert(Shown("Show Purgeable Buffs") == 1 and Shown("Nameplates > Auras") == 1)
 Search("")
 names, selected = Tabs()
 assert(selected == "Text" and Shown("Show Purgeable Buffs") == 0)
@@ -514,7 +515,8 @@ local function Hover(button)
 end
 local function NoDots()
     for _, f in ipairs(mock.frames) do
-        assert(not (f.file and f.file:find("Indicator")), "A status dot is left")
+        -- (A setting's changed-from-default dot is one too, hidden here: nothing has changed.)
+        assert(not (f.file and f.file:find("Indicator") and f:IsVisible()), "A status dot is left")
     end
 end
 local statTab = TabButton("Stat Display")

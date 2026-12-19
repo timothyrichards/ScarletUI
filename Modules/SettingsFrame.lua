@@ -137,8 +137,11 @@ local function Indent(option)
     return type(option.arg) == "table" and option.arg.indent or 0
 end
 
-local function Collect(state, group, disabled, card, depth)
+-- `path` is the group's path in Options().args (nil where unknown); every row
+-- gets its own, which ties it to its default (see Default) and to a link.
+local function Collect(state, group, disabled, card, depth, path)
     local args = group.args
+    local function Path(key) return path and path .. "." .. key end
 
     -- The CVar list is label/input/Default/Remove options per CVar, numbered;
     -- each set is drawn as one row. Its filter field is left out: the
@@ -151,7 +154,7 @@ local function Collect(state, group, disabled, card, depth)
             if not Value(label, "hidden") and (not state.text or Value(label, "name"):lower():find(state.text, 1, true)) then
                 Add(state, {
                     cvar = { label = label, input = args["input" .. n], clear = args["clear" .. n], remove = args["remove" .. n] },
-                    disabled = disabled,
+                    disabled = disabled, path = Path("label" .. n),
                 })
             end
             n = n + 1
@@ -168,21 +171,21 @@ local function Collect(state, group, disabled, card, depth)
                 if card == "" and indent == depth then
                     -- A child of an untitled card is a card of its own...
                     state.queue = { { card = name } }
-                    Collect(state, option, off, name, 0)
+                    Collect(state, option, off, name, 0, Path(option.key))
                     state.queue = { { card = "" } }
                 else
                     -- ...and below that, or indented under a switch, a section
                     -- of its parent's card.
                     local before, count = { unpack(state.queue) }, #state.items
                     if name ~= "" then Section(state, name, indent) end
-                    Collect(state, option, off, card, indent)
+                    Collect(state, option, off, card, indent, Path(option.key))
                     -- Settings after it are set apart from the section by a rule.
                     if #state.items > count then state.queue = { { header = "", indent = depth } } else state.queue = before end
                 end
             elseif option.type == "header" then
                 Section(state, Value(option, "name") or "", indent)
             elseif not state.text or Matches(option, state.text) then
-                Add(state, { option = option, disabled = off, indent = indent })
+                Add(state, { option = option, disabled = off, indent = indent, path = Path(option.key) })
             end
         end
     end
@@ -197,19 +200,108 @@ end
 -- as is a child group indented under a switch (`arg.indent`). Rows and
 -- sections carry `indent`, their steps in from the left.
 -- `text` (lowercase) keeps only settings whose name or description contain it.
-function ScarletUI:CollectSettings(group, text, items, disabled, card)
+-- `path`, the group's own, gives each row its `path`.
+function ScarletUI:CollectSettings(group, text, items, disabled, card, path)
     local state = { items = items or {}, text = text, queue = { { card = card or "" } } }
-    Collect(state, group, disabled or Value(group, "disabled") or false, card or "", 0)
+    Collect(state, group, disabled or Value(group, "disabled") or false, card or "", 0, path)
     return state.items
 end
 
 -- A page's rows: one card per group when it shows several.
 local function PageItems(page, text, disabled, items)
     items = items or {}
-    for _, group in ipairs(page.groups) do
-        ScarletUI:CollectSettings(group, text, items, disabled, #page.groups > 1 and Value(group, "name") or "")
+    for i, group in ipairs(page.groups) do
+        ScarletUI:CollectSettings(group, text, items, disabled, #page.groups > 1 and Value(group, "name") or "", page.paths and page.paths[i])
     end
     return items
+end
+
+-- Defaults. Each setting's default comes from its own getter, run against a
+-- second database that holds nothing but AceDB's defaults (ScarletUI.defaults):
+-- Options() is built once more with that database in self.db, so getters that
+-- closed over a table of it read the default, and while one runs self.db is
+-- that database again for getters that look it up when called. A getter that
+-- reads the game (a CVar, Edit Mode) reads the same thing both times, so its
+-- setting never reads as changed. False when there are no defaults to read.
+local shadow
+local function Shadow()
+    if shadow ~= nil then return shadow end
+    shadow = false
+    local AceDB = LibStub and LibStub("AceDB-3.0", true)
+    local real = ScarletUI.db
+    if not (AceDB and AceDB.New and ScarletUI.defaults and real) then return shadow end
+    local ok, db = pcall(AceDB.New, AceDB, {}, ScarletUI.defaults, true)
+    if not ok then return shadow end
+    if db.SetProfile then pcall(db.SetProfile, db, "Default") end
+    ScarletUI.db = db
+    local built, options = pcall(ScarletUI.Options, ScarletUI)
+    ScarletUI.db = real
+    if built and type(options) == "table" then shadow = { db = db, options = options } end
+    return shadow
+end
+
+-- The values `path`'s getter returns at its default, packed (with `n`); nil
+-- when it isn't known.
+local function Default(path)
+    local defaults = path and Shadow()
+    if not defaults then return nil end
+    local node = defaults.options
+    for key in path:gmatch("[^.]+") do node = node and node.args and node.args[key] end
+    if type(node) ~= "table" or type(node.get) ~= "function" then return nil end
+    local real = ScarletUI.db
+    ScarletUI.db = defaults.db
+    local values = { pcall(node.get) }
+    ScarletUI.db = real
+    if not table.remove(values, 1) then return nil end
+    values.n = #values
+    return values
+end
+
+local KEEPS = { toggle = true, range = true, select = true, color = true, input = true, keybinding = true }
+local function Same(a, b)
+    if type(a) == "number" and type(b) == "number" then return math.abs(a - b) < 1e-4 end
+    -- An unset switch is off.
+    if (a == nil or a == false) and (b == nil or b == false) then return true end
+    return a == b
+end
+
+-- A row's setting differs from its default: the values to put back, else nil.
+local function Changed(item)
+    local option = item.option
+    if not (option and item.path and KEEPS[option.type] and option.get and option.set) then return nil end
+    local default = Default(item.path)
+    if not default then return nil end
+    local live = { option.get() }
+    for i = 1, math.max(#live, default.n) do
+        if not Same(live[i], default[i]) then return default end
+    end
+    return nil
+end
+
+-- The setting being changed through the window, by name, for the reload bar.
+local changing
+
+-- Every setting on `page`, all its tabs, back to its default through its own
+-- setter (so each feature applies it as if clicked), and a `master` part's
+-- switch back on. Others pages are left alone.
+function ScarletUI:ResetSettingsPage(page)
+    if self:InCombat() then return end
+    local masters = self.db.global.settingsMasters
+    local rows = {}
+    for _, part in ipairs(page.parts) do
+        if part.master and masters then masters[part.id] = nil end
+        PageItems(part, nil, nil, rows)
+    end
+    for _, item in ipairs(rows) do
+        local default = Changed(item)
+        if default then
+            changing = Value(item.option, "name")
+            item.option.set(nil, unpack(default, 1, default.n))
+            changing = nil
+        end
+    end
+    if self.UpdateConjureReminders then self:UpdateConjureReminders() end
+    self:RefreshSettings()
 end
 
 function ScarletUI:IsSettingsPageEnabled(id)
@@ -273,8 +365,39 @@ function ScarletUI:RefreshSettings()
 end
 
 local function Set(option, ...)
-    if option.set then option.set(nil, ...) end
+    if option.set then
+        changing = Value(option, "name")
+        option.set(nil, ...)
+        changing = nil
+    end
     ScarletUI:RefreshSettings()
+end
+
+-- Changes waiting for a reload, by name, in order, until the UI reloads. The
+-- bar at the foot of the window lists them, in place of a popup.
+local reloads, reloadBar = {}, nil
+local function UpdateReloadBar()
+    if not reloadBar then return end
+    local shown = #reloads > 0
+    reloadBar:SetShown(shown)
+    -- The settings stop above the bar.
+    scroll:SetPoint("BOTTOMRIGHT", -28, shown and reloadBar.height + 8 or 8)
+    if not shown then return end
+    local list = table.concat(reloads, ", ", 1, math.min(#reloads, 3))
+    if #reloads > 3 then list = list .. (" and %d more"):format(#reloads - 3) end
+    reloadBar.text:SetText(list .. (#reloads == 1 and " applies" or " apply") .. " after a reload.")
+end
+
+-- Called by ShowReloadDialog: true when the open window took the request on its
+-- bar, false to leave it to the popup (the window is closed). `what` names the
+-- change; by default, the setting being changed in the window.
+function ScarletUI:ShowReloadBar(what)
+    what = what or changing or "A change"
+    for _, listed in ipairs(reloads) do if listed == what then what = nil break end end
+    if what then reloads[#reloads + 1] = what end
+    if not (frame and frame:IsShown()) then return false end
+    UpdateReloadBar()
+    return true
 end
 
 local function Atlas(texture, name, useAtlasSize)
@@ -287,15 +410,18 @@ end
 -- `control` shows the full description held by `tip` (a row, or any table
 -- with name and desc). Rows clear `desc` when all of it is already on screen.
 -- A `note` (a page list row's or tab's state) shows alone, on one line.
+-- `marks` (a row's changed and per-character states) follow the description, grey.
 local function Tooltip(control, tip)
     control:SetScript("OnEnter", function(self)
-        if not tip.note and (not tip.desc or tip.desc == "") then return end
+        local marks = tip.marks and #tip.marks > 0
+        if not tip.note and not marks and (not tip.desc or tip.desc == "") then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         if tip.note then
             GameTooltip:SetText(tip.note, 1, 1, 1)
         else
             GameTooltip:SetText(tip.name, 1, 0.82, 0)
-            GameTooltip:AddLine(tip.desc, 1, 1, 1, true)
+            if tip.desc and tip.desc ~= "" then GameTooltip:AddLine(tip.desc, 1, 1, 1, true) end
+            for _, mark in ipairs(marks and tip.marks or {}) do GameTooltip:AddLine(mark, 0.6, 0.6, 0.6, true) end
         end
         GameTooltip:Show()
     end)
@@ -360,6 +486,21 @@ local function Row(parent)
     w.sub:SetWidth(TEXT_WIDTH)
     w.sub:SetJustifyH("LEFT")
     w.sub:SetTextColor(0.65, 0.65, 0.65)
+    -- A dot ahead of the name while the setting differs from its default.
+    w.dot = w:CreateTexture(nil, "OVERLAY")
+    w.dot:SetTexture("Interface\COMMON\Indicator-Yellow")
+    w.dot:SetSize(12, 12)
+    w.dot:SetPoint("RIGHT", w.label, "LEFT", 0, 0)
+    -- "Per character" after the name of a setting saved per character
+    -- (`arg.perCharacter`); every other setting is the account's.
+    w.tag = w:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    w.tag:SetPoint("LEFT", w.label, "RIGHT", 6, 0)
+    w.tag:SetText("Per character")
+    w.marks = {}
+    -- Opened from a search result: a short gold wash.
+    w.flash = w:CreateTexture(nil, "BACKGROUND")
+    w.flash:SetAllPoints()
+    w.flash:SetColorTexture(1, 0.82, 0, 0.12)
     Tooltip(w, w)
     function w:Base(item)
         local option = item.option
@@ -370,16 +511,47 @@ local function Row(parent)
         self.name, self.desc = name, desc ~= short and desc or nil
         -- An indented row gives up its indent from the text, not the control.
         local width = TEXT_WIDTH - INDENT * (item.indent or 0)
-        self.label:SetWidth(width)
         self.sub:SetWidth(width)
         -- A feature's on/off switch stands out from its settings.
         self.label:SetFontObject(item.disabled and "GameFontDisable" or item.master and "GameFontNormal" or "GameFontHighlight")
+        local perCharacter = type(option.arg) == "table" and option.arg.perCharacter or false
+        self.label:SetWidth(0)
         self.label:SetText(name)
+        if perCharacter then
+            -- The name keeps what room the tag leaves it.
+            local text = self.label.GetUnboundedStringWidth and self.label:GetUnboundedStringWidth() or self.label:GetStringWidth()
+            self.label:SetWidth(math.max(1, math.min(math.ceil(text), width - (self.tag:GetStringWidth() or 0) - 6)))
+        else
+            self.label:SetWidth(width)
+        end
+        self.tag:SetShown(perCharacter)
+        self.dot:SetShown(item.changed and true or false)
+        self.flash:SetShown(item.flash and true or false)
+        for i = #self.marks, 1, -1 do self.marks[i] = nil end
+        if item.changed then self.marks[#self.marks + 1] = "Changed from its default." end
+        if perCharacter then self.marks[#self.marks + 1] = "Saved per character." end
         self.sub:SetText(short or "")
         self.sub:SetAlpha(item.disabled and 0.5 or 1)
         self.height = short and self.sub:GetStringHeight() + 34 or 30
     end
     return w
+end
+
+-- The page's title and description, and its Defaults button (`item.page`;
+-- greyed out while `item.resettable` is false: nothing on it has changed).
+local function ConfirmDefaults(page)
+    StaticPopupDialogs.SCARLET_SETTINGS_PAGE_DEFAULTS = StaticPopupDialogs.SCARLET_SETTINGS_PAGE_DEFAULTS or {
+        text = "<Scarlet UI>\n\nReset every setting on %s to its default?",
+        button1 = "Reset",
+        button2 = CANCEL or "Cancel",
+        OnAccept = function(_, data) ScarletUI:ResetSettingsPage(data) end,
+        timeout = 0,
+        whileDead = true,
+        hideOnEscape = true,
+        preferredIndex = 3,
+    }
+    local name = #page.parts > 1 and page.name .. " (all its tabs)" or page.name
+    StaticPopup_Show("SCARLET_SETTINGS_PAGE_DEFAULTS", name, nil, page)
 end
 
 function Widgets.title(parent)
@@ -390,10 +562,68 @@ function Widgets.title(parent)
     desc:SetPoint("TOPLEFT", name, "BOTTOMLEFT", 0, -4)
     desc:SetPoint("RIGHT", -8, 0)
     desc:SetJustifyH("LEFT")
+    local defaults = CreateFrame("Button", nil, w, "UIPanelButtonTemplate")
+    defaults:SetSize(96, 22)
+    defaults:SetPoint("TOPRIGHT", -4, -4)
+    defaults:SetText("Defaults")
+    defaults:SetScript("OnClick", function()
+        PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+        ConfirmDefaults(w.page)
+    end)
+    w.defaults = defaults
+    local tip = { name = "Defaults" }
+    Tooltip(defaults, tip)
     function w:Apply(item)
         name:SetText(item.title)
         desc:SetText(item.desc or "")
+        self.page = item.page
+        defaults:SetShown(item.page ~= nil)
+        defaults:SetEnabled(item.resettable and not ScarletUI:InCombat() or false)
+        tip.desc = item.resettable and "Put every setting on this page, on all its tabs, back to its default. Asks first."
+            or "Every setting on this page is at its default."
         self.height = 38 + (item.desc and desc:GetStringHeight() + 4 or 0)
+    end
+    return w
+end
+
+-- A search result block's header: where its settings live ("Page > Tab" in
+-- gold, the page list's header in grey) and Open, which goes there.
+function Widgets.result(parent)
+    local w = CreateFrame("Frame", nil, parent)
+    w.height = 30
+    local label = w:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    label:SetPoint("BOTTOMLEFT", 4, 7)
+    label:SetJustifyH("LEFT")
+    label:SetWordWrap(false)
+    local where = w:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    where:SetPoint("LEFT", label, "RIGHT", 6, 0)
+    local rule = w:CreateTexture(nil, "ARTWORK")
+    rule:SetColorTexture(unpack(RULE))
+    rule:SetHeight(1)
+    rule:SetPoint("BOTTOMLEFT", 0, 0)
+    rule:SetPoint("BOTTOMRIGHT", -RULE_END, 0)
+    local open = CreateFrame("Button", nil, w)
+    open:SetSize(60, 20)
+    open:SetPoint("BOTTOMRIGHT", -RULE_END, 4)
+    open.label = open:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    open.label:SetPoint("RIGHT")
+    open.label:SetText("Open >")
+    Hover(open)
+    open:SetScript("OnClick", function()
+        PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+        ScarletUI:OpenSettingsPage(w.paths[1], w.paths)
+    end)
+    w.open = open
+    Tooltip(open, { name = "Open", desc = "Go to these settings on their page." })
+    function w:Apply(item)
+        self.paths = item.paths
+        label:SetWidth(0)
+        label:SetText(item.result)
+        local room = WIDTH - RULE_END - 70 - (item.section and 120 or 0)
+        local text = label.GetUnboundedStringWidth and label:GetUnboundedStringWidth() or label:GetStringWidth()
+        label:SetWidth(math.max(1, math.min(math.ceil(text), room)))
+        where:SetText(item.section or "")
+        open:SetShown(item.paths and #item.paths > 0 or false)
     end
     return w
 end
@@ -620,7 +850,9 @@ function Widgets.execute(parent)
     button:SetPoint("RIGHT", -10, 0)
     button:SetScript("OnClick", function()
         PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+        changing = w.name
         w.option.func()
+        changing = nil
         ScarletUI:RefreshSettings()
     end)
     Tooltip(button, w)
@@ -936,6 +1168,10 @@ local function Acquire(kind)
 end
 
 local backgrounds, guides = {}, {}
+-- Where each setting's row starts in the content (by path), after a Layout,
+-- and the settings a search result's Open went to: `paths` (a set, flashed for
+-- a moment) and `first`, scrolled to.
+local rowTops, focus = {}, nil
 
 -- The panel a tab's settings sit in, from the tab row down past its last row:
 -- an InsetFrameTemplate, the page list's and this pane's frame. Blizzard's
@@ -956,6 +1192,7 @@ end
 -- slider moved one step per drag.
 local function Layout(items)
     for kind in pairs(pools) do used[kind] = 0 end
+    for path in pairs(rowTops) do rowTops[path] = nil end
     for _, background in ipairs(backgrounds) do background:Hide() end
     for _, guide in ipairs(guides) do guide:Hide() end
     if panel then panel:Hide() end
@@ -996,15 +1233,19 @@ local function Layout(items)
     end
 
     for _, item in ipairs(items) do
-        local kind = item.title and "title" or item.tabs and "tabs" or item.card and "card" or item.header and "header"
-            or item.cvar and "cvar" or item.option.type
+        local kind = item.title and "title" or item.result and "result" or item.tabs and "tabs" or item.card and "card"
+            or item.header and "header" or item.cvar and "cvar" or item.option.type
         -- The page's switch above the tab row stands apart from it, so the
         -- tabs read as the top of the settings under them.
         if item.tabs and cardTop then
             CloseCard()
             y = y + TAB_LEAD
         end
-        if item.title or item.card then CloseCard() end
+        if item.title or item.result or item.card then CloseCard() end
+        if item.path then
+            if item.option then item.changed = Changed(item) ~= nil end
+            item.flash = focus and focus.paths[item.path]
+        end
         if item.card == "" then
             cardTop, y = y, y + 4
         elseif Widgets[kind] then
@@ -1016,6 +1257,7 @@ local function Layout(items)
                 widget:SetHeight(widget.height)
                 widget:ClearAllPoints()
                 widget:SetPoint("TOPLEFT", content, "TOPLEFT", INDENT * indent, -y)
+                if item.path then rowTops[item.path] = rowTops[item.path] or y end
                 Guides(indent, y, widget.height)
                 y = y + widget.height
             else
@@ -1158,7 +1400,7 @@ end
 -- least one group this client and character can see.
 local function Entries()
     local options = ScarletUI:Options()
-    local entries, listed, header = {}, {}, nil
+    local entries, listed, header, section = {}, {}, nil, nil
     -- A page's `parts`: one per NAV entry it shows (see NAV), each with the
     -- groups and paths this client has.
     local function Part(spec)
@@ -1188,7 +1430,7 @@ local function Entries()
         for _, tab in ipairs(spec.tabs or { spec }) do parts[#parts + 1] = Part(tab) end
         if #parts == 0 then return end
         local merged = #parts > 1
-        local page = { id = spec.id or parts[1].id, parts = parts,
+        local page = { id = spec.id or parts[1].id, parts = parts, section = section,
             name = spec.name or parts[1].name, desc = merged and spec.desc or parts[1].desc }
         if header then
             entries[#entries + 1] = { header = header }
@@ -1197,7 +1439,7 @@ local function Entries()
         entries[#entries + 1] = page
     end
     for _, spec in ipairs(NAV) do
-        if spec.header then header = spec.header else Add(spec) end
+        if spec.header then header, section = spec.header, spec.header else Add(spec) end
     end
     for _, page in ipairs(Sorted(options.args)) do
         if not listed[page.key] then Add({ page.key }) end
@@ -1216,6 +1458,9 @@ local function NavButton(i)
     button.label:SetPoint("RIGHT", -8, 0)
     button.label:SetJustifyH("LEFT")
     button.label:SetWordWrap(false)
+    -- While searching, how many of the page's settings match.
+    button.count = button:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    button.count:SetPoint("RIGHT", -8, 0)
     Tooltip(button, button)
     button:SetScript("OnClick", function(self)
         PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
@@ -1241,6 +1486,36 @@ function Render()
         end
     end
     selected = current.id
+
+    -- While searching, the matches: a block per card of each page, headed by
+    -- where it lives, and how many each page has (`counts`, by page id).
+    local items, counts = {}, {}
+    if query then
+        for _, page in ipairs(pages) do
+            local n = 0
+            for _, part in ipairs(page.parts) do
+                local block
+                for _, row in ipairs(PartItems(part, query, {})) do
+                    if row.card then
+                        local crumbs = { page.name }
+                        -- A split part's tabs are its cards, named next.
+                        if #page.parts > 1 and not part.split and part.name ~= page.name then crumbs[#crumbs + 1] = part.name end
+                        if row.card ~= "" and row.card ~= crumbs[#crumbs] then crumbs[#crumbs + 1] = row.card end
+                        block = { result = table.concat(crumbs, " > "), section = page.section, paths = {} }
+                        items[#items + 1] = block
+                        items[#items + 1] = { card = "" }
+                    else
+                        items[#items + 1] = row
+                        if row.option or row.cvar then
+                            n = n + 1
+                            if row.path then block.paths[#block.paths + 1] = row.path end
+                        end
+                    end
+                end
+            end
+            counts[page.id] = n
+        end
+    end
 
     -- `top` is where the selected row starts, or the header above it when it
     -- is the first of its section; `under` is that header's top.
@@ -1269,6 +1544,10 @@ function Render()
             button:SetPoint("TOPRIGHT", -4, -y)
             button.label:SetText(entry.name)
             button.label:SetFontObject(active and "GameFontHighlight" or "GameFontNormal")
+            local count = counts[entry.id] or 0
+            button.count:SetText(count > 0 and count or "")
+            button.count:SetShown(count > 0)
+            button.label:SetPoint("RIGHT", count > 0 and -28 or -8, 0)
             button.selected:SetShown(active)
             -- Grey only while every one of the page's features is off; a part
             -- with no switch reads as on.
@@ -1293,19 +1572,7 @@ function Render()
         C_Timer.After(0, function() Reveal(top, bottom) end)
     end
 
-    local items = {}
-    if query then
-        -- A search lists every match on every page, untabbed: a block per
-        -- page, or per tab of a merged page.
-        for _, page in ipairs(pages) do
-            for _, part in ipairs(page.parts) do
-                local title = #items + 1
-                items[title] = { title = part.name, desc = part.desc }
-                PartItems(part, query, items)
-                if #items == title then items[title] = nil end
-            end
-        end
-    else
+    if not query then
         -- The selected page: its title, its own switch, the tab row when it
         -- has two or more tabs, and the selected tab.
         local tabs, top = Tabs(current)
@@ -1313,7 +1580,13 @@ function Render()
         for _, t in ipairs(tabs) do
             if t.name == tabOf[current.id] then tab = t end
         end
-        items[1] = { title = current.name, desc = current.desc }
+        -- Defaults lights up while any setting on any of its tabs has changed.
+        local resettable = false
+        for _, t in ipairs(tabs) do
+            for _, row in ipairs(t.items) do resettable = resettable or Changed(row) ~= nil end
+        end
+        for _, row in ipairs(top) do resettable = resettable or Changed(row) ~= nil end
+        items[1] = { title = current.name, desc = current.desc, page = current, resettable = resettable }
         for _, row in ipairs(top) do items[#items + 1] = row end
         if #tabs > 1 then items[#items + 1] = { tabs = tabs, selected = tab.name, select = SelectTab } end
         for _, row in ipairs(tab.items) do items[#items + 1] = row end
@@ -1322,6 +1595,15 @@ function Render()
         items[1] = { option = { type = "description", fontSize = "medium", name = "No settings match \"" .. query .. "\"." } }
     end
     Layout(items)
+    -- Opened from a search result: scroll its first setting into view once
+    -- the range is known.
+    if focus and focus.first and rowTops[focus.first] then
+        local y = rowTops[focus.first]
+        focus.first = nil
+        C_Timer.After(0, function()
+            scroll:SetVerticalScroll(math.max(0, math.min(y - 40, scroll:GetVerticalScrollRange() or 0)))
+        end)
+    end
 end
 
 -- The TOC version. Clients have C_AddOns.GetAddOnMetadata, the older global,
@@ -1432,9 +1714,38 @@ local function Build()
     scroll:SetPoint("BOTTOMRIGHT", -28, 8)
     content:SetSize(WIDTH, 1)
 
+    -- The Reload Now bar at the foot of the settings (see ShowReloadBar).
+    reloadBar = CreateFrame("Frame", nil, pane)
+    reloadBar.height = 34
+    reloadBar:SetHeight(reloadBar.height)
+    reloadBar:SetPoint("BOTTOMLEFT", 3, 3)
+    reloadBar:SetPoint("BOTTOMRIGHT", -3, 3)
+    reloadBar:SetFrameLevel(pane:GetFrameLevel() + 10)
+    local wash = reloadBar:CreateTexture(nil, "BACKGROUND")
+    wash:SetAllPoints()
+    wash:SetColorTexture(0.35, 0.06, 0.03, 0.9)
+    local edge = reloadBar:CreateTexture(nil, "ARTWORK")
+    edge:SetColorTexture(0.75, 0.2, 0.15, 0.8)
+    edge:SetHeight(1)
+    edge:SetPoint("TOPLEFT")
+    edge:SetPoint("TOPRIGHT")
+    local reload = CreateFrame("Button", nil, reloadBar, "UIPanelButtonTemplate")
+    reload:SetSize(120, 22)
+    reload:SetPoint("RIGHT", -8, 0)
+    reload:SetText("Reload Now")
+    reload:SetScript("OnClick", function() ReloadUI() end)
+    reloadBar.button = reload
+    reloadBar.text = reloadBar:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    reloadBar.text:SetPoint("LEFT", 12, 0)
+    reloadBar.text:SetPoint("RIGHT", reload, "LEFT", -8, 0)
+    reloadBar.text:SetJustifyH("LEFT")
+    reloadBar.text:SetWordWrap(false)
+    reloadBar:Hide()
+
     frame:SetScript("OnShow", function()
         PlaySound(SOUNDKIT.IG_CHARACTER_INFO_OPEN)
         revealed = nil
+        UpdateReloadBar()
         Render()
     end)
     frame:SetScript("OnHide", function() PlaySound(SOUNDKIT.IG_CHARACTER_INFO_CLOSE) end)
@@ -1497,13 +1808,29 @@ function ScarletUI:SettingsLinkName(path)
     return page and name
 end
 
-function ScarletUI:OpenSettingsPage(path)
+-- `flash`, a list of option paths (a search result's), lights those rows for a
+-- moment; the page scrolls to `path`'s row.
+function ScarletUI:OpenSettingsPage(path, flash)
     local page, tab = Target(path)
     if not page then return false end
     if not frame then Build() end
+    focus = nil
+    if flash then
+        local paths = {}
+        for _, p in ipairs(flash) do paths[p] = true end
+        local mine = { paths = paths, first = path }
+        focus = mine
+        C_Timer.After(1.5, function()
+            if focus == mine then
+                focus = nil
+                ScarletUI:RefreshSettings()
+            end
+        end)
+    end
     selected = page.id
     tabOf[page.id] = tab
     if search:GetText() ~= "" then search:SetText("") end
+    query = nil -- (SetText reports the change; clear it here all the same)
     scroll:SetVerticalScroll(0)
     if frame:IsShown() then Render() else frame:Show() end
     frame:Raise()

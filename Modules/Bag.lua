@@ -2214,7 +2214,7 @@ function ScarletUI:GetBagModuleSettingsPage(database, defaults, order)
                         get = function(_) return module.slotsPerRow end,
                         set = function(_, val)
                             module.slotsPerRow = val
-                            StaticPopup_Show('SCARLET_UI_RELOAD_DIALOG')
+                            self:ShowReloadDialog()
                         end,
                     },
                     slotSize = {
@@ -2229,7 +2229,7 @@ function ScarletUI:GetBagModuleSettingsPage(database, defaults, order)
                         get = function(_) return module.slotSize end,
                         set = function(_, val)
                             module.slotSize = val
-                            StaticPopup_Show('SCARLET_UI_RELOAD_DIALOG')
+                            self:ShowReloadDialog()
                         end,
                     },
                     slotSpacing = {
@@ -2244,7 +2244,7 @@ function ScarletUI:GetBagModuleSettingsPage(database, defaults, order)
                         get = function(_) return module.slotSpacing end,
                         set = function(_, val)
                             module.slotSpacing = val
-                            StaticPopup_Show('SCARLET_UI_RELOAD_DIALOG')
+                            self:ShowReloadDialog()
                         end,
                     }
                 }

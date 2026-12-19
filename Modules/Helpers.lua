@@ -11,7 +11,10 @@ function ScarletUI:InCombat()
     return InCombatLockdown() or self.inCombat
 end
 
+-- A change that needs a reload: the settings window's Reload Now bar while
+-- the window is open (SettingsFrame.lua), else a popup.
 function ScarletUI:ShowReloadDialog()
+    if self.ShowReloadBar and self:ShowReloadBar() then return end
     StaticPopup_Show('SCARLET_UI_RELOAD_DIALOG')
 end
 
