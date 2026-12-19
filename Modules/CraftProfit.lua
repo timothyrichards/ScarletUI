@@ -7,7 +7,7 @@
 -- to craft over which skill ranges, including recipes not learned yet (their
 -- price from a trainer or merchant seen, else the recipe item's auction price),
 -- and a shopping list less what the character holds. What is made counts at
--- what a vendor pays unless Count auction sales is ticked.
+-- what a vendor pays.
 
 local CraftProfit = {}
 ScarletUI.CraftProfit = CraftProfit
@@ -226,6 +226,11 @@ end
 -- ponytail: greedy add, not an exact optimum over every set of recipes to learn.
 -- Returns { steps = { recipe, from, to, crafts, cost }, learn = { recipes },
 -- total, materials, recipesCost, sales, stuckAt }.
+-- A recipe with limits = { [itemID] = per craft } uses a material only from
+-- stock (itemID = units held): levels stop picking it once its crafts would use
+-- more than is held, counting every recipe that shares the material.
+-- ponytail: the learning pass ignores limits, and per-step rounding up can ask
+-- for a craft or so more than is held.
 local BIG = 1e12
 
 local function PerLevel(r, s)
@@ -236,18 +241,28 @@ local function PerLevel(r, s)
     return math.max(0, r.cost - r.value) / (chance * ups), chance, ups
 end
 
-function CraftProfit.Route(skill, target, recipes)
+function CraftProfit.Route(skill, target, recipes, stock)
+    local function Fits(r, used, crafts)
+        for id, n in pairs(r.limits or {}) do
+            if (used[id] or 0) + n * crafts > ((stock or {})[id] or 0) + 1e-9 then return false end
+        end
+        return true
+    end
     local function Plan(known)
-        local pick, per, stuckAt = {}, {}, nil
+        local pick, per, stuckAt, used = {}, {}, nil, {}
         for s = skill, target - 1 do
-            local best, bestCost, bestChance
+            local best, bestCost, bestChance, bestUps
             for _, r in ipairs(recipes) do
                 if r.learned or known[r] then
-                    local spend, chance = PerLevel(r, s)
-                    if spend and (not best or spend < bestCost or (spend == bestCost and chance > bestChance)) then
-                        best, bestCost, bestChance = r, spend, chance
+                    local spend, chance, ups = PerLevel(r, s)
+                    if spend and Fits(r, used, 1 / (chance * ups))
+                        and (not best or spend < bestCost or (spend == bestCost and chance > bestChance)) then
+                        best, bestCost, bestChance, bestUps = r, spend, chance, ups
                     end
                 end
+            end
+            for id, n in pairs(best and best.limits or {}) do
+                used[id] = (used[id] or 0) + n / (bestChance * bestUps)
             end
             pick[s], per[s] = best, bestCost or BIG
             if not best then stuckAt = stuckAt or s end
@@ -422,9 +437,19 @@ local function ItemName(id)
     return missingItems[id] and "Unknown item" or RETRIEVING_ITEM_INFO or "Loading..."
 end
 
+-- Items the route has found a buy price for (per realm and faction): one
+-- without a price now that had one before needs a scan, not a skip.
+local function Priced()
+    local saved = ScarletUI.db.factionrealm
+    saved.craftProfitPriced = saved.craftProfitPriced or {}
+    return saved.craftProfitPriced
+end
+
 -- The route also knows merchant prices it recorded itself (without Auctionator).
 local function RouteBuy(id)
-    return ScarletUI:VendorPrice(id) or Store("vendor")[id] or (ScarletUI:AuctionPrice(id))
+    local price = ScarletUI:VendorPrice(id) or Store("vendor")[id] or (ScarletUI:AuctionPrice(id))
+    if price then Priced()[id] = true end
+    return price
 end
 
 local function AgeText(days, seconds)
@@ -503,8 +528,7 @@ local function ShowRouteTooltip(row)
             local price, days, seconds = ScarletUI:AuctionPrice(recipe.output)
             GameTooltip:AddDoubleLine("Auction price after cut, AH " .. AgeText(days, seconds),
                 price and CraftProfit.Money(price * CraftProfit.AH_CUT * recipe.yield) or "none", 0.6, 0.6, 0.6, 1, 1, 1)
-            GameTooltip:AddLine(Settings().routeAuction and "Counted at the better of the two (Count auction sales)."
-                or "Counted at what a vendor pays. Tick Count auction sales to use auction prices.", unpack(GREY))
+            GameTooltip:AddLine("The route counts what a vendor pays.", unpack(GREY))
         end
         GameTooltip:AddLine("Right-click to leave this recipe out", unpack(GREY))
     elseif entry.kind == "learn" then
@@ -689,13 +713,24 @@ local function CantBuy(id)
     return select(14, C_Item.GetItemInfo(id)) == 1 and Held(id) == 0
 end
 
+-- Whether a trainer visit for this profession listed recipes above the skill
+-- (its Unavailable filter ticked): recorded by RecordTrainer, or inferred from a
+-- recorded trainer recipe that needs more than the current skill.
+local function TrainerSeen(profName, skill)
+    if Store("trainerUnavailable")[profName] then return true end
+    for _, record in pairs(Store("learn")) do
+        if record.prof == profName and (record.skill or 0) > skill then return true end
+    end
+    return false
+end
+
 local function Plural(n, word) return n .. " " .. word .. (n == 1 and "" or "s") end
 
 local TIP_LINES = 15 -- a note's tooltip lists at most this many, then "+N more"
 
 -- The route and the notes on what it left out, in plain words.
 local function BuildRoute(name, prof, target)
-    local skill, auction, skip, bounds = prof.skill or 0, Settings().routeAuction, CharStore("skip"), CharStore("bounds")
+    local skill, skip, bounds = prof.skill or 0, CharStore("skip"), CharStore("bounds")
     if indexedAt ~= prof.time then
         indexedAt = prof.time
         ScarletUI:IndexPriceItemNames()
@@ -709,13 +744,16 @@ local function BuildRoute(name, prof, target)
         end
     end
     local unitCost, via = CraftProfit.UnitCoster(RouteBuy, byOutput)
-    local function Value(id)
-        return CraftProfit.SaleValue(auction and (ProductPrice(id)) or nil, VendorSell(id), auction)
-    end
+    local function Value(id) return CraftProfit.SaleValue(nil, VendorSell(id)) end
 
-    -- Recipes that can't matter to this route are left out of the notes too: learned
-    -- only at or past the target, or needing a material no one can sell.
-    local inputs, blocked, leftOut, unknown, unlearned, skipped, rescan = {}, {}, 0, {}, 0, 0, false
+    -- Only recipes the route could use are candidates or notes. Silently not: ones
+    -- learned only at or past the target, unlearned ones with no known way to learn
+    -- them, and ones needing a material that has never had a price (not on the
+    -- auction house, at no merchant seen, not craftable from priced materials) and
+    -- isn't held: a scan won't change those. Held such material counts as free, up
+    -- to the units held. One that had a price before but has none now is a note.
+    local inputs, blocked, leftOut, unlearned, skipped, rescan, stock = {}, {}, 0, 0, 0, false, {}
+    local priced = Priced()
     for _, r in ipairs(prof.recipes) do
         local learned = r.learned ~= false
         if not learned then unlearned = unlearned + 1 end
@@ -725,32 +763,40 @@ local function BuildRoute(name, prof, target)
             skipped = skipped + 1
         elseif r.grey > skill then
             local learn = learned and {} or LearnInfo(name, r)
-            local missing, cantBuy = {}, false
+            local stale, unsold, limits = {}, false, nil
             for _, reagent in ipairs(r.reagents) do
-                if not unitCost(reagent.id) then
-                    missing[#missing + 1] = reagent.id
-                    cantBuy = cantBuy or CantBuy(reagent.id)
+                local id = reagent.id
+                if not unitCost(id) then
+                    local held = Held(id)
+                    if held >= reagent.count then
+                        limits = limits or {}
+                        limits[id], stock[id] = (limits[id] or 0) + reagent.count, held
+                    elseif priced[id] and not CantBuy(id) then
+                        stale[#stale + 1] = id
+                    else
+                        unsold = true
+                    end
                 end
             end
-            if (learn.learnAt or 0) >= target or cantBuy then -- can't matter: not counted
-            elseif #missing > 0 then
+            if (learn.learnAt or 0) >= target or unsold or (not learned and not (learn.cost and learn.learnAt)) then
+                -- not a candidate, and nothing a scan would fix
+            elseif #stale > 0 then
                 leftOut = leftOut + 1
-                for _, id in ipairs(missing) do blocked[id] = (blocked[id] or 0) + 1 end
-            elseif not learned and not (learn.cost and learn.learnAt) then
-                unknown[#unknown + 1] = r
+                for _, id in ipairs(stale) do blocked[id] = (blocked[id] or 0) + 1 end
             else
-                local cost, value = CraftProfit.Evaluate(r, unitCost, Value)
+                local function Cost(id) return unitCost(id) or (stock[id] and 0) end
+                local cost, value = CraftProfit.Evaluate(r, Cost, Value)
                 inputs[#inputs + 1] = {
                     recipe = r, reagents = r.reagents, learned = learned, grey = r.grey,
                     yellow = CraftProfit.Yellow(bounds[r.id] or {}, r.grey, learn.learnAt),
-                    cost = cost, value = value, skillUps = r.skillUps,
+                    cost = cost, value = value, skillUps = r.skillUps, limits = limits,
                     learnAt = learn.learnAt, learnCost = learn.cost, learnInfo = learn,
                 }
             end
         end
     end
 
-    local route = CraftProfit.Route(skill, target, inputs)
+    local route = CraftProfit.Route(skill, target, inputs, stock)
     route.buys, route.crafts, route.spend = CraftProfit.Shopping(route.steps, RouteBuy, via, Held)
 
     -- Each note is one short line; its tooltip (tip: a string or a function adding lines) has the detail.
@@ -778,32 +824,22 @@ local function BuildRoute(name, prof, target)
                 "The route can't price their materials.")
         end
     end
-    if #unknown > 0 then
-        table.sort(unknown, function(a, b)
-            if a.grey ~= b.grey then return a.grey < b.grey end
-            return a.name < b.name
-        end)
-        local function Tip()
-            GameTooltip:AddLine("A trainer's fee and skill, or a recipe vendor's price, lets the route use them:",
-                1, 1, 1, true)
-            for i = 1, math.min(#unknown, TIP_LINES) do GameTooltip:AddLine(unknown[i].name, 1, 1, 1) end
-            if #unknown > TIP_LINES then GameTooltip:AddLine(("+%d more"):format(#unknown - TIP_LINES), unpack(GREY)) end
-        end
-        Note(("%s %s no known price or learn level"):format(Plural(#unknown, "unlearned recipe"),
-            #unknown == 1 and "has" or "have"), Tip)
-        Note("Visit your trainer (Unavailable ticked) and recipe vendors", Tip)
+    if unlearned > 0 and not TrainerSeen(name, skill) then
+        Note("Open your trainer with Unavailable ticked for its recipes",
+            "Recipes the trainer teaches above your skill join the route once the trainer has shown "
+            .. "them, with their fee and skill. It lists them only while Unavailable is ticked. One visit is enough.")
     end
     if leftOut > 0 then
-        Note(("%s left out: a material has no price"):format(Plural(leftOut, "recipe")), function()
-            GameTooltip:AddLine("Price these with an auction scan or a merchant visit:", 1, 1, 1, true)
-            local top, more = CraftProfit.Ranked(blocked, TIP_LINES)
-            for _, e in ipairs(top) do
-                GameTooltip:AddDoubleLine(ItemName(e.key), Plural(e.n, "recipe"), 1, 1, 1, 1, 1, 1)
-            end
-            if more > 0 then GameTooltip:AddLine(("+%d more"):format(more), unpack(GREY)) end
-            GameTooltip:AddLine("Not counted: recipes learned only at or past your target, and ones needing a "
-                .. "bind-on-pickup material you don't hold.", GREY[1], GREY[2], GREY[3], true)
-        end)
+        Note(("%s left out: no current price (scan the AH)"):format(Plural(leftOut, "recipe")),
+            function()
+                GameTooltip:AddLine("These had a price before but have none now. Scan the auction house, "
+                    .. "or visit the merchant that sells them:", 1, 1, 1, true)
+                local top, more = CraftProfit.Ranked(blocked, TIP_LINES)
+                for _, e in ipairs(top) do
+                    GameTooltip:AddDoubleLine(ItemName(e.key), Plural(e.n, "recipe"), 1, 1, 1, 1, 1, 1)
+                end
+                if more > 0 then GameTooltip:AddLine(("+%d more"):format(more), unpack(GREY)) end
+            end)
     end
     Note("Craft counts (~) are estimates", "The game doesn't tell where a recipe turns yellow, so it is judged "
         .. "from the colours seen as you level.")
@@ -995,8 +1031,7 @@ local function RefreshList(list)
             CraftProfit.Money(route.spend + route.recipesCost)))
         list.parts:SetText(("|cff999999Materials|r %s   |cff999999Recipes|r %s   |cff999999%s|r %s"):format(
             CraftProfit.Money(route.materials), CraftProfit.Money(route.recipesCost),
-            Settings().routeAuction and "Sold" or "Sold to vendor", CraftProfit.Money(-route.sales)))
-        list.auction:SetChecked(Settings().routeAuction)
+            "Sold to vendor", CraftProfit.Money(-route.sales)))
     else
         list.total:SetText("")
         list.parts:SetText("")
@@ -1116,26 +1151,12 @@ local function CreateList(parent, strata)
     list.footer:SetHeight(34)
     list.total = list.footer:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     list.total:SetPoint("TOPLEFT")
+    list.total:SetPoint("TOPRIGHT")
+    list.total:SetJustifyH("LEFT")
     list.parts = list.footer:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     list.parts:SetPoint("BOTTOMLEFT", 0, 2)
-    list.auction = CreateFrame("CheckButton", nil, list.footer, "UICheckButtonTemplate")
-    list.auction:SetSize(24, 24)
-    list.auction:SetPoint("RIGHT")
-    list.auction:SetScript("OnClick", function(self)
-        Settings().routeAuction = self:GetChecked() or nil
-        Refresh()
-    end)
-    list.auction:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:AddLine("Count auction sales")
-        GameTooltip:AddLine("Value what the route makes at the auction price after the cut when that beats "
-            .. "what a vendor pays. Off: everything is sold to a vendor.", 1, 1, 1, true)
-        GameTooltip:Show()
-    end)
-    list.auction:SetScript("OnLeave", GameTooltip_Hide)
-    local auctionLabel = list.footer:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    auctionLabel:SetPoint("RIGHT", list.auction, "LEFT", -2, 0)
-    auctionLabel:SetText("Count auction sales")
+    list.parts:SetPoint("BOTTOMRIGHT", 0, 2)
+    list.parts:SetJustifyH("LEFT")
 
     -- Header labels are font strings (the profession page re-anchors them); a button over
     -- each sorts by it, with the client's sort arrow beside it, away from the column's edge.
@@ -1259,6 +1280,8 @@ local function RecordTrainer()
             local prof, rank = GetTrainerServiceSkillReq(i)
             learn[name] = { cost = GetTrainerServiceCost(i) or 0, skill = rank, time = time(),
                 prof = prof or (GetTrainerServiceSkillLine and GetTrainerServiceSkillLine(i)) }
+            -- Unavailable services are listed only while that filter is ticked.
+            if kind == "unavailable" and learn[name].prof then Store("trainerUnavailable")[learn[name].prof] = true end
         end
     end
     Refresh()
@@ -1494,6 +1517,7 @@ function ScarletUI:SetupCraftProfit()
         return
     end
     T = C_TradeSkillUI
+    Settings().routeAuction = nil -- the route's old Count auction sales box, removed
     local E = Enum.TradeskillRelativeDifficulty or { Optimal = 0, Medium = 1, Easy = 2, Trivial = 3 }
     DIFFICULTY = { [E.Optimal] = "optimal", [E.Medium] = "medium", [E.Easy] = "easy", [E.Trivial] = "trivial" }
 
