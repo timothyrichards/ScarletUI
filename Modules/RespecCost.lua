@@ -41,7 +41,6 @@ function ScarletUI.RespecCostTooltip(record)
         lines[#lines + 1] = ("Last seen in the trainer's reset dialog on %s. The game shows the price nowhere else, and doesn't tell how it changes, so it may differ now.")
             :format(date("%d %b %Y, %H:%M", record.seen))
     end
-    lines[#lines + 1] = "Switching between Primary and Secondary is free."
     return lines
 end
 
