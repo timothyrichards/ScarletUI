@@ -1,28 +1,20 @@
 -- Run from the addon root: python tools/run-tests.py
 -- Craft Profit's list build (Modules/CraftProfit.lua) is spread over frames and
--- skipped when nothing changed. This loads the module as released in v1.47.1
--- (from git) and the current one into the same fake Forever client with a
--- big profession, and checks:
+-- skipped when nothing changed. This loads the current module into a fake
+-- Forever client with a big profession, and checks:
 -- * the profit list (every sort, Show all on and off) and the Level route show
---   the same rows, texts, colours and order as v1.47.1, also when the build
---   runs over many frames;
+--   the same rows, texts, colours and order as v1.47.1 drew in this client
+--   (recorded in tests/fixtures/craft-profit-build-v1.47.1.lua), also when the
+--   build runs over many frames;
 -- * a refresh with nothing changed reads no prices and touches no row;
 -- * one change (a craft: several TRADE_SKILL_LIST_UPDATEs and a bag update,
 --   plus items other add-ons load) gives one build.
 -- Refreshes, builds and index passes are counted with mock.measure.
 local mock = dofile("tests/mock.lua")
 
-local function GitShow(path)
-    local pipe = assert(io.popen('git show v1.47.1:' .. path .. ' 2>&1'))
-    local text = pipe:read("*a")
-    pipe:close()
-    assert(text:find("local CraftProfit = {}", 1, true), "git show v1.47.1 failed: " .. text:sub(1, 200))
-    return text
-end
-local OLD = GitShow("Modules/CraftProfit.lua")
 local NEW = assert(io.open("Modules/CraftProfit.lua")):read("*a")
 
--- A seeded generator, so both versions see the same profession.
+-- A seeded generator, so every load sees the profession v1.47.1 was recorded with.
 local seed
 local function Random(n)
     seed = (seed * 1103515245 + 12345) % 2147483648
@@ -189,9 +181,8 @@ local function Same(a, b, label)
     end
 end
 
-local oldList, oldProbe = Load(OLD)
-local before = Views(oldList, oldProbe)
-assert(#before[1] > 90 and #before[#before] > 10, "the profession is big and the route has rows")
+local before = dofile("tests/fixtures/craft-profit-build-v1.47.1.lua")
+assert(#before == #VIEWS and #before[1] > 90 and #before[#before] > 10, "the profession is big and the route has rows")
 
 -- Built in one go (the default budget is never reached here: each call is 0.05 ms).
 local list, probe = Load(NEW, 1000)

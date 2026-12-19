@@ -1,0 +1,10 @@
+# Keeps every .lua file at its current line endings (tests/source-lint.lua checks them):
+# CRLF in the working tree whatever core.autocrlf says, stored as LF in the repository.
+*.lua text eol=crlf
+# These are stored with CRLF in the repository itself: -text keeps their bytes as they
+# are, and cr-at-eol stops git diff --check calling each CR trailing whitespace.
+ScarletUI.lua -text whitespace=cr-at-eol
+Modules/Chat.lua -text whitespace=cr-at-eol
+Modules/Helpers.lua -text whitespace=cr-at-eol
+Modules/ItemLevel.lua -text whitespace=cr-at-eol
+Modules/TidyIcons.lua -text whitespace=cr-at-eol

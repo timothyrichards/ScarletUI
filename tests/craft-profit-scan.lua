@@ -3,19 +3,12 @@
 -- A fake clock charges each recipe read what it costs in game (about 0.035 ms:
 -- 400 recipes took 11 to 14 ms in one go), and this checks, against v1.49.0:
 -- * no frame of a scan runs over 5 ms, where v1.49.0's scan step took over 10;
--- * the scan saves the same recipes, costs and bounds;
+-- * the scan saves the same recipes, costs and bounds as v1.49.0, recorded in
+--   tests/fixtures/craft-profit-scan-v1.49.0.lua;
 -- * the list refreshes once, when the scan ends (mock.measure counts both);
 -- * closing the profession window or switching profession mid-scan stops it unsaved.
 local mock = dofile("tests/mock.lua")
 
-local function GitShow(path)
-    local pipe = assert(io.popen('git show v1.49.0:' .. path .. ' 2>&1'))
-    local text = pipe:read("*a")
-    pipe:close()
-    assert(text:find("local CraftProfit = {}", 1, true), "git show v1.49.0 failed: " .. text:sub(1, 200))
-    return text
-end
-local OLD = GitShow("Modules/CraftProfit.lua")
 local NEW = assert(io.open("Modules/CraftProfit.lua")):read("*a")
 
 local COUNT = 400
@@ -96,23 +89,25 @@ local function Scan(event)
     end)
 end
 
--- v1.49.0: one step reads every recipe. A first scan, then a rescan with the schematics cached.
-Load(OLD)
-local cost = Scan("TRADE_SKILL_SHOW")
-assert(cost.fired["Craft Profit scan"] == 1, cost.fired["Craft Profit scan"])
-cost = Scan("TRADE_SKILL_LIST_UPDATE")
-assert(cost.fired["Craft Profit scan"] == 1 and cost.longest > 10,
-    "the harness should cost a rescan over 10 ms, got " .. cost.longest)
-local before = probe.db.char.craftProfit
+local function Sum(list)
+    local total = 0
+    for _, v in ipairs(list) do total = total + v end
+    return total
+end
+
+-- v1.49.0 read every recipe in one step: 34 ms for the first scan here, 14 ms for the
+-- rescan with the schematics cached. What it saved after both:
+local before = dofile("tests/fixtures/craft-profit-scan-v1.49.0.lua")
 
 -- Now: every frame fits the budget, and the results are the same.
 Load(NEW)
-cost = Scan("TRADE_SKILL_SHOW")
+local cost = Scan("TRADE_SKILL_SHOW")
 assert(cost.fired["Craft Profit scan"] > 3, cost.fired["Craft Profit scan"])
 assert(cost.longest < 5, "a first-scan frame took " .. cost.longest .. " ms")
 cost = Scan("TRADE_SKILL_LIST_UPDATE")
 assert(cost.fired["Craft Profit scan"] > 3, cost.fired["Craft Profit scan"])
 assert(cost.longest < 5, "a rescan frame took " .. cost.longest .. " ms")
+assert(Sum(cost.frames) > 10, "the harness should cost a rescan over 10 ms, got " .. Sum(cost.frames))
 Same(before, probe.db.char.craftProfit, "craftProfit")
 
 -- A real change (a skill-up) refreshes once, when the scan ends, not before.
