@@ -21,8 +21,11 @@ local VALID = { n = 1, t = 1, r = 1, a = 1, b = 1, f = 1, v = 1, ["\\"] = 1, ['"
 local function Scan(text, report, shell)
     local i, line, n = 1, 1, #text
     local code = {} -- the source with strings and comments taken out, for the shell check
-    local function Advance(to) -- moves to `to`, counting the line breaks passed
+    -- Moves to `to`, counting the line breaks passed; a skipped string or comment leaves
+    -- its line breaks in `code`, so the shell check's line numbers match the file.
+    local function Advance(to, skipped)
         local _, breaks = text:sub(i, to - 1):gsub("\n", "")
+        if skipped then code[#code + 1] = ("\n"):rep(breaks) end
         line, i = line + breaks, to
     end
     local function LongBracket(at) -- end of a [==[ ... ]==] starting at `at`, or nil
@@ -34,10 +37,10 @@ local function Scan(text, report, shell)
     while i <= n do
         local c = text:sub(i, i)
         if text:sub(i, i + 1) == "--" then
-            Advance(LongBracket(i + 2) or (text:find("\n", i, true) or n + 1))
+            Advance(LongBracket(i + 2) or (text:find("\n", i, true) or n + 1), true)
         elseif c == "[" and LongBracket(i) then
             code[#code + 1] = '""'
-            Advance(LongBracket(i))
+            Advance(LongBracket(i), true)
         elseif c == '"' or c == "'" then
             local start, j = line, i + 1
             while j <= n do
@@ -53,11 +56,13 @@ local function Scan(text, report, shell)
                 end
                 j = j + 1
             end
-            if text:sub(i + 1, j - 1):lower():find("interface\\[^\\]") then
+            -- A path starts the string, follows a non-letter, or follows |T (a texture in text).
+            local body = " " .. text:sub(i + 1, j - 1)
+            if body:find("[^%a]Interface\\[^\\]") or body:find("|TInterface\\[^\\]") then
                 report(start, "Interface path with a single backslash")
             end
             code[#code + 1] = '""'
-            Advance(j + 1)
+            Advance(j + 1, true)
         else
             local j = text:find("[%-%[\"']", i + 1) or n + 1
             code[#code + 1] = text:sub(i, j - 1)
@@ -114,15 +119,20 @@ c = "\n\t\\\"\'\065 ok\
 still ok"
 d = "Interface\\Buttons\\UI-Quickslot2" -- "Interface\Comment" isn't code
 e = [[Interface\Long\Bracket]] f = [=[\q]=]
---[[ "\q" ]] g = "\q"]==]),
-    "X.lua:2: bad escape \\x", "X.lua:2: Interface path", "X.lua:7: bad escape \\q")
+--[[ "\q" ]] g = "\q"
+h = "Reload the interface\n" i = "|TInterface\buttons:0|t"]==]),
+    "X.lua:2: bad escape \\x", "X.lua:2: Interface path", "X.lua:7: bad escape \\q", "X.lua:8: Interface path")
 Expect(Problems("Modules/X.lua", "a = 1\r\nb = 2\n"), "X.lua: mixed line endings")
 Expect(Problems("tests/x.lua", "a = 1\nb = 2\n"), "x.lua: LF line endings, tests uses CRLF")
 Expect(Problems("tests/x.lua", CRLF[==[local p = io.popen("git show v1.0:x")
 os.execute("dir") -- io.popen in a comment is fine
 local s = "io.popen in a string is fine"
-local q = io . popen]==], true),
-    "x.lua:1: io.popen", "x.lua:2: os.execute", "x.lua:4: io.popen")
+local q = io . popen
+--[[ a long
+comment ]] local t = "split \
+string"
+os.execute()]==], true),
+    "x.lua:1: io.popen", "x.lua:2: os.execute", "x.lua:4: io.popen", "x.lua:8: os.execute")
 Expect(Problems("Modules/X.lua", 'local p = io.popen("x")\r\n')) -- only tests are held to that
 
 -- Every .lua file any TOC loads, and every test.
