@@ -3,19 +3,12 @@
 -- A fake clock charges each recipe read what it costs in game (about 0.035 ms:
 -- 400 recipes took 11 to 14 ms in one go), and this checks, against v1.49.0:
 -- * no "Craft Profit scan" step runs over 5 ms, where v1.49.0's took over 10;
--- * the scan saves the same recipes, costs and bounds;
+-- * the scan saves the same recipes, costs and bounds as v1.49.0, recorded in
+--   tests/fixtures/craft-profit-scan-v1.49.0.lua;
 -- * the list refreshes once, when the scan ends;
 -- * closing the profession window or switching profession mid-scan stops it unsaved.
 local mock = dofile("tests/mock.lua")
 
-local function GitShow(path)
-    local pipe = assert(io.popen('git show v1.49.0:' .. path .. ' 2>&1'))
-    local text = pipe:read("*a")
-    pipe:close()
-    assert(text:find("local CraftProfit = {}", 1, true), "git show v1.49.0 failed: " .. text:sub(1, 200))
-    return text
-end
-local OLD = GitShow("Modules/CraftProfit.lua")
 local NEW = assert(io.open("Modules/CraftProfit.lua")):read("*a")
 
 local COUNT = 400
@@ -103,14 +96,15 @@ local function Same(a, b, path)
     for k in pairs(b) do assert(a[k] ~= nil, path .. "." .. tostring(k) .. " is new") end
 end
 
--- v1.49.0: one step reads every recipe. A first scan, then a rescan with the schematics cached.
-Load(OLD)
-mock.fire("TRADE_SKILL_SHOW")
-mock.wait(1)
-mock.fire("TRADE_SKILL_LIST_UPDATE")
-mock.wait(1)
-assert(#probe.steps == 2 and probe.steps[2] > 10, "the harness should cost a rescan over 10 ms, got " .. Max(probe.steps))
-local before = probe.db.char.craftProfit
+local function Sum(list)
+    local total = 0
+    for _, v in ipairs(list) do total = total + v end
+    return total
+end
+
+-- v1.49.0 read every recipe in one step: 34 ms for the first scan here, 14 ms for the
+-- rescan with the schematics cached. What it saved after both:
+local before = dofile("tests/fixtures/craft-profit-scan-v1.49.0.lua")
 
 -- Now: every step fits the budget, and the results are the same.
 Load(NEW)
@@ -123,6 +117,7 @@ mock.fire("TRADE_SKILL_LIST_UPDATE")
 mock.wait(1)
 assert(#probe.steps > 3, #probe.steps)
 assert(Max(probe.steps) < 5, "a rescan step took " .. Max(probe.steps) .. " ms")
+assert(Sum(probe.steps) > 10, "the harness should cost a rescan over 10 ms, got " .. Sum(probe.steps))
 Same(before, probe.db.char.craftProfit, "craftProfit")
 
 -- A real change (a skill-up) refreshes once, when the scan ends, not before.

@@ -11,9 +11,12 @@ except ImportError:
 
 os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 failed = []
+# Every test file, fixtures too, for tests/source-lint.lua (Lua can't list a folder).
+test_files = sorted(p.replace("\\", "/") for p in glob.glob("tests/**/*.lua", recursive=True))
 for path in sorted(glob.glob("tests/*.lua")):
     runtime = lua.LuaRuntime()
     runtime.globals().print = lambda *a: None
+    runtime.globals().TEST_FILES = runtime.table_from(test_files)
     try:
         runtime.execute("dofile(...)", path)
         print("ok  ", path)
