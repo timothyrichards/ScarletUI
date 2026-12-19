@@ -213,14 +213,22 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                         type = "group",
                         inline = true,
                         order = 4,
-                        hidden = function() return not self.talentBuildSupported end, -- Forever only
+                        hidden = function() return not (self.talentBuildSupported or self.respecCostSupported) end, -- Forever only
                         args = {
                             talentBuild = Toggle(database, "talentBuild", {
                                 name = "Talent Build Guide",
                                 desc = "Add a Talent Build button that highlights a build pasted from Wowhead's Forever talent calculator.",
+                                hidden = function() return not self.talentBuildSupported end,
                                 width = 1.5,
                                 order = 0,
                             }, function() self:UpdateTalentBuild() end),
+                            respecCost = Toggle(database, "respecCost", {
+                                name = "Respec Cost",
+                                desc = "Show what a class trainer last charged to reset your talents, beside the Primary and Secondary tabs.",
+                                hidden = function() return not self.respecCostSupported end,
+                                width = 1.5,
+                                order = 1,
+                            }, function() self:UpdateRespecCost() end),
                         },
                     },
                 }
