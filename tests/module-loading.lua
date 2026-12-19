@@ -750,7 +750,7 @@ do
         postCalls[3](GameTooltip, { id = id })
         return table.concat(added, "; ")
     end
-    assert(Writ(264037) == "Durotar Supply and Logistics = +75; 200 Crafted Solid Shot = 2000c", Writ(264037))
+    assert(Writ(264037) == "Durotar Supply and Logistics = +175; 200 Crafted Solid Shot = 2000c", Writ(264037))
     -- Light-blue fallback without ChatTypeInfo; white item until it is cached.
     assert(colors[1] == "0.5,0.5,1" and colors[2] == "1,1,1", table.concat(colors, " "))
     ChatTypeInfo = { COMBAT_FACTION_CHANGE = { r = 0.2, g = 0.3, b = 0.4 } }
@@ -759,8 +759,8 @@ do
     assert(colors[1] == "0.2,0.3,0.4" and colors[2] == "0,0.5,1", table.concat(colors, " "))
     quality = nil
     race = 1
-    assert(Writ(264037) == "Azeroth Commerce Authority = +82; 200 Crafted Solid Shot = 2000c", Writ(264037))
-    assert(Writ(264160) == "Azeroth Commerce Authority = +220; Soul Pouch = No price", Writ(264160))
+    assert(Writ(264037) == "Azeroth Commerce Authority = +192; 200 Crafted Solid Shot = 2000c", Writ(264037))
+    assert(Writ(264160) == "Azeroth Commerce Authority = +330; Soul Pouch = No price", Writ(264160))
     assert(Writ(1) == "")
     ScarletUI.db.global.writInfo = false
     assert(Writ(264037) == "")
@@ -868,7 +868,7 @@ do
     Loaded("BootyBayBroker")
     assert(hook and postCalls[3] == hook and not auctionPage.disabled() and crateOption.get())
     assert(select(2, ScarletUI:AuctionPrice(1)) == 3 and ScarletUI:BuyPrice(3) == nil)
-    assert(Writ(264037) == "Durotar Supply and Logistics = +75; 200 Crafted Solid Shot = 4000c", Writ(264037))
+    assert(Writ(264037) == "Durotar Supply and Logistics = +175; 200 Crafted Solid Shot = 4000c", Writ(264037))
     assert(Crate() == "|cff20ff20- 20 Vision Dust|r\n    |cffffffff140c|r | - 6 Small Radiant Shard", Crate())
     -- Names the client has cached resolve without Auctionator's database.
     assert(ScarletUI:PriceItemID("Linen Cloth") == 2589 and ScarletUI:PriceItemID("Nothing Known") == nil)
@@ -878,7 +878,7 @@ do
     assert(ScarletUI:AuctionPrice(1) == 100 and select(2, ScarletUI:AuctionPrice(1)) == 2)
     assert(ScarletUI:AuctionPrice(5) == 300 and ScarletUI:BuyPrice(3) == 500 and ScarletUI:BuyPrice(5) == 300)
     assert(ScarletUI:AuctionPrice(6) == nil)
-    assert(Writ(264037) == "Durotar Supply and Logistics = +75; 200 Crafted Solid Shot = 2000c", Writ(264037))
+    assert(Writ(264037) == "Durotar Supply and Logistics = +175; 200 Crafted Solid Shot = 2000c", Writ(264037))
 
     -- Auctionator only.
     BootyBayBrokerAPI = nil
