@@ -2,7 +2,7 @@
 ## Title: Scarlet UI
 ## Author: ScarletPaladin
 ## Notes: Misc UI features/modifications preferred by ScarletPaladin
-## Version: 1.46.2
+## Version: 1.47.0
 ## SavedVariables: ScarletUIDB
 ## LoadSavedVariablesFirst: 1
 ## X-Curse-Project-ID: 858380
@@ -34,6 +34,7 @@ Modules\Gimmicks.lua
 Modules\SpecGearSets.lua
 Modules\GearSetBank.lua
 Modules\TalentBuild.lua
+Modules\RespecCost.lua
 Modules\StatDisplay.lua
 Modules\GameMenu.lua
 Modules\FrameTweaks.lua
