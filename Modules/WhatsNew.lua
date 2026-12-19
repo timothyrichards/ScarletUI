@@ -16,6 +16,9 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.47.3", lines = {
+        "Craft Profit opens without a hitch, even for a big profession, and no longer redraws itself over and over while items load. It updates when something changes: a scan, a craft, your bags, or leaving the auction house.",
+    } },
     { version = "1.47.1", lines = {
         "Craft Profit does its heavy work in smaller pieces, so the Level route and profession scans should no longer cause a brief hitch.",
     } },
