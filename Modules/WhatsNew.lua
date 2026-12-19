@@ -16,6 +16,9 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.50.2", lines = {
+        "Swapping gear or equipping a gear set no longer stutters the game. Your saved character info and the item levels on your gear and bags now update once per change, in short steps over a few frames.",
+    } },
     { version = "1.50.1", lines = {
         "Tooltips: a supply crate or Craftsman's Writ whose item prices are still loading now redraws once when they arrive, instead of flickering through several redraws.",
     } },
