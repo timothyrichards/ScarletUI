@@ -77,7 +77,7 @@ local NAV = {
     { "editModeSettings", "generalSettings.moveFrames", "generalSettings.addonList", name = "Layout",
         desc = "Scarlet UI's Edit Mode layout, frames you can move, and the AddOn List's CPU panel." },
     { "generalSettings.shortcuts", "generalSettings.reset", name = "Scarlet UI",
-        desc = "Ways to open Scarlet UI, what's new, and starting over." },
+        desc = "Ways to open Scarlet UI, Y/N for yes/no dialogs, what's new, and starting over." },
 }
 
 local frame, navScroll, navList, scroll, content, search
