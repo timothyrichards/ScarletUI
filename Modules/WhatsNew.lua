@@ -16,6 +16,9 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.53.1", lines = {
+        "Craft Profit: a profession you unlearn now leaves the profession menu right away, no reload needed. If it was the one shown, the tab switches to a profession you still have.",
+    } },
     { version = "1.53.0", lines = {
         "Craft Profit: the Level route has a Next action button at the bottom right. Each click does the next step for where you are: learns the next recipe at your trainer, finds and buys the next material at the auction house (never more than you need, never above the route's price), or crafts the next step at the profession window.",
         "Elsewhere it's greyed out, and its tooltip tells you where to go next.",
