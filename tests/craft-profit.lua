@@ -90,3 +90,57 @@ Menu().Blacksmithing()
 C_TradeSkillUI.GetAllRecipeIDs = GetAllRecipeIDs
 Event("TRADE_SKILL_LIST_UPDATE")
 assert(Selected() == "Blacksmithing", Selected())
+
+-- Unlearning a profession drops it from the list, read from the live skill list
+-- (Classic rows: name, isHeader, isExpanded).
+local skills = { { "Professions", true, true }, { "Mining" }, { "Blacksmithing" }, { "Swords" } }
+GetNumSkillLines = function() return #skills end
+GetSkillLineInfo = function(i) return unpack(skills[i]) end
+local function Options()
+    local names = {}
+    for name in pairs(Menu()) do names[#names + 1] = name end
+    table.sort(names)
+    return table.concat(names, ",")
+end
+Event("SKILL_LINES_CHANGED")
+assert(Options() == "Blacksmithing,Mining", Options())
+assert(Selected() == "Blacksmithing")
+-- Blacksmithing, the pick, is unlearned: the list falls back to Mining, whose data stays.
+local mining = db.char.craftProfit.professions.Mining
+table.remove(skills, 3)
+Event("SKILL_LINES_CHANGED")
+assert(Options() == "Mining", Options())
+assert(Selected() == "Mining", Selected())
+assert(db.char.craftProfit.professions.Blacksmithing == nil)
+assert(db.char.craftProfit.professions.Mining == mining, "a known profession's data went")
+-- A collapsed header hides its skills: nothing is dropped then.
+skills[1][3] = false
+table.remove(skills, 2)
+Event("SKILL_LINES_CHANGED")
+assert(Options() == "Mining", Options())
+-- A scan name the skill list never showed is kept (another spelling, not an unlearn).
+skills = { { "Professions", true, true }, { "Swords" } }
+db.char.craftProfit.professions.Smelting = { skill = 1, time = 0, recipes = {} }
+Event("SKILL_LINES_CHANGED")
+assert(Options() == "Smelting", Options())
+assert(Selected() == "Smelting", Selected())
+db.char.craftProfit.professions.Smelting = nil
+ScarletUICraftProfit:Hide()
+-- Relearning Blacksmithing: it's back once its window is opened.
+skills[#skills + 1] = { "Blacksmithing" }
+open = "Blacksmithing"
+Event("TRADE_SKILL_SHOW")
+ScarletUICraftProfit:Show()
+mock.wait(1)
+assert(Options() == "Blacksmithing", Options())
+assert(Selected() == "Blacksmithing", Selected())
+-- And unlearning it with the tab closed: opening the tab finds it gone (the
+-- mock fires OnShow on the shown frame only, so the list is hidden and shown).
+local list = dropdowns[1].parent
+list:Hide()
+skills[#skills] = nil
+list:Show()
+mock.wait(1)
+assert(Options() == "", Options())
+assert(Selected() == nil, Selected())
+print("craft-profit ok")

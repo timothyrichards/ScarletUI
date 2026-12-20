@@ -601,6 +601,53 @@ local function PriceSource(id)
     return "no price", true
 end
 
+-- The professions the character knows now, as name = true, or nil when the
+-- game's lists can't tell: a collapsed header in the Classic skill list hides
+-- the skills under it. Clients have GetProfessions, the skill list or both.
+local function KnownProfessions()
+    local known, readable = {}, false
+    if GetProfessions and GetProfessionInfo then
+        readable = true
+        for _, index in pairs({ GetProfessions() }) do
+            local name = GetProfessionInfo(index)
+            if name then known[name] = true end
+        end
+    end
+    if GetNumSkillLines and GetSkillLineInfo then
+        readable = true
+        for i = 1, GetNumSkillLines() do
+            local name, header, expanded = GetSkillLineInfo(i)
+            if header and not expanded then return nil end
+            if name and not header then known[name] = true end
+        end
+    end
+    return readable and known or nil
+end
+
+-- Drops the saved professions the character has unlearned; their recipe data
+-- goes with them, the others' stays. A profession counts as dropped only once
+-- the live list has shown it (listed): a scan name the lists spell another way
+-- is never dropped. Returns whether anything went.
+local function PruneProfessions()
+    local known = KnownProfessions()
+    if not known then return false end
+    local cache, dropped = Cache(), false
+    for name, prof in pairs(cache.professions) do
+        if known[name] then
+            prof.listed = true
+        elseif prof.listed then
+            cache.professions[name] = nil
+            if scanned == name then scanned = nil end
+            dropped = true
+        end
+    end
+    if dropped then
+        if not cache.professions[cache.selected] then cache.selected = nil end
+        Changed()
+    end
+    return dropped
+end
+
 local function ProfessionNames()
     local names = {}
     for name in pairs(Cache().professions) do names[#names + 1] = name end
@@ -1166,6 +1213,7 @@ function Changed() version = version + 1 end
 
 local function Key()
     local cache, settings = Cache(), Settings()
+    PruneProfessions() -- also when the tab opens: SKILL_LINES_CHANGED may have come before this list existed
     if not cache.professions[cache.selected] then cache.selected = ProfessionNames()[1] end
     local name = cache.selected
     local prof = cache.professions[name]
@@ -1545,7 +1593,8 @@ local function Scan()
     local new = { skill = skill.skillLevel, max = skill.maxSkillLevel, recipes = recipes,
         greyOff = greyOff > 0 and greyOff or nil }
     local old = cache.professions[name]
-    new.time = old and old.time
+    local known = KnownProfessions()
+    new.time, new.listed = old and old.time, (old and old.listed) or (known and known[name]) or nil
     -- TRADE_SKILL_LIST_UPDATE also fires on bag changes that change no recipe: then only the time moves.
     if not Same(old, new) then
         scanVersion = scanVersion + 1
@@ -2251,7 +2300,7 @@ function ScarletUI:SetupCraftProfit()
     for _, event in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "GET_ITEM_INFO_RECEIVED",
         "TRAINER_SHOW", "TRAINER_UPDATE", "MERCHANT_SHOW", "MERCHANT_UPDATE", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
         "BAG_UPDATE_DELAYED", "TRADE_SKILL_CLOSE", "TRAINER_CLOSED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
-        "PLAYER_MONEY" }) do
+        "PLAYER_MONEY", "SKILL_LINES_CHANGED" }) do
         window:RegisterEvent(event)
     end
     if C_AuctionHouse then -- the events come with the API; one this client lacks is left out
@@ -2298,6 +2347,9 @@ function ScarletUI:SetupCraftProfit()
                 scanJob = nil
                 Queue() -- the refresh it would have run
             end
+        elseif event == "SKILL_LINES_CHANGED" then
+            -- Fires on skill-ups too; only an unlearned profession changes the lists.
+            if PruneProfessions() then Queue() end
         elseif event == "BAG_UPDATE_DELAYED" then
             bagVersion = bagVersion + 1 -- only the route reads bags
             CheckMail()
