@@ -13,7 +13,7 @@
 --
 -- Nothing is bound (and no label shows) while an edit box has the keyboard
 -- (chat, or any other), or while the dialog has its own edit box (typing
--- DELETE). Bindings change only out of combat: PLAYER_REGEN_DISABLED fires
+-- DELETE) or gold entry (a guild bank deposit). Bindings change only out of combat: PLAYER_REGEN_DISABLED fires
 -- before the lockdown and lets the keys go; they return after combat.
 local DIALOGS = 4 -- StaticPopup1..4; lower numbers sit higher on screen
 local KEYS = { "Y", "N" } -- Button1 (yes/accept/okay), Button2 (no/cancel/decline)
@@ -49,8 +49,11 @@ function ScarletUI:SetupDialogKeys()
         for index = 1, DIALOGS do
             local dialog = _G["StaticPopup" .. index]
             if dialog and dialog:IsShown() then
-                local edit = _G["StaticPopup" .. index .. "EditBox"]
-                if edit and edit:IsShown() then return end
+                -- Its own text or gold entry (MoneyInputFrame), focused or not.
+                for _, part in ipairs({ "EditBox", "MoneyInputFrame" }) do
+                    local box = _G["StaticPopup" .. index .. part]
+                    if box and box:IsShown() then return end
+                end
                 return index
             end
         end

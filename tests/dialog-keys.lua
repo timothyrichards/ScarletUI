@@ -27,6 +27,7 @@ for i = 1, 4 do
     dialog:Hide()
     for b = 1, 2 do CreateFrame("Button", "StaticPopup" .. i .. "Button" .. b, dialog) end
     CreateFrame("EditBox", "StaticPopup" .. i .. "EditBox", dialog):Hide()
+    CreateFrame("Frame", "StaticPopup" .. i .. "MoneyInputFrame", dialog):Hide()
 end
 local before = {}
 for _, frame in ipairs(mock.frames) do before[frame] = {} for k, v in pairs(frame) do before[frame][k] = v end end
@@ -92,6 +93,13 @@ StaticPopup2EditBox:Show()
 Tick()
 assert(not next(bindings) and not owner:IsShown(), "a dialog's edit box frees the keys")
 StaticPopup2EditBox:Hide()
+Tick()
+assert(Bound() == "StaticPopup2Button1")
+-- A gold entry (guild bank deposit), focused or not: nothing either.
+StaticPopup2MoneyInputFrame:Show()
+Tick()
+assert(not next(bindings) and not owner:IsShown(), "a dialog's gold entry frees the keys")
+StaticPopup2MoneyInputFrame:Hide()
 Tick()
 assert(Bound() == "StaticPopup2Button1")
 
