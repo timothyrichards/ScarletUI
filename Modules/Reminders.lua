@@ -182,15 +182,16 @@ end
 
 -- Low buffs: out of combat a buff that is still up shows its reminder again
 -- once its time left is under `db.global.reminderLowMinutes` (0 is off), or
--- under half its full duration if that is less, so a short buff isn't low
--- from the moment it lands. The seconds left while it is low, otherwise false;
--- `Recheck(seconds)`, if given, is told when a buff that isn't low yet will be,
--- since nothing fires then. Nothing is low while the time can't be read.
+-- under a quarter of its full duration if that is less, so a short buff runs
+-- most of its course before asking again. The seconds left while it is low,
+-- otherwise false; `Recheck(seconds)`, if given, is told when a buff that isn't
+-- low yet will be, since nothing fires then. Nothing is low while the time
+-- can't be read.
 local function LowLeft(left, duration, Recheck)
     local minutes = ScarletUI.db.global.reminderLowMinutes
     if not minutes or minutes <= 0 or not left or not duration or duration <= 0 then return false end
     if InCombatLockdown() or UnitAffectingCombat("player") then return false end
-    local threshold = math.min(minutes * 60, duration / 2)
+    local threshold = math.min(minutes * 60, duration / 4)
     if left < threshold then return math.max(left, 0) end
     if Recheck then Recheck(left - threshold) end
     return false

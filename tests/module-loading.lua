@@ -1470,9 +1470,10 @@ do
         foodAura = { expirationTime = clock + seconds, duration = duration }
         Food("UNIT_AURA")
     end
-    ScarletUI.db.global.reminderLowMinutes = 10
-    -- 20 minutes left of 30: hidden, with a look due when it turns low.
-    Left(1200, 1800); assert(not foodIcon.shown and not lowFrame.shown and rechecks[#rechecks].seconds == 600.5)
+    assert(ScarletUI.defaults.global.reminderLowMinutes == 10)
+    ScarletUI.db.global.reminderLowMinutes = ScarletUI.defaults.global.reminderLowMinutes
+    -- 20 minutes left of 60: hidden, with a look due when it turns low.
+    Left(1200, 3600); assert(not foodIcon.shown and not lowFrame.shown and rechecks[#rechecks].seconds == 600.5)
     -- The look comes; now under 10 minutes it shows, marked low.
     clock = clock + 601; rechecks[#rechecks].callback()
     assert(foodIcon.shown and lowFrame.shown and foodIcon.hint:find("Running low") and Eats() == "/use item:4593")
@@ -1485,10 +1486,10 @@ do
     clock = clock + 570; lowFrame.scripts.OnUpdate(); assert(Shows("29s"))
     clock = clock - 1171
     -- Eating again refreshes it, and the icon hides without a reload.
-    Left(1800, 1800); assert(not foodIcon.shown)
-    -- A 15-minute buff is low only for its last half: 8 minutes left is not, 7 is.
-    Left(480, 900); assert(not foodIcon.shown)
-    Left(420, 900); assert(foodIcon.shown and lowFrame.shown)
+    Left(3600, 3600); assert(not foodIcon.shown)
+    -- A 15-minute buff is low only for its last quarter: 4 minutes left is not, 3 is.
+    Left(240, 900); assert(not foodIcon.shown)
+    Left(180, 900); assert(foodIcon.shown and lowFrame.shown)
     -- A time that can't be read, or no end at all, is never low.
     foodAura = { expirationTime = SECRET_AURA, duration = 900 }; Food("UNIT_AURA"); assert(not foodIcon.shown)
     foodAura = { expirationTime = 0, duration = 0 }; Food("UNIT_AURA"); assert(not foodIcon.shown)
@@ -1742,8 +1743,9 @@ mainEnchant = 1800000; Weapon("UNIT_INVENTORY_CHANGED")
 assert(weaponIcon.itemID == 3241 and weaponSettings.items[17] == nil) -- the off hand has no pick
 mainEnchant = false; Weapon("UNIT_INVENTORY_CHANGED"); assert(weaponIcon.itemID == 2871)
 PickWeaponItem(2871); assert(weaponSettings.items[16] == nil and weaponIcon.itemID == 12404)
--- Low buffs: an enchant under 10 minutes shows the hand again, a bare hand
--- first. Its full length is the most seen left on that enchant ID.
+-- Low buffs: an enchant under 10 minutes (or a quarter of its length) shows
+-- the hand again, a bare hand first. Its full length is the most seen left on
+-- that enchant ID.
 GetWeaponEnchantInfo = function()
     return mainEnchant and true or false, mainEnchant or nil, nil, mainEnchant and 77 or nil,
         offEnchant and true or false, offEnchant or nil, nil, offEnchant and 78 or nil
@@ -1757,11 +1759,13 @@ assert(weaponIcon.shown and Applies() == "/use item:12404\n/use 16" and weaponIc
 offEnchant = false; Weapon("UNIT_INVENTORY_CHANGED"); assert(Applies() == "/use item:3241\n/use 17" and not weaponIcon.hint:find("Running low"))
 -- Reapplied: hidden again.
 offEnchant, mainEnchant = 1800000, 1800000; Weapon("UNIT_INVENTORY_CHANGED"); assert(not weaponIcon.shown)
--- A short enchant first seen with 6 minutes left isn't low until half of that.
+-- A short enchant first seen with 6 minutes left isn't low until a quarter of that.
 offEnchant, mainEnchant = 1800000, false; offHand = nil; mainHand = 50
 GetWeaponEnchantInfo = function() return true, 360000, nil, 79, false end
 Weapon("UNIT_INVENTORY_CHANGED"); assert(not weaponIcon.shown)
-GetWeaponEnchantInfo = function() return true, 170000, nil, 79, false end
+GetWeaponEnchantInfo = function() return true, 100000, nil, 79, false end
+Weapon("UNIT_INVENTORY_CHANGED"); assert(not weaponIcon.shown)
+GetWeaponEnchantInfo = function() return true, 80000, nil, 79, false end
 Weapon("UNIT_INVENTORY_CHANGED"); assert(weaponIcon.shown)
 -- A few-second enchant (Windfury Totem) is never low.
 GetWeaponEnchantInfo = function() return true, 10000, nil, 80, false end
