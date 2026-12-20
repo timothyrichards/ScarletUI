@@ -601,41 +601,54 @@ local function PriceSource(id)
     return "no price", true
 end
 
--- The professions the character knows now, as name = true, or nil when the
--- game's lists can't tell: a collapsed header in the Classic skill list hides
--- the skills under it. Clients have GetProfessions, the skill list or both.
-local function KnownProfessions()
-    local known, readable = {}, false
+-- What the game lists now: known (name = true), under (a skill-list name = its
+-- header) and collapsed (header = true). GetProfessions and the Classic skill
+-- list are read where the client has them. nil while the lists show no skill
+-- at all: every character has weapon skills and languages, so an empty list
+-- hasn't loaded yet (at login, on a loading screen).
+local function LiveProfessions()
+    local live, rows = { known = {}, under = {}, collapsed = {} }, 0
     if GetProfessions and GetProfessionInfo then
-        readable = true
         for _, index in pairs({ GetProfessions() }) do
             local name = GetProfessionInfo(index)
-            if name then known[name] = true end
+            if name then live.known[name], rows = true, rows + 1 end
         end
     end
     if GetNumSkillLines and GetSkillLineInfo then
-        readable = true
+        local header
         for i = 1, GetNumSkillLines() do
-            local name, header, expanded = GetSkillLineInfo(i)
-            if header and not expanded then return nil end
-            if name and not header then known[name] = true end
+            local name, isHeader, expanded = GetSkillLineInfo(i)
+            if isHeader then
+                header = name
+                if name and not expanded then live.collapsed[name], live.anyCollapsed = true, true end
+            elseif name then
+                live.known[name], live.under[name], rows = true, header, rows + 1
+            end
         end
     end
-    return readable and known or nil
+    return rows > 0 and live or nil
+end
+
+-- Whether a saved profession the lists don't show may sit under a collapsed
+-- header: its own header (noted when it was last seen), or any when unknown.
+local function MaybeHidden(prof, live)
+    if not live.anyCollapsed then return false end
+    if prof.header then return live.collapsed[prof.header] == true end
+    return true
 end
 
 -- Drops the saved professions the character has unlearned; their recipe data
--- goes with them, the others' stays. A profession counts as dropped only once
--- the live list has shown it (listed): a scan name the lists spell another way
--- is never dropped. Returns whether anything went.
+-- goes with them, the others' stays. Kept: a profession hidden under a
+-- collapsed header, and one whose last scan saw its name missing from the
+-- lists (unlisted: the window spells it another way). Returns whether anything went.
 local function PruneProfessions()
-    local known = KnownProfessions()
-    if not known then return false end
+    local live = LiveProfessions()
+    if not live then return false end
     local cache, dropped = Cache(), false
     for name, prof in pairs(cache.professions) do
-        if known[name] then
-            prof.listed = true
-        elseif prof.listed then
+        if live.known[name] then
+            prof.header = live.under[name] or prof.header
+        elseif not prof.unlisted and not MaybeHidden(prof, live) then
             cache.professions[name] = nil
             if scanned == name then scanned = nil end
             dropped = true
@@ -1593,8 +1606,11 @@ local function Scan()
     local new = { skill = skill.skillLevel, max = skill.maxSkillLevel, recipes = recipes,
         greyOff = greyOff > 0 and greyOff or nil }
     local old = cache.professions[name]
-    local known = KnownProfessions()
-    new.time, new.listed = old and old.time, (old and old.listed) or (known and known[name]) or nil
+    -- The lists' name for the open profession: missing (with nothing collapsed) means the
+    -- window spells it another way, so PruneProfessions keeps it; worked out anew each scan.
+    local live = LiveProfessions()
+    new.time, new.header = old and old.time, live and live.under[name] or old and old.header
+    if live and not live.known[name] and not live.anyCollapsed then new.unlisted = true end
     -- TRADE_SKILL_LIST_UPDATE also fires on bag changes that change no recipe: then only the time moves.
     if not Same(old, new) then
         scanVersion = scanVersion + 1
