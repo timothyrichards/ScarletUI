@@ -648,9 +648,31 @@ BuyTrainerService = function(i) trained = i end
 mock.fire("TRAINER_CLOSED") -- away from the trainer: where to go
 list.next.scripts.OnEnter(list.next)
 assert(list.next.action.text == "Go to your Blacksmithing trainer: train the next rank", list.next.action.text)
--- A trainer shows the rank (named as the profession): its fee is counted, and Next action trains it.
+-- A target saved at the old cap (the box saved it on any focus loss) counts as unset: on to the next cap.
+db.char.craftProfit.targets.Blacksmithing = 225
+Redraw()
+steps = Steps()
+assert(#RankRows() == 1 and steps[#steps].entry.step.to == 300, steps[#steps].entry.step.to)
+-- Another profession's rank at this cap estimates the fee, marked ~ and counted.
 local total = list.total.text
+db.global.craftProfit.ranks = { Engineering = { [200] = 40000 } }
+Redraw()
+assert(list.total.text ~= total)
+rank = RankRows()[1]
+assert(rank.cols[4].text == "~" .. CP.Money(40000) and rank.cols[4].textColor[2] == 0.5, rank.cols[4].text)
+rank.scripts.OnEnter(rank)
+assert(TipHas("Trainer fee: about " .. CP.Money(40000)))
+-- At the trainer the rank isn't available yet: the note says why.
 GetNumTrainerServices = function() return 1 end
+GetTrainerServiceInfo = function() return "Blacksmithing", "unavailable" end
+GetTrainerServiceSkillReq = function() return "Blacksmithing", 200, false end
+GetTrainerServiceLevelReq = function() return 35 end
+GetTrainerServiceCost = function() return 50000 end
+mock.fire("TRAINER_SHOW")
+mock.wait(1)
+list.next.scripts.OnEnter(list.next)
+assert(list.next.action.note == "The next Blacksmithing rank needs level 35", list.next.action.note)
+-- A trainer shows the rank (named as the profession): its fee is counted, and Next action trains it.
 GetTrainerServiceInfo = function() return "Blacksmithing", "available" end
 GetTrainerServiceSkillReq = function() return "Blacksmithing", 200, true end
 GetTrainerServiceCost = function() return 50000 end
@@ -658,13 +680,13 @@ mock.fire("TRAINER_SHOW")
 mock.wait(1)
 assert(db.global.craftProfit.ranks.Blacksmithing[200] == 50000 and not db.global.craftProfit.learn.Blacksmithing)
 rank = RankRows()[1]
-assert(rank.cols[4].text == CP.Money(50000) and list.total.text ~= total)
+assert(rank.cols[4].text == CP.Money(50000) and rank.cols[4].textColor[2] == 1, "the profession's own fee: exact")
 list.next.scripts.OnEnter(list.next)
 assert(list.next.action.text == "Train the next Blacksmithing rank for " .. CP.Money(50000), list.next.action.text)
 list.next.scripts.OnClick(list.next)
 assert(trained == 1)
 -- Two ranks below the target: a row at each cap.
-bs.skill, bs.max = 150, 150
+bs.skill, bs.max, db.char.craftProfit.targets.Blacksmithing = 150, 150, 300
 Redraw()
 assert(#RankRows() == 2 and RankRows()[2].cols[3].text == "at 225")
 
