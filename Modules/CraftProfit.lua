@@ -601,6 +601,66 @@ local function PriceSource(id)
     return "no price", true
 end
 
+-- What the game lists now: known (name = true), under (a skill-list name = its
+-- header) and collapsed (header = true). GetProfessions and the Classic skill
+-- list are read where the client has them. nil while the lists show no skill
+-- at all: every character has weapon skills and languages, so an empty list
+-- hasn't loaded yet (at login, on a loading screen).
+local function LiveProfessions()
+    local live, rows = { known = {}, under = {}, collapsed = {} }, 0
+    if GetProfessions and GetProfessionInfo then
+        for _, index in pairs({ GetProfessions() }) do
+            local name = GetProfessionInfo(index)
+            if name then live.known[name], rows = true, rows + 1 end
+        end
+    end
+    if GetNumSkillLines and GetSkillLineInfo then
+        local header
+        for i = 1, GetNumSkillLines() do
+            local name, isHeader, expanded = GetSkillLineInfo(i)
+            if isHeader then
+                header = name
+                if name and not expanded then live.collapsed[name], live.anyCollapsed = true, true end
+            elseif name then
+                live.known[name], live.under[name], rows = true, header, rows + 1
+            end
+        end
+    end
+    return rows > 0 and live or nil
+end
+
+-- Whether a saved profession the lists don't show may sit under a collapsed
+-- header: its own header (noted when it was last seen), or any when unknown.
+local function MaybeHidden(prof, live)
+    if not live.anyCollapsed then return false end
+    if prof.header then return live.collapsed[prof.header] == true end
+    return true
+end
+
+-- Drops the saved professions the character has unlearned; their recipe data
+-- goes with them, the others' stays. Kept: a profession hidden under a
+-- collapsed header, and one whose last scan saw its name missing from the
+-- lists (unlisted: the window spells it another way). Returns whether anything went.
+local function PruneProfessions()
+    local live = LiveProfessions()
+    if not live then return false end
+    local cache, dropped = Cache(), false
+    for name, prof in pairs(cache.professions) do
+        if live.known[name] then
+            prof.header = live.under[name] or prof.header
+        elseif not prof.unlisted and not MaybeHidden(prof, live) then
+            cache.professions[name] = nil
+            if scanned == name then scanned = nil end
+            dropped = true
+        end
+    end
+    if dropped then
+        if not cache.professions[cache.selected] then cache.selected = nil end
+        Changed()
+    end
+    return dropped
+end
+
 local function ProfessionNames()
     local names = {}
     for name in pairs(Cache().professions) do names[#names + 1] = name end
@@ -1166,6 +1226,7 @@ function Changed() version = version + 1 end
 
 local function Key()
     local cache, settings = Cache(), Settings()
+    PruneProfessions() -- also when the tab opens: SKILL_LINES_CHANGED may have come before this list existed
     if not cache.professions[cache.selected] then cache.selected = ProfessionNames()[1] end
     local name = cache.selected
     local prof = cache.professions[name]
@@ -1545,7 +1606,11 @@ local function Scan()
     local new = { skill = skill.skillLevel, max = skill.maxSkillLevel, recipes = recipes,
         greyOff = greyOff > 0 and greyOff or nil }
     local old = cache.professions[name]
-    new.time = old and old.time
+    -- The lists' name for the open profession: missing (with nothing collapsed) means the
+    -- window spells it another way, so PruneProfessions keeps it; worked out anew each scan.
+    local live = LiveProfessions()
+    new.time, new.header = old and old.time, live and live.under[name] or old and old.header
+    if live and not live.known[name] and not live.anyCollapsed then new.unlisted = true end
     -- TRADE_SKILL_LIST_UPDATE also fires on bag changes that change no recipe: then only the time moves.
     if not Same(old, new) then
         scanVersion = scanVersion + 1
@@ -2251,7 +2316,7 @@ function ScarletUI:SetupCraftProfit()
     for _, event in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "GET_ITEM_INFO_RECEIVED",
         "TRAINER_SHOW", "TRAINER_UPDATE", "MERCHANT_SHOW", "MERCHANT_UPDATE", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
         "BAG_UPDATE_DELAYED", "TRADE_SKILL_CLOSE", "TRAINER_CLOSED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
-        "PLAYER_MONEY" }) do
+        "PLAYER_MONEY", "SKILL_LINES_CHANGED" }) do
         window:RegisterEvent(event)
     end
     if C_AuctionHouse then -- the events come with the API; one this client lacks is left out
@@ -2298,6 +2363,9 @@ function ScarletUI:SetupCraftProfit()
                 scanJob = nil
                 Queue() -- the refresh it would have run
             end
+        elseif event == "SKILL_LINES_CHANGED" then
+            -- Fires on skill-ups too; only an unlearned profession changes the lists.
+            if PruneProfessions() then Queue() end
         elseif event == "BAG_UPDATE_DELAYED" then
             bagVersion = bagVersion + 1 -- only the route reads bags
             CheckMail()

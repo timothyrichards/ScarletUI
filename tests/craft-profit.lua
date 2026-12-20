@@ -90,3 +90,89 @@ Menu().Blacksmithing()
 C_TradeSkillUI.GetAllRecipeIDs = GetAllRecipeIDs
 Event("TRADE_SKILL_LIST_UPDATE")
 assert(Selected() == "Blacksmithing", Selected())
+
+-- Unlearning a profession drops it from the list, read from the live skill list
+-- (Classic rows: name, isHeader, isExpanded).
+local profs = db.char.craftProfit.professions
+local skills
+local function Skills()
+    skills = { { "Professions", true, true }, { "Mining" }, { "Blacksmithing" },
+        { "Weapon Skills", true, true }, { "Swords" } }
+end
+Skills()
+GetNumSkillLines = function() return #skills end
+GetSkillLineInfo = function(i) return unpack(skills[i]) end
+local function Options()
+    local names = {}
+    for name in pairs(Menu()) do names[#names + 1] = name end
+    table.sort(names)
+    return table.concat(names, ",")
+end
+local function Saved() return { skill = 1, time = 0, recipes = {} } end
+-- Saved before this check existed and since unlearned (no flags): it goes on the first look.
+profs.Tailoring = Saved()
+Event("SKILL_LINES_CHANGED")
+assert(Options() == "Blacksmithing,Mining", Options())
+assert(Selected() == "Blacksmithing")
+assert(profs.Mining.header == "Professions")
+-- Blacksmithing, the pick, is unlearned with an unrelated header collapsed: the list
+-- falls back to Mining, whose data stays.
+local mining = profs.Mining
+skills[4][3] = false
+table.remove(skills, 3)
+Event("SKILL_LINES_CHANGED")
+assert(Options() == "Mining", Options())
+assert(Selected() == "Mining", Selected())
+assert(profs.Blacksmithing == nil)
+assert(profs.Mining == mining, "a known profession's data went")
+-- The Professions header collapsed hides Mining: it stays.
+skills = { { "Professions", true, false }, { "Weapon Skills", true, true }, { "Swords" } }
+Event("SKILL_LINES_CHANGED")
+assert(Options() == "Mining", Options())
+-- A list not loaded yet (no skills at all) drops nothing.
+skills = {}
+Event("SKILL_LINES_CHANGED")
+assert(Options() == "Mining", Options())
+-- A window name the lists never show (another spelling, not an unlearn) is kept.
+Skills()
+open = "Smelting"
+Event("TRADE_SKILL_SHOW")
+assert(profs.Smelting.unlisted)
+Event("SKILL_LINES_CHANGED")
+assert(Options() == "Mining,Smelting", Options())
+profs.Smelting = nil
+-- GetProfessions clients (no skill list): its names count, an empty answer drops nothing.
+local getNum, getInfo = GetNumSkillLines, GetSkillLineInfo
+GetNumSkillLines, GetSkillLineInfo = nil, nil
+local names = { "Mining", "Blacksmithing" }
+GetProfessions = function() return unpack({ 1, 2 }, 1, #names) end
+GetProfessionInfo = function(i) return names[i] end
+profs.Blacksmithing = Saved()
+Event("SKILL_LINES_CHANGED")
+assert(Options() == "Blacksmithing,Mining", Options())
+names = {}
+Event("SKILL_LINES_CHANGED")
+assert(Options() == "Blacksmithing,Mining", Options())
+names = { "Mining" }
+Event("SKILL_LINES_CHANGED")
+assert(Options() == "Mining", Options())
+GetProfessions, GetProfessionInfo = nil, nil
+GetNumSkillLines, GetSkillLineInfo = getNum, getInfo
+-- Relearning Blacksmithing with the tab closed: it's back once its window is opened.
+ScarletUICraftProfit:Hide()
+open = "Blacksmithing"
+Event("TRADE_SKILL_SHOW")
+ScarletUICraftProfit:Show()
+mock.wait(1)
+assert(Options() == "Blacksmithing,Mining", Options())
+assert(Selected() == "Blacksmithing", Selected())
+-- Unlearning both with the tab closed: opening the tab finds them gone (the mock
+-- fires OnShow on the shown frame only, so the list is hidden and shown).
+local list = dropdowns[1].parent
+list:Hide()
+skills = { { "Weapon Skills", true, true }, { "Swords" } }
+list:Show()
+mock.wait(1)
+assert(Options() == "", Options())
+assert(Selected() == nil, Selected())
+print("craft-profit ok")
