@@ -249,6 +249,19 @@ function CraftProfit.NearestFee(records, profName, learnAt)
     return fee
 end
 
+-- Profession ranks: each one a trainer teaches raises the skill cap by RANK_STEP,
+-- up to MAX_SKILL (Classic's Apprentice 75 to Artisan 300).
+-- ponytail: fixed steps, not read from the game; a client with other caps needs them read.
+CraftProfit.RANK_STEP, CraftProfit.MAX_SKILL = 75, 300
+
+-- The rank caps a route from below cap to stop passes: cap, cap + RANK_STEP, ... below stop.
+function CraftProfit.RankCaps(cap, stop)
+    local caps = {}
+    if cap <= 0 then return caps end
+    for c = cap, stop - 1, CraftProfit.RANK_STEP do caps[#caps + 1] = c end
+    return caps
+end
+
 -- Copper per unit of an item: buying it, or crafting it from a learned recipe in
 -- byOutput (itemID = { recipes }) when that is cheaper. Returns cost(id) and
 -- via(id), the recipe to craft it with (nil: buy it).
@@ -299,6 +312,7 @@ end
 -- more than is held, counting every recipe that shares the material.
 -- ponytail: the learning pass ignores limits, and per-step rounding up can ask
 -- for a craft or so more than is held.
+-- A skill in breaks (skill = true) starts a new step, as at a rank cap.
 local BIG = 1e12
 
 local function PerLevel(r, s)
@@ -309,7 +323,7 @@ local function PerLevel(r, s)
     return math.max(0, r.cost - r.value) / (chance * ups), chance, ups
 end
 
-function CraftProfit.Route(skill, target, recipes, stock)
+function CraftProfit.Route(skill, target, recipes, stock, breaks)
     local function Fits(r, used, crafts)
         for id, n in pairs(r.limits or {}) do
             if (used[id] or 0) + n * crafts > ((stock or {})[id] or 0) + 1e-9 then return false end
@@ -395,7 +409,7 @@ function CraftProfit.Route(skill, target, recipes, stock)
     for s = skill, (stuckAt or target) - 1 do
         local r = pick[s]
         local _, chance, ups = PerLevel(r, s)
-        if not step or step.recipe ~= r then
+        if not step or step.recipe ~= r or (breaks and breaks[s]) then
             step = { recipe = r, from = s, expected = 0 }
             route.steps[#route.steps + 1] = step
             if not r.learned and not used[r] then
@@ -673,6 +687,18 @@ local function ShowRouteTooltip(row)
         local source = T.GetRecipeSourceText and T.GetRecipeSourceText(input.recipe.id)
         if type(source) == "string" and source ~= "" then GameTooltip:AddLine(source, 1, 1, 1, true) end
         GameTooltip:AddLine("Right-click to leave this recipe out", unpack(GREY))
+    elseif entry.kind == "rank" then
+        local rank = entry.rank
+        GameTooltip:AddLine(entry.name)
+        GameTooltip:AddLine(("Your skill stops at %d until a trainer teaches the next rank, which may also need "
+            .. "a character level. The steps after it count on that rank, up to %d."):format(rank.at, rank.to),
+            1, 1, 1, true)
+        if rank.cost then
+            GameTooltip:AddDoubleLine("Trainer fee", CraftProfit.Money(rank.cost), 1, 1, 1, 1, 1, 1)
+        else
+            GameTooltip:AddLine("Its name and fee aren't known until your trainer shows it, so the route's cost "
+                .. "leaves the fee out.", OLD[1], OLD[2], OLD[3], true)
+        end
     elseif entry.kind == "buy" then
         local buy = entry.buy
         local source, old = PriceSource(buy.id)
@@ -863,6 +889,14 @@ local function TrainerSeen(profName, skill)
     return false
 end
 
+-- The fee of the rank a trainer teaches at this cap (its skill requirement is
+-- above the previous cap), from the trainer visits recorded; nil when none showed it.
+local function RankFee(profName, cap)
+    for req, cost in pairs(Store("ranks")[profName] or {}) do
+        if req <= cap and req > cap - CraftProfit.RANK_STEP then return cost end
+    end
+end
+
 local function Plural(n, word) return n .. " " .. word .. (n == 1 and "" or "s") end
 
 local TIP_LINES = 15 -- a note's tooltip lists at most this many, then "+N more"
@@ -949,13 +983,26 @@ local function BuildRoute(name, prof, target)
         end
     end
 
-    local route = CraftProfit.Route(skill, target, inputs, stock)
+    -- Past the rank's cap the route plans on as if each next rank were trained
+    -- there: a rank row at each cap it passes, its fee counted when a trainer showed it.
+    local caps, breaks = CraftProfit.RankCaps(prof.max or 0, target), {}
+    for _, c in ipairs(caps) do breaks[c] = true end
+    local route = CraftProfit.Route(skill, target, inputs, stock, breaks)
     route.buys, route.crafts, route.spend = CraftProfit.Shopping(route.steps, RouteBuy, via, Held)
+    route.ranks = {}
+    for _, c in ipairs(caps) do
+        if c >= skill and c < (route.stuckAt or target) then
+            local cost = RankFee(name, c)
+            route.ranks[#route.ranks + 1] = { at = c, to = c + CraftProfit.RANK_STEP, cost = cost }
+            route.recipesCost, route.total = route.recipesCost + (cost or 0), route.total + (cost or 0)
+        end
+    end
+    route.atCap = route.ranks[1] ~= nil and route.ranks[1].at == skill
 
     -- Each note is one short line; its tooltip (tip: a string or a function adding lines) has the detail.
     local notes = {}
     local function Note(text, tip) notes[#notes + 1] = { text = text, tip = tip } end
-    if skill >= (prof.max or 0) then Note("At this rank's cap: train the next rank to go higher") end
+    if skill >= (prof.max or 0) and not route.atCap then Note("At this rank's cap: train the next rank to go higher") end
     if route.stuckAt then
         Note(("No priced skill-up at %d, so the route stops there"):format(route.stuckAt),
             "No recipe the route can price gives a skill-up from here. Price more materials or learn more recipes.")
@@ -1011,10 +1058,12 @@ local function BuildRoute(name, prof, target)
     return route, notes, skipped
 end
 
+-- At the cap the default target is the next rank's cap; a target past the cap
+-- plans the ranks between (see BuildRoute).
 local function Target(name, prof)
     local skill, cap = prof.skill or 0, prof.max or 0
-    local target = CharStore("targets")[name] or cap
-    return math.max(math.min(target, cap), math.min(skill + 1, cap))
+    local target = CharStore("targets")[name] or (skill < cap and cap or cap + CraftProfit.RANK_STEP)
+    return math.min(math.max(target, skill + 1), math.max(cap, CraftProfit.MAX_SKILL))
 end
 
 local function StepColor(input, s)
@@ -1040,13 +1089,26 @@ local function RouteEntries()
                 learn.feeUnknown and "fee ?" or (learn.estimated and "~" or "") .. CraftProfit.Money(learn.cost) },
             colors = { learn.old and OLD or GREY, learn.estimated and OLD or nil, learn.estimated and OLD or nil } })
     end
+    local nextRank = 1
+    local function AddRanks(upTo) -- the rank rows at caps up to this skill
+        local rank = route.ranks[nextRank]
+        while rank and rank.at <= upTo do
+            Add({ kind = "rank", rank = rank, name = ("Train %s to %d"):format(name, rank.to), color = { 1, 0.82, 0 },
+                cols = { "trainer", "at " .. rank.at, rank.cost and CraftProfit.Money(rank.cost) or "fee ?" },
+                colors = { GREY, nil, not rank.cost and OLD or nil } })
+            nextRank = nextRank + 1
+            rank = route.ranks[nextRank]
+        end
+    end
     for _, step in ipairs(route.steps) do
         local recipe = step.recipe.recipe
+        AddRanks(step.from)
         Add({ kind = "step", step = step, recipe = recipe, icon = recipe.icon, name = recipe.name,
             color = StepColor(step.recipe, step.from),
             cols = { ("%d-%d"):format(step.from, step.to), "~" .. step.crafts, CraftProfit.Money(step.cost) },
             colors = { nil, nil, step.cost <= 0 and { 0.3, 1, 0.3 } or nil } })
     end
+    AddRanks(math.huge)
     if #route.buys > 0 then
         Add({ kind = "heading", name = "Shopping list", color = { 1, 0.82, 0 },
             cols = { nil, nil, CraftProfit.Money(route.spend) } })
@@ -1336,7 +1398,7 @@ local function CreateList(parent, strata)
     list.showAllLabel:SetPoint("RIGHT", list.showAll, "LEFT", -2, 0)
     list.showAllLabel:SetText("Show all")
 
-    -- The route's target skill, from one above the current skill to the rank's cap.
+    -- The route's target skill, from one above the current skill; past the rank's cap it plans the next ranks.
     list.target = CreateFrame("EditBox", nil, list, "InputBoxTemplate")
     list.target:SetSize(32, 20)
     list.target:SetPoint("RIGHT", list.mode, "LEFT", -10, 0)
@@ -1602,10 +1664,18 @@ local function RecordTrainer()
         local name, kind = GetTrainerServiceInfo(i)
         if name and kind ~= "used" then
             local prof, rank = GetTrainerServiceSkillReq(i)
-            learn[name] = { cost = GetTrainerServiceCost(i) or 0, skill = rank, time = time(),
-                prof = prof or (GetTrainerServiceSkillLine and GetTrainerServiceSkillLine(i)) }
+            prof = prof or (GetTrainerServiceSkillLine and GetTrainerServiceSkillLine(i))
+            if prof and name == prof then
+                -- A rank of the profession itself (named as it), kept by its skill requirement.
+                -- ponytail: matches by name only; unconfirmed what Forever's trainers call ranks.
+                local ranks = Store("ranks")
+                ranks[prof] = ranks[prof] or {}
+                if rank then ranks[prof][rank] = GetTrainerServiceCost(i) or 0 end
+            else
+                learn[name] = { cost = GetTrainerServiceCost(i) or 0, skill = rank, time = time(), prof = prof }
+            end
             -- Unavailable services are listed only while that filter is ticked.
-            if kind == "unavailable" and learn[name].prof then Store("trainerUnavailable")[learn[name].prof] = true end
+            if kind == "unavailable" and prof then Store("trainerUnavailable")[prof] = true end
         end
     end
     Changed()
@@ -1699,6 +1769,15 @@ local function TrainerAction(route, profName)
         if name and (not prof or prof == profName) then services[name] = { index = i, kind = kind } end
     end
     local reason
+    local rank = route.atCap and services[profName] -- at the cap the next rank comes first
+    if rank and rank.kind == "available" then
+        local cost, money = Readable(GetTrainerServiceCost(rank.index)), Readable(GetMoney())
+        if cost and money and cost <= money then
+            return { text = ("Train the next %s rank for %s"):format(profName, CraftProfit.Money(cost)),
+                run = function() BuyTrainerService(rank.index) end }
+        end
+        reason = ("You need %s to train the next %s rank"):format(CraftProfit.Money(cost), profName)
+    end
     for _, input in ipairs(route.learn) do
         local recipe, service = input.recipe, services[input.recipe.name]
         if service and service.kind == "available" and not Known(recipe) then
@@ -1864,6 +1943,7 @@ end
 
 -- Where to go next when nothing can be done here.
 local function Guidance(route, profName)
+    if route.atCap then return ("Go to your %s trainer: train the next rank"):format(profName) end
     local step = route.steps[1]
     if not step then
         return route.stuckAt and "No priced skill-up from here: see the notes in the list"
@@ -1907,7 +1987,7 @@ function NextAction(list)
     if not route then return { text = "Open a profession window so the route can read it" } end
     if InCombatLockdown() then return { text = "Leave combat first" } end
     local here = (trainerOpen and TrainerAction(route, name)) or (auctionHouseOpen and AuctionAction(route))
-        or (tradeOpen and CraftAction(route, name))
+        or (tradeOpen and not route.atCap and CraftAction(route, name))
     if here and here.run then return here end
     return { text = Guidance(route, name), note = here and here.text }
 end

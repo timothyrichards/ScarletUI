@@ -615,4 +615,57 @@ steel = LearnRow("Steel Mace")
 assert(steel and steel.cols[3].text == "at 255" and steel.cols[4].text == CP.Money(3000), steel and steel.cols[3].text)
 assert(not NoteTexts()[ESTIMATES])
 
-print("PASS: level route skill-up odds, cheapest route, shopping list, module route view, trainer estimates")
+-- Past the rank's cap -----------------------------------------------------
+assert(#CP.RankCaps(150, 250) == 2 and CP.RankCaps(150, 250)[2] == 225 and #CP.RankCaps(150, 150) == 0)
+assert(#CP.RankCaps(0, 300) == 0, "no cap read yet: no ranks")
+local function RankRows()
+    local t = {}
+    for _, row in ipairs(Rows()) do if row.entry.kind == "rank" then t[#t + 1] = row end end
+    return t
+end
+-- Below the cap with the target under it: no rank row (skill 255 of 300, target 300).
+assert(#RankRows() == 0)
+-- At the cap (225 of 225), target 300: a row to train the next rank first, then
+-- the route carries on to 300 with recipes, crafts and their cost.
+local bs = profs.Blacksmithing
+bs.skill, bs.max = 225, 225
+Redraw()
+local rank = RankRows()[1]
+assert(#RankRows() == 1 and rank.name.text == "Train Blacksmithing to 300", rank and rank.name.text)
+assert(rank.cols[2].text == "trainer" and rank.cols[3].text == "at 225" and rank.cols[4].text == "fee ?")
+assert(not NoteTexts()["At this rank's cap: train the next rank to go higher"])
+steps = Steps()
+local first
+for i, row in ipairs(Rows()) do if row.entry.kind == "step" then first = first or i end end
+assert(Rows()[first - 1] == rank and steps[1].cols[2].text == "225-" .. steps[1].entry.step.to)
+assert(steps[#steps].entry.step.to == 300 and steps[1].cols[3].text:sub(1, 1) == "~")
+rank.scripts.OnEnter(rank)
+assert(TipHas("Its name and fee aren't known until your trainer shows it, so the route's cost leaves the fee out."))
+-- Next action: train the rank, not craft past the cap.
+GetMoney = function() return 1e6 end
+local trained
+BuyTrainerService = function(i) trained = i end
+mock.fire("TRAINER_CLOSED") -- away from the trainer: where to go
+list.next.scripts.OnEnter(list.next)
+assert(list.next.action.text == "Go to your Blacksmithing trainer: train the next rank", list.next.action.text)
+-- A trainer shows the rank (named as the profession): its fee is counted, and Next action trains it.
+local total = list.total.text
+GetNumTrainerServices = function() return 1 end
+GetTrainerServiceInfo = function() return "Blacksmithing", "available" end
+GetTrainerServiceSkillReq = function() return "Blacksmithing", 200, true end
+GetTrainerServiceCost = function() return 50000 end
+mock.fire("TRAINER_SHOW")
+mock.wait(1)
+assert(db.global.craftProfit.ranks.Blacksmithing[200] == 50000 and not db.global.craftProfit.learn.Blacksmithing)
+rank = RankRows()[1]
+assert(rank.cols[4].text == CP.Money(50000) and list.total.text ~= total)
+list.next.scripts.OnEnter(list.next)
+assert(list.next.action.text == "Train the next Blacksmithing rank for " .. CP.Money(50000), list.next.action.text)
+list.next.scripts.OnClick(list.next)
+assert(trained == 1)
+-- Two ranks below the target: a row at each cap.
+bs.skill, bs.max = 150, 150
+Redraw()
+assert(#RankRows() == 2 and RankRows()[2].cols[3].text == "at 225")
+
+print("PASS: level route skill-up odds, cheapest route, shopping list, module route view, trainer estimates, ranks past the cap")
