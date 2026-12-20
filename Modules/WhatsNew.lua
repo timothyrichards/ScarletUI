@@ -16,11 +16,13 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.53.0", lines = {
+        "Craft Profit: the Level route has a Next action button at the bottom right. Each click does the next step for where you are: learns the next recipe at your trainer, finds and buys the next material at the auction house (never more than you need, never above the route's price), or crafts the next step at the profession window.",
+        "Elsewhere it's greyed out, and its tooltip tells you where to go next.",
+    } },
     { version = "1.52.0", page = "generalSettings.shortcuts", lines = {
         "New option, Y/N for Yes/No Dialogs (off by default): press Y for a game popup's first button (Yes, Accept, Okay) and N for its second (No, Cancel, Decline).",
         "Small Y and N labels show under the buttons while it works. The keys do nothing while you type, in combat, or in a popup with its own text or gold box.",
-        "Craft Profit: the Level route has a Next action button at the bottom right. Each click does the next step for where you are: learns the next recipe at your trainer, finds and buys the next material at the auction house (never more than you need, never above the route's price), or crafts the next step at the profession window.",
-        "Elsewhere it's greyed out, and its tooltip tells you where to go next.",
     } },
     { version = "1.51.0", lines = {
         "Craft Profit: on Forever, the Level route now includes trainer recipes you haven't learned without a trainer visit first.",
