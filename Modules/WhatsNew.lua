@@ -17,7 +17,7 @@
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
     { version = "1.50.5", page = "remindersSettings", lines = {
-        "Reminders: Low Buff Minutes now defaults to 5 instead of 10. If you already changed it, your setting stays as it is; adjust it any time on the Reminders page.",
+        "Reminders: low buff reminders for short buffs now wait until a quarter of the buff is left instead of half. The 10-minute default for Low Buff Minutes is unchanged.",
     } },
     { version = "1.50.4", lines = {
         "Raid frames: someone joining or leaving, or a party becoming a raid, no longer stutters the game. The frames now update in short steps over a few frames, players who moved first.",

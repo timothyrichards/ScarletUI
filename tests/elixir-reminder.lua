@@ -292,25 +292,25 @@ Buff(13510)
 assert(not flask.shown and not icon.shown)
 flaskOption.set(nil, true)
 
--- Low buffs, out of combat: one with under 5 minutes left shows again with
+-- Low buffs, out of combat: one with under 10 minutes left shows again with
 -- its time left; refreshing it hides it. On TBC a low flask asks for that
 -- flask again, and the elixirs stay back.
 local now = GetTime()
-ScarletUI.db.global.reminderLowMinutes = 5
+ScarletUI.db.global.reminderLowMinutes = 10
 auras, ends = {}, {}
 bags = { 13452, 13447, 13510, 13511 }
 auras[13510] = "Flask of the Titans"; ends[13510] = { now + 1800, 7200 }
 mock.fire("BAG_UPDATE_DELAYED")
 assert(not flask.shown and not icon.shown)
 -- Time passes with nothing firing: the icon looks again when it turns low.
-mock.wait(1501)
+mock.wait(1201)
 assert(flask.shown and flask.itemID == 13510 and List(flask) == "13510", List(flask))
 assert(flask.hint:find("Running low") and not icon.shown)
 ends[13510] = { GetTime() + 7200, 7200 }; mock.fire("UNIT_AURA", "player")
 assert(not flask.shown and not icon.shown)
 -- Forever: elixirs stack with the flask; a low elixir comes after the missing ones.
 ScarletUI.GetWoWVersion = function() return "FOREVER" end
-auras[13452] = "Elixir of the Mongoose"; ends[13452] = { GetTime() + 180, 3600 }
+auras[13452] = "Elixir of the Mongoose"; ends[13452] = { GetTime() + 300, 3600 }
 mock.fire("UNIT_AURA", "player")
 assert(icon.shown and icon.itemID == 13447 and List() == "13447,13452", List())
 assert(not icon.hint:find("Running low"))
@@ -324,10 +324,10 @@ mock.combat(false); mock.fire("PLAYER_REGEN_ENABLED")
 assert(icon.shown and icon.itemID == 13452)
 -- Secret times are never low; 0 turns it off.
 ends[13452] = { mock.SECRET, 3600 }; mock.fire("UNIT_AURA", "player"); assert(not icon.shown)
-ends[13452] = { GetTime() + 180, 3600 }; mock.fire("UNIT_AURA", "player"); assert(icon.shown)
+ends[13452] = { GetTime() + 300, 3600 }; mock.fire("UNIT_AURA", "player"); assert(icon.shown)
 page.args.reminderLowMinutes.set(nil, 0); assert(not icon.shown)
 assert(page.args.reminderLowMinutes.get() == 0 and not page.args.reminderLowMinutes.hidden())
-page.args.reminderLowMinutes.set(nil, 5); assert(icon.shown)
+page.args.reminderLowMinutes.set(nil, 10); assert(icon.shown)
 ScarletUI.db.global.reminderLowMinutes = nil
 
 -- Reset Defaults: both switches are back on, and the elixir one is not copied
