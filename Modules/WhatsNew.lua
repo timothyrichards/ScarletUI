@@ -16,6 +16,10 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.51.0", lines = {
+        "Craft Profit: on Forever, the Level route now includes trainer recipes you haven't learned without a trainer visit first.",
+        "Until you visit, their skill and training fee are estimates, marked with ~ (fee ? when no fee is known yet). A trainer visit replaces them with the real ones.",
+    } },
     { version = "1.50.5", page = "remindersSettings", lines = {
         "Reminders: low buff reminders for short buffs now wait until a quarter of the buff is left instead of half. The 10-minute default for Low Buff Minutes is unchanged.",
     } },
