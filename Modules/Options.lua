@@ -391,6 +391,13 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                         order = 2,
                         hidden = function() return not CooldownViewerSettings end,
                     }),
+                    dialogKeys = Toggle(database, "dialogKeys", {
+                        name = "Y/N for Yes/No Dialogs",
+                        desc = "Press Y for a game popup's first button and N for its second, except while typing or in combat.",
+                        hidden = function() return not self.dialogKeysWatcher end,
+                        width = 1,
+                        order = 2.5,
+                    }, function() self:ApplyDialogKeys() end),
                     whatsNew = Toggle(database, "whatsNew", {
                         name = "What's New After Updates",
                         width = 1,
