@@ -34,7 +34,6 @@ Modules\Gimmicks.lua
 Modules\SpecGearSets.lua
 Modules\GearSetBank.lua
 Modules\TalentBuild.lua
-Modules\RespecCost.lua
 Modules\StatDisplay.lua
 Modules\GameMenu.lua
 Modules\FrameTweaks.lua
