@@ -567,11 +567,12 @@ steel = LearnRow("Steel Mace")
 assert(steel and steel.cols[4].text == "fee ?" and steel.entry.input.learnCost == 0)
 db.global.craftProfit.learn["Iron Mace"] = ironRecord
 
--- A readable source text that names no trainer leaves it out, as before; one naming a
--- trainer, or one that can't be read, keeps it in.
+-- A readable source text that names no trainer leaves it out, as before (no hint: the
+-- table plans trainer recipes without the visit); one naming a trainer, or one that
+-- can't be read, keeps it in.
 C_TradeSkillUI.GetRecipeSourceText = function() return "|cFFFFD200Drop:|r Defias Smith" end
 Redraw()
-assert(not LearnRow("Steel Mace") and NoteTexts()[HINT])
+assert(not LearnRow("Steel Mace") and not NoteTexts()[HINT])
 C_TradeSkillUI.GetRecipeSourceText = function() return "|cFFFFD200Trainer|r" end
 Redraw()
 assert(LearnRow("Steel Mace"))
@@ -590,6 +591,18 @@ assert(CP.SourceIsTrainer("|cFFFFD200Vendor:|r Bob\n|cFFFFD200Trainer|r") == tru
 assert(CP.SourceIsTrainer("Drop: Trainer Dummy") == false)
 assert(CP.NearestFee({ a = { prof = "X", skill = 100, cost = 5 }, b = { prof = "X", skill = 140, cost = 9 },
     c = { prof = "Y", skill = 120, cost = 1 } }, "X", 120) == 9, "a tie takes the dearer")
+
+-- A visit with Unavailable ticked that doesn't list Steel Mace: no trainer teaches it,
+-- so it is left out.
+IsTradeskillTrainer = function() return true end
+GetNumTrainerServices = function() return 1 end
+GetTrainerServiceInfo = function() return "Gold Mace", "unavailable" end
+GetTrainerServiceSkillReq = function() return "Blacksmithing", 290, false end
+GetTrainerServiceCost = function() return 9000 end
+mock.fire("TRAINER_SHOW")
+mock.wait(1)
+assert(db.global.craftProfit.trainerUnavailable.Blacksmithing and not LearnRow("Steel Mace"))
+db.global.craftProfit.trainerUnavailable, db.global.craftProfit.learn["Gold Mace"] = {}, nil
 
 -- A trainer visit records the real skill and fee: they replace the estimate.
 GetNumTrainerServices = function() return 1 end

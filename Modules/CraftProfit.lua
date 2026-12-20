@@ -804,7 +804,7 @@ end
 -- cost nil when nothing is known.
 -- A recipe in the shipped table (Forever) that no trainer visit has recorded and
 -- no known item teaches counts as a trainer recipe unless its source text says
--- otherwise. Its skill and fee are estimates (estimated): the skill where it turns
+-- otherwise, or a visit listed this trainer's every recipe (Unavailable ticked). Its skill and fee are estimates (estimated): the skill where it turns
 -- yellow, and the fee of the recorded trainer recipe nearest in skill, or 0 with
 -- feeUnknown. A trainer visit's record replaces both.
 local function LearnInfo(profName, recipe)
@@ -815,7 +815,7 @@ local function LearnInfo(profName, recipe)
         info.learnAt = (record.skill or 0) > 0 and record.skill or nil
     end
     local packed = CraftProfit.THRESHOLDS and CraftProfit.THRESHOLDS[recipe.id]
-    if packed and not record and not info.itemID
+    if packed and not record and not info.itemID and not Store("trainerUnavailable")[profName]
         and CraftProfit.SourceIsTrainer(T.GetRecipeSourceText and T.GetRecipeSourceText(recipe.id)) ~= false then
         local fee = CraftProfit.NearestFee(Store("learn"), profName, math.floor(packed / 1000))
         info.source, info.learnAt, info.estimated = "trainer", math.floor(packed / 1000), true
@@ -901,7 +901,7 @@ local function BuildRoute(name, prof, target)
     -- isn't held: a scan won't change those. Held such material counts as free, up
     -- to the units held. One that had a price before but has none now is a note.
     local inputs, blocked, leftOut, unlearned, skipped, rescan, stock = {}, {}, 0, 0, 0, false, {}
-    local priced, estimated, planned = Priced(), 0, false
+    local priced, estimated = Priced(), 0
     for _, r in ipairs(prof.recipes) do
         Pause()
         local learned = r.learned ~= false
@@ -913,7 +913,6 @@ local function BuildRoute(name, prof, target)
             skipped = skipped + 1
         elseif grey > skill then
             local learn = learned and {} or LearnInfo(name, r)
-            planned = planned or learn.estimated or false
             local stale, unsold, limits = {}, false, nil
             for _, reagent in ipairs(r.reagents) do
                 local id = reagent.id
@@ -976,7 +975,8 @@ local function BuildRoute(name, prof, target)
                 "The route can't price their materials.")
         end
     end
-    if unlearned > 0 and not planned and not TrainerSeen(name, skill) then
+    -- With the shipped table the route plans trainer recipes without the visit.
+    if unlearned > 0 and not CraftProfit.THRESHOLDS and not TrainerSeen(name, skill) then
         Note("Open your trainer with Unavailable ticked for its recipes",
             "Recipes the trainer teaches above your skill join the route once the trainer has shown "
             .. "them, with their fee and skill. It lists them only while Unavailable is ticked. One visit is enough.")
