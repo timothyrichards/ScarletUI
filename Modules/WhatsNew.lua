@@ -16,6 +16,9 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.50.5", page = "remindersSettings", lines = {
+        "Reminders: Low Buff Minutes now defaults to 5 instead of 10. If you already changed it, your setting stays as it is; adjust it any time on the Reminders page.",
+    } },
     { version = "1.50.4", lines = {
         "Raid frames: someone joining or leaving, or a party becoming a raid, no longer stutters the game. The frames now update in short steps over a few frames, players who moved first.",
     } },

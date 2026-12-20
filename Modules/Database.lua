@@ -109,7 +109,7 @@ ScarletUI.defaults = {
         },
         -- Minutes left under which a food, weapon, flask or elixir buff shows its
         -- reminder again (Reminders.lua LowLeft); 0 is off.
-        reminderLowMinutes = 10,
+        reminderLowMinutes = 5,
         -- The edge of the reminders bar that stays still: CENTER, LEFT or RIGHT.
         remindersAnchor = "CENTER",
         -- Forever's camp items, the second page of the reminders bar.

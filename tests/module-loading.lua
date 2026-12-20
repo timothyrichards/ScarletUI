@@ -1470,25 +1470,26 @@ do
         foodAura = { expirationTime = clock + seconds, duration = duration }
         Food("UNIT_AURA")
     end
-    ScarletUI.db.global.reminderLowMinutes = 10
+    assert(ScarletUI.defaults.global.reminderLowMinutes == 5)
+    ScarletUI.db.global.reminderLowMinutes = ScarletUI.defaults.global.reminderLowMinutes
     -- 20 minutes left of 30: hidden, with a look due when it turns low.
-    Left(1200, 1800); assert(not foodIcon.shown and not lowFrame.shown and rechecks[#rechecks].seconds == 600.5)
-    -- The look comes; now under 10 minutes it shows, marked low.
-    clock = clock + 601; rechecks[#rechecks].callback()
+    Left(1200, 1800); assert(not foodIcon.shown and not lowFrame.shown and rechecks[#rechecks].seconds == 900.5)
+    -- The look comes; now under 5 minutes it shows, marked low.
+    clock = clock + 901; rechecks[#rechecks].callback()
     assert(foodIcon.shown and lowFrame.shown and foodIcon.hint:find("Running low") and Eats() == "/use item:4593")
     local function Shows(text)
         for _, widget in ipairs(foodWidgets) do
             if widget.kind == "FontString" and rawget(widget, "text") == text then return true end
         end
     end
-    lowFrame.scripts.OnUpdate(); assert(Shows("10m"))
-    clock = clock + 570; lowFrame.scripts.OnUpdate(); assert(Shows("29s"))
+    lowFrame.scripts.OnUpdate(); assert(Shows("5m"))
+    clock = clock + 270; lowFrame.scripts.OnUpdate(); assert(Shows("29s"))
     clock = clock - 1171
     -- Eating again refreshes it, and the icon hides without a reload.
     Left(1800, 1800); assert(not foodIcon.shown)
-    -- A 15-minute buff is low only for its last half: 8 minutes left is not, 7 is.
-    Left(480, 900); assert(not foodIcon.shown)
-    Left(420, 900); assert(foodIcon.shown and lowFrame.shown)
+    -- An 8-minute buff is low only for its last half: 4.5 minutes left is not, 3.5 is.
+    Left(270, 480); assert(not foodIcon.shown)
+    Left(210, 480); assert(foodIcon.shown and lowFrame.shown)
     -- A time that can't be read, or no end at all, is never low.
     foodAura = { expirationTime = SECRET_AURA, duration = 900 }; Food("UNIT_AURA"); assert(not foodIcon.shown)
     foodAura = { expirationTime = 0, duration = 0 }; Food("UNIT_AURA"); assert(not foodIcon.shown)
@@ -1742,16 +1743,16 @@ mainEnchant = 1800000; Weapon("UNIT_INVENTORY_CHANGED")
 assert(weaponIcon.itemID == 3241 and weaponSettings.items[17] == nil) -- the off hand has no pick
 mainEnchant = false; Weapon("UNIT_INVENTORY_CHANGED"); assert(weaponIcon.itemID == 2871)
 PickWeaponItem(2871); assert(weaponSettings.items[16] == nil and weaponIcon.itemID == 12404)
--- Low buffs: an enchant under 10 minutes shows the hand again, a bare hand
+-- Low buffs: an enchant under 5 minutes shows the hand again, a bare hand
 -- first. Its full length is the most seen left on that enchant ID.
 GetWeaponEnchantInfo = function()
     return mainEnchant and true or false, mainEnchant or nil, nil, mainEnchant and 77 or nil,
         offEnchant and true or false, offEnchant or nil, nil, offEnchant and 78 or nil
 end
-ScarletUI.db.global.reminderLowMinutes = 10
+ScarletUI.db.global.reminderLowMinutes = 5
 offHand = 51
 mainEnchant, offEnchant = 1800000, 1800000; Weapon("UNIT_INVENTORY_CHANGED"); assert(not weaponIcon.shown)
-mainEnchant = 300000; Weapon("UNIT_INVENTORY_CHANGED")
+mainEnchant = 180000; Weapon("UNIT_INVENTORY_CHANGED")
 assert(weaponIcon.shown and Applies() == "/use item:12404\n/use 16" and weaponIcon.hint:find("Running low"))
 -- A bare off hand comes before the low main hand.
 offEnchant = false; Weapon("UNIT_INVENTORY_CHANGED"); assert(Applies() == "/use item:3241\n/use 17" and not weaponIcon.hint:find("Running low"))
