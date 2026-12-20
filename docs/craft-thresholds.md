@@ -3,6 +3,8 @@
 `Modules/CraftProfitThresholds.lua` gives each profession recipe (by spell id)
 the skill where it turns yellow and where it turns grey. Craft Profit's Level
 route uses them for its skill-up odds; Forever's API shows only the grey level.
+It also takes a trainer recipe no trainer has shown yet as learnable at its
+yellow skill, marked as an estimate until a trainer visit records the real one.
 A recipe missing from the file (new since it was built) falls back to the
 route's estimate from the colours seen.
 
