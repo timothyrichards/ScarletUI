@@ -16,6 +16,10 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.54.0", lines = {
+        "Craft Profit: the Level route no longer stops at your rank's skill cap. Set a Target above it and the route adds a step to train the next rank at your trainer, then keeps planning recipes, crafts and costs up to the Target.",
+        "The training fee shows once a trainer has listed that rank. Until then it's estimated from another profession's rank (marked ~), or shows fee ?.",
+    } },
     { version = "1.53.1", lines = {
         "Craft Profit: a profession you unlearn now leaves the profession menu right away, no reload needed. If it was the one shown, the tab switches to a profession you still have.",
     } },
