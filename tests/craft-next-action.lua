@@ -131,6 +131,12 @@ assert(Has(text, "Iron Mace isn't learned yet") and Has(text, "Next: Go to the a
 Click()
 assert(Calls() == 0)
 mock.fire("TRADE_SKILL_CLOSE")
+-- At the auction house that recipe item is what it searches for.
+mock.fire("AUCTION_HOUSE_SHOW")
+text = Hover()
+assert(Enabled() and Has(text, "Click: Search the auction house for Plans: Iron Mace (you need 1)"), text)
+mock.fire("AUCTION_HOUSE_CLOSED")
+mock.wait(1)
 
 -- 2. A trainer that teaches Iron Mace: one click learns it, once.
 IsTradeskillTrainer = function() return true end
@@ -196,15 +202,30 @@ Click()
 assert(Calls() == 3 and calls[3][1] == "StartCommoditiesPurchase" and calls[3][2] == 100 and calls[3][3] == 10)
 text = Hover()
 assert(not Enabled() and Has(text, "Getting the price"), text)
+-- No price for it: it offers to ask again, and a price it didn't ask for is ignored.
+mock.fire("COMMODITY_PRICE_UNAVAILABLE")
+mock.fire("COMMODITY_PRICE_UPDATED", 40, 400)
+text = Hover()
+assert(Enabled() and Has(text, "Click: Get the price of 10 Copper Bar"), text)
+-- Results for another item (Blizzard's window) end our search too.
+mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 555)
+text = Hover()
+assert(Has(text, "Click: Search the auction house for Copper Bar"), text)
+Click()
+mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 100)
+text = Hover()
+assert(Enabled() and Has(text, "Click: Get the price of 10 Copper Bar"), text)
+Click()
+assert(calls[#calls][1] == "StartCommoditiesPurchase" and calls[#calls][3] == 10)
 mock.fire("COMMODITY_PRICE_UPDATED", 60, 600) -- the price rose past the route's
 text = Hover()
 assert(not Enabled() and Has(text, "not buying"), text)
 mock.fire("COMMODITY_PRICE_UPDATED", 40, 400)
 text = Hover()
 assert(Enabled() and Has(text, "Click: Confirm: buy 10 Copper Bar for " .. Money(400)), text)
-assert(Calls() == 3, "events never buy")
+assert(Calls() == 5, "events never buy")
 Click()
-assert(Calls() == 4 and calls[4][1] == "ConfirmCommoditiesPurchase" and calls[4][3] == 10)
+assert(Calls() == 6 and calls[6][1] == "ConfirmCommoditiesPurchase" and calls[6][3] == 10)
 mock.fire("COMMODITY_PURCHASE_SUCCEEDED")
 assert(Has(printed[#printed], "bought 10 Copper Bar for " .. Money(400)), printed[#printed])
 -- The 10 bought wait in the mailbox: 17 still needed.
@@ -251,4 +272,12 @@ assert(not Enabled() and Has(text, "Iron Mace needs 2 Copper Bar in your bags"),
 list.mode.scripts.OnClick(list.mode)
 mock.wait(1)
 assert(not button.shown)
+-- Bars used before the mail is collected still let the 15 bought count as arrived (list hidden or not).
+ScarletUICraftProfit:Hide()
+HELD[100] = 1
+mock.fire("BAG_UPDATE_DELAYED")
+assert(db.char.craftProfit.bought[100])
+HELD[100] = 16
+mock.fire("BAG_UPDATE_DELAYED")
+assert(db.char.craftProfit.bought[100] == nil)
 assert(#mock.errors == 0, mock.errors[1])

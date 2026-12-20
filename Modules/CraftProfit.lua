@@ -1648,15 +1648,23 @@ end
 -- Auction house purchases wait in the mailbox, so the bags don't show them yet:
 -- each is kept per character with the count held when it was bought, until
 -- that many more are held (or 30 days pass, when unclaimed mail returns).
+-- Copies used meanwhile lower the count it waits from, so mail still counts as
+-- arriving after the player crafts with what was held; CheckMail runs on every
+-- bag change, list shown or not.
 local function InMail(id)
     local record = CharStore("bought")[id]
     if not record then return 0 end
+    record.held = math.min(record.held, Held(id))
     local arrived = math.max(Held(id) - record.held, 0)
     if arrived >= record.n or time() - record.time > 30 * 86400 then
         CharStore("bought")[id] = nil
         return 0
     end
     return record.n - arrived
+end
+
+local function CheckMail()
+    for id in pairs(CharStore("bought")) do InMail(id) end
 end
 
 local function Bought(id, n)
@@ -1751,15 +1759,24 @@ local function AuctionAction(route)
     if not (A and A.SendSearchQuery and A.MakeItemKey) then
         return { text = "This client's auction house can't be searched by add-ons" }
     end
-    local buy, need
-    for _, entry in ipairs(route.buys) do
-        if entry.buy > 0 and PriceSource(entry.id) ~= "vendor" then
-            need = StillNeeded(entry)
-            if need > 0 then buy = entry break end
+    -- First a recipe item the route learns from, not held yet, then the shopping list.
+    local id, need, price
+    for _, input in ipairs(route.learn) do
+        local learn = input.learnInfo
+        if learn.source == "AH" and learn.itemID and not Known(input.recipe)
+            and Held(learn.itemID) + InMail(learn.itemID) == 0 then
+            id, need, price = learn.itemID, 1, learn.cost
+            break
         end
     end
-    if not buy then return nil end
-    local id, name, price = buy.id, ItemName(buy.id), buy.price
+    for _, entry in ipairs(id and {} or route.buys) do
+        if entry.buy > 0 and PriceSource(entry.id) ~= "vendor" and StillNeeded(entry) > 0 then
+            id, need, price = entry.id, StillNeeded(entry), entry.price
+            break
+        end
+    end
+    if not id then return nil end
+    local name = ItemName(id)
     if ah.buying then return { text = ("Buying %d %s..."):format(ah.buying.n, name) } end
     if ah.id ~= id or not ah.kind then
         if ah.id == id then return { text = ("Searching for %s..."):format(name) } end
@@ -1798,7 +1815,7 @@ local function AuctionAction(route)
         end
         return { text = ("Get the price of %d %s (cheapest %s each)"):format(n, name, CraftProfit.Money(unit)),
             run = function()
-                ah.start, ah.quote = n, nil
+                ah.start, ah.quote, ah.asked = n, nil, true
                 A.StartCommoditiesPurchase(id, n)
             end }
     end
@@ -1857,6 +1874,8 @@ local function Guidance(route, profName)
         local learn = step.recipe.learnInfo
         if learn.source == "trainer" then return ("Go to your %s trainer: learn %s"):format(profName, recipe.name) end
         local item = learn.itemID and ItemName(learn.itemID) or recipe.name
+        if learn.itemID and Held(learn.itemID) > 0 then return ("Use %s to learn %s"):format(item, recipe.name) end
+        if learn.itemID and InMail(learn.itemID) > 0 then return "Collect your auction house purchases from the mailbox" end
         if learn.source == "vendor" then return "Buy " .. item .. " from a merchant" end
         return "Go to the auction house: buy " .. item
     end
@@ -1921,13 +1940,27 @@ end
 -- The auction house's answers to our search and purchase (only state: never an action).
 local AH_EVENTS = {
     COMMODITY_SEARCH_RESULTS_UPDATED = function(itemID)
-        if itemID == ah.id and not ah.kind then ah.kind = "commodity" end
+        if itemID ~= ah.id then
+            if not ah.buying then ah = {} end
+        elseif not ah.kind then
+            ah.kind = "commodity"
+        end
     end,
     ITEM_SEARCH_RESULTS_UPDATED = function(itemKey)
-        if type(itemKey) == "table" and itemKey.itemID == ah.id and not ah.kind then ah.kind, ah.key = "item", itemKey end
+        local id = type(itemKey) == "table" and itemKey.itemID
+        if id ~= ah.id then
+            if not ah.buying then ah = {} end
+        elseif not ah.kind then
+            ah.kind, ah.key = "item", itemKey
+        end
     end,
+    -- Only while our own ask stands; every update counts (a rise must stop the confirm).
+    -- Results for another item (the Blizzard window opening one) end our ask: its quotes would be that item's.
     COMMODITY_PRICE_UPDATED = function(unit, total)
-        if ah.start and Readable(unit) and Readable(total) then ah.quote = { unit = unit, total = total } end
+        if ah.asked and Readable(unit) and Readable(total) then ah.quote = { unit = unit, total = total } end
+    end,
+    COMMODITY_PRICE_UNAVAILABLE = function()
+        if ah.asked then ah.start, ah.quote, ah.asked = nil, nil, nil end -- offers Get the price again
     end,
     COMMODITY_PURCHASE_SUCCEEDED = function()
         if not ah.buying then return end
@@ -2267,6 +2300,7 @@ function ScarletUI:SetupCraftProfit()
             end
         elseif event == "BAG_UPDATE_DELAYED" then
             bagVersion = bagVersion + 1 -- only the route reads bags
+            CheckMail()
             Queue()
         else
             if event == "TRADE_SKILL_SHOW" then scanned, tradeOpen = nil, true end -- opening picks the opened profession
