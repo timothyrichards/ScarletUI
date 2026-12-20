@@ -35,6 +35,8 @@ ScarletUI.defaults = {
         -- last shown is whatsNewSeen, which has no default.
         whatsNew = true,
         collapseInactiveBuffs = "OFF",
+        -- Y and N answer the game's yes/no popups (DialogKeys.lua).
+        dialogKeys = false,
         minimapIcon = {
             hide = false,
         },

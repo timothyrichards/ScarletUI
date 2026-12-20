@@ -38,6 +38,7 @@ Modules\RespecCost.lua
 Modules\StatDisplay.lua
 Modules\GameMenu.lua
 Modules\FrameTweaks.lua
+Modules\DialogKeys.lua
 Modules\ItemLevel.lua
 Modules\EnchantText.lua
 Modules\Options.lua
