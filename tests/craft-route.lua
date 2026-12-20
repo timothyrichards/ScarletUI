@@ -521,3 +521,85 @@ assert(steps[1].name.text == "Iron Mace" and steps[1].entry.step.recipe.exact ==
 assert(steps[1].entry.step.recipe.yellow == 275 and NoteTexts()["Craft counts (~) are estimates"])
 steps[1].scripts.OnEnter(steps[1])
 assert(TipHas("Skill-up chance 100% at 255. Estimated yellow at 275, grey at 300."))
+
+-- Trainer recipes no trainer has shown ------------------------------------
+-- 40 Steel Mace is unlearned, taught by no item the add-on knows, and in the shipped
+-- table (yellow 258, grey 300). With the table the route plans it without a trainer
+-- visit: skill 258 (its yellow) and fee 2000 (Iron Mace's, the trainer recipe seen
+-- nearest in skill), both marked ~.
+EXTRA[40] = { "Steel Mace", { 100 }, learned = false }
+C_TradeSkillUI.GetAllRecipeIDs = function() return { 1, 2, 40 } end
+mock.fire("TRADE_SKILL_LIST_UPDATE")
+mock.wait(1)
+db.char.craftProfit.targets.Blacksmithing = 300
+db.char.craftProfit.skip = { [2] = true } -- leave Iron Mace out
+db.global.craftProfit.trainerUnavailable = {}
+local HINT = "Open your trainer with Unavailable ticked for its recipes"
+local ESTIMATES = "Skills and fees (~) are estimates until a trainer visit"
+local function Redraw() list.mode.scripts.OnClick(list.mode); list.mode.scripts.OnClick(list.mode) end
+local function LearnRow(name)
+    for _, row in ipairs(Rows()) do
+        if row.entry.kind == "learn" and row.name.text == "Learn " .. name then return row end
+    end
+end
+
+-- No table (any client but Forever): as before, Steel Mace is left out and the hint shows.
+CP.THRESHOLDS = nil
+Redraw()
+assert(not LearnRow("Steel Mace") and NoteTexts()[HINT] and not NoteTexts()[ESTIMATES])
+
+CP.THRESHOLDS = { [1] = 280300, [2] = 285300, [40] = 258300 }
+Redraw()
+local steel = LearnRow("Steel Mace")
+assert(steel, "planned without a trainer visit")
+assert(steel.cols[2].text == "trainer" and steel.cols[3].text == "at ~258" and steel.cols[4].text == "~" .. CP.Money(2000),
+    steel.cols[3].text .. " " .. steel.cols[4].text)
+assert(NoteTexts()[ESTIMATES] and not NoteTexts()[HINT], "the route plans without the visit: no hint")
+steel.scripts.OnEnter(steel)
+assert(TipHas("Trainer fee: about " .. CP.Money(2000)) and TipHas("Needs skill about 258"))
+assert(TipHas("Skill and fee are estimates until you visit your trainer."))
+
+-- No trainer fee recorded for the profession: the fee shows as unknown and counts 0.
+local ironRecord = db.global.craftProfit.learn["Iron Mace"]
+db.global.craftProfit.learn["Iron Mace"] = nil
+Redraw()
+steel = LearnRow("Steel Mace")
+assert(steel and steel.cols[4].text == "fee ?" and steel.entry.input.learnCost == 0)
+db.global.craftProfit.learn["Iron Mace"] = ironRecord
+
+-- A readable source text that names no trainer leaves it out, as before; one naming a
+-- trainer, or one that can't be read, keeps it in.
+C_TradeSkillUI.GetRecipeSourceText = function() return "|cFFFFD200Drop:|r Defias Smith" end
+Redraw()
+assert(not LearnRow("Steel Mace") and NoteTexts()[HINT])
+C_TradeSkillUI.GetRecipeSourceText = function() return "|cFFFFD200Trainer|r" end
+Redraw()
+assert(LearnRow("Steel Mace"))
+C_TradeSkillUI.GetRecipeSourceText = function() return "" end
+Redraw()
+assert(LearnRow("Steel Mace"))
+-- A recipe item the add-on knows teaches it: the item's price, not a trainer estimate.
+NAMES[903] = "Plans: Steel Mace"
+Redraw()
+assert(not (LearnRow("Steel Mace") and LearnRow("Steel Mace").cols[2].text == "trainer"))
+NAMES[903] = nil
+C_TradeSkillUI.GetRecipeSourceText = nil
+
+assert(CP.SourceIsTrainer(nil) == nil and CP.SourceIsTrainer("  ") == nil)
+assert(CP.SourceIsTrainer("|cFFFFD200Vendor:|r Bob\n|cFFFFD200Trainer|r") == true)
+assert(CP.SourceIsTrainer("Drop: Trainer Dummy") == false)
+assert(CP.NearestFee({ a = { prof = "X", skill = 100, cost = 5 }, b = { prof = "X", skill = 140, cost = 9 },
+    c = { prof = "Y", skill = 120, cost = 1 } }, "X", 120) == 9, "a tie takes the dearer")
+
+-- A trainer visit records the real skill and fee: they replace the estimate.
+GetNumTrainerServices = function() return 1 end
+GetTrainerServiceInfo = function() return "Steel Mace", "available" end
+GetTrainerServiceSkillReq = function() return "Blacksmithing", 255, true end
+GetTrainerServiceCost = function() return 3000 end
+mock.fire("TRAINER_SHOW")
+mock.wait(1)
+steel = LearnRow("Steel Mace")
+assert(steel and steel.cols[3].text == "at 255" and steel.cols[4].text == CP.Money(3000), steel and steel.cols[3].text)
+assert(not NoteTexts()[ESTIMATES])
+
+print("PASS: level route skill-up odds, cheapest route, shopping list, module route view, trainer estimates")

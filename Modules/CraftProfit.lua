@@ -5,7 +5,8 @@
 -- per character in db.char.craftProfit.
 -- Its Level route mode plans the cheapest way to a target skill: which recipes
 -- to craft over which skill ranges, including recipes not learned yet (their
--- price from a trainer or merchant seen, else the recipe item's auction price),
+-- price from a trainer or merchant seen, else the recipe item's auction price;
+-- on Forever, trainer recipes not seen yet count with an estimated skill and fee),
 -- and a shopping list less what the character holds. What is made counts at
 -- what a vendor pays.
 
@@ -218,6 +219,34 @@ function CraftProfit.YellowGrey(id, b, scannedGrey, learnAt)
     if packed then return math.floor(packed / 1000), packed % 1000, true end
     if not scannedGrey then return nil end
     return CraftProfit.Yellow(b or {}, scannedGrey, learnAt), scannedGrey, false
+end
+
+-- Whether a recipe source text (C_TradeSkillUI.GetRecipeSourceText) names a
+-- trainer: true, false, or nil when it can't be read (none, empty or secret).
+-- ponytail: matches the English word "Trainer" at a line's start; other locales read
+-- as "not a trainer", so the route leaves those recipes out, as before.
+function CraftProfit.SourceIsTrainer(text)
+    if type(text) ~= "string" or (issecretvalue and issecretvalue(text)) then return nil end
+    text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    if not text:find("%S") then return nil end
+    for line in text:gmatch("[^\n]+") do
+        if line:match("^%s*Trainer") then return true end
+    end
+    return false
+end
+
+-- The fee of the recorded trainer recipe (records: Store("learn")) of this
+-- profession whose skill is nearest learnAt, the dearer on a tie; nil when none
+-- is recorded.
+function CraftProfit.NearestFee(records, profName, learnAt)
+    local fee, gap
+    for _, record in pairs(records) do
+        if record.prof == profName and record.skill and record.cost then
+            local d = math.abs(record.skill - learnAt)
+            if not gap or d < gap or (d == gap and record.cost > fee) then fee, gap = record.cost, d end
+        end
+    end
+    return fee
 end
 
 -- Copper per unit of an item: buying it, or crafting it from a learned recipe in
@@ -617,7 +646,11 @@ local function ShowRouteTooltip(row)
     elseif entry.kind == "learn" then
         local input, learn = entry.input, entry.input.learnInfo
         GameTooltip:AddLine("Learn " .. input.recipe.name)
-        if learn.source == "trainer" then
+        if learn.estimated then
+            GameTooltip:AddDoubleLine("Trainer fee", learn.feeUnknown and "not seen yet" or "about " .. CraftProfit.Money(learn.cost),
+                1, 1, 1, 1, 1, 1)
+            GameTooltip:AddLine("Skill and fee are estimates until you visit your trainer.", unpack(OLD))
+        elseif learn.source == "trainer" then
             GameTooltip:AddDoubleLine("Trainer fee", CraftProfit.Money(learn.cost), 1, 1, 1, 1, 1, 1)
             GameTooltip:AddLine(("Seen at a trainer %s ago"):format(SecondsToTime(math.max(time() - learn.time, 1))),
                 unpack(GREY))
@@ -634,7 +667,7 @@ local function ShowRouteTooltip(row)
                 end
             end
         end
-        GameTooltip:AddLine(("Needs skill %d"):format(input.learnAt), 1, 1, 1)
+        GameTooltip:AddLine(("Needs skill %s%d"):format(learn.estimated and "about " or "", input.learnAt), 1, 1, 1)
         local source = T.GetRecipeSourceText and T.GetRecipeSourceText(input.recipe.id)
         if type(source) == "string" and source ~= "" then GameTooltip:AddLine(source, 1, 1, 1, true) end
         GameTooltip:AddLine("Right-click to leave this recipe out", unpack(GREY))
@@ -767,13 +800,27 @@ local function ItemLearnAt(itemID, profName)
 end
 
 -- How to learn a recipe: { cost, source = "trainer" | "vendor" | "AH", learnAt,
--- itemID, time (trainer), days, seconds, old (AH) }; cost nil when nothing is known.
+-- itemID, time (trainer), days, seconds, old (AH), estimated, feeUnknown };
+-- cost nil when nothing is known.
+-- A recipe in the shipped table (Forever) that no trainer visit has recorded and
+-- no known item teaches counts as a trainer recipe unless its source text says
+-- otherwise. Its skill and fee are estimates (estimated): the skill where it turns
+-- yellow, and the fee of the recorded trainer recipe nearest in skill, or 0 with
+-- feeUnknown. A trainer visit's record replaces both.
 local function LearnInfo(profName, recipe)
     local record = Store("learn")[recipe.name]
     local info = { itemID = RecipeItem(recipe.name) }
     if record then
         info.cost, info.source, info.time = record.cost, "trainer", record.time
         info.learnAt = (record.skill or 0) > 0 and record.skill or nil
+    end
+    local packed = CraftProfit.THRESHOLDS and CraftProfit.THRESHOLDS[recipe.id]
+    if packed and not record and not info.itemID
+        and CraftProfit.SourceIsTrainer(T.GetRecipeSourceText and T.GetRecipeSourceText(recipe.id)) ~= false then
+        local fee = CraftProfit.NearestFee(Store("learn"), profName, math.floor(packed / 1000))
+        info.source, info.learnAt, info.estimated = "trainer", math.floor(packed / 1000), true
+        info.cost, info.feeUnknown = fee or 0, not fee
+        return info
     end
     if info.itemID then
         info.learnAt = info.learnAt or ItemLearnAt(info.itemID, profName)
@@ -854,7 +901,7 @@ local function BuildRoute(name, prof, target)
     -- isn't held: a scan won't change those. Held such material counts as free, up
     -- to the units held. One that had a price before but has none now is a note.
     local inputs, blocked, leftOut, unlearned, skipped, rescan, stock = {}, {}, 0, 0, 0, false, {}
-    local priced, estimated = Priced(), 0
+    local priced, estimated, planned = Priced(), 0, false
     for _, r in ipairs(prof.recipes) do
         Pause()
         local learned = r.learned ~= false
@@ -866,6 +913,7 @@ local function BuildRoute(name, prof, target)
             skipped = skipped + 1
         elseif grey > skill then
             local learn = learned and {} or LearnInfo(name, r)
+            planned = planned or learn.estimated or false
             local stale, unsold, limits = {}, false, nil
             for _, reagent in ipairs(r.reagents) do
                 local id = reagent.id
@@ -928,10 +976,19 @@ local function BuildRoute(name, prof, target)
                 "The route can't price their materials.")
         end
     end
-    if unlearned > 0 and not TrainerSeen(name, skill) then
+    if unlearned > 0 and not planned and not TrainerSeen(name, skill) then
         Note("Open your trainer with Unavailable ticked for its recipes",
             "Recipes the trainer teaches above your skill join the route once the trainer has shown "
             .. "them, with their fee and skill. It lists them only while Unavailable is ticked. One visit is enough.")
+    end
+    for _, input in ipairs(route.learn) do
+        if input.learnInfo.estimated then
+            Note("Skills and fees (~) are estimates until a trainer visit",
+                "Trainer recipes you haven't seen at a trainer count from the skill where they turn yellow, "
+                .. "at the fee of the trainer recipe seen nearest in skill (? when none is seen yet). "
+                .. "Visit your trainer to read their real skill and fee.")
+            break
+        end
     end
     if leftOut > 0 then
         Note(("%s left out: no current price (scan the AH)"):format(Plural(leftOut, "recipe")),
@@ -977,8 +1034,9 @@ local function RouteEntries()
         local source = learn.source == "AH" and "AH " .. AgeText(learn.days, learn.seconds) or learn.source
         Add({ kind = "learn", input = input, recipe = input.recipe, icon = input.recipe.icon,
             name = "Learn " .. input.recipe.name, color = { 1, 0.82, 0 },
-            cols = { source, "at " .. input.learnAt, CraftProfit.Money(learn.cost) },
-            colors = { learn.old and OLD or GREY } })
+            cols = { source, (learn.estimated and "at ~" or "at ") .. input.learnAt,
+                learn.feeUnknown and "fee ?" or (learn.estimated and "~" or "") .. CraftProfit.Money(learn.cost) },
+            colors = { learn.old and OLD or GREY, learn.estimated and OLD or nil, learn.estimated and OLD or nil } })
     end
     for _, step in ipairs(route.steps) do
         local recipe = step.recipe.recipe
