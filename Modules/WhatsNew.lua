@@ -16,6 +16,10 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.52.0", page = "generalSettings.shortcuts", lines = {
+        "New option, Y/N for Yes/No Dialogs (off by default): press Y for a game popup's first button (Yes, Accept, Okay) and N for its second (No, Cancel, Decline).",
+        "Small Y and N labels show under the buttons while it works. The keys do nothing while you type, in combat, or in a popup with its own text or gold box.",
+    } },
     { version = "1.51.0", lines = {
         "Craft Profit: on Forever, the Level route now includes trainer recipes you haven't learned without a trainer visit first.",
         "Until you visit, their skill and training fee are estimates, marked with ~ (fee ? when no fee is known yet). A trainer visit replaces them with the real ones.",
