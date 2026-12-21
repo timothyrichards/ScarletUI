@@ -342,7 +342,8 @@ assert(not Find("UIPanelButtonTemplate", "Edit Mode Profile"), "No Moving things
 assert(ScarletUI:OpenSettingsPage("missingSettings") == false)
 print("PASS: welcome rows and links follow the client; settings pages are found by option path")
 
--- 6. /sui help lists every /sui subcommand and every slash command the add-on registers.
+-- 6. /sui help: every /sui subcommand and slash command the add-on registers is in it (in full
+-- while the minimap button is hidden) or, for aliases and debugging, in AGENTS.md's list.
 local commands, files = {}, { "ScarletUI.lua" }
 -- Vanilla's manifest loads every module (Bag.lua and Nameplates.lua included).
 for line in io.lines("ScarletUI-Vanilla.toc") do
@@ -362,18 +363,44 @@ end
 assert(#commands >= 14, "Found " .. #commands .. " commands")
 ScarletUI.PrintThreatDebug, ScarletUI.PrintRaidFramesReport, GroupLootContainer = noop, noop, {}
 SLASH_SCARLETUISEALSLOTS1, SLASH_SCARLETUICRAFTPROFIT1 = "/sealslots", "/craftprofit"
-printed = {}
-ScarletUI:SlashCommand("help")
-local help = table.concat(printed, "\n")
+local function Help(hidden)
+    ScarletUI.db.global.minimapIcon = { hide = hidden }
+    printed = {}
+    ScarletUI:SlashCommand("help")
+    return table.concat(printed, "\n")
+end
+local docs = assert(io.open("AGENTS.md"))
+local guide = docs:read("*a")
+docs:close()
+guide = guide:sub(guide:find("Commands: `/sui help`", 1, true), guide:find("fails if a command is in neither list", 1, true))
+local DEBUG = { "debug", "perf", "setcheck", "threatdebug", "raidframes" }
+local help = Help(true)
 for _, command in ipairs(commands) do
-    assert(help:find(command .. "[,:]") , "/sui help leaves out " .. command)
+    assert(help:find(command .. "[,:]") or guide:find("`" .. command .. "`", 1, true), "/sui help and AGENTS.md leave out " .. command)
+end
+for _, sub in ipairs(DEBUG) do
+    assert(not help:find("/sui " .. sub, 1, true) and guide:find("- `/sui " .. sub .. "`", 1, true), sub)
+end
+-- With the button on the minimap, the short list the owner approved (Craft Profit's line aside).
+local short = Help(false):gsub("\n%- /cp[^\n]*", "")
+assert(short == "Right-click the minimap button for everything.\n- /sui: Toggle the settings window.\n"
+    .. "- /sui chars: Toggle the character viewer.", short)
+-- The debugging commands still run.
+do
+    local ran = {}
+    local function Ran(name) return function(_, arg) ran[#ran + 1] = name .. tostring(arg or "") end end
+    local saved = { ScarletUI.TogglePerf, ScarletUI.SetCheck, ScarletUI.debugContainer }
+    ScarletUI.TogglePerf, ScarletUI.SetCheck = Ran("perf"), Ran("setcheck")
+    ScarletUI.PrintThreatDebug, ScarletUI.PrintRaidFramesReport = Ran("threatdebug"), Ran("raidframes")
+    ScarletUI.debugContainer = { IsShown = function() return false end, SetShown = Ran("debug") }
+    for _, sub in ipairs(DEBUG) do ScarletUI:SlashCommand(sub) end
+    ScarletUI:SlashCommand("perf 2")
+    assert(table.concat(ran, " ") == "debugtrue perf setcheck threatdebug raidframes perf2", table.concat(ran, " "))
+    ScarletUI.TogglePerf, ScarletUI.SetCheck, ScarletUI.debugContainer = unpack(saved, 1, 3)
 end
 -- Commands this client lacks are left out.
 ScarletUI.PrintThreatDebug, ScarletUI.PrintRaidFramesReport, SLASH_SCARLETUISEALSLOTS1, ScarletUI.editMode = nil, nil, nil, false
-printed = {}
-ScarletUI:SlashCommand("help")
-help = table.concat(printed, "\n")
-assert(not help:find("/sealslots") and not help:find("/sui threatdebug") and not help:find("/sui move")
-    and not help:find("/sui raidframes"))
+help = Help(true)
+assert(not help:find("/sealslots") and not help:find("/sui move"))
 assert(help:find("/sui welcome") and help:find("/cp"))
-print("PASS: /sui help lists every command this client has")
+print("PASS: /sui help lists the players' commands this client has; the debugging ones run unlisted")

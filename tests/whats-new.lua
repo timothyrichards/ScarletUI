@@ -4,12 +4,19 @@
 -- never on a fresh install (which records the version); not for an update with
 -- only fixes or no note; waits out combat; the opt-out stops it and /sui
 -- whatsnew still opens it. Cards and notes about a setting get a button to it.
--- Every note is marked news or fix: tools/release.py runs this before a release.
+-- Every note is marked news or fix: tools/release.py runs this before a release,
+-- so no check here may depend on which notes are the newest.
 local mock = dofile("tests/mock.lua")
 local function noop() end
 
 local version = "1.33.0"
-local notes -- stands in for the real notes when set
+-- Stands in for the real notes; nil for those.
+local notes = {
+    { version = "1.35.1", fix = "Swapping gear no longer stutters." },
+    { version = "1.35.0", fix = "Tooltips no longer flicker." },
+    { version = "1.33.0", news = "SUI Bandage macro", text = "Uses your best bandage on yourself.", page = "remindersSettings" },
+    { version = "1.32.0", fix = "Bar Anchor: pick which end of the reminder bar stays put as icons change.", page = "remindersSettings" },
+}
 
 -- A group shows only with a setting in it; each gets one unless given others.
 local function Group(name, args)
@@ -243,8 +250,7 @@ Login(ScarletUIDB)
 assert(Shown())
 print("PASS: the opt-out stops it, and /sui whatsnew still opens it")
 
--- 7. A button on a card or a fix opens its settings page, and no note sends
--- players to type /sui. Without the page on this client, a fix shows alone and
+-- 7. A button on a card or a fix opens its settings page. Without the page on this client, a fix shows alone and
 -- the card, for something this client can't do, not at all.
 local function ShownButton(text)
     for _, f in ipairs(mock.frames) do
@@ -261,7 +267,6 @@ assert(bandage and bandage.button.text == "Reminders" and bandage.button.shown, 
 if ScarletUISettings then ScarletUISettings:Hide() end
 bandage.button.scripts.OnClick(bandage.button)
 assert(ScarletUISettings and ScarletUISettings.shown, "It opens the settings")
-assert(not Texts():find("/sui", 1, true), "No note says to type /sui")
 Window():Hide()
 ScarletUISettings:Hide()
 ScarletUI.Options = function()
@@ -365,94 +370,60 @@ assert(tracking and tracking.rest.shown and tracking.rest.text:find("Always Find
 mock.charWidth = 6
 print("PASS: a row's text wraps around its button")
 
--- 9. Last seen on 2026-12-18 (v1.42.3 to v1.49.0 came out that day): a card
--- per feature, none twice, each one line, no version lists.
+-- 9. A card's own button: Turn on switches the option on and the card then
+-- links to its settings; Open opens the Level route, or the settings page
+-- while Craft Profit can't open.
 Window():Hide()
-version = "1.61.0"
 local function Update(seen)
     ScarletUI.db.global.whatsNewSeen = seen
     Login(ScarletUIDB)
 end
-for _, seen in ipairs({ "1.42.2", "1.42.3", "1.43.0", "1.44.1", "1.45.0", "1.46.2", "1.47.4", "1.48.0", "1.49.0" }) do
-    Update(seen)
-    assert(Shown(), "News since " .. seen)
-    local once = {}
-    for _, card in ipairs(Cards()) do
-        assert(not once[card.title], card.title .. " shows twice since " .. seen)
-        once[card.title] = true
-        assert(card.text ~= "" and card.button.shown, card.title .. " says what it does and opens it")
-    end
+local function CardOf(title)
+    for _, card in ipairs(Cards()) do if card.title == title then return card end end
 end
-Update("1.42.3")
-local titles = {}
-for i, card in ipairs(Cards()) do titles[i] = card.title .. " [" .. card.button.text .. "]" end
-assert(table.concat(titles, ", ") == "Level a profession [Open], Moonwells on the map [Leveling], Hunters: target range [Timers], "
-    .. "Answer pop-ups with Y and N [Turn on], Buffs running low [Reminders], CPU use by add-on [AddOn List]", table.concat(titles, ", "))
-assert(Texts():find("Six things you can use now.", 1, true))
-assert(not Texts():find("Version", 1, true), "No version headings")
-for i, card in ipairs(Cards()) do
-    assert(card.y == (i - 1) * 64 and card.frame.width == 480 and card.frame.height == 58, "Cards of one height, one under the other")
-end
-print("PASS: a card per feature after an update, none twice")
-
--- 10. The fixes: one line, closed, that opens to list each and closes again.
-assert(Fold() and Fold().label.text == "40 smaller changes and fixes", "One line for the 40 others")
-assert(not Texts():find("no longer overbuys", 1, true), "Closed at first")
-local expected = 0
-Unfold()
-text = Texts()
-for _, note in ipairs(ScarletUI.whatsNewNotes) do
-    local first, second = tonumber(note.version:match("^1%.(%d+)")), tonumber(note.version:match("(%d+)$"))
-    local since = first > 42 or first == 42 and second > 3
-    if note.fix then
-        assert((text:find(note.fix, 1, true) ~= nil) == since, "Listed only if since the last login: " .. note.version)
-        if since then expected = expected + 1 end
-    end
-end
-assert(expected == 40, "Every fix the line counts is listed")
-assert(#Cards() == 6 and Cards()[1].frame.width == 460, "The cards make room for the scroll bar")
-Unfold()
-assert(not Texts():find("no longer overbuys", 1, true) and Cards()[1].frame.width == 480, "It closes again")
-Unfold()
+local ROUTE, YES_NO = "Level a profession", "Answer pop-ups with Y and N"
+notes = nil
+Update("1.33.0")
 ScarletUI:ShowWhatsNew()
-assert(not Texts():find("no longer overbuys", 1, true), "Closed each time the window opens")
-print("PASS: fixes fold into one line that opens to list them")
-
--- 11. A card's own button: Turn on switches the option on and the card then
--- links to its settings; Open opens the Level route, or the settings page
--- while Craft Profit can't open.
-Update("1.42.3")
 local applied, opened = 0, 0
 ScarletUI.ApplyDialogKeys = function() applied = applied + 1 end
 ScarletUI.OpenCraftRoute = function() opened = opened + 1 end
-local on = Cards()[4]
+local on = CardOf(YES_NO)
+assert(on and on.button.text == "Turn on", "The Y and N card turns the option on")
 on.button.scripts.OnClick(on.button)
 assert(ScarletUI.db.global.dialogKeys == true and applied == 1)
-on = Cards()[4]
+on = CardOf(YES_NO)
 assert(on.button.text == "Scarlet UI" and on.text == "Y presses the first button, N the second.", "The card follows the switch")
-Cards()[1].button.scripts.OnClick(Cards()[1].button)
+local route = CardOf(ROUTE)
+assert(route and route.button.text == "Open" and Cards()[1].title == ROUTE, "The Level route's card is first and opens it")
+route.button.scripts.OnClick(route.button)
 assert(opened == 1)
 ScarletUI.CanOpenCraftRoute = function() return false end
 ScarletUI:ShowWhatsNew()
-assert(Cards()[1].title == "Level a profession" and Cards()[1].button.text == "Craft Profit")
+assert(CardOf(ROUTE).button.text == "Craft Profit")
 -- A feature this client lacks has no card.
 ScarletUI.craftProfitSupported = nil
 ScarletUI:ShowWhatsNew()
-for _, card in ipairs(Cards()) do assert(card.title ~= "Level a profession") end
+assert(not CardOf(ROUTE))
 print("PASS: a card's button turns on or opens the feature")
 
--- 12. An update with only fixes opens nothing at login and counts as seen; by
+-- 10. An update with only fixes opens nothing at login and counts as seen; by
 -- hand the window shows them.
-version = "1.60.5"
-Update("1.60.2")
-assert(not Shown() and ScarletUI.db.global.whatsNewSeen == "1.60.5", "Only fixes: no window")
+notes = {
+    { version = "2.0.2", fix = "Second fix." },
+    { version = "2.0.1", fix = "First fix." },
+    { version = "2.0.0", news = "Maps", text = "Pins." },
+}
+version = "2.0.2"
+Update("2.0.0")
+assert(not Shown() and ScarletUI.db.global.whatsNewSeen == "2.0.2", "Only fixes: no window")
 ScarletUI:SlashCommand("whatsnew")
-assert(Shown() and Fold(), "By hand it opens")
+assert(Shown() and Fold().label.text == "2 smaller changes and fixes", "By hand it opens")
 Unfold()
-assert(Texts():find("no longer overbuys", 1, true), "with the fixes")
+assert(Texts():find("First fix.", 1, true) and Texts():find("Second fix.", 1, true), "with the fixes")
 print("PASS: an update with only fixes opens nothing by itself")
 
--- 13. Several versions on one feature are one card, saying what the newest
+-- 11. Several versions on one feature are one card, saying what the newest
 -- says; a lone fix reads as one; news alone has no fold.
 version = "2.3.0"
 notes = {
@@ -465,12 +436,16 @@ Update("2.0.0")
 local cards = Cards()
 assert(#cards == 2 and cards[1].title == "Maps" and cards[1].text == "Newest." and cards[2].title == "Bags")
 assert(not cards[1].button.shown, "No page, no button")
+for index, card in ipairs(cards) do
+    assert(card.y == (index - 1) * 64 and card.frame.width == 480 and card.frame.height == 58, "Cards of one height, one under the other")
+end
+assert(not Texts():find("Version", 1, true), "No version headings")
 assert(Texts():find("Two things you can use now.", 1, true) and Fold().label.text == "1 smaller change or fix")
 Update("2.1.1")
 assert(#Cards() == 1 and Texts():find("One thing you can use now.", 1, true) and not Fold())
 print("PASS: versions on one feature share its card")
 
--- 14. Every real note is marked news or fix, newest first, on one short line.
+-- 12. Every real note is marked news or fix, newest first, on one short line.
 -- Problem(notes) says what is wrong with a list, or nil.
 local KEYS = { version = true, news = true, fix = true, text = true, page = true, shown = true, button = true, click = true, top = true }
 local function Order(v)
@@ -493,6 +468,7 @@ local function Problem(list)
         features[note.news or 0] = note.news
         if note.news and not note.text then return at .. "news needs a text saying what players can do" end
         if note.fix and note.text then return at .. "a fix's text is the mark itself" end
+        if (mark .. (type(note.text) == "string" and note.text or "")):find("/sui", 1, true) then return at .. "don't send players to /sui: give it a page" end
         if note.button and not note.click then return at .. "a button needs a click" end
         if type(note.text) == "string" and #note.text > 60 or note.news and #note.news > 30 then return at .. "too long for its card's line" end
     end
@@ -500,7 +476,7 @@ end
 notes = nil
 Login(ScarletUIDB)
 local real = ScarletUI.whatsNewNotes
-assert(#real >= 68, "The real notes")
+assert(#real > 50, "The real notes")
 assert(not Problem(real), Problem(real))
 -- The check catches a new note put on top without a mark, or half marked.
 local function With(note)
@@ -513,34 +489,100 @@ assert(With({ version = "9.0.0", text = "No mark." }):find("mark it news", 1, tr
 assert(With({ version = "9.0.0", lines = { "The old shape." } }))
 assert(With({ version = "9.0.0", news = "Both", text = "Both.", fix = "Both." }) and With({ version = "9.0.0", news = "No text" }))
 assert(With({ version = "1.0.0", fix = "Out of order." }))
-assert(With({ version = "9.0.0", news = "Rested XP at login", text = "Again." }):find("delete it", 1, true), "A superseded note is dropped")
+assert(With({ version = "9.0.0", fix = "Type /sui." }))
+local feature
+for _, note in ipairs(real) do feature = feature or note.news end
+assert(With({ version = "9.0.0", news = feature, text = "Again." }):find("delete it", 1, true), "A superseded note is dropped")
 print("PASS: every note is marked news or fix, and an unmarked one fails")
 
--- 15. The whole addon on every client, as a hunter: the cards are only what
--- that client has, whatever the class, under the buttons' real labels.
+-- 13. The real notes in the whole addon, last seen on 2026-12-18 (v1.42.3 to
+-- v1.49.0 came out that day): a card for each feature this client has, none
+-- twice; the fixes in one line, closed, that opens to list each and closes
+-- again. The same with new notes on top, marked as CLAUDE.md says: adding one
+-- must never fail this file, or release.py refuses the release.
 local addon = dofile("tests/fixtures/addon.lua")(mock)
-local EVERYWHERE = "Answer pop-ups with Y and N [Turn on], Buffs running low [Reminders], CPU use by add-on [AddOn List]"
-local CLASSIC = "Elixirs and flasks [Reminders], Warlocks: missing stones [Reminders], Rested XP at login [Leveling], "
-    .. "Mages: food and water [Reminders], SUI Bandage macro [Reminders]"
-local MODERN = "Elixirs and flasks [Reminders], Rested XP at login [Leveling], SUI Bandage macro [Reminders]"
-local EXPECTED = {
-    VANILLA = EVERYWHERE .. ", " .. CLASSIC, TBC = EVERYWHERE .. ", " .. CLASSIC,
-    MOP = EVERYWHERE .. ", " .. MODERN, RETAIL = EVERYWHERE .. ", " .. MODERN,
-    FOREVER = "Level a profession [Craft Profit], Hunters: target range [Timers], " .. EVERYWHERE
-        .. ", " .. CLASSIC:gsub("^Elixirs and flasks %[Reminders%], ", "%0Follow a talent build [Talents], "),
-}
+-- Whether this client should show a note's card.
+local function Has(note)
+    return (not note.shown or note.shown(ScarletUI, ScarletUI.db.global)) and (not note.page or ScarletUI:SettingsLinkName(note.page))
+end
+local function CheckReal(...)
+    addon.Load("FOREVER")
+    local db, list = ScarletUI.db.global, ScarletUI.whatsNewNotes
+    db.welcome, db.CVarModule.onboarding = "done", "done"
+    for i, note in ipairs({ ... }) do
+        for j = #list, 1, -1 do if note.news and list[j].news == note.news then table.remove(list, j) end end
+        table.insert(list, i, note)
+    end
+    assert(not Problem(list), Problem(list))
+    local newest = list[1].version
+    ScarletUI.AddOnVersion = function() return newest end
+    for _, seen in ipairs({ "1.42.2", "1.42.3", "1.43.0", "1.44.1", "1.45.0", "1.46.2", "1.47.4", "1.48.0", "1.49.0" }) do
+        if Shown() then Window():Hide() end
+        db.whatsNewSeen = seen
+        ScarletUI:CheckWhatsNew()
+        assert(Shown() and db.whatsNewSeen == newest, "News since " .. seen)
+        local due, fixes, features = {}, 0, 0
+        for _, note in ipairs(list) do
+            if Order(note.version) > Order(seen) then
+                if note.fix then fixes = fixes + 1
+                elseif Has(note) then due[note.news], features = true, features + 1 end
+            end
+        end
+        local once = {}
+        for _, card in ipairs(Cards()) do
+            assert(not once[card.title], card.title .. " shows twice since " .. seen)
+            assert(due[card.title] and card.text ~= "", card.title .. " is news since " .. seen .. " and says what it does")
+            once[card.title] = true
+        end
+        assert(#Cards() == features and features >= 3, "A card for every feature since " .. seen)
+        assert(Fold().label.text == fixes .. " smaller changes and fixes", "One line for the others since " .. seen)
+        local function Listed()
+            local text, count = Texts(), 0
+            for _, note in ipairs(list) do
+                if note.fix and text:find(note.fix, 1, true) then
+                    count = count + 1
+                    assert(Order(note.version) > Order(seen), "Listed only if since the last login: " .. note.version)
+                end
+            end
+            return count
+        end
+        assert(Listed() == 0, "Closed at first")
+        Unfold()
+        assert(Listed() == fixes, "Every fix the line counts is listed")
+        assert(Cards()[1].frame.width == 460, "The cards make room for the scroll bar")
+        Unfold()
+        assert(Listed() == 0, "It closes again")
+        Unfold()
+    end
+    ScarletUI:ShowWhatsNew()
+    assert(not Texts():find("- ", 1, true), "Closed each time the window opens")
+end
+CheckReal()
+CheckReal({ version = "9.0.1", fix = "A new marked fix." })
+CheckReal({ version = "9.0.0", news = "New thing", text = "Does a thing." }, { version = "9.0.0", fix = "And a fix." })
+CheckReal({ version = "9.0.0", news = "Rested XP at login", text = "Now does more.", page = "generalSettings.interface.leveling" })
+print("PASS: a card per feature after an update, none twice, and the fixes fold; new notes keep passing")
+
+-- 14. On every client, as a hunter: the cards are only what that client has,
+-- whatever the class, under the buttons' real labels.
+local OLD = { VANILLA = true, TBC = true, FOREVER = true }
+local FOREVER = { FOREVER = true }
+local ONLY = { ["Level a profession"] = FOREVER, ["Hunters: target range"] = FOREVER, ["Follow a talent build"] = FOREVER,
+    ["Warlocks: missing stones"] = OLD, ["Mages: food and water"] = OLD }
+local LABELS = { ["Hunters: target range"] = "Timers", ["CPU use by add-on"] = "AddOn List", ["Buffs running low"] = "Reminders" }
 for _, client in ipairs(mock.CLIENTS) do
     addon.Load(client)
     ScarletUI:ShowWhatsNew()
-    local got, buffs = {}, nil
-    for i, card in ipairs(Cards()) do
-        got[i] = card.title .. " [" .. card.button.text .. "]"
-        if card.title == "Buffs running low" then buffs = card.text end
+    for _, note in ipairs(ScarletUI.whatsNewNotes) do
+        if note.news then
+            local card, only = CardOf(note.news), ONLY[note.news]
+            assert((card ~= nil) == (Has(note) and true or false), client .. ": " .. note.news)
+            if only then assert((card ~= nil) == (only[client] or false), client .. " has no " .. note.news) end
+            if card and LABELS[note.news] then assert(card.button.text == LABELS[note.news], client .. ": " .. card.button.text) end
+        end
     end
-    got = table.concat(got, ", ")
-    assert(got == EXPECTED[client], client .. ": " .. got)
     -- Weapon buffs are reminded of only before Wrath.
-    local weapon = client ~= "MOP" and client ~= "RETAIL"
-    assert((buffs:find("weapon", 1, true) ~= nil) == weapon, client .. ": " .. buffs)
+    local buffs = CardOf("Buffs running low")
+    assert((buffs.text:find("weapon", 1, true) ~= nil) == (OLD[client] or false), client .. ": " .. buffs.text)
 end
 print("PASS: each client's cards are only what it has")

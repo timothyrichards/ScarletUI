@@ -31,6 +31,8 @@ local function BeforeCataclysm(self) return select(2, self:GetWoWVersion()) < 40
 -- runs `click(self, db)` in place of the page's (nil or false: the page's).
 -- `top` puts a big feature's card above newer ones.
 local NOTES = {
+    { version = "1.63.0", news = "Minimap button menu", text = "Right-click it to open any of Scarlet UI's windows.", page = "generalSettings.minimap" },
+    { version = "1.62.0", news = "No reminders in town", text = "Icons hide in cities and inns, except at ready checks.", page = "remindersSettings" },
     { version = "1.61.0", news = "Moonwells on the map", text = "Pins for Tailoring's Mooncloth.", page = "generalSettings.interface.leveling", shown = function(self) return self.moonwellProvider end },
     { version = "1.60.5", fix = "Craft Profit: the Level route no longer tells you to learn a recipe you already know." },
     { version = "1.60.4", fix = "Smoother frames on bag changes, bank opening and buff reminders with full bags." },
