@@ -4,9 +4,8 @@
 -- rescan of the open profession (TRADE_SKILL_LIST_UPDATE fires on crafts,
 -- skill-ups and bag changes) or a price refresh keeps the player's pick.
 local mock = dofile("tests/mock.lua")
-UISpecialFrames, SlashCmdList = {}, {}
 Enum = {}
-EventUtil = { ContinueOnAddOnLoaded = function() end } -- no profession window page here
+local book = mock.professionsBook()
 C_Item = { GetItemInfo = function() end }
 SecondsToTime = function(s) return s .. " sec" end
 GameTooltip_Hide = function() end
@@ -51,10 +50,11 @@ ScarletUI:SetupCraftProfit()
 for _, f in ipairs(mock.frames) do
     if f.template == "WowStyle1DropdownTemplate" then dropdowns[#dropdowns + 1] = f end
 end
-ScarletUICraftProfit:Show()
+book.Open()
 local function Selected() return db.char.craftProfit.selected end
 local function Event(event)
     mock.fire(event)
+    if event == "TRADE_SKILL_SHOW" then book.Open() end -- the window opens on its own page: back to the tab
     mock.wait(1)
 end
 
@@ -164,10 +164,11 @@ assert(Options() == "Mining", Options())
 GetProfessions, GetProfessionInfo = nil, nil
 GetNumSkillLines, GetSkillLineInfo = getNum, getInfo
 -- Relearning Blacksmithing with the tab closed: it's back once its window is opened.
-ScarletUICraftProfit:Hide()
+book.Close()
 open = "Blacksmithing"
-Event("TRADE_SKILL_SHOW")
-ScarletUICraftProfit:Show()
+mock.fire("TRADE_SKILL_SHOW")
+mock.wait(1)
+book.Open()
 mock.wait(1)
 assert(Options() == "Blacksmithing,Mining", Options())
 assert(Selected() == "Blacksmithing", Selected())

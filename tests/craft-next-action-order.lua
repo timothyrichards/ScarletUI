@@ -6,9 +6,8 @@
 -- Fortitude, which the trainer can't teach until skill 50).
 local mock = dofile("tests/mock.lua")
 
-UISpecialFrames, SlashCmdList = {}, {}
 Enum = {}
-EventUtil = { ContinueOnAddOnLoaded = function() end }
+local book = mock.professionsBook()
 SecondsToTime = function(s) return s .. " sec" end
 GameTooltip_Hide = function() end
 GameTooltip = mock.Frame("GameTooltip")
@@ -90,15 +89,13 @@ ScarletUI = {
 }
 dofile("Modules/CraftProfit.lua")
 ScarletUI:SetupCraftProfit()
-ScarletUICraftProfit:Show()
+book.Open()
 mock.fire("TRAINER_SHOW")
 mock.fire("TRADE_SKILL_SHOW")
+book.Open()
 mock.wait(1)
 
-local list
-for _, f in ipairs(mock.frames) do
-    if f.kind == "Frame" and f.parent == ScarletUICraftProfit and f.rows then list = f end
-end
+local list = book.List()
 local button = list.next
 local function Hover()
     button.scripts.OnEnter(button)

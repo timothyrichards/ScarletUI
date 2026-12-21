@@ -111,9 +111,8 @@ assert(fast.steps[1].recipe == heldOrange and fast.steps[1].crafts == 3 and fast
 assert(fast.steps[2].recipe == paidYellow and fast.steps[2].from == 93)
 
 -- The module in a fake Forever client -------------------------------------
-UISpecialFrames, SlashCmdList = {}, {}
 Enum = {}
-EventUtil = { ContinueOnAddOnLoaded = function() end }
+local book = mock.professionsBook()
 SecondsToTime = function(s) return s .. " sec" end
 GameTooltip_Hide = function() end
 GameTooltip = mock.Frame("GameTooltip")
@@ -180,15 +179,13 @@ CP = ScarletUI.CraftProfit
 -- right after a redraw. (craft-profit-build.lua tests the spread over frames.)
 CP.BUDGET = math.huge
 ScarletUI:SetupCraftProfit()
-ScarletUICraftProfit:Show()
+book.Open()
 mock.fire("TRADE_SKILL_SHOW")
+book.Open()
 mock.fire("TRADE_SKILL_CLOSED")
 mock.wait(1)
 
-local list
-for _, f in ipairs(mock.frames) do
-    if f.kind == "Frame" and f.parent == ScarletUICraftProfit and f.rows then list = f end
-end
+local list = book.List()
 -- Clicks the tab that isn't selected: Level route or Profits.
 local function OtherTab()
     local tab = list.tabs[db.global.craftProfit.route and 2 or 1]

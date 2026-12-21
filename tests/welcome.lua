@@ -361,7 +361,7 @@ for _, path in ipairs(files) do
 end
 assert(#commands >= 14, "Found " .. #commands .. " commands")
 ScarletUI.PrintThreatDebug, ScarletUI.PrintRaidFramesReport, GroupLootContainer = noop, noop, {}
-SLASH_SCARLETUISEALSLOTS1, SLASH_SCARLETUICRAFTPROFIT1 = "/sealslots", "/craftprofit"
+SLASH_SCARLETUISEALSLOTS1 = "/sealslots"
 printed = {}
 ScarletUI:SlashCommand("help")
 local help = table.concat(printed, "\n")
@@ -375,5 +375,5 @@ ScarletUI:SlashCommand("help")
 help = table.concat(printed, "\n")
 assert(not help:find("/sealslots") and not help:find("/sui threatdebug") and not help:find("/sui move")
     and not help:find("/sui raidframes"))
-assert(help:find("/sui welcome") and help:find("/cp"))
+assert(help:find("/sui welcome") and not help:find("/cp") and not help:find("/craftprofit"))
 print("PASS: /sui help lists every command this client has")

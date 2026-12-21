@@ -19,6 +19,7 @@ local NOTES = {
     { version = "1.62.0", lines = {
         "Craft Profit: a bar over the Level route says your next step, with a button that does it.",
         "Craft Profit: Level route and Profits are tabs, and Cheap and Fast show their costs side by side.",
+        "Craft Profit now lives only in the profession window, as its tab; /cp is gone.",
     } },
     { version = "1.61.0", page = "generalSettings.interface.leveling", lines = { "Moonwells for Mooncloth now show as pins on the world map." } },
     { version = "1.60.5", lines = { "Craft Profit: the Level route no longer tells you to learn a recipe you already know." } },

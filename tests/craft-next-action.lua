@@ -8,9 +8,8 @@
 -- never act, and nothing acts in combat.
 local mock = dofile("tests/mock.lua")
 
-UISpecialFrames, SlashCmdList = {}, {}
 Enum = {}
-EventUtil = { ContinueOnAddOnLoaded = function() end }
+local book = mock.professionsBook()
 SecondsToTime = function(s) return s .. " sec" end
 GameTooltip_Hide = function() end
 GameTooltip = mock.Frame("GameTooltip")
@@ -103,14 +102,12 @@ dofile("Modules/CraftProfit.lua")
 local Money = ScarletUI.CraftProfit.Money
 ScarletUI:SetupCraftProfit()
 assert(db.factionrealm.craftProfitPriced == nil)
-ScarletUICraftProfit:Show()
+book.Open()
 mock.fire("TRADE_SKILL_SHOW")
+book.Open()
 mock.wait(1)
 
-local list
-for _, f in ipairs(mock.frames) do
-    if f.kind == "Frame" and f.parent == ScarletUICraftProfit and f.rows then list = f end
-end
+local list = book.List()
 -- Clicks the tab that isn't selected: Level route or Profits.
 local function OtherTab()
     local tab = list.tabs[db.global.craftProfit.route and 2 or 1]
@@ -145,7 +142,7 @@ end
 -- 1. In the bar at the top, in route mode only, with a tooltip saying what it does.
 assert(button.parent == list.bar and list.bar.shown and button.shown)
 local point, _, y = list.bar:GetPoint()
-assert(point == "TOPLEFT" and y == -list.top)
+assert(point == "TOPLEFT" and y == -54, "right under the header strip")
 for _, f in ipairs(mock.frames) do assert(f.text ~= "Next action", "the old button is gone") end
 local text = Hover()
 assert(Has(text, "Next step") and Has(text, "Does the next thing in the list for wherever you are"), text)
@@ -316,6 +313,7 @@ Bar("Collect your auction house purchases from the mailbox", "Go to a mailbox fi
 -- 4. Learned, with bars for 3 crafts in the bags: one click crafts 3 (the step wants about 15).
 ironLearned, available, BAGS[100] = true, 3, 6
 mock.fire("TRADE_SKILL_SHOW")
+book.Open()
 mock.wait(1)
 local before = Calls()
 Bar("Craft 3x Iron Mace", "", "Craft", true, "Iron Mace")
@@ -344,7 +342,8 @@ assert(not Enabled() and Has(text, "Next: Craft Iron Mace") and Has(text, "Open 
 Bar("Craft Iron Mace", "This client can't open recipes. Open Blacksmithing first", "Craft", false, "Iron Mace")
 -- Where the client can (Forever's C_TradeSkillUI.OpenRecipe): one click opens the window at
 -- the step's recipe, loading Blizzard's professions UI first; the next click crafts.
-local loads = 0
+local loads, page = 0, ProfessionsFrame
+ProfessionsFrame = nil -- not loaded yet, as far as this click sees
 ProfessionsFrame_LoadUI = function() loads = loads + 1 end
 C_TradeSkillUI.OpenRecipe = function(id) Call("OpenRecipe", id) end
 before = Calls()
@@ -364,10 +363,11 @@ Click()
 assert(Calls() == before + 1 and calls[#calls][1] == "OpenRecipe" and calls[#calls][2] == 2 and loads == 1)
 available = 3
 mock.fire("TRADE_SKILL_SHOW")
+book.Open()
 mock.wait(1)
 text = Hover()
 assert(Enabled() and Has(text, "Click: Craft 3x Iron Mace"), text)
-C_TradeSkillUI.OpenRecipe, ProfessionsFrame_LoadUI = nil, nil
+C_TradeSkillUI.OpenRecipe, ProfessionsFrame_LoadUI, ProfessionsFrame = nil, nil, page
 -- No materials: disabled, the bars still in the mailbox.
 available = 0
 BAGS[100] = 1
@@ -393,7 +393,7 @@ mock.wait(1)
 assert(not list.bar.shown and not button:IsVisible())
 for _, row in ipairs(list.rows) do assert(not (row.shown and row.next.shown), "no row lit in the profit list") end
 -- Bars used before the mail is collected still let the 15 bought count as arrived (list hidden or not).
-ScarletUICraftProfit:Hide()
+book.Close()
 HELD[100] = 1
 mock.fire("BAG_UPDATE_DELAYED")
 assert(db.char.craftProfit.bought[100])
@@ -404,7 +404,7 @@ assert(db.char.craftProfit.bought[100] == nil)
 -- 7. Copper Bar has no price and none is held: Iron Mace is left out, so the route
 -- ends where it is, and Next says nothing is left, with no word about prices.
 AH[100], HELD[100], BAGS[100] = nil, 0, 0
-ScarletUICraftProfit:Show()
+book.Open()
 OtherTab() -- back to the route
 mock.fire("BAG_UPDATE_DELAYED")
 mock.wait(1)

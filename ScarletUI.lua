@@ -361,7 +361,6 @@ local COMMANDS = {
     { "/sui threatdebug", "Print what the threat calls return for each nameplate.", function(self) return self.PrintThreatDebug end },
     { "/sui raidframes", "Print what the raid frames turned off this session.", function(self) return self.PrintRaidFramesReport end },
     { "/sealslots, /slots", "Seal Slots: test spins one, sound toggles sounds.", function() return SLASH_SCARLETUISEALSLOTS1 end },
-    { "/cp, /craftprofit", "Toggle the Craft Profit window.", function() return SLASH_SCARLETUICRAFTPROFIT1 end },
 }
 
 function ScarletUI:PrintHelp()

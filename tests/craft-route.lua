@@ -190,9 +190,8 @@ buys, crafts = CP.Shopping({ { recipe = helm, crafts = 5 } }, function(id) retur
 assert(#crafts == 0)
 
 -- The module in a fake Forever client -------------------------------------
-UISpecialFrames, SlashCmdList = {}, {}
 Enum = {}
-EventUtil = { ContinueOnAddOnLoaded = function() end }
+local book = mock.professionsBook()
 SecondsToTime = function(s) return s .. " sec" end
 GameTooltip_Hide = function() end
 GameTooltip = mock.Frame("GameTooltip")
@@ -261,14 +260,12 @@ CP = ScarletUI.CraftProfit
 CP.BUDGET = math.huge
 ScarletUI:SetupCraftProfit()
 assert(db.global.craftProfit.routeAuction == nil)
-ScarletUICraftProfit:Show()
+book.Open()
 mock.fire("TRADE_SKILL_SHOW")
+book.Open()
 mock.wait(1)
 
-local list = mock.frames[1] -- the window is frames[1]
-for _, f in ipairs(mock.frames) do
-    if f.kind == "Frame" and f.parent == ScarletUICraftProfit and f.rows then list = f end
-end
+local list = book.List()
 -- Clicks the tab that isn't selected: Level route or Profits.
 local function OtherTab()
     local tab = list.tabs[db.global.craftProfit.route and 2 or 1]
@@ -363,7 +360,8 @@ reset.scripts.OnClick(reset, "LeftButton")
 assert(Rows()[1].name.text == "Learn Iron Mace")
 -- Left-click on a route row opens a learned recipe step only: Learn, the
 -- shopping list heading and its rows don't react.
-local loaded = 0
+local loaded, page = 0, ProfessionsFrame
+ProfessionsFrame = nil -- not loaded yet, as far as this click sees
 ProfessionsFrame_LoadUI = function() loaded = loaded + 1 end
 local lines
 GameTooltip.SetOwner = function() lines = {} end
@@ -416,7 +414,7 @@ assert(Says(step, "Can't open recipes in combat") and not Says(step, "Click to o
 mock.combat(false)
 assert(Says(step, "Click to open this recipe"))
 step.scripts.OnLeave(step)
-ProfessionsFrame, ProfessionsFrame_LoadUI = nil, nil
+ProfessionsFrame, ProfessionsFrame_LoadUI = page, nil
 for _, row in ipairs(Rows()) do
     if row.entry.kind == "reset" then row.scripts.OnClick(row, "LeftButton") end
 end

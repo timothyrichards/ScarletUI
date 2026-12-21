@@ -1,8 +1,8 @@
 -- Craft Profit: lists the recipes that make a profit, or break even while
 -- still giving a skill-up, from Auctionator prices. Forever only. It shows as
--- a side tab on the profession window and as a pop-up window (/cp). Recipe
--- data only exists while a profession window is open, so each scan is cached
--- per character in db.char.craftProfit.
+-- a side tab on the profession window, and nowhere else. Recipe data only
+-- exists while a profession window is open, so each scan is cached per
+-- character in db.char.craftProfit.
 -- Its Level route mode plans the cheapest way to a target skill: which recipes
 -- to craft over which skill ranges, including recipes not learned yet (their
 -- price from a trainer or merchant seen, else the recipe item's auction price;
@@ -606,7 +606,8 @@ local COLORS = {
     trivial = { 0.5, 0.5, 0.5 },
 }
 local T, DIFFICULTY -- set in SetupCraftProfit
-local window, requestSync, Refresh, Changed
+local watcher -- hears the events, from SetupCraftProfit on
+local requestSync, Refresh, Changed
 local auctionHouseOpen -- between AUCTION_HOUSE_SHOW and AUCTION_HOUSE_CLOSED
 local trainerOpen, tradeOpen -- between TRAINER_SHOW and TRAINER_CLOSED, TRADE_SKILL_SHOW and TRADE_SKILL_CLOSE
 local fighting -- between PLAYER_REGEN_DISABLED, which comes before the lockdown, and PLAYER_REGEN_ENABLED
@@ -614,7 +615,7 @@ local UpdateNext, NextAction -- the Next step bar (see Next step below)
 local InMail -- auction house purchases still in the mailbox (see Next step below)
 local hovered -- the list row under the mouse
 local scanned -- the open profession the last scan read; nil after TRADE_SKILL_SHOW
-local lists = {} -- the pop-up window's list and the profession page's list
+local pageList -- the profession window page's list, once Blizzard_Professions has loaded
 
 -- Read through ScarletUI.db each time: a settings reset replaces the tables.
 local function Settings() return ScarletUI.db.global.craftProfit end
@@ -1469,6 +1470,9 @@ local function Row(list, i)
 end
 
 local WHITE = { 1, 1, 1 }
+-- How far down the page the route's Next step bar starts, under the header strip's crease,
+-- and the profit list's first row (its column headers sit 7 under the crease and 7 above the row's icon).
+local BAR_TOP, PROFIT_TOP = 54, 68
 
 local function DrawProfitRow(row, entry)
     local recipe = entry.recipe
@@ -1578,7 +1582,7 @@ local function Draw(list)
     list.bar:SetShown(routeMode)
     list.footer:SetShown(routeMode)
     list.export:SetShown(routeMode and ScarletUI:CanMakeShoppingList())
-    list.scroll:SetPoint("TOPLEFT", 10, -(routeMode and list.top + 116 or list.profitTop))
+    list.scroll:SetPoint("TOPLEFT", 10, -(routeMode and BAR_TOP + 116 or PROFIT_TOP))
     -- The route has no sorting; the profit list's sort stays saved for switching back.
     local headers = routeMode and { "Step", "", "Skill", "Crafts", "Cost" } or { "Recipe", "Cost", "Value", "Profit", "Return" }
     for i, header in ipairs(list.headers) do
@@ -1677,9 +1681,7 @@ local function RefreshList(list)
 end
 
 function Refresh()
-    for _, list in ipairs(lists) do
-        if list:IsVisible() then RefreshList(list) end
-    end
+    if pageList and pageList:IsVisible() then RefreshList(pageList) end
 end
 
 -- The route's shopping list as Auctionator shopping list "Scarlet UI: <profession>",
@@ -1718,14 +1720,13 @@ local function ExportShoppingList(list)
     end
 end
 
--- top: how far down the Next step bar starts; profitTop: the profit list's first row.
-local function CreateList(parent, top, profitTop, strata)
+local function CreateList(parent)
     local list = CreateFrame("Frame", nil, parent)
-    if strata then list:SetFrameStrata(strata) end
-    list.rows, list.top, list.profitTop = {}, top, profitTop
+    list:SetFrameStrata("HIGH")
+    list.rows = {}
 
     local dropdown = CreateFrame("DropdownButton", nil, list, "WowStyle1DropdownTemplate")
-    dropdown:SetPoint("TOPLEFT", 12, -6)
+    dropdown:SetPoint("TOPLEFT", 48, -7) -- clears the portrait (62px at book -5..57 x)
     dropdown:SetWidth(160)
     dropdown:SetDefaultText("No professions scanned")
     dropdown:SetupMenu(function(_, root)
@@ -1763,7 +1764,7 @@ local function CreateList(parent, top, profitTop, strata)
         end)
         list.tabs[i] = tab
     end
-    list.tabs[2]:SetPoint("TOPRIGHT", -10, -4)
+    list.tabs[2]:SetPoint("TOPRIGHT", -10, -13)
     list.tabs[1]:SetPoint("RIGHT", list.tabs[2], "LEFT", -2, 0)
     list.status:SetPoint("RIGHT", list.tabs[1], "LEFT", -6, 0)
     list.status:SetJustifyH("LEFT")
@@ -1933,8 +1934,7 @@ local function CreateList(parent, top, profitTop, strata)
     list.total:SetJustifyH("LEFT")
     list.total:SetWordWrap(false)
 
-    -- Header labels are font strings (the profession page re-anchors them); a button over
-    -- each sorts by it, with the client's sort arrow beside it, away from the column's edge.
+    -- Header labels are font strings; a button over each sorts by it, with the client's sort arrow beside it, away from the column's edge.
     list.headers = {}
     for i, text in ipairs({ "Recipe", "Cost", "Value", "Profit", "Return" }) do
         local header = list:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -1943,10 +1943,10 @@ local function CreateList(parent, top, profitTop, strata)
         header.arrow:SetTexture("Interface\\Buttons\\UI-SortArrow")
         header.arrow:SetSize(9, 8)
         if i == 1 then
-            header:SetPoint("BOTTOMLEFT", scroll, "TOPLEFT", 22, 4)
+            header:SetPoint("BOTTOMLEFT", scroll, "TOPLEFT", 22, 6)
             header.arrow:SetPoint("LEFT", header, "RIGHT", 3, 0)
         else
-            header:SetPoint("BOTTOMRIGHT", scroll, "TOPRIGHT", COLUMNS[i - 1], 4)
+            header:SetPoint("BOTTOMRIGHT", scroll, "TOPRIGHT", COLUMNS[i - 1], 6)
             header.arrow:SetPoint("RIGHT", header, "LEFT", -3, 0)
         end
         local button = CreateFrame("Button", nil, list)
@@ -1969,17 +1969,17 @@ local function CreateList(parent, top, profitTop, strata)
     end
 
     -- The route's own rows of controls, from the top down: the bar, the choices with the target, the steps.
-    list.bar:SetPoint("TOPLEFT", 10, -top)
-    list.bar:SetPoint("TOPRIGHT", -10, -top)
-    list.choices[1]:SetPoint("TOPLEFT", 10, -(top + 62))
-    list.target:SetPoint("TOPRIGHT", -12, -(top + 65))
+    list.bar:SetPoint("TOPLEFT", 10, -BAR_TOP)
+    list.bar:SetPoint("TOPRIGHT", -10, -BAR_TOP)
+    list.choices[1]:SetPoint("TOPLEFT", 10, -(BAR_TOP + 62))
+    list.target:SetPoint("TOPRIGHT", -12, -(BAR_TOP + 65))
 
     list:SetScript("OnShow", ScarletUI:Timed("Craft Profit list", function(self)
         -- The price sources scan at the auction house, with no event to say so.
         if auctionHouseOpen then Changed() end
         RefreshList(self)
     end))
-    lists[#lists + 1] = list
+    pageList = list
     return list
 end
 
@@ -2615,7 +2615,7 @@ function UpdateNext(list)
 end
 
 local function UpdateNextButtons()
-    for _, list in ipairs(lists) do UpdateNext(list) end
+    if pageList then UpdateNext(pageList) end
 end
 
 -- The auction house's answers to our search and purchase (only state: never an action).
@@ -2732,20 +2732,11 @@ local function AttachProfessionPage()
         Paint(cover)
     end
 
-    -- The Next step bar starts under the crease, column headers in the profit list 7 under it
-    -- and 7 above the first row's icon.
-    local list = CreateList(page, 54, 68, "HIGH")
+    local list = CreateList(page)
     -- Header strip: the title bar's shadow ends at book y -25, the crease's ridge starts at -68
     -- and its shadow ends at -75. The dropdown sits centred at -47, the tabs stand on the crease.
     list:SetPoint("TOPLEFT", 8, -4)
     list:SetPoint("BOTTOMRIGHT", -8, 4)
-    -- Clear the portrait (62px at book -5..57 x); the status text follows the dropdown.
-    list.dropdown:SetPoint("TOPLEFT", 48, -7)
-    list.tabs[2]:SetPoint("TOPRIGHT", -10, -13)
-    for _, header in ipairs(list.headers) do
-        local point, anchor, relativePoint, x = header:GetPoint()
-        header:SetPoint(point, anchor, relativePoint, x, 6)
-    end
 
     local function MakeTab()
         local tab = CreateFrame("Frame", nil, book, "LargeSideTabButtonTemplate")
@@ -2855,17 +2846,9 @@ end
 
 -- Setup ------------------------------------------------------------------
 
--- Applies the Craft Profit switch: off closes the window and removes the tab.
+-- Applies the Craft Profit switch: off removes the tab.
 function ScarletUI:UpdateCraftProfit()
-    if not window then return end
-    if not Settings().enabled then window:Hide() end
     if requestSync then requestSync() end
-end
-
-function ScarletUI:ToggleCraftProfit()
-    if window and Settings().enabled then
-        window:SetShown(not window:IsShown())
-    end
 end
 
 function ScarletUI:SetupCraftProfit()
@@ -2877,7 +2860,7 @@ function ScarletUI:SetupCraftProfit()
     -- An old save's list of items once priced, no longer used.
     if self.db.factionrealm then self.db.factionrealm.craftProfitPriced = nil end
     -- Runs again when a price source loads later (Modules/Tooltips.lua).
-    if window or not (self:HasPriceSource() and C_TradeSkillUI) then
+    if watcher or not (self:HasPriceSource() and C_TradeSkillUI) then
         return
     end
     T = C_TradeSkillUI
@@ -2885,27 +2868,7 @@ function ScarletUI:SetupCraftProfit()
     local E = Enum.TradeskillRelativeDifficulty or { Optimal = 0, Medium = 1, Easy = 2, Trivial = 3 }
     DIFFICULTY = { [E.Optimal] = "optimal", [E.Medium] = "medium", [E.Easy] = "easy", [E.Trivial] = "trivial" }
 
-    window = CreateFrame("Frame", "ScarletUICraftProfit", UIParent, "BasicFrameTemplateWithInset")
-    window:SetSize(600, 500) -- room for the recipe names beside five columns, and rows under the route's bar and choices
-    window:SetPoint("CENTER")
-    window:SetFrameStrata("HIGH")
-    window:SetClampedToScreen(true)
-    window:SetMovable(true)
-    window:EnableMouse(true)
-    window:RegisterForDrag("LeftButton")
-    window:SetScript("OnDragStart", window.StartMoving)
-    window:SetScript("OnDragStop", window.StopMovingOrSizing)
-    window:Hide()
-    tinsert(UISpecialFrames, "ScarletUICraftProfit")
-    -- The template's X calls HideUIPanel, which refuses addon code in combat.
-    if window.CloseButton then window.CloseButton:SetScript("OnClick", function() window:Hide() end) end
-    local title = window:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    title:SetPoint("TOP", 0, -5)
-    title:SetText("Craft Profit")
-    local list = CreateList(window, 42, 52)
-    list:SetPoint("TOPLEFT", 0, -22)
-    list:SetPoint("BOTTOMRIGHT")
-
+    watcher = CreateFrame("Frame")
     EventUtil.ContinueOnAddOnLoaded("Blizzard_Professions", AttachProfessionPage)
 
     Refresh = self:Timed("Craft Profit refresh", Refresh)
@@ -2935,15 +2898,15 @@ function ScarletUI:SetupCraftProfit()
         "TRAINER_SHOW", "TRAINER_UPDATE", "MERCHANT_SHOW", "MERCHANT_UPDATE", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
         "BAG_UPDATE_DELAYED", "TRADE_SKILL_CLOSE", "TRAINER_CLOSED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
         "PLAYER_MONEY", "SKILL_LINES_CHANGED" }) do
-        window:RegisterEvent(event)
+        watcher:RegisterEvent(event)
     end
     if C_AuctionHouse then -- the events come with the API; one this client lacks is left out
         local valid = C_EventUtils and C_EventUtils.IsEventValid
         for event in pairs(AH_EVENTS) do
-            if not valid or valid(event) then pcall(window.RegisterEvent, window, event) end
+            if not valid or valid(event) then pcall(watcher.RegisterEvent, watcher, event) end
         end
     end
-    window:SetScript("OnEvent", function(_, event, itemID, success, ...)
+    watcher:SetScript("OnEvent", function(_, event, itemID, success, ...)
         if AH_EVENTS[event] then
             AH_EVENTS[event](itemID, success, ...)
             UpdateNextButtons()
@@ -2996,7 +2959,4 @@ function ScarletUI:SetupCraftProfit()
             Queue(QueuedScan)
         end
     end)
-
-    SLASH_SCARLETUICRAFTPROFIT1, SLASH_SCARLETUICRAFTPROFIT2 = "/craftprofit", "/cp"
-    SlashCmdList.SCARLETUICRAFTPROFIT = function() self:ToggleCraftProfit() end
 end

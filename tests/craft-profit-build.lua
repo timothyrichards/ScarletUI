@@ -21,7 +21,8 @@ local function Random(n)
     return seed % n + 1
 end
 
--- Loads `source` into a fresh fake client. Returns the /cp list and a table of probes.
+-- Loads `source` into a fresh fake client. Returns the tab's list and a table of probes.
+local book -- Load's profession window
 local function Load(source, budget)
     mock.reset()
     seed = 42
@@ -54,8 +55,8 @@ local function Load(source, budget)
     NAMES[5005] = nil -- nor one recipe item, so the route can't find it by name
     probe.NAMES = NAMES
 
-    UISpecialFrames, SlashCmdList, Enum = {}, {}, {}
-    EventUtil = { ContinueOnAddOnLoaded = function() end }
+    Enum = {}
+    book = mock.professionsBook()
     SecondsToTime = function(s) return s .. " sec" end
     GameTooltip_Hide = function() end
     GameTooltip = mock.Frame("GameTooltip")
@@ -121,13 +122,11 @@ local function Load(source, budget)
     assert(loadstring(source, "CraftProfit.lua"))()
     if budget then ScarletUI.CraftProfit.BUDGET = budget end
     ScarletUI:SetupCraftProfit()
-    ScarletUICraftProfit:Show()
+    book.Open()
     mock.fire("TRADE_SKILL_SHOW")
+    book.Open()
     mock.wait(1)
-    local list
-    for _, f in ipairs(mock.frames) do
-        if f.parent == ScarletUICraftProfit and f.rows then list = f end
-    end
+    local list = book.List()
     probe.db = db
     return list, probe
 end
@@ -226,9 +225,8 @@ for _, routeMode in ipairs({ false, true }) do
     end
     local frameCount = #mock.frames
     cost = mock.measure(function()
-        ScarletUICraftProfit:Hide()
-        ScarletUICraftProfit:Show()
-        list.scripts.OnShow(list)
+        book.Close()
+        book.Open()
         mock.fire("GET_ITEM_INFO_RECEIVED", 1000, true) -- loaded by someone else
         mock.fire("GET_ITEM_INFO_RECEIVED", 99999, false)
         mock.fire("TRADE_SKILL_LIST_UPDATE") -- a rescan that finds the same recipes
@@ -277,7 +275,7 @@ assert(builds == 1, builds)
 
 -- At the auction house, opening the list reads prices again (the sources scan there
 -- without an event); closing it does too. Elsewhere reopening reads nothing.
-local function Reopen() ScarletUICraftProfit:Hide(); ScarletUICraftProfit:Show(); list.scripts.OnShow(list) end
+local function Reopen() book.Close(); book.Open() end
 assert(Builds(Reopen) == 0)
 mock.fire("AUCTION_HOUSE_SHOW")
 builds = Builds(function() Reopen(); mock.wait(1) end)
