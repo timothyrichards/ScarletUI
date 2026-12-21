@@ -2,7 +2,8 @@
 -- tests/craft-profit-build.lua.
 -- Recorded once from that version; the test compares the current module against it.
 -- The two route views were re-recorded when held materials became free up to the
--- units held, priced or not.
+-- units held, priced or not. The route view dropped its "No priced skill-up" note
+-- when the route started just ending at its last step.
 -- The footers were re-recorded when the route showed Cheap and Fast totals.
 return {
     {
@@ -1039,7 +1040,6 @@ return {
         "134400 / Mat 1024 / 1,1,1 / |1,1,1 / have 22|0.6,0.6,0.6 / |1,1,1 / |1,1,1",
         "134400 / Mat 1016 / 1,1,1 / |1,1,1 / |0.6,0.6,0.6 / buy 218|1,1,1 / 45|cffc7c7cfs|r 78|cffeda55fc|r|1,1,1",
         "134400 / Mat 1032 / 1,1,1 / |1,1,1 / |0.6,0.6,0.6 / buy 103|1,1,1 / 38|cffc7c7cfs|r 11|cffeda55fc|r|1,1,1",
-        "nil / No priced skill-up at 299, so the route stops there / 0.6,0.6,0.6 / |1,1,1 / |1,1,1 / |1,1,1 / |1,1,1",
         "nil / Grey levels of 26 recipes are rough guesses / 0.6,0.6,0.6 / |1,1,1 / |1,1,1 / |1,1,1 / |1,1,1",
         "nil / Open your trainer with Unavailable ticked for its recipes / 0.6,0.6,0.6 / |1,1,1 / |1,1,1 / |1,1,1 / |1,1,1",
         "nil / Craft counts (~) are estimates / 0.6,0.6,0.6 / |1,1,1 / |1,1,1 / |1,1,1 / |1,1,1",
