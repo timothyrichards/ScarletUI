@@ -57,12 +57,14 @@ C_TradeSkillUI = {
             return { name = "Copper Mace", learned = true, relativeDifficulty = 3, maxTrivialLevel = 200, numSkillUps = 1 }
         end
         return { name = "Iron Mace", learned = ironLearned, relativeDifficulty = ironLearned and 0 or nil,
-            maxTrivialLevel = 300, numSkillUps = 1, numAvailable = available }
+            maxTrivialLevel = 300, numSkillUps = 1 }
     end,
     GetRecipeSchematic = function(id)
         return { outputItemID = 200 + id, reagentSlotSchematics = {
             { reagents = { { itemID = 100 } }, quantityRequired = 2 } } }
     end,
+    -- As on Forever: the craftable count comes from GetCraftableCount; TradeSkillRecipeInfo has no numAvailable.
+    GetCraftableCount = function(id) return id == 2 and available or 0 end,
     CraftRecipe = function(...) Call("CraftRecipe", ...) end,
 }
 GetMoney = function() return 5000 end
@@ -263,6 +265,24 @@ assert(Enabled() and Has(text, "Click: Craft 3x Iron Mace"), text)
 assert(Calls() == before)
 Click()
 assert(calls[#calls][1] == "CraftRecipe" and calls[#calls][2] == 2 and calls[#calls][3] == 3)
+-- The client says none can be made though the bars are in the bags (a missing tool, say):
+-- disabled, and the Next line doesn't send the player to the window already open.
+available = 0
+text = Hover()
+assert(not Enabled() and Has(text, "You can't craft Iron Mace right now")
+    and Has(text, "Next: Craft Iron Mace from the Blacksmithing window"), text)
+-- A client without GetCraftableCount counts crafts from the bags: 6 bars make 3.
+local count = C_TradeSkillUI.GetCraftableCount
+C_TradeSkillUI.GetCraftableCount = nil
+text = Hover()
+assert(Enabled() and Has(text, "Click: Craft 3x Iron Mace"), text)
+C_TradeSkillUI.GetCraftableCount = count
+-- Window closed: disabled, and Next says to open it.
+mock.fire("TRADE_SKILL_CLOSE")
+text = Hover()
+assert(not Enabled() and Has(text, "Next: Open Blacksmithing: craft Iron Mace"), text)
+mock.fire("TRADE_SKILL_SHOW")
+mock.wait(1)
 -- No materials: disabled, the bars still in the mailbox.
 available = 0
 BAGS[100] = 1
