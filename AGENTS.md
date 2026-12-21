@@ -176,7 +176,7 @@ Fresh installs start with CVars disabled and ask in the welcome window
 (`Modules/Welcome.lua`) instead of a popup. Installs from before it that never
 answered still get the Enable / Leave Disabled dialog. Enabling there applies
 overrides, then shows a Got It notice explaining how to restore originals:
-`/sui` > CVars > turn off Enable CVar Overrides. Choices persist across reloads;
+`/sui` > Game Settings > turn off Enable CVar Overrides. Choices persist across reloads;
 an unacknowledged notice returns after login. `CVarModule.onboarding` tracks
 `offer`, `review`, or `done`.
 
@@ -192,7 +192,7 @@ ratio at least 2.1 selects Ultrawide; otherwise width at most 1500 selects Compa
 other displays use Standard.
 
 Layout schema version is currently 22. Existing saved layouts are not silently
-replaced when definitions change. `/sui` > General > Edit Mode Profile > Update Profile
+replaced when definitions change. `/sui` > Layout > Edit Mode Profile > Update Profile
 applies current defaults to the current display's ScarletUI profile and activates
 it. Bump the schema version when changing preset definitions so status and prompt
 metadata can track changes. Choosing Keep Current sets
@@ -215,8 +215,9 @@ behavior. After changes, verify every TOC entry exists and run `git diff --check
 No session can run the game, so never claim an in-game check. End your final
 message with an "Owner checks" paragraph: what the owner should look at in game
 for this change (the window or command to open, what they should see, and a
-`/run` probe where one helps). In your report, map each testable acceptance
-criterion to the named test that covers it, so QA can verify it without the client.
+`/run` probe where one helps). QA can't see that message, so map each testable
+acceptance criterion to the test that covers it in the body of your last commit
+message, one line per criterion: `criterion -> tests/x.lua: assertion name`.
 No separate build or lint tool is configured. `tools/` is not packaged.
 
 Tests never shell out (no `io.popen` or `os.execute`, so no git): compare against
