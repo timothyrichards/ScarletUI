@@ -202,15 +202,11 @@ end
 -- Hunter range zones (Forever): the ranged swing timer shows where the hostile
 -- target stands. Melee range is the main-hand swing check, or Raptor Strike's range
 -- without a melee weapon. Ranged range is Auto Shot's (spell 75, 8-35 yd, the same
--- check Blizzard's gamepad hostile bar uses). The dead zone is neither, yet close:
--- Auto Shot reads out of range there and past 35 yd alike, so the follow interact
--- distance (index 4, 28 yd on every client) tells the two apart. Index 2 (trade),
--- used before, is Classic's 11 yd but only 8 yd on Retail's table, which Forever
--- uses (it loads Blizzard_UnitPopup/Mainline); 8 yd from the target's centre
--- leaves little or none of the dead zone, which ends 8 yd past the target's edge.
--- Inside 28 yd, Auto Shot and melee both out of range can only be the dead zone. A tint and label go on our own frame so the
--- bar's out-of-range dimming (on its StatusBar) doesn't fade them. Polled only
--- while the target is hostile.
+-- check Blizzard's gamepad hostile bar uses). Auto Shot reads out of range in the
+-- dead zone and past 35 yd alike; the follow distance (index 4, 28 yd) tells them
+-- apart. Not trade (index 2): Forever uses Retail's 8 yd, short of the dead zone.
+-- The tint and label are our own frame, so the bar's out-of-range dimming (on its
+-- StatusBar) doesn't fade them. Polled only while the target is hostile.
 local DEAD_ZONE_POLL = 0.1
 local AUTO_SHOT, RAPTOR_STRIKE, NEAR_DISTANCE = 75, 2973, 4
 local ZONES = {
