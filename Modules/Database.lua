@@ -113,6 +113,8 @@ ScarletUI.defaults = {
         reminderLowMinutes = 10,
         -- The edge of the reminders bar that stays still: CENTER, LEFT or RIGHT.
         remindersAnchor = "CENTER",
+        -- No reminder icons while resting, except around a ready check.
+        remindersHideResting = true,
         -- Forever's camp items, the second page of the reminders bar.
         campReminderModule = {
             enabled = true,

@@ -245,7 +245,7 @@ G.campReminderModule.enabled = false -- its switch would be a second icon
 S:UpdateCampReminders()
 for _, side in ipairs({ "CENTER", "LEFT", "RIGHT" }) do
     G.remindersAnchor, G.remindersPosition = side, nil
-    S:UpdateRemindersAnchor()
+    S:UpdateRemindersBar()
     S:SlashCommand("move")
     local box, bar = Boxes()["Reminders"], ScarletUIReminders
     assert(bar.width == 36 and box.width == 36 and box.art.width > 36)
@@ -270,13 +270,25 @@ for _, side in ipairs({ "CENTER", "LEFT", "RIGHT" }) do
         assert(At(bar) == edge .. " 350", side .. ": a drag up only goes up")
         -- Placed at the edge from outside Edit Mode, by the bar's own handle.
         G.remindersPosition = { "BOTTOMLEFT", "BOTTOMLEFT", edge, 200 }
-        S:UpdateRemindersAnchor()
+        S:UpdateRemindersBar()
         assert(At(box) == edge .. " 200")
         box.scripts.OnKeyDown(box, "UP")
         assert(At(bar) == edge .. " 201", side .. ": nor is a bar already there shifted")
     end
     Exit()
 end
+
+-- Resting hides the reminders in towns and inns; their box still shows and moves the bar.
+IsResting = function() return true end
+S:UpdateRemindersBar()
+for _, frame in ipairs(mock.frames) do
+    assert(not (frame.secure and frame.shown and frame.points and frame.points[1][2] == ScarletUIReminders), "no icon while resting")
+end
+S:SlashCommand("move")
+Drag(Boxes()["Reminders"], 700, 450)
+assert(At(ScarletUIReminders) == "700 450", "placed while resting")
+Exit()
+IsResting = function() return false end
 
 -- Criterion 6: combat with Edit Mode open. PLAYER_REGEN_DISABLED comes before the
 -- lockdown: the boxes go, a drag is dropped and saved; in the lockdown nothing moves the
@@ -305,7 +317,7 @@ mock.combat(true)
 box.scripts.OnDragStop(box) -- the mouse button comes up late
 box.scripts.OnKeyDown(box, "LEFT")
 S:PlaceStatDisplay()
-S:UpdateRemindersAnchor()
+S:UpdateRemindersBar()
 mock.fire("BAG_UPDATE_DELAYED")
 S:SlashCommand("loot")
 S:SlashCommand("move")

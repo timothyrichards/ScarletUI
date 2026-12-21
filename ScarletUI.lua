@@ -264,16 +264,22 @@ function ScarletUI:Setup()
     Run(self, "SetupWhatsNew")
 end
 
-function ScarletUI:MinimapClick(button)
-    if button ~= "RightButton" then
-        self:ToggleSettingsFrame()
-    elseif IsShiftKeyDown() then
+-- `owner` is the frame clicked: the minimap button, or a broker bar's own.
+function ScarletUI:MinimapClick(button, owner)
+    if button == "RightButton" and not IsShiftKeyDown() then
+        if self.minimapTooltip then self.minimapTooltip:Hide() end -- it would cover the menu
+        self:ToggleMinimapMenu(owner or LibStub("LibDBIcon-1.0"):GetMinimapButton("ScarletUI"))
+        return
+    end
+    self:HideMinimapMenu()
+    if button == "RightButton" then
         self:OpenEditMode()
     else
-        self:ToggleBankFromUI()
+        self:ToggleSettingsFrame()
     end
 end
 
+-- Right-click on a bag's portrait (FrameTweaks.lua).
 function ScarletUI:ToggleBankFromUI()
     if self.db.global.bankCacheModule.enabled then
         self:ToggleBankViewer()
@@ -292,10 +298,12 @@ function ScarletUI:SetupMinimapIcon()
     local launcher = LibStub("LibDataBroker-1.1"):NewDataObject("ScarletUI", {
         type = "launcher",
         icon = "Interface\\Icons\\INV_Misc_Gear_01",
-        OnClick = function(_, button) self:MinimapClick(button) end,
+        OnClick = function(owner, button) self:MinimapClick(button, owner) end,
         OnTooltipShow = function(tooltip)
+            self.minimapTooltip = tooltip
+            if self:IsMinimapMenuShown() then return end -- no lines, so it stays hidden
             tooltip:AddLine("Scarlet UI")
-            tooltip:AddLine("|cffffd100Click|r settings, |cffffd100right-click|r characters, |cffffd100Shift-right-click|r Edit Mode", 1, 1, 1, true)
+            tooltip:AddLine("|cffffd100Click|r settings, |cffffd100right-click|r menu, |cffffd100Shift-right-click|r Edit Mode", 1, 1, 1, true)
         end,
     })
     icon:Register("ScarletUI", launcher, self.db.global.minimapIcon)
@@ -344,30 +352,29 @@ function ScarletUI:SetupDebugFrame()
     self.debugContainer:Hide()
 end
 
--- Every chat command, for /sui help. `shown` leaves out those this client
--- lacks; tests/welcome.lua fails if a command has no line here.
+-- /sui help. The third value leaves out a command this client lacks. The ones
+-- marked `menu` are reached from the minimap button's menu or the settings, so
+-- they show only while that button is hidden. Aliases and the debugging commands
+-- (debug, perf, setcheck, threatdebug, raidframes) are in AGENTS.md instead;
+-- tests/welcome.lua fails if a command is in neither.
 local COMMANDS = {
     { "/sui", "Toggle the settings window." },
-    { "/sui welcome", "Show the welcome window." },
-    { "/sui whatsnew", "Show recent changes." },
-    { "/sui help", "List these commands." },
-    { "/sui bank, /sui chars", "Toggle the character viewer." },
-    { "/sui xp", "Toggle XP per hour." },
-    { "/sui move", "Open Blizzard Edit Mode, where Scarlet UI's frames move too.", function(self) return self.editMode end },
-    { "/sui loot", "Move the loot roll frames.", function() return GroupLootContainer end },
-    { "/sui debug", "Toggle the debug frame." },
-    { "/sui perf", "Toggle the slow handler timer: prints any Scarlet UI handler over 5 ms (/sui perf 2: over 2 ms)." },
-    { "/sui setcheck", "Print the gear sets of the item under the mouse." },
-    { "/sui threatdebug", "Print what the threat calls return for each nameplate.", function(self) return self.PrintThreatDebug end },
-    { "/sui raidframes", "Print what the raid frames turned off this session.", function(self) return self.PrintRaidFramesReport end },
-    { "/sealslots, /slots", "Seal Slots: test spins one, sound toggles sounds.", function() return SLASH_SCARLETUISEALSLOTS1 end },
+    { "/sui welcome", "Show the welcome window.", menu = true },
+    { "/sui whatsnew", "Show recent changes.", menu = true },
+    { "/sui help", "List these commands.", menu = true },
+    { "/sui chars", "Toggle the character viewer." },
+    { "/sui xp", "Toggle XP per hour.", menu = true },
+    { "/sui move", "Open Blizzard Edit Mode, where Scarlet UI's frames move too.", function(self) return self.editMode end, menu = true },
+    { "/sui loot", "Move the loot roll frames.", function() return GroupLootContainer end, menu = true },
+    { "/sealslots, /slots", "Seal Slots: test spins one, sound toggles sounds.", function() return SLASH_SCARLETUISEALSLOTS1 end, menu = true },
     { "/cp, /craftprofit", "Toggle the Craft Profit window.", function() return SLASH_SCARLETUICRAFTPROFIT1 end },
 }
 
 function ScarletUI:PrintHelp()
-    self:Print("Available commands:")
+    local hidden = self.db.global.minimapIcon.hide
+    self:Print(hidden and "Available commands:" or "Right-click the minimap button for everything.")
     for _, command in ipairs(COMMANDS) do
-        if not command[3] or command[3](self) then
+        if (hidden or not command.menu) and (not command[3] or command[3](self)) then
             self:Print("- " .. command[1] .. ": " .. command[2])
         end
     end
