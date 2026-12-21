@@ -2285,8 +2285,9 @@ local function TrainerAction(route, profName)
         if input == first then reason = reason or why end
         listed = listed or service ~= nil
     end
+    -- elsewhere: not the trainer the route means, so the bar still says to go to that one.
     return { text = reason or (listed and "Nothing to learn here for the current step")
-        or "This trainer teaches nothing the route needs" }
+        or "This trainer teaches nothing the route needs", elsewhere = not (reason or listed) }
 end
 
 -- The auction house step under way: id (the item searched), kind ("commodity"
@@ -2327,9 +2328,9 @@ local function CheapestItem(key, need)
     return best
 end
 
-local auctionItem -- the item AuctionStep's action is about
+local auctionItem, auctionSubject -- the item AuctionStep's action is about, and its list row
 local function AuctionStep(route)
-    auctionItem = nil
+    auctionItem, auctionSubject = nil, nil
     local A = C_AuctionHouse
     if not (A and A.SendSearchQuery and A.MakeItemKey) then
         return { text = "This client's auction house can't be searched by add-ons" }
@@ -2352,7 +2353,7 @@ local function AuctionStep(route)
         end
     end
     if not (id and price) then return nil end -- the route buys only what it has a price for
-    auctionItem = id
+    auctionItem, auctionSubject = id, subject
     local name, say = ItemName(id), ("Buy %s at the auction house"):format(what)
     local function Wait(text) return { text = text, waiting = true, verb = "Buy", say = say, subject = subject } end
     if ah.buying then return Wait(("Buying %d %s..."):format(ah.buying.n, name)) end
@@ -2409,14 +2410,15 @@ local function AuctionStep(route)
     end }
 end
 
--- A reason is only ever about the route's first step: one about a later step's item is left out.
+-- A reason is only ever about the route's first step: one about a later step's item is left
+-- out, kept as why for when it turns out to be the item to buy next.
 local function AuctionAction(route)
     local action = AuctionStep(route)
     local step = route.steps[1]
     if action and not action.run and not action.waiting and auctionItem and step then
         local first = step.recipe.learnInfo and step.recipe.learnInfo.itemID == auctionItem
         for _, reagent in ipairs(step.recipe.recipe.reagents) do first = first or reagent.id == auctionItem end
-        if not first then action.text = nil end
+        if not first then action.text, action.why = nil, action.text end
     end
     return action
 end
@@ -2464,18 +2466,18 @@ local function CraftAction(route, profName)
 end
 
 -- The route's next step when nothing can be done here, as an action without run,
--- plus: first, what to do before it can be done; there, whether the player is
--- already in that place; recipe, the one to craft when the way there is opening
+-- plus: first, what to do before it can be done; place, where that is ("trainer",
+-- "auction", or "craft" with this profession's window open); recipe, the one to craft when the way there is opening
 -- the profession window.
 local function Guidance(route, profName, crafting)
     local step = route.steps[1]
-    local function At(text, verb, first, subject, there)
-        return { text = text, verb = verb, first = first, subject = subject, there = there }
+    local function At(text, verb, first, subject, place)
+        return { text = text, verb = verb, first = first, subject = subject, place = place }
     end
     local trainer, auction = "Go to your " .. profName .. " trainer first", "Go to the auction house first"
     local merchant, mail = "Go to a merchant who sells it and buy it there", "Go to a mailbox first"
     if route.atCap then
-        return At(("Train the next %s rank at your trainer"):format(profName), "Train", trainer, route.ranks[1], trainerOpen)
+        return At(("Train the next %s rank at your trainer"):format(profName), "Train", trainer, route.ranks[1], "trainer")
     end
     if not step then
         return At(route.stuckAt and "Nothing left to do on this route"
@@ -2485,7 +2487,7 @@ local function Guidance(route, profName, crafting)
     if not Known(recipe) then
         local learn, input = step.recipe.learnInfo, step.recipe
         if learn.source == "trainer" then
-            return At(("Learn %s at your trainer"):format(recipe.name), "Learn", trainer, input, trainerOpen)
+            return At(("Learn %s at your trainer"):format(recipe.name), "Learn", trainer, input, "trainer")
         end
         local item = learn.itemID and ItemName(learn.itemID) or recipe.name
         if learn.itemID and Held(learn.itemID) > 0 then
@@ -2496,7 +2498,7 @@ local function Guidance(route, profName, crafting)
             return At("Collect your auction house purchases from the mailbox", "Collect", mail, input)
         end
         if learn.source == "vendor" then return At("Buy " .. item .. " from a merchant", "Buy", merchant, input) end
-        return At(("Buy %s at the auction house"):format(item), "Buy", auction, input, auctionHouseOpen)
+        return At(("Buy %s at the auction house"):format(item), "Buy", auction, input, "auction")
     end
     local short
     for _, reagent in ipairs(recipe.reagents) do
@@ -2524,12 +2526,12 @@ local function Guidance(route, profName, crafting)
             if PriceSource(buy.id) == "vendor" then
                 return At(("Buy %d %s from a merchant"):format(need, ItemName(buy.id)), "Buy", merchant, buy)
             end
-            return At(("Buy %d %s at the auction house"):format(need, ItemName(buy.id)), "Buy", auction, buy, auctionHouseOpen)
+            return At(("Buy %d %s at the auction house"):format(need, ItemName(buy.id)), "Buy", auction, buy, "auction")
         end
     end
     local craft = route.crafts[1]
     if craft then
-        local go = At(("Craft %dx %s"):format(craft.count, craft.recipe.name), "Craft", open, craft, crafting)
+        local go = At(("Craft %dx %s"):format(craft.count, craft.recipe.name), "Craft", open, craft, crafting and "craft")
         go.recipe = craft.recipe
         return go
     end
@@ -2556,13 +2558,25 @@ function NextAction(list)
     local craft = tradeOpen and not route.atCap and CraftAction(route, name) or nil
     local actions = {}
     actions[#actions + 1] = craft
-    actions[#actions + 1] = trainerOpen and TrainerAction(route, name) or nil
-    actions[#actions + 1] = auctionHouseOpen and AuctionAction(route) or nil
+    local trainer = trainerOpen and TrainerAction(route, name) or nil
+    actions[#actions + 1] = trainer
+    local auction = auctionHouseOpen and AuctionAction(route) or nil
+    actions[#actions + 1] = auction
     for _, action in ipairs(actions) do
         if action.run or action.waiting then return action end
     end
     local go = Guidance(route, name, craft ~= nil)
-    go.note = actions[1] and actions[1].text
+    -- In the step's own place that place's reason says it all; elsewhere the first one, then where to go.
+    local there = true
+    if go.place == "auction" and auctionHouseOpen then
+        go.note = auction and (auction.text or auctionSubject == go.subject and auction.why)
+            or "Buy it in the auction house window"
+    elseif go.place == "trainer" and trainer and not trainer.elsewhere then
+        go.note = trainer.text
+    else
+        there = go.place == "craft"
+        go.note = actions[1] and actions[1].text
+    end
     -- The profession window isn't open on it: the click opens it at the recipe, and the next one crafts.
     if go.recipe then
         local recipe, blocked = go.recipe, StepOpenBlock(go.recipe)
@@ -2572,8 +2586,7 @@ function NextAction(list)
         end
         go.note = go.note or blocked
     end
-    -- In the right place already, a reason says it all.
-    local first = not (go.note and go.there) and go.first or nil
+    local first = not there and go.first or nil
     go.hint = go.note and first and go.note .. ". " .. first or go.note or first
     return go
 end

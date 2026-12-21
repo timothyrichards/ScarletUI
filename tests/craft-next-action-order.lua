@@ -142,4 +142,26 @@ C_AuctionHouse = { MakeItemKey = function(id) return { itemID = id } end, SendSe
 mock.fire("AUCTION_HOUSE_SHOW")
 text = Hover()
 assert(not button.action.run and not Has(text, "busy") and not Has(text, "Peacebloom"), text)
+
+-- Silverleaf now crafted from Peacebloom (as bolts are from cloth), none held: the item to buy is no
+-- direct reagent of the first step, yet the auction house's reason about it shows with the window open.
+OUTPUT[3], AH[2447], AH[765] = 765, 1, 100
+BAGS[765], BAGS[2447], BAGS[3371] = 0, 0, 1000
+C_TradeSkillUI.GetAllRecipeIDs = function() return { 1, 2, 3 } end
+local info, schematic = C_TradeSkillUI.GetRecipeInfo, C_TradeSkillUI.GetRecipeSchematic
+C_TradeSkillUI.GetRecipeInfo = function(id)
+    if id < 3 then return info(id) end
+    return { name = "Silverleaf", learned = true, relativeDifficulty = 3, maxTrivialLevel = 10, numSkillUps = 1 }
+end
+C_TradeSkillUI.GetRecipeSchematic = function(id)
+    if id < 3 then return schematic(id) end
+    return { outputItemID = 765, reagentSlotSchematics = { { reagents = { { itemID = 2447 } }, quantityRequired = 2 } } }
+end
+mock.fire("TRADE_SKILL_SHOW")
+book.Open()
+mock.fire("BAG_UPDATE_DELAYED")
+mock.wait(1)
+Hover()
+assert(Has(list.say.text, "Peacebloom at the auction house"), list.say.text)
+assert(not button.action.run and list.hint.text == "The auction house is busy: try again in a moment", list.hint.text)
 assert(#mock.errors == 0, mock.errors[1])

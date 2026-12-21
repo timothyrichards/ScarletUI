@@ -191,6 +191,21 @@ mock.fire("PLAYER_MONEY")
 Bar("Learn Iron Mace at your trainer", "You need " .. Money(2000) .. " to learn Iron Mace", "Learn", false, "Learn Iron Mace")
 text = Hover()
 assert(not Enabled() and Has(text, "You need " .. Money(2000) .. " to learn Iron Mace"), text)
+-- The same with the profession window open too, as it is whenever the bar shows: the trainer's
+-- reason, not the window's "isn't learned yet".
+mock.fire("TRADE_SKILL_SHOW")
+book.Open()
+mock.wait(1)
+Bar("Learn Iron Mace at your trainer", "You need " .. Money(2000) .. " to learn Iron Mace", "Learn", false, "Learn Iron Mace")
+assert(Has(Hover(), "You need " .. Money(2000) .. " to learn Iron Mace"))
+-- A trainer of something else is not the place: it still says where to go.
+local service = GetTrainerServiceInfo
+GetTrainerServiceInfo = function() return "Rough Stone Statue", "available" end
+mock.fire("PLAYER_MONEY")
+Bar("Learn Iron Mace at your trainer", "Iron Mace isn't learned yet. Go to your Blacksmithing trainer first", "Learn", false,
+    "Learn Iron Mace")
+GetTrainerServiceInfo = service
+mock.fire("TRADE_SKILL_CLOSE")
 GetMoney = function() return 5000 end
 ironKind = "unavailable"
 text = Hover()
@@ -388,7 +403,31 @@ HELD[100] = 6
 mock.fire("BAG_UPDATE_DELAYED")
 mock.wait(1)
 Bar("Take Copper Bar out of your bank", "Go to your bank first", "Take", false, "Copper Bar")
-db.global.craftProfit.vendor, HELD[100] = nil, 1
+db.global.craftProfit.vendor = nil
+-- At the auction house with the profession window open: its reason for not buying, not the
+-- window's "needs 2 Copper Bar in your bags", nor to go where the player is.
+BAGS[100], HELD[100] = 0, 0
+mock.fire("TRADE_SKILL_SHOW")
+book.Open()
+mock.fire("AUCTION_HOUSE_SHOW")
+mock.fire("BAG_UPDATE_DELAYED")
+mock.wait(1)
+local buyBars = "Buy 30 Copper Bar at the auction house"
+Bar(buyBars, "Search the auction house for Copper Bar (you need 30)", "Search", true, "Copper Bar")
+Click()
+results = { { unitPrice = 60, quantity = 100 } }
+mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 100)
+Bar(buyBars, "The cheapest Copper Bar is " .. Money(60) .. " each, above the route's " .. Money(50) .. ": not buying", "Buy", false,
+    "Copper Bar")
+assert(Has(Hover(), "above the route's"))
+results = {}
+mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 100)
+Bar(buyBars, "No Copper Bar for sale right now", "Buy", false, "Copper Bar")
+mock.fire("AUCTION_HOUSE_CLOSED")
+mock.wait(1)
+Bar(buyBars, "Iron Mace needs 2 Copper Bar in your bags. Go to the auction house first", "Buy", false, "Copper Bar")
+mock.fire("TRADE_SKILL_CLOSE")
+BAGS[100], HELD[100] = 1, 1
 db.char.craftProfit.bought = { [100] = { n = 15, held = 1, time = time() } }
 -- On the Profits tab the bar is hidden.
 OtherTab()
