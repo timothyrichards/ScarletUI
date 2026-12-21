@@ -269,6 +269,11 @@ local list = mock.frames[1] -- the window is frames[1]
 for _, f in ipairs(mock.frames) do
     if f.kind == "Frame" and f.parent == ScarletUICraftProfit and f.rows then list = f end
 end
+-- Clicks the tab that isn't selected: Level route or Profits.
+local function OtherTab()
+    local tab = list.tabs[db.global.craftProfit.route and 2 or 1]
+    tab.scripts.OnClick(tab)
+end
 local function Rows()
     local rows = {}
     for _, row in ipairs(list.rows) do
@@ -283,12 +288,12 @@ assert(#prof.recipes == 2 and prof.recipes[2].learned == false and prof.recipes[
 local rows = Rows()
 assert(#rows == 1 and rows[1].name.text == "Copper Mace", #rows)
 assert(rows[1].cols[2].text == CP.Money(9500))
-assert(not list.footer.shown and not list.target.shown and list.showAll.shown)
+assert(not list.footer.shown and not list.bar.shown and not list.target.shown and list.showAll.shown)
 
 -- Switch to the level route, target 270.
 db.char.craftProfit.targets = { Blacksmithing = 270 }
-list.mode.scripts.OnClick(list.mode)
-assert(db.global.craftProfit.route and list.footer.shown and list.target.shown and not list.showAll.shown)
+OtherTab()
+assert(db.global.craftProfit.route and list.footer.shown and list.bar.shown and list.target.shown and not list.showAll.shown)
 assert(list.headers[1].text == "Step" and list.headers[5].text == "Cost")
 for _, header in ipairs(list.headers) do -- no sorting in the route
     assert(not header.arrow.shown and not header.button.shown)
@@ -309,8 +314,11 @@ assert(rows[3].entry.kind == "heading")
 -- 30 bars needed, 3 held: buy 27.
 assert(rows[4].entry.kind == "buy" and rows[4].cols[2].text == "have 3" and rows[4].cols[3].text == "buy 27")
 assert(rows[4].cols[4].text == CP.Money(1350))
-assert(list.total.text:find(CP.Money(1350 - 150 + 5000), 1, true), list.total.text)
-assert(list.total.text:find(CP.Money(1350 + 5000), 1, true), "spend now = shopping + recipe")
+assert(list.choices[1].text.text:find(CP.Money(1350 - 150 + 5000), 1, true), list.choices[1].text.text)
+-- The footer's one line: shopping list + recipe, then what vendors pay for the 15 maces.
+local function Plain(text) return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+assert(Plain(list.total.text) == Plain("Spend now " .. CP.Money(1350 + 5000) .. ", then vendors pay back " .. CP.Money(150)),
+    list.total.text)
 local function Notes()
     local notes = {}
     for _, row in ipairs(Rows()) do
@@ -326,7 +334,7 @@ local TRAINER_HINT = "Open your trainer with Unavailable ticked for its recipes"
 assert(#notes == 2 and notes[1].name.text == TRAINER_HINT, notes[1].name.text)
 assert(notes[2].name.text == "Craft counts (~) are estimates" and rows[#rows] == notes[2])
 -- What is made always counts at what a vendor pays; no auction sales box.
-assert(list.parts.text:find("Sold to vendor", 1, true) and list.auction == nil)
+assert(list.auction == nil)
 for _, f in ipairs(mock.frames) do assert(f.text ~= "Count auction sales") end
 
 -- A trainer's fee replaces the auction price, with its skill.
@@ -415,7 +423,7 @@ end
 assert(Rows()[1].name.text == "Learn Iron Mace")
 
 -- Back to profits: the list is as it was.
-list.mode.scripts.OnClick(list.mode)
+OtherTab()
 rows = Rows()
 assert(#rows == 1 and rows[1].name.text == "Copper Mace" and list.headers[1].text == "Recipe")
 assert(list.headers[5].text == "Return" and list.headers[4].arrow.shown and list.headers[4].button.shown,
@@ -473,7 +481,7 @@ C_TradeSkillUI.GetRecipeSchematic = function(id)
     for _, item in ipairs(r[2]) do slots[#slots + 1] = { reagents = { { itemID = item } }, quantityRequired = r.count or 1 } end
     return { outputItemID = 500 + id, reagentSlotSchematics = slots }
 end
-list.mode.scripts.OnClick(list.mode) -- back to the route
+OtherTab() -- back to the route
 mock.fire("TRADE_SKILL_LIST_UPDATE")
 mock.wait(1)
 
@@ -525,7 +533,7 @@ db.global.craftProfit.learn["Ghost Pick"] = { prof = "Mining", cost = 1, skill =
 local seen = {}
 for _, name in ipairs({ "Blacksmithing", "Mining", "Herbalism" }) do
     db.char.craftProfit.selected = name
-    list.mode.scripts.OnClick(list.mode); list.mode.scripts.OnClick(list.mode)
+    OtherTab(); OtherTab()
     for _, row in ipairs(Notes()) do
         seen[#seen + 1] = row.name.text
         assert(#row.name.text <= 60 and not row.name.text:find("\n"), row.name.text)
@@ -575,7 +583,7 @@ mock.fire("TRADE_SKILL_LIST_UPDATE")
 mock.wait(1)
 db.char.craftProfit.selected = "Blacksmithing"
 CP.THRESHOLDS = { [1] = 280300 }
-list.mode.scripts.OnClick(list.mode); list.mode.scripts.OnClick(list.mode)
+OtherTab(); OtherTab()
 assert(db.global.craftProfit.route)
 local function Steps()
     local steps = {}
@@ -593,14 +601,20 @@ assert(steps[1].cols[3].text == "~15" and steps[1].entry.step.recipe.exact == tr
 assert(steps[1].entry.step.recipe.yellow == 280 and steps[1].entry.step.recipe.grey == 300)
 steps[1].scripts.OnEnter(steps[1])
 assert(TipHas("Skill-up chance 100% at 255. Yellow at 280, grey at 300."))
+-- The footer's tooltip keeps the other sums.
+list.footer.scripts.OnEnter(list.footer)
+for _, sum in ipairs({ { "Materials", list.route.materials }, { "Recipes", list.route.recipesCost },
+    { "Sold to vendor", -list.route.sales }, { "In all", list.route.total } }) do
+    assert(TipHas(sum[1] .. ": " .. CP.Money(sum[2])), table.concat(tip, " / "))
+end
 assert(NoteTexts()["Craft counts (~) are estimates"])
 -- Both in the table: no estimates note.
 CP.THRESHOLDS = { [1] = 280300, [2] = 285300 }
-list.mode.scripts.OnClick(list.mode); list.mode.scripts.OnClick(list.mode)
+OtherTab(); OtherTab()
 assert(not NoteTexts()["Craft counts (~) are estimates"])
 -- No table (any client but Forever, or a recipe new since it was built): the colour estimate as before.
 CP.THRESHOLDS = nil
-list.mode.scripts.OnClick(list.mode); list.mode.scripts.OnClick(list.mode)
+OtherTab(); OtherTab()
 steps = Steps()
 assert(steps[1].name.text == "Iron Mace" and steps[1].entry.step.recipe.exact == false)
 assert(steps[1].entry.step.recipe.yellow == 275 and NoteTexts()["Craft counts (~) are estimates"])
@@ -621,7 +635,7 @@ db.char.craftProfit.skip = { [2] = true } -- leave Iron Mace out
 db.global.craftProfit.trainerUnavailable = {}
 local HINT = "Open your trainer with Unavailable ticked for its recipes"
 local ESTIMATES = "Skills and fees (~) are estimates until a trainer visit"
-local function Redraw() list.mode.scripts.OnClick(list.mode); list.mode.scripts.OnClick(list.mode) end
+local function Redraw() OtherTab(); OtherTab() end
 local function LearnRow(name)
     for _, row in ipairs(Rows()) do
         if row.entry.kind == "learn" and row.name.text == "Learn " .. name then return row end
@@ -781,23 +795,26 @@ assert(Rows()[first - 1] == rank and steps[1].cols[2].text == "225-" .. steps[1]
 assert(steps[#steps].entry.step.to == 300 and steps[1].cols[3].text:sub(1, 1) == "~")
 rank.scripts.OnEnter(rank)
 assert(TipHas("Trainer fee: about " .. CP.Money(50000)))
--- Next action: train the rank, not craft past the cap.
+-- Next step: train the rank, not craft past the cap.
 GetMoney = function() return 1e6 end
 local trained
 BuyTrainerService = function(i) trained = i end
 mock.fire("TRAINER_CLOSED") -- away from the trainer: where to go
 list.next.scripts.OnEnter(list.next)
-assert(list.next.action.text == "Go to your Blacksmithing trainer: train the next rank", list.next.action.text)
+assert(list.next.action.text == "Train the next Blacksmithing rank at your trainer", list.next.action.text)
+assert(list.next.action.hint == "Go to your Blacksmithing trainer first", list.next.action.hint)
+assert(list.say.text == "Train the next Blacksmithing rank at your trainer" and list.hint.text == list.next.action.hint)
+assert(list.next.text == "Train" and RankRows()[1].next.shown, "the rank's row is lit")
 -- A target saved at the old cap (the box saved it on any focus loss) counts as unset: on to the next cap.
 db.char.craftProfit.targets.Blacksmithing = 225
 Redraw()
 steps = Steps()
 assert(#RankRows() == 1 and steps[#steps].entry.step.to == 300, steps[#steps].entry.step.to)
 -- Another profession's rank at this cap estimates the fee, marked ~ and counted.
-local total = list.total.text
+local total = list.choices[1].text.text
 db.global.craftProfit.ranks = { Engineering = { [200] = 40000 } }
 Redraw()
-assert(list.total.text ~= total)
+assert(list.choices[1].text.text ~= total)
 rank = RankRows()[1]
 assert(rank.cols[4].text == "~" .. CP.Money(40000) and rank.cols[4].textColor[2] == 0.5, rank.cols[4].text)
 rank.scripts.OnEnter(rank)
@@ -812,7 +829,7 @@ mock.fire("TRAINER_SHOW")
 mock.wait(1)
 list.next.scripts.OnEnter(list.next)
 assert(list.next.action.note == "The next Blacksmithing rank needs level 35", list.next.action.note)
--- A trainer shows the rank (named as the profession): its fee is counted, and Next action trains it.
+-- A trainer shows the rank (named as the profession): its fee is counted, and the button trains it.
 GetTrainerServiceInfo = function() return "Blacksmithing", "available" end
 GetTrainerServiceSkillReq = function() return "Blacksmithing", 200, true end
 GetTrainerServiceCost = function() return 50000 end
@@ -823,6 +840,7 @@ rank = RankRows()[1]
 assert(rank.cols[4].text == CP.Money(50000) and rank.cols[4].textColor[2] == 1, "the profession's own fee: exact")
 list.next.scripts.OnEnter(list.next)
 assert(list.next.action.text == "Train the next Blacksmithing rank for " .. CP.Money(50000), list.next.action.text)
+assert(list.say.text == list.next.action.text and list.hint.text == "" and list.next.text == "Train" and rank.next.shown)
 list.next.scripts.OnClick(list.next)
 assert(trained == 1)
 -- Two ranks below the target: a row at each cap.

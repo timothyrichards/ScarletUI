@@ -3,9 +3,9 @@
 -- (the default) takes the lowest expected spend per point; Fast takes the most
 -- points per craft at each level (orange, then yellow, then green, by skill-up
 -- chance), spend breaking ties, and learns a recipe when it saves a craft or
--- more. Then the module in a fake Forever client: the Cheap / Fast toggle beside
--- Target is saved per character, the footer and the toggle's tooltip show both
--- routes' crafts and cost, and the steps, shopping list, Next action and the
+-- more. Then the module in a fake Forever client: the Cheap and Fast choices
+-- side by side: the pick is saved per character, each shows its route's cost and
+-- crafts, and the steps, shopping list, Next step bar and the
 -- Auctionator export follow the chosen route.
 local mock = dofile("tests/mock.lua")
 ScarletUI = {}
@@ -189,6 +189,11 @@ local list
 for _, f in ipairs(mock.frames) do
     if f.kind == "Frame" and f.parent == ScarletUICraftProfit and f.rows then list = f end
 end
+-- Clicks the tab that isn't selected: Level route or Profits.
+local function OtherTab()
+    local tab = list.tabs[db.global.craftProfit.route and 2 or 1]
+    tab.scripts.OnClick(tab)
+end
 local function Rows(kind)
     local rows = {}
     for _, row in ipairs(list.rows) do
@@ -196,11 +201,13 @@ local function Rows(kind)
     end
     return rows
 end
-local function Redraw() list.mode.scripts.OnClick(list.mode); list.mode.scripts.OnClick(list.mode); mock.wait(1) end
+local function Redraw() OtherTab(); OtherTab(); mock.wait(1) end
 
--- Default Cheap: the toggle sits left of Target and the route takes the green elixir.
-assert(list.speed.shown and list.speed.text == "Cheap" and db.char.craftProfit.routeFast == nil)
-assert(select(2, list.speed:GetPoint()) == list.targetLabel, "the toggle sits beside Target")
+-- Default Cheap: both choices show, side by side, and the route takes the green elixir.
+local cheap, quick = list.choices[1], list.choices[2]
+local function Pick(choice) choice.scripts.OnClick(choice) end
+assert(cheap.shown and quick.shown and db.char.craftProfit.routeFast == nil)
+assert(select(2, quick:GetPoint()) == cheap and list.targetLabel.text == "up to skill")
 local steps = Rows("step")
 assert(steps[1].name.text == "Elixir of Minor Strength", steps[1].name.text)
 assert(Rows("buy")[1].name.text == "Peacebloom")
@@ -208,48 +215,49 @@ local route = list.route
 assert(not route.fast and route == route.cheapRoute and route.fastRoute.steps[1].recipe.recipe.name == "Healing Potion")
 local cheapCrafts, fastCrafts = route.cheapRoute.skillCrafts, route.fastRoute.skillCrafts
 assert(fastCrafts < cheapCrafts)
--- Both routes' crafts and cost in the footer.
-local footer = list.total.text
-assert(footer:find(("Cheap|r %s, %d crafts"):format(CP.Money(route.cheapRoute.total), cheapCrafts), 1, true), footer)
-assert(footer:find(("Fast|r %s, %d crafts"):format(CP.Money(route.fastRoute.total), fastCrafts), 1, true), footer)
-assert(footer:find("|cffffd100Cheap", 1, true), "the chosen route's name is gold")
--- And in the toggle's tooltip, with the difference.
-list.speed.scripts.OnEnter(list.speed)
+-- Each choice shows its route's cost and crafts.
+assert(cheap.text.text:find(("Cheap|r %s, %d crafts"):format(CP.Money(route.cheapRoute.total), cheapCrafts), 1, true), cheap.text.text)
+assert(quick.text.text:find(("Fast|r %s, %d crafts"):format(CP.Money(route.fastRoute.total), fastCrafts), 1, true), quick.text.text)
+assert(cheap.text.text:find("|cffffd100Cheap", 1, true), "the chosen route's name is gold")
+assert(quick.text.text:find("|cff999999Fast", 1, true))
+assert(route.sales == 0 and not list.total.text:find("pay back", 1, true), "vendors pay nothing: left out")
+-- The tooltip has the difference.
+quick.scripts.OnEnter(quick)
 local text = table.concat(tip, "\n")
-assert(text:find(("Cheap: %d crafts"):format(cheapCrafts), 1, true), text)
-assert(text:find(("Fast: %d crafts"):format(fastCrafts), 1, true), text)
 assert(text:find(("Fast saves %d crafts and costs %s more."):format(cheapCrafts - fastCrafts,
     CP.Money(route.fastRoute.total - route.cheapRoute.total)), 1, true), text)
--- Next action and the Auctionator export follow the Cheap route.
+-- The Next step bar and the Auctionator export follow the Cheap route.
 list.next.scripts.OnEnter(list.next)
 assert(list.next.action.text:find("Peacebloom", 1, true), list.next.action.text)
 assert(list.export.shown)
 list.export.scripts.OnClick(list.export)
 assert(exported and #exported.items == 1 and exported.items[1].name == "Peacebloom")
 
--- Fast: saved per character; the steps, shopping list and Next action follow it.
-list.speed.scripts.OnClick(list.speed)
+-- Fast: saved per character; the steps, shopping list and Next step bar follow it.
+Pick(quick)
 mock.wait(1)
 assert(db.char.craftProfit.routeFast == true and db.global.craftProfit.routeFast == nil)
-assert(list.speed.text == "Fast" and list.route.fast and list.route == list.route.fastRoute)
+assert(list.route.fast and list.route == list.route.fastRoute)
 steps = Rows("step")
 assert(#steps == 1 and steps[1].name.text == "Healing Potion" and steps[1].cols[3].text == "~" .. fastCrafts)
 local buys = Rows("buy")
 assert(#buys == 1 and buys[1].name.text == "Briarthorn" and buys[1].cols[3].text == "buy " .. fastCrafts)
-assert(list.total.text:find("|cffffd100Fast", 1, true) and list.total.text:find("|cff999999Cheap", 1, true))
+assert(quick.text.text:find("|cffffd100Fast", 1, true) and cheap.text.text:find("|cff999999Cheap", 1, true))
 list.next.scripts.OnEnter(list.next)
 assert(list.next.action.text:find("Briarthorn", 1, true), list.next.action.text)
 exported = nil
 list.export.scripts.OnClick(list.export)
 assert(exported and #exported.items == 1 and exported.items[1].name == "Briarthorn"
     and exported.items[1].quantity == fastCrafts)
--- It stays across redraws, and Cheap comes back with another click.
+-- It stays across redraws and another click on it, and Cheap comes back with a click on Cheap.
 Redraw()
-assert(list.speed.text == "Fast" and Rows("step")[1].name.text == "Healing Potion")
-list.speed.scripts.OnClick(list.speed)
+Pick(quick)
+mock.wait(1)
+assert(db.char.craftProfit.routeFast == true and Rows("step")[1].name.text == "Healing Potion")
+Pick(cheap)
 mock.wait(1)
 assert(db.char.craftProfit.routeFast == nil and Rows("step")[1].name.text == "Elixir of Minor Strength")
--- The profit list hides the toggle.
-list.mode.scripts.OnClick(list.mode)
+-- The Profits tab hides the choices.
+OtherTab()
 mock.wait(1)
-assert(not list.speed.shown)
+assert(not cheap.shown and not quick.shown)

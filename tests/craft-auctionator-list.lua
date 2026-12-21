@@ -94,11 +94,16 @@ local list
 for _, f in ipairs(mock.frames) do
     if f.kind == "Frame" and f.parent == ScarletUICraftProfit and f.rows then list = f end
 end
+-- Clicks the tab that isn't selected: Level route or Profits.
+local function OtherTab()
+    local tab = list.tabs[db.global.craftProfit.route and 2 or 1]
+    tab.scripts.OnClick(tab)
+end
 local button = list.export
 local function Redraw()
-    list.mode.scripts.OnClick(list.mode)
+    OtherTab()
     mock.wait(1)
-    list.mode.scripts.OnClick(list.mode)
+    OtherTab()
     mock.wait(1)
 end
 
@@ -163,7 +168,7 @@ button.scripts.OnClick(button)
 assert(created == 3 and printed[#printed]:find("nothing to buy", 1, true), printed[#printed])
 
 -- Hidden in profit mode.
-list.mode.scripts.OnClick(list.mode)
+OtherTab()
 mock.wait(1)
 assert(not button.shown)
 assert(#mock.errors == 0, mock.errors[1])

@@ -1,5 +1,5 @@
 -- Run from the addon root: python tools/run-tests.py
--- Craft Profit's Next action (Modules/CraftProfit.lua) with the trainer and the
+-- Craft Profit's next step (Modules/CraftProfit.lua) with the trainer and the
 -- profession window open together, as the owner had it at Alchemy 15: the
 -- route's first step (Elixir of Minor Strength, learned, materials in the bags)
 -- is crafted, and the reason line is never about a later step (Elixir of Minor
