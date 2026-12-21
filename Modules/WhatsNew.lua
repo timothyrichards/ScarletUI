@@ -16,7 +16,8 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
-    { version = "1.60.1", lines = { "Shorter What's new notes and welcome window, quicker to read." } },
+    { version = "1.60.2", lines = { "Shorter What's new notes and welcome window, quicker to read." } },
+    { version = "1.60.1", lines = { "The reminder bar now shows Flask first, then Weapon, Food and Elixir." } },
     { version = "1.60.0", page = "generalSettings.interface.talents", lines = { "Talent Build: the list beside the talent window shows every step left and scrolls." } },
     { version = "1.59.0", lines = { "Craft Profit: the Level route can be Cheap (lowest cost) or Fast (fewest crafts)." } },
     { version = "1.58.0", lines = { "Craft Profit: click a Level route step, or Next action, to open that recipe." } },
