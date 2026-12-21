@@ -176,6 +176,9 @@ ScarletUI = {
 }
 dofile("Modules/CraftProfit.lua")
 CP = ScarletUI.CraftProfit
+-- Builds finish in the frame they start, however busy the machine: this test reads rows
+-- right after a redraw. (craft-profit-build.lua tests the spread over frames.)
+CP.BUDGET = math.huge
 ScarletUI:SetupCraftProfit()
 ScarletUICraftProfit:Show()
 mock.fire("TRADE_SKILL_SHOW")
