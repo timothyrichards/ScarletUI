@@ -351,8 +351,8 @@ end
 -- A skill in breaks (skill = true) starts a new step, as at a rank cap.
 -- fast plans for the fewest crafts instead: each level takes the recipe with
 -- the most points per craft (orange, then yellow, then green, by skill-up
--- chance), the lowest spend breaking ties, and learns a recipe when it saves at
--- least one expected craft (the most crafts saved first, then the lower fee).
+-- chance), the lowest spend breaking ties, and learns a recipe when it saves any
+-- expected crafts (the most crafts saved first, then the lower fee).
 local BIG = 1e12
 
 local function PerLevel(r, s, cost)
@@ -450,7 +450,7 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks, fast)
         for _, r in ipairs(recipes) do
             if not r.learned and not known[r] then
                 Pause()
-                -- Cheap: copper saved past the fee. Fast: expected crafts saved, at least one.
+                -- Cheap: copper saved past the fee. Fast: expected crafts saved, any.
                 local saving = fast and 0 or -r.learnCost
                 for s = math.max(skill, r.learnAt), target - 1 do
                     local spend, chance, ups = PerLevel(r, s, r.fullCost)
@@ -460,7 +460,7 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks, fast)
                         saving = saving + math.max(0, per[s] - spend)
                     end
                 end
-                if saving > (fast and 1 - 1e-9 or 0) and (not best or saving > bestSaving
+                if saving > (fast and 1e-9 or 0) and (not best or saving > bestSaving
                     or (fast and saving == bestSaving and r.learnCost < best.learnCost)) then
                     best, bestSaving = r, saving
                 end
@@ -1688,7 +1688,10 @@ local function CreateList(parent, strata)
             end
             local saved = route.cheapRoute.skillCrafts - route.fastRoute.skillCrafts
             local extra = route.fastRoute.total - route.cheapRoute.total
-            GameTooltip:AddLine(("Fast saves %d crafts and costs %s %s."):format(saved,
+            -- Each step's crafts round up, so Fast can end a craft or so above Cheap.
+            local crafts = saved > 0 and ("Fast saves %d crafts"):format(saved)
+                or saved < 0 and ("Fast takes %d more crafts"):format(-saved) or "Both take the same crafts"
+            GameTooltip:AddLine(("%s and %s %s %s."):format(crafts, saved == 0 and "Fast costs" or "costs",
                 CraftProfit.Money(math.abs(extra)), extra < 0 and "less" or "more"), 0.6, 0.6, 0.6, true)
         end
         GameTooltip:AddLine("Click to switch.", 0.3, 1, 0.3)

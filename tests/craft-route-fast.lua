@@ -71,12 +71,21 @@ cheap = CP.Route(90, 100, { green, plans })
 assert(#fast.learn == 1 and fast.learn[1] == plans and fast.steps[1].recipe == plans and Crafts(fast) == 10)
 assert(fast.total == 10 * 50 + 5000)
 assert(#cheap.learn == 0 and cheap.steps[1].recipe == green)
--- A recipe saving less than one craft isn't worth a trainer visit: orange to 98,
--- then 0.8 at 99 (1.25 crafts), so learning an orange one would save a quarter craft.
+-- Any saving counts: orange to 98, then 0.8 at 99 (1.25 crafts), so learning an
+-- orange one saves a quarter craft, which is enough.
 local almost = R({ yellow = 98, grey = 103, cost = 10, learned = true })
 local spare = R({ yellow = 200, grey = 220, cost = 10, learnAt = 1, learnCost = 1 })
 fast = CP.Route(95, 100, { almost, spare }, nil, nil, true)
-assert(#fast.learn == 0 and fast.steps[1].recipe == almost and Crafts(fast) == 6)
+assert(#fast.learn == 1 and fast.learn[1] == spare and fast.steps[1].recipe == almost and Crafts(fast) == 5)
+assert(fast.steps[2].recipe == spare and fast.steps[2].from == 99)
+-- What Cheap learns to go faster, Fast learns too: a 10c green recipe at 2/3 against an
+-- orange one with a 1c fee, so Fast never plans more crafts than Cheap here.
+local twoThirds = R({ yellow = 89, grey = 92, cost = 10, learned = true })
+local quick = R({ yellow = 200, grey = 220, cost = 10, learnAt = 1, learnCost = 1 })
+cheap = CP.Route(90, 91, { twoThirds, quick })
+fast = CP.Route(90, 91, { twoThirds, quick }, nil, nil, true)
+assert(cheap.learn[1] == quick and Crafts(cheap) == 1)
+assert(fast.learn[1] == quick and Crafts(fast) == 1 and fast.skillCrafts <= cheap.skillCrafts and fast.total == 11)
 -- Of two that save the same crafts, the lower fee.
 local spare2 = R({ yellow = 200, grey = 220, cost = 10, learnAt = 1, learnCost = 900 })
 local spare1 = R({ yellow = 200, grey = 220, cost = 10, learnAt = 1, learnCost = 400 })
