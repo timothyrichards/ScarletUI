@@ -16,6 +16,9 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.55.0", page = "generalSettings.interface.combat", lines = {
+        "Hunter Dead Zone now shows where your enemy target stands on the ranged swing timer: blue Melee, red Dead zone, or green Ranged. The red Dead zone, which never showed before, now appears between melee and Auto Shot range.",
+    } },
     { version = "1.54.2", lines = {
         "Talents: the Respec label beside the Primary and Secondary tabs is gone. The game only reveals the reset price inside a class trainer's reset dialog, so the label could almost never show it.",
     } },
