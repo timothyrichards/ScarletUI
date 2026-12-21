@@ -784,7 +784,7 @@ Auctionator, C_Item = nil, nil
 -- Without Auctionator they are grayed out, read off, and say what they need.
 assert(auctionPage.disabled() and not crateOption.get() and not auctionPage.args.craftProfit.get()
     and not writOption.get() and crateOption.disabled() and writOption.disabled())
-assert(crateOption.desc() == "Needs the Auctionator or BootyBayBroker addon."
+assert(crateOption.desc() == "Needs the Auctionator addon."
     and auctionPage.desc() == crateOption.desc() and writOption.desc() == crateOption.desc())
 -- The saved settings stay as they were, for when a source is installed.
 assert(ScarletUI.db.global.crateFillCosts and ScarletUI.db.global.writInfo)
@@ -810,18 +810,14 @@ do
     assert(CP.Money(12345) == "1|cffffd700g|r 23|cffc7c7cfs|r" and CP.Money(-205) == "-2|cffc7c7cfs|r 5|cffeda55fc|r")
     assert(CP.Money(7) == "7|cffeda55fc|r" and CP.Money(nil) == "?")
 end
--- Price sources: Auctionator first when it has a price, else BootyBayBroker;
--- with neither, every Auction Prices feature is off and nothing errors.
+-- Price source: Auctionator; without it every Auction Prices feature is off
+-- and nothing errors.
 do
     local auctionator = { API = { v1 = {
         GetVendorPriceByItemID = function(_, id) return id == 3 and 500 or nil end,
         GetAuctionPriceByItemID = function(_, id) return auctionPrices[id] end,
         GetAuctionAgeByItemID = function(_, id) return auctionPrices[id] and 2 end,
     } } }
-    local bbbPrices = { [1] = 7, [4] = 20, [5] = 300 }
-    local booty = { GetItemPrice = function(id)
-        if bbbPrices[id] then return bbbPrices[id], "scan", 3 * 86400 + 5 end
-    end }
     local added = {}
     GameTooltip.AddDoubleLine = function(_, left, right) added[#added + 1] = left .. " = " .. right end
     local function Writ(id)
@@ -843,9 +839,9 @@ do
         end }
     UnitRace, UnitFactionGroup = function() return "", "", 2 end, function() return "Horde" end
 
-    -- Neither: no item hook, no lines, no prices, Craft Profit not built; a load
+    -- Without it: no item hook, no lines, no prices, Craft Profit not built; a load
     -- of some other addon changes nothing.
-    Auctionator, BootyBayBrokerAPI, IsLoggedIn = nil, nil, function() return true end
+    Auctionator, IsLoggedIn = nil, function() return true end
     ScarletUI.itemPricesHooked, postCalls[3] = nil, nil
     ScarletUI:SetupItemPriceTooltips()
     Loaded("SomeOtherAddon")
@@ -859,30 +855,19 @@ do
     Auctionator = nil
     assert(Writ(264037) == "" and Crate() == "- 20 Vision Dust | - 6 Small Radiant Shard")
 
-    -- BootyBayBroker only, loaded on demand after login: the hook goes in on its
-    -- ADDON_LOADED, once; its prices fill the tooltips; ages are whole days.
+    -- Auctionator loaded on demand after login: the hook goes in on its
+    -- ADDON_LOADED, once; its prices fill the tooltips; a merchant price wins.
     ScarletUI.itemPricesHooked, postCalls[3] = nil, nil
-    BootyBayBrokerAPI = booty
-    Loaded("BootyBayBroker")
-    local hook = postCalls[3]
-    Loaded("BootyBayBroker")
-    assert(hook and postCalls[3] == hook and not auctionPage.disabled() and crateOption.get())
-    assert(select(2, ScarletUI:AuctionPrice(1)) == 3 and ScarletUI:BuyPrice(3) == nil)
-    assert(Writ(264037) == "Durotar Supply and Logistics = +175; 200 Crafted Solid Shot = 4000c", Writ(264037))
-    assert(Crate() == "|cff20ff20- 20 Vision Dust|r\n    |cffffffff140c|r | - 6 Small Radiant Shard", Crate())
-    -- Names the client has cached resolve without Auctionator's database.
-    assert(ScarletUI:PriceItemID("Linen Cloth") == 2589 and ScarletUI:PriceItemID("Nothing Known") == nil)
-
-    -- Both: Auctionator wins where it has a price, BootyBayBroker fills in.
     Auctionator = auctionator
+    Loaded("Auctionator")
+    local hook = postCalls[3]
+    Loaded("Auctionator")
+    assert(hook and postCalls[3] == hook and not auctionPage.disabled() and crateOption.get())
     assert(ScarletUI:AuctionPrice(1) == 100 and select(2, ScarletUI:AuctionPrice(1)) == 2)
-    assert(ScarletUI:AuctionPrice(5) == 300 and ScarletUI:BuyPrice(3) == 500 and ScarletUI:BuyPrice(5) == 300)
-    assert(ScarletUI:AuctionPrice(6) == nil)
+    assert(ScarletUI:AuctionPrice(5) == nil and ScarletUI:AuctionPrice(6) == nil and ScarletUI:BuyPrice(3) == 500)
     assert(Writ(264037) == "Durotar Supply and Logistics = +175; 200 Crafted Solid Shot = 2000c", Writ(264037))
-
-    -- Auctionator only.
-    BootyBayBrokerAPI = nil
-    assert(ScarletUI:AuctionPrice(1) == 100 and ScarletUI:AuctionPrice(5) == nil and ScarletUI:BuyPrice(3) == 500)
+    -- Names the client has cached resolve outside Auctionator's database.
+    assert(ScarletUI:PriceItemID("Linen Cloth") == 2589 and ScarletUI:PriceItemID("Nothing Known") == nil)
     assert(Crate() == "|cff20ff20- 20 Vision Dust|r\n    |cffffffff2000c|r | - 6 Small Radiant Shard\n    |cffffffff3000c|r",
         Crate())
 

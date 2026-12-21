@@ -37,15 +37,11 @@ assert(value == 200 and usual == 480 and days == 4 and spike == false)
 value, _, _, spike = CP.Steady({ [1] = 100, [2] = 110, [3] = 290 }, 290)
 assert(value == 110 and spike == false)
 
--- One scan read at 6pm, at 9pm and after midnight files under one day, from an
--- age in days (Auctionator) or in seconds (BootyBayBroker); the next scan day is the next key.
+-- One scan read at 6pm, at 9pm and after midnight files under one day, from
+-- Auctionator's age in days; the next scan day is the next key.
 local function At(day, hour) return os.time({ year = 2026, month = 12, day = day, hour = hour }) end
-local scan = At(18, 14)
 local key = CP.ScanDay(At(18, 18), 0)
 assert(CP.ScanDay(At(18, 21), 0) == key and CP.ScanDay(At(19, 1), 1) == key)
-for _, now in ipairs({ At(18, 18), At(18, 21), At(19, 1) }) do
-    assert(CP.ScanDay(now, nil, now - scan) == key)
-end
 assert(CP.ScanDay(At(19, 1), 0) == key + 1 and CP.ScanDay(At(18, 18), nil) == nil)
 history = { [key - 2] = 4, [key - 1] = 5 }
 for _, read in ipairs({ { At(18, 18), 0 }, { At(18, 21), 0 }, { At(19, 1), 1 } }) do

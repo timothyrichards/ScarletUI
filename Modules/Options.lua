@@ -17,7 +17,7 @@ end
 local function PriceDesc(self, text)
     return function()
         if not self:HasPriceSource() then
-            return "Needs the Auctionator or BootyBayBroker addon."
+            return "Needs the Auctionator addon."
         end
         return text
     end
@@ -843,13 +843,13 @@ function ScarletUI:GetGimmicksSettingsPage(database, order)
 end
 
 -- Craft Profit reads auction prices (ScarletUI:AuctionPrice). Without
--- Auctionator or BootyBayBroker it is grayed out, reads off without touching
+-- Auctionator it is grayed out, reads off without touching
 -- the saved setting, and its description says what is needed instead. The
 -- tooltip lines that read prices are on the Tooltips page.
 function ScarletUI:GetAuctionSettingsPage(database, order)
     return {
         name = "Craft Profit",
-        desc = PriceDesc(self, "Features that use Auctionator or BootyBayBroker prices."),
+        desc = PriceDesc(self, "Features that use Auctionator prices."),
         type = "group",
         disabled = function() return not self:HasPriceSource() end,
         order = order,
