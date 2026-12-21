@@ -121,7 +121,8 @@ ContainerFrameCombinedBags = { EnumerateValidItems = function()
     return function(_, i) if i < 3 then return i + 1, enumerated[i + 1] end end, nil, 0
 end }
 ContainerFrame1Item1, ContainerFrame1Item2 = cheap, pricey
-ScarletUI = { db = { global = { highlightCheapestItem = true, cheapestItemExclusions = {} } }, bagSlots = { [2] = custom } }
+ScarletUI = { db = { global = { highlightCheapestItem = true, cheapestItemExclusions = {} } }, bagSlots = { [2] = custom },
+    Timed = function(_, _, fn) return fn end }
 dofile("Modules/Helpers.lua") -- ScarletUI.Pause, ScarletUI:Spread
 local printed = {}
 ScarletUI.Print = function(_, text) printed[#printed + 1] = text end

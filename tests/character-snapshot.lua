@@ -242,6 +242,7 @@ end
 local deferred = Labels()
 ScarletUI:CharacterFrameItemLevel()
 ScarletUI:BagItemLevel()
+mock.wait(1) -- the bag labels are spread over the next frames
 assert(Labels() == deferred, "the deferred refresh shows other labels than a full one")
 assert(_G.CharacterHeadSlot.itemLevel.text == 50001 % 300) -- swapped back
 

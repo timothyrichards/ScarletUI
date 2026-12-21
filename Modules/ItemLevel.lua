@@ -494,11 +494,6 @@ local function BagLabels(self)
     end
 end
 
-function ScarletUI:BagItemLevel()
-    BagLabels(self)
-    self:UpdateCheapestItem()
-end
-
 -- Refreshes asked for by events, run once per burst, one step after another:
 -- the character frame, the bag labels, then the cheapest-item glow, each
 -- spread over frames (ScarletUI:Spread; the bag loops Pause). An equipment
@@ -530,6 +525,11 @@ local function Queue(character, bags)
     if bags then queued.bags, queued.cheapest = true, true end
     if idle then C_Timer.After(0, Next) end
 end
+
+-- The bag and bank labels and the cheapest-item glow, from the next frame on,
+-- spread: every bag event, bag open and setting change asks for them, and a
+-- full bank's labels took 39 ms at once (tests/frame-budget.lua).
+function ScarletUI:BagItemLevel() Queue(false, true) end
 
 function ScarletUI:SetupItemLevels()
     if not self.itemLevelEventRegistered then

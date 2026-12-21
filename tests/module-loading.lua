@@ -1805,7 +1805,8 @@ assert(ScarletUI.db.global.remindersPage == "camp" and not weaponIcon.shown and 
 assert(cooking.shown and cooking.itemID == 279961 and cooking.attributes.macrotext2 == "/use item:279961")
 assert(cooking.point[4] == 48 and firstAid.shown and firstAid.point[4] == 96 and not fishing.shown)
 assert(reminderBar.width == 132)
-foodBags = { 12404, 279981 }; Camp(cooking, "BAG_UPDATE_DELAYED"); Camp(firstAid, "BAG_UPDATE_DELAYED")
+-- A later frame (the icons read the bags once a frame and event).
+clock = clock + 1; foodBags = { 12404, 279981 }; Camp(cooking, "BAG_UPDATE_DELAYED"); Camp(firstAid, "BAG_UPDATE_DELAYED")
 assert(cooking.itemID == 279981 and not firstAid.shown and reminderBar.width == 84)
 -- Combat hides the switch with the icons; another icon's layout after combat
 -- does not show one still waiting for its own update.
