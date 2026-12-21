@@ -29,8 +29,6 @@ ScarletUI.defaults = {
         hideMicroMenuArt = true,
         -- The talent window's Talent Build button and highlights (TalentBuild.lua).
         talentBuild = true,
-        -- The respec cost label beside the talent tabs (RespecCost.lua).
-        respecCost = true,
         -- The What's new window after an update (WhatsNew.lua); the version
         -- last shown is whatsNewSeen, which has no default.
         whatsNew = true,
