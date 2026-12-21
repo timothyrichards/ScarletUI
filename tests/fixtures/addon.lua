@@ -5,6 +5,8 @@
 --   local mock = dofile("tests/mock.lua")
 --   local addon = dofile("tests/fixtures/addon.lua")(mock)
 --   addon.Load("FOREVER")  -- mock.reset, the fakes, the TOC's files, the login
+--   addon.Load("FOREVER", fn)  -- the same, with fn run before the TOC's files (saved
+--                              variables, a fake of its own, an API to take away)
 --   addon.Fakes()           -- just the fakes (after mock.reset)
 --   addon.Files(toc)        -- the files a TOC or XML file loads, in order
 return function(mock)
@@ -130,7 +132,16 @@ local function Fakes()
     C_Traits = { GetTreeNodes = Const({}), GetGroupDisplayInfoByTreeID = Const({}), GetTreeCurrencyInfo = Const({}) }
     C_TooltipInfo = { GetBagItem = noop, GetInventoryItem = noop, GetHyperlink = noop }
     TooltipDataProcessor = { AddTooltipPostCall = noop }
-    EventRegistry = { RegisterCallback = noop, TriggerEvent = noop }
+    local callbacks = {}
+    EventRegistry = {
+        RegisterCallback = function(_, event, fn, owner)
+            callbacks[event] = callbacks[event] or {}
+            table.insert(callbacks[event], function(...) fn(owner, ...) end)
+        end,
+        TriggerEvent = function(_, event, ...)
+            for _, fn in ipairs(callbacks[event] or {}) do fn(...) end
+        end,
+    }
     Menu = { ModifyMenu = noop }
     C_AddOns = { IsAddOnLoaded = Const(false), GetAddOnMetadata = noop, LoadAddOn = noop, DisableAddOn = noop,
         GetNumAddOns = Const(0), GetAddOnInfo = noop }
@@ -229,10 +240,11 @@ local function Fakes()
     UnitCanAttack, UnitIsEnemy, CheckInteractDistance = Const(false), Const(false), Const(false)
 end
 
-local function Load(client)
+local function Load(client, before)
     mock.reset()
     Fakes()
     local profile = mock.client(client)
+    if before then before() end
     for _, path in ipairs(Files(profile.toc)) do dofile(path) end
     mock.fire("ADDON_LOADED", "ScarletUI")
     IsLoggedIn = function() return true end

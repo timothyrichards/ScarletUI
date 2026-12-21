@@ -357,29 +357,31 @@ local toggle
 local function CampOn() return toggle and ScarletUI.db.global.campReminderModule.enabled end
 local function Page() return CampOn() and ScarletUI.db.global.remindersPage or "buffs" end
 
+local function BarSpot()
+    local position = ScarletUI.db.global.remindersPosition
+    if position then return unpack(position, 1, 4) end
+    -- The first icon at the screen's middle, whichever side it is on.
+    if anchor == "RIGHT" then return "RIGHT", "CENTER", ICON_SIZE / 2, 150 end
+    return "LEFT", "CENTER", -ICON_SIZE / 2, 150
+end
+
 local function PlaceBar()
     if InCombatLockdown() then return end
     local position = ScarletUI.db.global.remindersPosition
     -- The default spot depends on the anchor, so it must be the saved one.
     if not position then anchor = ScarletUI.db.global.remindersAnchor end
     placedFrom = position or false
+    local point, relativePoint, x, y = BarSpot()
     bar:ClearAllPoints()
-    if position then
-        bar:SetPoint(position[1], UIParent, position[2], position[3], position[4])
-    elseif anchor == "RIGHT" then
-        -- The first icon at the screen's middle, as the default for the others.
-        bar:SetPoint("RIGHT", UIParent, "CENTER", ICON_SIZE / 2, 150)
-    else
-        bar:SetPoint("LEFT", UIParent, "CENTER", -ICON_SIZE / 2, 150)
-    end
+    bar:SetPoint(point, UIParent, relativePoint, x, y)
 end
 
--- The bar's position anchored by `side` without moving it, or nil while it has
--- no size on screen yet.
-local function AnchoredPosition(side)
-    local left, right, top, bottom = bar:GetLeft(), bar:GetRight(), bar:GetTop(), bar:GetBottom()
+-- The position of `frame` (the bar, or its Edit Mode box) anchored by `side`
+-- without moving it, or nil while it has no size on screen yet.
+local function AnchoredPosition(side, frame)
+    local left, right, top, bottom = frame:GetLeft(), frame:GetRight(), frame:GetTop(), frame:GetBottom()
     if not (left and right and top and bottom) then return nil end
-    local point = bar:GetPoint(1)
+    local point = frame:GetPoint(1)
     local vertical = point and (point:match("TOP") or point:match("BOTTOM")) or ""
     local width, height = UIParent:GetWidth(), UIParent:GetHeight()
     local x = side == "LEFT" and left or side == "RIGHT" and right - width or (left + right - width) / 2
@@ -395,7 +397,7 @@ local function LayOutBar()
     local wanted, position = global.remindersAnchor, global.remindersPosition or false
     if wanted ~= anchor or position ~= placedFrom then
         -- Only the bar's own position is converted; a replaced one is taken as it is.
-        if position == placedFrom then global.remindersPosition = AnchoredPosition(wanted) or global.remindersPosition end
+        if position == placedFrom then global.remindersPosition = AnchoredPosition(wanted, bar) or global.remindersPosition end
         anchor = wanted
         PlaceBar()
     end
@@ -424,10 +426,31 @@ local function LayOutBar()
         end
     end
     bar:SetWidth(math.max(ICON_SIZE, x - BAR_GAP))
+    if ScarletUI.editModeOpen then ScarletUI:UpdateEditModeBoxes() end
 end
 
 function ScarletUI:UpdateRemindersAnchor()
     if bar then LayOutBar() end
+end
+
+-- `from` is what was dragged: the bar, or its Edit Mode box.
+local function SaveBar(from)
+    local point, _, relativePoint, x, y = from:GetPoint()
+    ScarletUI.db.global.remindersPosition = AnchoredPosition(anchor, from) or { point, relativePoint, x, y }
+    PlaceBar()
+end
+
+local function ResetBar()
+    ScarletUI.db.global.remindersPosition = nil
+    PlaceBar()
+end
+
+-- The bar's Edit Mode box is at least two icons wide, for its label. It hangs on
+-- the edge the bar keeps still, so saving the box's spot can't shift a narrower bar.
+local function BoxSpot()
+    local position = AnchoredPosition(anchor, bar)
+    if position then return unpack(position) end
+    return BarSpot()
 end
 
 local function CreateBar()
@@ -442,6 +465,9 @@ local function CreateBar()
     if global.xpFoodModule.position then
         global.remindersPosition, global.xpFoodModule.position = global.xpFoodModule.position, nil
     end
+    ScarletUI.remindersBoxes = { { label = "Reminders", Spot = BoxSpot, Save = SaveBar, Reset = ResetBar, Size = function()
+        return math.max(bar:GetWidth(), ICON_SIZE * 2 + BAR_GAP), ICON_SIZE
+    end } }
 end
 
 -- Dragging any icon on the bar moves it; Ctrl-click puts it back.
@@ -450,15 +476,8 @@ local function MakeHandle(frame)
     frame:SetScript("OnDragStart", function() bar:StartMoving() end)
     frame:SetScript("OnDragStop", function()
         bar:StopMovingOrSizing()
-        local point, _, relativePoint, x, y = bar:GetPoint()
-        ScarletUI.db.global.remindersPosition = AnchoredPosition(anchor) or { point, relativePoint, x, y }
-        PlaceBar()
+        SaveBar(bar)
     end)
-end
-
-local function ResetBar()
-    ScarletUI.db.global.remindersPosition = nil
-    PlaceBar()
 end
 
 -- A plain button: it only changes which secure icons LayOutBar shows, which
