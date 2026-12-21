@@ -252,7 +252,7 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                     }, function() self:InspectFrameItemLevel() end),
                     enchantText = Toggle(database, "enchantText", {
                         name = "Enchants",
-                        desc = "Show each item's enchant beside its slot, and No enchant in red where one is missing.",
+                        desc = "Show each item's enchant beside its slot, and No enchant in red where one is missing and the level is high enough for one.",
                         width = 1,
                         order = 3,
                     }, function()
