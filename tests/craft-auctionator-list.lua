@@ -23,9 +23,10 @@ mock.templates.WowStyle1DropdownTemplate = function(f)
     f.GenerateMenu = function() end
 end
 
--- Iron Mace takes 2 Copper Bar (AH 50c, 3 held) and 1 Coal (AH 7c, 100 held: nothing to buy).
+-- Iron Mace takes 2 Copper Bar (AH 29c, 3 held), 1 Coal (AH 7c, 100 held: nothing to buy)
+-- and 1 Flux (AH 5c, none held), an item the server doesn't know.
 local NAMES = { [100] = "Copper Bar", [101] = "Coal", [201] = "Copper Mace", [202] = "Iron Mace" }
-local HELD = { [100] = 3, [101] = 100 }
+local HELD = { [100] = 3, [101] = 100, [102] = 100 }
 C_Item = {
     GetItemInfo = function(id)
         if not NAMES[id] then return nil end
@@ -44,21 +45,24 @@ C_TradeSkillUI = {
     GetRecipeSchematic = function(id)
         return { outputItemID = 200 + id, reagentSlotSchematics = {
             { reagents = { { itemID = 100 } }, quantityRequired = 2 },
-            { reagents = { { itemID = 101 } }, quantityRequired = 1 } } }
+            { reagents = { { itemID = 101 } }, quantityRequired = 1 },
+            { reagents = { { itemID = 102 } }, quantityRequired = 1 } } }
     end,
 }
 GetMoney = function() return 5000 end
 C_AuctionHouse = {}
 
 -- A fake Auctionator: prices, and shopping lists by name as CreateShoppingList replaces them.
-local AH = { [100] = 50, [101] = 7, [201] = 10000, [202] = 10000 }
+local AH = { [100] = 29, [101] = 7, [102] = 5, [201] = 10000, [202] = 10000 }
 local shoppingLists, created, callers = {}, 0, {}
 local function SearchString(callerID, term)
     callers[#callers + 1] = callerID
     assert(type(term.searchString) == "string")
     return table.concat({ term.isExact and ('"' .. term.searchString .. '"') or term.searchString,
-        tostring(term.quantity or ""), tostring(term.maxPrice or "") }, ";")
+        tostring(term.quantity or ""), tostring(term.maxPrice and term.maxPrice / 10000 or "") }, ";")
 end
+-- A search string's max price in copper, read back as Auctionator does (tonumber(gold) * 10000).
+local function MaxPrice(search) return tonumber(search:match(";([^;]*)$")) * 10000 end
 -- At first an Auctionator without shopping lists in its API (Craft Profit needs its prices).
 local auctionatorAPI = {
     GetAuctionPriceByItemID = function(_, id) return AH[id] end,
@@ -119,11 +123,14 @@ button.scripts.OnEnter(button)
 local text = table.concat(tip, "\n")
 assert(text:find("Auctionator shopping list", 1, true) and text:find("another one can buy it", 1, true), text)
 
--- One click: one list, only Copper Bar (15 crafts need 30, 3 held: buy 27 at most 50c each).
+-- One click: one list, only Copper Bar (15 crafts need 30, 3 held: buy 27 at most 29c each).
 button.scripts.OnClick(button)
 local list1 = shoppingLists["Scarlet UI: Blacksmithing"]
 assert(created == 1 and list1, "list made")
-assert(#list1 == 1 and list1[1] == '"Copper Bar";27;50', list1[1])
+assert(#list1 == 1 and list1[1]:find('^"Copper Bar";27;'), list1[1])
+-- 29c read back from gold still lets a 29c auction through (29 / 10000 * 10000 is under 29), never 30c.
+local max = MaxPrice(list1[1])
+assert(max >= 29 and max < 30, max)
 for _, caller in ipairs(callers) do assert(caller == "ScarletUI") end
 assert(printed[#printed]:find('"Scarlet UI: Blacksmithing" (1 item)', 1, true), printed[#printed])
 
@@ -134,13 +141,26 @@ button.scripts.OnClick(button)
 local count = 0
 for _ in pairs(shoppingLists) do count = count + 1 end
 assert(created == 2 and count == 1, "replaced, not added")
-assert(shoppingLists["Scarlet UI: Blacksmithing"][1] == '"Copper Bar";20;50', shoppingLists["Scarlet UI: Blacksmithing"][1])
+assert(shoppingLists["Scarlet UI: Blacksmithing"][1]:find('^"Copper Bar";20;'), shoppingLists["Scarlet UI: Blacksmithing"][1])
+
+-- Flux to buy but its name not loaded: nothing made until it loads, then the server says
+-- it doesn't know Flux: the list is made without it, and the chat line says so.
+HELD[102] = 0
+Redraw()
+button.scripts.OnClick(button)
+assert(created == 2 and printed[#printed]:find("still loading", 1, true), printed[#printed])
+mock.fire("GET_ITEM_INFO_RECEIVED", 102, false)
+mock.wait(1)
+button.scripts.OnClick(button)
+assert(created == 3 and #shoppingLists["Scarlet UI: Blacksmithing"] == 1, "unknown Flux left out")
+assert(printed[#printed]:find("(1 item, 1 unknown left out)", 1, true), printed[#printed])
+HELD[102] = 100
 
 -- Nothing to buy: no list made, and a chat line says so.
 HELD[100] = 100
 Redraw()
 button.scripts.OnClick(button)
-assert(created == 2 and printed[#printed]:find("nothing to buy", 1, true), printed[#printed])
+assert(created == 3 and printed[#printed]:find("nothing to buy", 1, true), printed[#printed])
 
 -- Hidden in profit mode.
 list.mode.scripts.OnClick(list.mode)

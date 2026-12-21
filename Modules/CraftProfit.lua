@@ -1567,13 +1567,21 @@ end
 local function ExportShoppingList(list)
     local name, route = Cache().selected, list.route
     if not (name and route) then return end
-    local items, loading = {}, false
+    local items, loading, unknown = {}, false, 0
     for _, buy in ipairs(route.buys) do
         if buy.buy > 0 then
             local itemName = ItemInfo(buy.id)
             if not itemName then ItemName(buy.id) end -- asks the client for it
-            loading = loading or not itemName
-            items[#items + 1] = { name = itemName, quantity = buy.buy, maxPrice = buy.price and math.ceil(buy.price) }
+            if itemName then
+                -- Auctionator keeps the max in gold (copper / 10000) and multiplies it back, which
+                -- can land a hair under the copper (29 comes back 28.99...) and drop an auction
+                -- at exactly the route's price; half a copper more survives the round trip.
+                items[#items + 1] = { name = itemName, quantity = buy.buy, maxPrice = buy.price and math.ceil(buy.price) + 0.5 }
+            elseif missingItems[buy.id] then
+                unknown = unknown + 1 -- the server doesn't know it: left out, not waited for
+            else
+                loading = true
+            end
         end
     end
     if loading then
@@ -1583,8 +1591,8 @@ local function ExportShoppingList(list)
     else
         local listName = "Scarlet UI: " .. name
         ScarletUI:MakeShoppingList(listName, items)
-        ScarletUI:Print(("Craft Profit: made the Auctionator shopping list \"%s\" (%s)."):format(listName,
-            Plural(#items, "item")))
+        ScarletUI:Print(("Craft Profit: made the Auctionator shopping list \"%s\" (%s%s)."):format(listName,
+            Plural(#items, "item"), unknown > 0 and ", " .. unknown .. " unknown left out" or ""))
     end
 end
 
