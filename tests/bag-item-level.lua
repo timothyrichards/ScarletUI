@@ -107,6 +107,8 @@ local items = { [1] = { 3, 15 }, [2] = { 10, 15 }, [3] = { 0, 15 }, [4] = { 1, 0
 C_Item.GetItemSpell = function(id) if id == 14 or id == 4 then return "Unfurl", 1 end end
 local stacks = { { itemID = 1, stackCount = 5 }, { itemID = 2, stackCount = 1 } }
 C_Container.GetContainerItemInfo = function(bag, slot) return stacks[slot] end
+local freeSlots, bagFamily = 0, 0
+C_Container.GetContainerNumFreeSlots = function(bag) return bag == 0 and freeSlots or 0, bagFamily end
 C_Container.GetContainerItemQuestInfo = function(bag, slot)
     return { isQuestItem = false, questID = stacks[slot].itemID == 6 and 1234 or nil }
 end
@@ -247,6 +249,17 @@ local function highlighted()
 end
 ScarletUI:UpdateCheapestItem()
 assert(highlighted() == "2", "N=1 highlighted " .. highlighted())
+-- Only with few free slots; a special bag's free slots don't count.
+local most = ScarletUI.CHEAPEST_MAX_FREE_SLOTS
+for _, case in ipairs({ { most + 1, "" }, { most, "2" }, { 30, "" }, { 0, "2" } }) do
+    freeSlots = case[1]
+    ScarletUI:UpdateCheapestItem()
+    assert(highlighted() == case[2], case[1] .. " free slots highlighted " .. highlighted())
+end
+bagFamily, freeSlots = 1, 30
+ScarletUI:UpdateCheapestItem()
+assert(highlighted() == "2", "a quiver's free slots counted")
+bagFamily, freeSlots = 0, 0
 -- v1.6.0 saved the slider's raw value; 2.9999998 is still 3.
 ScarletUI.db.global.cheapestItemCount = 2.9999998
 ScarletUI:UpdateCheapestItem()

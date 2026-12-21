@@ -102,6 +102,7 @@ LibStub:NewLibrary("AceConfig-3.0", 1).RegisterOptionsTable = noop
 local dialog = LibStub:NewLibrary("AceConfigDialog-3.0", 1)
 dialog.AddToBlizOptions = noop
 C_AddOns = { IsAddOnLoaded = function() return false end }
+saved.global.swingMainHandOnlyWhileSwinging, saved.global.swingRangedOnlyWhileSwinging = false, false -- now one switch
 saved.global.autoShotDeadzone = false -- the clipping band's first saved name
 -- The raid frames' Grow Direction and Sort Players By, before Edit Mode
 -- decided them, and the owner's v1.29.0 options that Anchor Corner replaced.
@@ -117,6 +118,8 @@ ScarletUI:OnInitialize()
 assert(ScarletUI.db.sv == saved)
 assert(ScarletUI.db.global.editMode.suppressPrompts, "Startup must retain the restored opt-out")
 assert(ScarletUI.db.global.autoShotClip == false and saved.global.autoShotDeadzone == nil)
+assert(ScarletUI.db.global.swingOnlyWhileSwinging == false and saved.global.swingMainHandOnlyWhileSwinging == nil
+    and saved.global.swingRangedOnlyWhileSwinging == nil, "swing switches not joined at startup")
 local raidFrames = saved.global.raidFrames
 assert(raidFrames.groupRoles and raidFrames.growDirection == nil and raidFrames.sort == nil)
 -- Small Raid Corner's corner, else Bottom Left for Stack Groups From the

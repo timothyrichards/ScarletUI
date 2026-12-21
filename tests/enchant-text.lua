@@ -4,7 +4,7 @@ local SLOT_NAMES = { "Head", "Neck", "Shoulder", "Back", "Chest", "Wrist", "Hand
     "Finger0", "Finger1", "Trinket0", "Trinket1", "MainHand", "SecondaryHand", "Ranged" }
 -- Globals this test replaces, put back at the end for the tests that run after it.
 local TOUCHED = { "C_Item", "ENCHANTED_TOOLTIP_LINE", "GetInventorySlotInfo", "GetInventoryItemLink",
-    "C_TooltipInfo", "C_Timer", "IsPlayerSpell", "InspectFrame", "CreateFrame",
+    "C_TooltipInfo", "C_Timer", "UnitLevel", "IsPlayerSpell", "InspectFrame", "CreateFrame",
     "ScarletUIEnchantScanTooltipTextLeft1", "ScarletUIEnchantScanTooltipTextLeft2" }
 for _, name in ipairs(SLOT_NAMES) do
     TOUCHED[#TOUCHED + 1] = "Character" .. name .. "Slot"
@@ -84,7 +84,7 @@ print("PASS: enchant line found by the Enchanted: prefix or against the unenchan
 local R = E.RULES
 local function Can(client, slot, id, enchanter)
     local item = ITEMS[id]
-    return E.CanEnchant(R[client], slot, item[2], item[3], item[1], enchanter)
+    return E.EnchantLevel(R[client], slot, item[2], item[3], item[1], enchanter)
 end
 assert(Can("FOREVER", "Head", 1) and Can("VANILLA", "Back", 10))
 assert(Can("FOREVER", "Neck", 2) and not Can("FOREVER", "Trinket0", 11), "Forever has necklace enchants")
@@ -101,7 +101,20 @@ assert(Can("RETAIL", "SecondaryHand", 4))
 assert(not Can("TBC", "SecondaryHand", 6) and Can("CATA", "SecondaryHand", 6), "off-hand frills")
 assert(Can("TBC", "Ranged", 7) and not Can("TBC", "Ranged", 8), "scopes on guns, not wands")
 assert(not Can("FOREVER", "MainHand", 9), "fishing poles")
-assert(not E.CanEnchant(nil, "Head", 4, 4, "INVTYPE_HEAD"), "unknown clients flag nothing")
+assert(not E.EnchantLevel(nil, "Head", 4, 4, "INVTYPE_HEAD"), "unknown clients flag nothing")
+-- Each slot's earliest level (sources in EnchantText.lua).
+for client, slots in pairs({
+    VANILLA = { Head = 50, Shoulder = 55, Back = 1, Chest = 1, Wrist = 1, Hands = 1, Legs = 1, Feet = 1 },
+    FOREVER = { Head = 50, Neck = 1, Shoulder = 55, Back = 1, Chest = 1, Wrist = 1, Hands = 1, Legs = 1, Feet = 1 },
+    TBC = { Head = 50, Shoulder = 55, Back = 1, Chest = 1, Wrist = 1, Hands = 1, Legs = 1, Feet = 1 },
+    MOP = { Shoulder = 60, Back = 1, Chest = 1, Wrist = 1, Hands = 1, Legs = 1, Feet = 1 },
+    RETAIL = { Head = 90, Shoulder = 1, Chest = 1, Legs = 1, Feet = 1 },
+}) do
+    for slot, needed in pairs(slots) do assert(R[client].armor[slot] == needed, client .. " " .. slot) end
+    for slot in pairs(R[client].armor) do assert(slots[slot], client .. " has no " .. slot .. " enchants") end
+end
+assert(Can("TBC", "Finger0", 3, true) == 50 and Can("MOP", "Finger0", 3, true) == 50 and Can("RETAIL", "Finger0", 3) == 1)
+assert(Can("TBC", "Ranged", 7) == 5 and Can("TBC", "MainHand", 4) == 1 and Can("MOP", "SecondaryHand", 6) == 1)
 print("PASS: enchantable slots per expansion, rings for enchanters, shields, frills, scopes")
 
 -- The character window
@@ -157,6 +170,8 @@ C_TooltipInfo = {
     end,
 }
 local timers = {}
+local levels = { player = 60, target = 60 }
+UnitLevel = function(unit) return levels[unit] or 0 end
 C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end }
 local function Label(prefix, slot) return _G[prefix .. slot .. "Slot"].scarletEnchant end
 
@@ -262,6 +277,37 @@ ScarletUI:UpdateEnchantTexts("Inspect", "target")
 assert(not Label("Inspect", "Back").shown, "secret link labelled")
 issecretvalue = nil
 print("PASS: secret inspect links skipped")
+
+-- "No enchant" waits for the slot's earliest level, by the wearer's own level.
+local function Shown(prefix, slot)
+    local label = Label(prefix, slot)
+    return label and label.shown and label.text or nil
+end
+for _, case in ipairs({ { "Character", "player", "target" }, { "Inspect", "target", "player" } }) do
+    local prefix, unit, other = case[1], case[2], case[3]
+    Equip(unit, { Head = "item:1::0", Shoulder = "item:10::0", Back = "item:10::0", Neck = "item:2::0", Ranged = "item:7::0" })
+    for slot, needed in pairs({ Head = 50, Shoulder = 55, Ranged = 5, Back = 1, Neck = 1 }) do
+        levels[unit], levels[other] = needed - 1, 60
+        ScarletUI:UpdateEnchantTexts(prefix, unit)
+        assert(not Shown(prefix, slot), prefix .. " " .. slot .. " flagged below level " .. needed)
+        levels[unit], levels[other] = needed, 1
+        ScarletUI:UpdateEnchantTexts(prefix, unit)
+        assert(Shown(prefix, slot) == "No enchant", prefix .. " " .. slot .. " not flagged at level " .. needed)
+    end
+end
+print("PASS: No enchant only from the slot's earliest level, just below and at it, by the wearer's level")
+-- An inspected level that isn't known flags nothing, and an enchant shows at any level.
+issecretvalue = function(value) return value == SECRET end
+Equip("target", { Head = "item:1:1900:0", Back = "item:10::0" })
+for _, unknown in ipairs({ -1, 0, SECRET, 1 }) do
+    levels.target = unknown
+    ScarletUI:UpdateEnchantTexts("Inspect", "target")
+    assert(Shown("Inspect", "Head") == "Crusader", "enchant hidden by level")
+    assert(Shown("Inspect", "Back") == (unknown == 1 and "No enchant" or nil), "unknown level flagged")
+end
+issecretvalue = nil
+levels.player, levels.target = 60, 60
+print("PASS: unknown inspect level flags nothing; enchants show at any level")
 
 -- Mists and Retail have no ranged slot: both weapons' text still goes under them.
 version = { "MOP", 50504 }

@@ -7,9 +7,8 @@
 -- again replaces the list.
 local mock = dofile("tests/mock.lua")
 
-UISpecialFrames, SlashCmdList = {}, {}
 Enum = {}
-EventUtil = { ContinueOnAddOnLoaded = function() end }
+local book = mock.professionsBook()
 SecondsToTime = function(s) return s .. " sec" end
 GameTooltip_Hide = function() end
 GameTooltip = mock.Frame("GameTooltip")
@@ -86,19 +85,22 @@ dofile("Modules/Helpers.lua")
 ScarletUI.GetWoWVersion = function() return "FOREVER" end -- Helpers reads the real client
 dofile("Modules/CraftProfit.lua")
 ScarletUI:SetupCraftProfit()
-ScarletUICraftProfit:Show()
+book.Open()
 mock.fire("TRADE_SKILL_SHOW")
+book.Open()
 mock.wait(1)
 
-local list
-for _, f in ipairs(mock.frames) do
-    if f.kind == "Frame" and f.parent == ScarletUICraftProfit and f.rows then list = f end
+local list = book.List()
+-- Clicks the tab that isn't selected: Level route or Profits.
+local function OtherTab()
+    local tab = list.tabs[db.global.craftProfit.route and 2 or 1]
+    tab.scripts.OnClick(tab)
 end
 local button = list.export
 local function Redraw()
-    list.mode.scripts.OnClick(list.mode)
+    OtherTab()
     mock.wait(1)
-    list.mode.scripts.OnClick(list.mode)
+    OtherTab()
     mock.wait(1)
 end
 
@@ -163,7 +165,7 @@ button.scripts.OnClick(button)
 assert(created == 3 and printed[#printed]:find("nothing to buy", 1, true), printed[#printed])
 
 -- Hidden in profit mode.
-list.mode.scripts.OnClick(list.mode)
+OtherTab()
 mock.wait(1)
 assert(not button.shown)
 assert(#mock.errors == 0, mock.errors[1])

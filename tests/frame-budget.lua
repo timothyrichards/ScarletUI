@@ -281,6 +281,7 @@ local function Load(client)
     Bags()
     Professions()
     Windows(client)
+    local book = mock.professionsBook()
     mock.simulate()
     local profile = mock.client(client)
     for _, path in ipairs(addon.Files(profile.toc)) do dofile(path) end
@@ -297,9 +298,11 @@ local function Load(client)
     mock.fire("PLAYER_LOGIN")
     mock.fire("PLAYER_ENTERING_WORLD", true, false)
     mock.wait(10) -- what login put on a timer
-    if ScarletUICraftProfit then
+    assert((ScarletUICraftProfitPage ~= nil) == (client == "FOREVER"), "Craft Profit's tab is Forever's alone")
+    if ScarletUICraftProfitPage then
         ScarletUI.db.global.craftProfit.route = true
-        ScarletUICraftProfit:Show()
+        book.Open()
+        assert(book.List():IsVisible())
         mock.wait(1)
     end
     assert(#mock.errors == 0, client .. ": error while loading:\n" .. table.concat(mock.errors, "\n"))

@@ -21,7 +21,8 @@ local function Random(n)
     return seed % n + 1
 end
 
--- Loads `source` into a fresh fake client. Returns the /cp list and a table of probes.
+-- Loads `source` into a fresh fake client. Returns the tab's list and a table of probes.
+local book -- Load's profession window
 local function Load(source, budget)
     mock.reset()
     seed = 42
@@ -54,8 +55,8 @@ local function Load(source, budget)
     NAMES[5005] = nil -- nor one recipe item, so the route can't find it by name
     probe.NAMES = NAMES
 
-    UISpecialFrames, SlashCmdList, Enum = {}, {}, {}
-    EventUtil = { ContinueOnAddOnLoaded = function() end }
+    Enum = {}
+    book = mock.professionsBook()
     SecondsToTime = function(s) return s .. " sec" end
     GameTooltip_Hide = function() end
     GameTooltip = mock.Frame("GameTooltip")
@@ -121,15 +122,30 @@ local function Load(source, budget)
     assert(loadstring(source, "CraftProfit.lua"))()
     if budget then ScarletUI.CraftProfit.BUDGET = budget end
     ScarletUI:SetupCraftProfit()
-    ScarletUICraftProfit:Show()
+    book.Open()
     mock.fire("TRADE_SKILL_SHOW")
+    book.Open()
     mock.wait(1)
-    local list
-    for _, f in ipairs(mock.frames) do
-        if f.parent == ScarletUICraftProfit and f.rows then list = f end
-    end
+    local list = book.List()
     probe.db = db
     return list, probe
+end
+
+-- Clicks the tab that isn't selected: Level route or Profits.
+local function OtherTab(list, probe)
+    local tab = list.tabs[probe.db.global.craftProfit.route and 2 or 1]
+    tab.scripts.OnClick(tab)
+end
+
+-- The route's sums as the fixture's footer had them (the page now shows them in the choices,
+-- the footer and its tooltip).
+local function Totals(route)
+    if not route then return " / " end
+    local Money = ScarletUI.CraftProfit.Money
+    return ("|cffffd100Cheap|r %s, %d crafts   |cff999999Fast|r %s, %d crafts   |cff999999Spend now|r %s"
+        .. " / |cff999999Materials|r %s   |cff999999Recipes|r %s   |cff999999Sold to vendor|r %s"):format(
+        Money(route.cheapRoute.total), route.cheapRoute.skillCrafts, Money(route.fastRoute.total), route.fastRoute.skillCrafts,
+        Money(route.spend + route.recipesCost), Money(route.materials), Money(route.recipesCost), Money(-route.sales))
 end
 
 -- Every shown row's texts and colours, in order, and the route's totals.
@@ -143,7 +159,7 @@ local function Snapshot(list)
             out[#out + 1] = table.concat(line, " / ")
         end
     end
-    out[#out + 1] = tostring(list.total.text) .. " / " .. tostring(list.parts.text)
+    out[#out + 1] = Totals(list.route)
     out[#out + 1] = table.concat({ list.headers[1].text, list.headers[2].text, list.headers[5].text }, ",")
     return out
 end
@@ -166,7 +182,7 @@ local function Views(list, probe)
         settings.sortKey, settings.sortAscending, settings.showAll = view.sortKey, view.sortAscending, view.showAll
         settings.route = not view.route or nil
         probe.db.char.craftProfit.targets = { Blacksmithing = view.target }
-        list.mode.scripts.OnClick(list.mode)
+        OtherTab(list, probe)
         mock.wait(1) -- a build spread over frames finishes
         shots[#shots + 1] = Snapshot(list)
     end
@@ -200,7 +216,7 @@ for i = 1, #VIEWS do Same(before[i], now[i], "view " .. i .. " over frames") end
 -- Nothing changed: reopening and refreshing read no prices and draw nothing.
 for _, routeMode in ipairs({ false, true }) do
     probe.db.global.craftProfit.route = routeMode or nil
-    list.mode.scripts.OnClick(list.mode); list.mode.scripts.OnClick(list.mode)
+    OtherTab(list, probe); OtherTab(list, probe)
     mock.wait(1)
     local shot = Snapshot(list)
     probe.prices, probe.texts = 0, 0
@@ -209,9 +225,8 @@ for _, routeMode in ipairs({ false, true }) do
     end
     local frameCount = #mock.frames
     cost = mock.measure(function()
-        ScarletUICraftProfit:Hide()
-        ScarletUICraftProfit:Show()
-        list.scripts.OnShow(list)
+        book.Close()
+        book.Open()
         mock.fire("GET_ITEM_INFO_RECEIVED", 1000, true) -- loaded by someone else
         mock.fire("GET_ITEM_INFO_RECEIVED", 99999, false)
         mock.fire("TRADE_SKILL_LIST_UPDATE") -- a rescan that finds the same recipes
@@ -260,7 +275,7 @@ assert(builds == 1, builds)
 
 -- At the auction house, opening the list reads prices again (the sources scan there
 -- without an event); closing it does too. Elsewhere reopening reads nothing.
-local function Reopen() ScarletUICraftProfit:Hide(); ScarletUICraftProfit:Show(); list.scripts.OnShow(list) end
+local function Reopen() book.Close(); book.Open() end
 assert(Builds(Reopen) == 0)
 mock.fire("AUCTION_HOUSE_SHOW")
 builds = Builds(function() Reopen(); mock.wait(1) end)

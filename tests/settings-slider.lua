@@ -75,6 +75,7 @@ C_Container = {
     GetContainerNumSlots = function(bag) return bag == 0 and #stacks or 0 end,
     GetContainerItemInfo = function(bag, slot) return bag == 0 and stacks[slot] or nil end,
     GetContainerItemQuestInfo = function() return { isQuestItem = false } end,
+    GetContainerNumFreeSlots = function() return 0, 0 end,
 }
 C_Item = {
     GetItemInfo = function(id) return "Junk", nil, 0, 1, nil, "Junk", nil, nil, nil, nil, 7 - id, 15, 0 end,
