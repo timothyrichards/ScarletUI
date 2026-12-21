@@ -395,6 +395,13 @@ ProfessionsFrame = {} -- loaded: not loaded again
 step.scripts.OnClick(step, "LeftButton")
 assert(C_TradeSkillUI.opened == 1 and loaded == 1)
 C_TradeSkillUI.opened = nil
+-- A shopping list Craft first row (none in this route, so one stands in) still opens its recipe.
+local stepEntry = step.entry
+step.entry = { kind = "craft", recipe = stepEntry.recipe, craft = { recipe = stepEntry.recipe, count = 2 } }
+assert(Says(step, "Click to open this recipe"))
+step.scripts.OnClick(step, "LeftButton")
+assert(C_TradeSkillUI.opened == 1)
+step.entry, C_TradeSkillUI.opened = stepEntry, nil
 -- In combat it doesn't open, and the tooltip says why.
 mock.combat(true)
 step.scripts.OnClick(step, "LeftButton")

@@ -899,6 +899,8 @@ local function ShowRouteTooltip(row)
         GameTooltip:AddLine(entry.craft.recipe.name)
         GameTooltip:AddLine("Cheaper to craft than to buy. Its materials are in the shopping list.", 1, 1, 1, true)
         AddReagents(entry.craft.recipe.reagents, entry.craft.count)
+        local blocked = StepOpenBlock(entry.craft.recipe)
+        if blocked then GameTooltip:AddLine(blocked, unpack(OLD)) else GameTooltip:AddLine("Click to open this recipe", unpack(GREY)) end
     else
         GameTooltip:Hide()
         return
@@ -1397,8 +1399,9 @@ local function Row(list, i)
             Refresh()
         elseif button ~= "LeftButton" then
             return
-        elseif entry.kind == "step" then
-            -- Route rows: only recipe steps open, not Learn, Train or shopping list rows.
+        elseif entry.kind == "step" or entry.kind == "craft" then
+            -- Route rows: recipe steps and the shopping list's Craft first rows open, not Learn,
+            -- Train or bought materials.
             OpenStepRecipe(entry.recipe)
         elseif not entry.kind and entry.recipe.learned ~= false then
             T.OpenRecipe(entry.recipe.id)
