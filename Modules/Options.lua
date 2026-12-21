@@ -587,7 +587,7 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
             },
             reminderLowMinutes = {
                 name = "Low Buff Minutes",
-                desc = "Out of combat, show food, weapon, flask and elixir buffs again with their time left once it drops under this many minutes (or a quarter of the buff's length, if that is less); 0 turns it off.",
+                desc = "Remind you again when a buff has less than this many minutes left (0 is off).",
                 type = "range",
                 min = 0,
                 max = 30,
