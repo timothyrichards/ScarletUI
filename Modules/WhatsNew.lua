@@ -99,8 +99,7 @@ local SURPRISES = {
     {
         page = "generalSettings.interface.combat",
         on = function(self, db)
-            return self.UpdateSwingOnlyBars and (db.swingMainHandOnlyWhileSwinging
-                or db.swingOffHandOnlyWhileSwinging or db.swingRangedOnlyWhileSwinging)
+            return self.UpdateSwingOnlyBars and db.swingOnlyWhileSwinging
         end,
         text = "Swing timer bars are hidden between swings. Untick Only While Swinging.",
     },
@@ -157,7 +156,7 @@ local SURPRISES = {
     {
         page = "bagModuleSettings.highlightSettings",
         on = function(_, db) return db.highlightCheapestItem end,
-        text = "Your bags' least valuable item is outlined, to sell first. Untick Highlight Cheapest Item.",
+        text = "When your bags are nearly full, their least valuable item is outlined, to sell first. Untick Highlight Cheapest Item.",
     },
 }
 
