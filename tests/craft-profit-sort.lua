@@ -52,6 +52,9 @@ GameTooltip = mock.Frame("GameTooltip", "GameTooltip")
 GameTooltip.SetOwner = function(self, owner) self.owner = owner end
 GameTooltip_Hide = noop
 mock.templates.WowStyle1DropdownTemplate = function(f) f.GenerateMenu, f.SetupMenu = noop, noop end
+-- Builds finish in the frame they start, however busy the machine: this test reads rows
+-- right after a redraw. (craft-profit-build.lua tests the spread over frames.)
+CP.BUDGET = math.huge
 ScarletUI:SetupCraftProfit()
 local window, list, buttons = ScarletUICraftProfit, nil, nil
 for _, f in ipairs(mock.frames) do
