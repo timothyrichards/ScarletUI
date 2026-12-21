@@ -168,7 +168,7 @@ mock.templates.WowStyle1DropdownTemplate = function(f)
 end
 
 -- 100 Copper Bar (50c), 201 Copper Mace and 202 Iron Mace (a vendor pays 10c, the AH 1g),
--- 900 Plans: Iron Mace (AH 50s, 13 hours old).
+-- 900 Plans: Iron Mace (AH 50s, a day old).
 local NAMES = { [100] = "Copper Bar", [201] = "Copper Mace", [202] = "Iron Mace", [900] = "Plans: Iron Mace" }
 C_Item = {
     GetItemInfo = function(id)
@@ -214,7 +214,7 @@ ScarletUI = {
     HasPriceSource = function() return true end,
     BuyPrice = function(_, id) return AH[id] end,
     VendorPrice = function() end,
-    AuctionPrice = function(_, id) return AH[id], 0, id == 900 and 13 * 3600 or nil end,
+    AuctionPrice = function(_, id) return AH[id], id == 900 and 1 or 0 end,
     PriceItemID = function(_, name) for id, n in pairs(NAMES) do if n == name then return id end end end,
     IndexPriceItemNames = function() end,
 }
@@ -258,8 +258,8 @@ rows = Rows()
 -- Copper Mace is green (yellow judged 120..210, so 165): 3 to 4 crafts per point at 190c each.
 -- Iron Mace is orange (learned at 250, yellow judged 275): 15 crafts at 90c, plus 50s to learn.
 assert(rows[1].entry.kind == "learn" and rows[1].name.text == "Learn Iron Mace", rows[1].name.text)
-assert(rows[1].cols[2].text == "AH 13h" and rows[1].cols[2].textColor[1] == 1 and rows[1].cols[2].textColor[2] == 0.5,
-    "an old AH recipe price shows its age in hours, flagged")
+assert(rows[1].cols[2].text == "AH 1d" and rows[1].cols[2].textColor[1] == 1 and rows[1].cols[2].textColor[2] == 0.5,
+    "an old AH recipe price shows its age in days, flagged")
 assert(rows[1].cols[3].text == "at 250" and rows[1].cols[4].text == CP.Money(5000))
 assert(rows[2].entry.kind == "step" and rows[2].name.text == "Iron Mace" and rows[2].cols[2].text == "255-270")
 assert(rows[2].cols[3].text == "~15")

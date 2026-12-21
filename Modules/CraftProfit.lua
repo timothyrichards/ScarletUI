@@ -1,5 +1,5 @@
 -- Craft Profit: lists the recipes that make a profit, or break even while
--- still giving a skill-up, from Auctionator or BootyBayBroker prices. Forever only. It shows as
+-- still giving a skill-up, from Auctionator prices. Forever only. It shows as
 -- a side tab on the profession window and as a pop-up window (/cp). Recipe
 -- data only exists while a profession window is open, so each scan is cached
 -- per character in db.char.craftProfit.
@@ -94,12 +94,11 @@ function CraftProfit.Record(history, day, price)
 end
 
 -- The local calendar day a price was read on, counted as Auctionator counts its
--- scan days (so its age in days lines up), from the age in seconds when the
--- source tells it, else in days. nil without an age: then the day is unknown.
+-- scan days (so its age in days lines up), from its age in days. nil without
+-- an age: then the day is unknown.
 local zero -- the scan days' day 0 in this clock's time zone, read once
-function CraftProfit.ScanDay(now, days, seconds)
+function CraftProfit.ScanDay(now, days)
     zero = zero or time({ year = 2020, month = 1, day = 1, hour = 0 })
-    if seconds then return math.floor((now - seconds - zero) / 86400) end
     return days and math.floor((now - zero) / 86400) - days
 end
 
@@ -579,13 +578,13 @@ end
 -- a row and its spike mark ask for the same item.
 local productMemo = {}
 local function ReadProductPrice(id)
-    local price, age, seconds = ScarletUI:AuctionPrice(id)
+    local price, age = ScarletUI:AuctionPrice(id)
     if not price then return nil end
     local saved = ScarletUI.db.factionrealm
     saved.craftProfitPrices = saved.craftProfitPrices or {}
     local history = saved.craftProfitPrices[id] or {}
     saved.craftProfitPrices[id] = history
-    local day = CraftProfit.ScanDay(time(), age, seconds)
+    local day = CraftProfit.ScanDay(time(), age)
     if day then CraftProfit.Record(history, day, price) end
     local value, usual, days, spike = CraftProfit.Steady(history, price)
     return value, usual, days, spike, price, age
@@ -624,27 +623,21 @@ local function RouteBuy(id)
     return price
 end
 
-local function AgeText(days, seconds)
-    if seconds then
-        if seconds < 3600 then return ("%dm"):format(seconds / 60) end
-        if seconds < 2 * 86400 then return ("%dh"):format(seconds / 3600) end
-        return ("%dd"):format(seconds / 86400)
-    end
+local function AgeText(days)
     if days == 0 then return "today" end
     return days and ("%dd"):format(days) or "age ?"
 end
 
--- Older than `hours` when the source gives seconds, else not from today.
-local function IsOld(days, seconds, hours)
-    if seconds then return seconds > hours * 3600 end
+-- Not from today.
+local function IsOld(days)
     return days ~= 0
 end
 
 -- Where an item's buy price comes from, and whether it is old.
 local function PriceSource(id)
     if ScarletUI:VendorPrice(id) or Store("vendor")[id] then return "vendor", false end
-    local price, days, seconds = ScarletUI:AuctionPrice(id)
-    if price then return "AH " .. AgeText(days, seconds), IsOld(days, seconds, 24) end
+    local price, days = ScarletUI:AuctionPrice(id)
+    if price then return "AH " .. AgeText(days), IsOld(days) end
     return "no price", true
 end
 
@@ -800,8 +793,8 @@ local function ShowRouteTooltip(row)
             local vendor = VendorSell(recipe.output)
             GameTooltip:AddDoubleLine(("Makes %gx %s, vendor pays"):format(recipe.yield, ItemName(recipe.output)),
                 vendor and CraftProfit.Money(vendor * recipe.yield) or "?", 0.6, 1, 0.6, 1, 1, 1)
-            local price, days, seconds = ScarletUI:AuctionPrice(recipe.output)
-            GameTooltip:AddDoubleLine("Auction price after cut, AH " .. AgeText(days, seconds),
+            local price, days = ScarletUI:AuctionPrice(recipe.output)
+            GameTooltip:AddDoubleLine("Auction price after cut, AH " .. AgeText(days),
                 price and CraftProfit.Money(price * CraftProfit.AH_CUT * recipe.yield) or "none", 0.6, 0.6, 0.6, 1, 1, 1)
             GameTooltip:AddLine("The route counts what a vendor pays.", unpack(GREY))
         end
@@ -821,8 +814,7 @@ local function ShowRouteTooltip(row)
             GameTooltip:AddDoubleLine((learn.source == "vendor" and "Merchant price of " or "Auction price of ")
                 .. ItemName(learn.itemID), CraftProfit.Money(learn.cost), 1, 1, 1, 1, 1, 1)
             if learn.source == "AH" then
-                GameTooltip:AddLine("Price from " .. (learn.seconds and SecondsToTime(math.max(learn.seconds, 60)) .. " ago"
-                    or learn.days == 0 and "a scan today" or learn.days and learn.days .. " day(s) ago" or "an unknown time"),
+                GameTooltip:AddLine("Price from " .. (learn.days == 0 and "a scan today" or learn.days and learn.days .. " day(s) ago" or "an unknown time"),
                     unpack(learn.old and OLD or GREY))
                 if learn.old then
                     GameTooltip:AddLine("Old price: check live listings before buying. Right-click to leave it out.",
@@ -979,7 +971,7 @@ local function ItemLearnAt(itemID, profName)
 end
 
 -- How to learn a recipe: { cost, source = "trainer" | "vendor" | "AH", learnAt,
--- itemID, time (trainer), days, seconds, old (AH), estimated, feeUnknown };
+-- itemID, time (trainer), days, old (AH), estimated, feeUnknown };
 -- cost nil when nothing is known.
 -- A recipe in the shipped table (Forever) that no trainer visit has recorded and
 -- no known item teaches counts as a trainer recipe unless its source text says
@@ -1008,10 +1000,9 @@ local function LearnInfo(profName, recipe)
             if vendor then
                 info.cost, info.source = vendor, "vendor"
             else
-                info.cost, info.days, info.seconds = ScarletUI:AuctionPrice(info.itemID)
+                info.cost, info.days = ScarletUI:AuctionPrice(info.itemID)
                 info.source = "AH"
-                -- Recipe listings are few, so a cheap one sells fast: hours matter.
-                info.old = IsOld(info.days, info.seconds, 6)
+                info.old = IsOld(info.days)
             end
         end
     end
@@ -1248,7 +1239,7 @@ local function RouteEntries()
         if item.kind == "learn" then
             local input = item.input
             local learn = input.learnInfo
-            local source = learn.source == "AH" and "AH " .. AgeText(learn.days, learn.seconds) or learn.source
+            local source = learn.source == "AH" and "AH " .. AgeText(learn.days) or learn.source
             Add({ kind = "learn", input = input, recipe = input.recipe, icon = input.recipe.icon,
                 name = "Learn " .. input.recipe.name, color = { 1, 0.82, 0 },
                 cols = { source, (learn.estimated and "at ~" or "at ") .. input.learnAt,
@@ -1502,7 +1493,7 @@ local function RefreshList(list)
         list.status:SetText(("%d/%d   |cff999999scanned %s ago|r"):format(prof.skill or 0, prof.max or 0,
             SecondsToTime(math.max(time() - prof.time, 1))))
         list.empty:SetText("Nothing profitable or break-even with a skill-up right now.\n"
-            .. "Tick Show all to see every recipe by profit, or scan the auction house with Auctionator or BootyBayBroker.")
+            .. "Tick Show all to see every recipe by profit, or scan the auction house with Auctionator.")
     else
         list.status:SetText("")
         list.empty:SetText("Open a profession window to scan its recipes.")
