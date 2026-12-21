@@ -16,6 +16,10 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.57.0", lines = {
+        "Craft Profit: with Auctionator loaded, a new list button beside Next action turns the Level route's shopping list into an Auctionator shopping list named \"Scarlet UI: <profession>\". Each item to buy is an exact search with how many to buy and the route's price as the most to pay.",
+        "Auctionator's lists are shared by all your characters, so another one can do the buying. Click it again to replace the list.",
+    } },
     { version = "1.56.0", lines = {
         "Craft Profit: the Level route now counts every material in your bags and bank as free, up to the amount you hold, even ones with an auction price. It prefers recipes that use what you already bought, and the shopping list buys only what you are short.",
         "When a trainer visit swaps estimated (~) recipe skills for exact ones and that changes the route, a note under the route says so.",
