@@ -16,6 +16,10 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.55.2", lines = {
+        "Craft Profit: Next action now crafts the route's first step when your profession window is open and the materials are in your bags. Before, it wrongly said you couldn't craft it.",
+        "With a trainer open too, Next action no longer gets stuck on a later recipe's skill requirement, and its reason is always about the step you're on.",
+    } },
     { version = "1.55.1", lines = {
         "Booty Bay Broker support was removed. Craft Profit and the item tooltip prices now read prices from Auctionator only.",
         "Craft Profit: a profession you learn now joins the profession menu right away, no reload needed. It shows as not scanned until you open its window.",
