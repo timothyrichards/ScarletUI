@@ -100,6 +100,7 @@ local function Load(source, budget)
         db = db,
         GetWoWVersion = function() return "FOREVER" end,
         HasPriceSource = function() return true end,
+        CanMakeShoppingList = function() return false end,
         BuyPrice = function(_, id)
             probe.prices = probe.prices + 1
             return VENDOR[id] or AH[id]
