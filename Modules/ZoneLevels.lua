@@ -3,6 +3,9 @@
 -- C_Map.GetMapLevels for this label but get no data, so levels come from this
 -- table of Classic UIMapIDs. A post-hook on the label's SetLabel edits only the
 -- stored label text; Blizzard's OnUpdate script is not replaced.
+-- The same Classic zone maps get pins at the moonwells that work for Tailoring's
+-- Mooncloth, through a map data provider of our own (WorldMapFrame:AddDataProvider);
+-- the pins are our frames on the map canvas, nothing of Blizzard's is hooked.
 local ZONE_LEVELS = {
     -- Eastern Kingdoms
     [1416] = { 30, 40 }, -- Alterac Mountains
@@ -92,17 +95,101 @@ local function AddZoneLevels(label, labelType, name)
     end
 end
 
+-- Moonwells usable for Mooncloth: Classic UIMapID, x, y on that map, place name.
+-- Thalanaar is on the Feralas map in Classic (its east edge), not Thousand Needles.
+local MOONWELLS = {
+    { 1450, 46.2, 45.4, "Nighthaven, by the flight masters" },
+    { 1450, 52.5, 41.5, "Nighthaven, by the druid trainer" },
+    { 1450, 48.6, 33.0, "Nighthaven, north end" },
+    { 1451, 49.0, 37.7, "Cenarion Hold" },
+    { 1440, 60.2, 72.9, "East of Mystral Lake" },
+    { 1440, 53.6, 46.0, "Shael'dryn's well, northeast of Astranaar" },
+    { 1440, 62.1, 51.0, "Raynewood Retreat" },
+    { 1440, 59.3, 60.0, "Raynewood Tower" },
+    { 1448, 32.4, 66.5, "Ruins of Constellas" },
+    { 1448, 35.2, 59.8, "Jaedenar" },
+    { 1431, 49.2, 33.3, "Twilight Grove" },
+    { 1453, 35.5, 65.7, "The Park" },
+    { 1438, 56.0, 62.0, "Dolanaar" },
+    { 1444, 32.6, 43.9, "Feathermoon Stronghold" },
+    { 1444, 89.6, 46.3, "Thalanaar" },
+}
+ScarletUI.moonwells = MOONWELLS
+
+local PIN_SIZE = 16
+
+local function ShowMoonwellTooltip(pin)
+    GameTooltip:SetOwner(pin, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(pin.place)
+    GameTooltip:AddLine("Moonwell (Mooncloth)", 1, 1, 1)
+    GameTooltip:Show()
+end
+
+local function CreateMoonwellPin(canvas, place)
+    local pin = CreateFrame("Frame", nil, canvas)
+    pin:SetSize(PIN_SIZE, PIN_SIZE)
+    local icon = pin:CreateTexture(nil, "OVERLAY")
+    icon:SetAllPoints()
+    icon:SetTexture("Interface\\Icons\\Spell_Nature_StarFall") -- Moonfire's moon beam
+    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    pin.place = place
+    pin:SetScript("OnEnter", ShowMoonwellTooltip)
+    pin:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    return pin
+end
+
+-- Our pins on the map canvas: placed on each refresh and zoom, kept at one size on screen.
+local function CreateMoonwellProvider()
+    local provider = CreateFromMixins(MapCanvasDataProviderMixin)
+    local pins = {}
+    function provider:RemoveAllData()
+        for _, pin in pairs(pins) do pin:Hide() end
+    end
+    function provider:RefreshAllData()
+        self:RemoveAllData()
+        local map = self:GetMap()
+        if not map or not ScarletUI.db.global.moonwellPins then return end
+        local mapID, canvas = map:GetMapID(), map:GetCanvas()
+        local scale = 1 / map:GetCanvasScale()
+        local levels = map.GetPinFrameLevelsManager and map:GetPinFrameLevelsManager()
+        for i, well in ipairs(MOONWELLS) do
+            if well[1] == mapID then
+                local pin = pins[i] or CreateMoonwellPin(canvas, well[4])
+                pins[i] = pin
+                if levels then pin:SetFrameLevel(levels:GetValidFrameLevel("PIN_FRAME_LEVEL_AREA_POI")) end
+                pin:SetScale(scale)
+                pin:ClearAllPoints()
+                pin:SetPoint("CENTER", canvas, "TOPLEFT",
+                    well[2] / 100 * canvas:GetWidth() / scale, -well[3] / 100 * canvas:GetHeight() / scale)
+                pin:Show()
+            end
+        end
+    end
+    provider.OnCanvasScaleChanged = provider.RefreshAllData
+    return provider
+end
+
+-- Redraws the moonwell pins after their option changes.
+function ScarletUI:UpdateMoonwellPins()
+    if self.moonwellProvider then self.moonwellProvider:RefreshAllData() end
+end
+
 function ScarletUI:SetupZoneLevels()
     -- Retail and Mists show levels natively, and their UIMapIDs differ from this table's.
     local client = self:GetWoWVersion()
-    if self.zoneLevelsHooked or not WorldMapFrame
-        or (client ~= "VANILLA" and client ~= "TBC" and client ~= "FOREVER") then
+    if not WorldMapFrame or (client ~= "VANILLA" and client ~= "TBC" and client ~= "FOREVER") then
         return
     end
-    for provider in pairs(WorldMapFrame.dataProviders) do
-        if provider.Label and provider.Label.labelInfoByType then
-            hooksecurefunc(provider.Label, "SetLabel", AddZoneLevels)
-            self.zoneLevelsHooked = true
+    if not self.zoneLevelsHooked then
+        for provider in pairs(WorldMapFrame.dataProviders) do
+            if provider.Label and provider.Label.labelInfoByType then
+                hooksecurefunc(provider.Label, "SetLabel", AddZoneLevels)
+                self.zoneLevelsHooked = true
+            end
         end
+    end
+    if not self.moonwellProvider and WorldMapFrame.AddDataProvider and MapCanvasDataProviderMixin then
+        self.moonwellProvider = CreateMoonwellProvider()
+        WorldMapFrame:AddDataProvider(self.moonwellProvider)
     end
 end
