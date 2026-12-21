@@ -1170,10 +1170,19 @@ local function BuildRoute(name, prof, target)
             end
         end)
     end
-    local byOutput, names = {}, {}
+    -- Known by name: a recipe the player knows under any of its IDs (the game can
+    -- list an unlearned twin beside it, saved with the scan, so a reload keeps it),
+    -- or learned since the last scan. A known recipe is never learned again: its
+    -- unlearned twins are left out, so no Learn row or fee comes from them, whatever
+    -- the trainer records say. Those records stay: they are account-wide, and an
+    -- alt that hasn't learned the recipe still needs its fee and skill.
+    local byOutput, names, known = {}, {}, {}
+    for _, r in ipairs(prof.recipes) do
+        if Known(r) then known[r.name] = true end
+    end
     for _, r in ipairs(prof.recipes) do
         names[r.name] = true
-        if r.learned ~= false and r.output then
+        if Known(r) and r.output then
             byOutput[r.output] = byOutput[r.output] or {}
             tinsert(byOutput[r.output], r)
         end
@@ -1192,15 +1201,19 @@ local function BuildRoute(name, prof, target)
     local inputs, unlearned, skipped, rescan, stock, estimated = {}, 0, 0, false, {}, 0
     for _, r in ipairs(prof.recipes) do
         Pause()
-        local learned = r.learned ~= false
+        local learned = Known(r)
         if not learned then unlearned = unlearned + 1 end
         local _, grey = CraftProfit.YellowGrey(r.id, nil, r.grey)
-        if not grey then
+        if not learned and known[r.name] then
+            -- an unlearned twin of a known recipe: the known one stands for it
+        elseif not grey then
             rescan = true
         elseif grey > skill and skip[r.id] then
             skipped = skipped + 1
         elseif grey > skill then
-            local learn = learned and {} or LearnInfo(name, r)
+            -- Learned since the scan: no fee, but where it was learned still bounds its yellow estimate.
+            local seen = r.learned == false and LearnInfo(name, r) or {}
+            local learn = learned and {} or seen
             local unsold, limits, prices = false, nil, nil
             for _, reagent in ipairs(r.reagents) do
                 local id = reagent.id
@@ -1215,7 +1228,7 @@ local function BuildRoute(name, prof, target)
             if not ((learn.learnAt or 0) >= target or unsold or (not learned and not (learn.cost and learn.learnAt))) then
                 local function Cost(id) return limits and limits[id] and 0 or unitCost(id) end
                 local cost, value = CraftProfit.Evaluate(r, Cost, Value)
-                local yellow, _, exact = CraftProfit.YellowGrey(r.id, bounds[r.id], r.grey, learn.learnAt)
+                local yellow, _, exact = CraftProfit.YellowGrey(r.id, bounds[r.id], r.grey, seen.learnAt)
                 if not exact then estimated = estimated + 1 end
                 inputs[#inputs + 1] = {
                     recipe = r, reagents = r.reagents, learned = learned, grey = grey, yellow = yellow, exact = exact,
