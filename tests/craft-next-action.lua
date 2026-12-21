@@ -300,4 +300,20 @@ assert(db.char.craftProfit.bought[100])
 HELD[100] = 16
 mock.fire("BAG_UPDATE_DELAYED")
 assert(db.char.craftProfit.bought[100] == nil)
+
+-- 7. Copper Bar has no price and none is held: Iron Mace is left out, so the route
+-- ends where it is, and Next says nothing is left, with no word about prices.
+AH[100], HELD[100], BAGS[100] = nil, 0, 0
+ScarletUICraftProfit:Show()
+list.mode.scripts.OnClick(list.mode) -- back to the route
+mock.fire("BAG_UPDATE_DELAYED")
+mock.wait(1)
+assert(button.shown)
+text = Hover()
+assert(not Enabled() and Has(text, "Next: Nothing left to do on this route"), text)
+assert(not text:lower():find("price") and not text:lower():find("scan"), text)
+for _, row in ipairs(list.rows) do
+    local name = row.name and row.name.text or ""
+    assert(not name:lower():find("price") and not name:lower():find("scan"), name)
+end
 assert(#mock.errors == 0, mock.errors[1])
