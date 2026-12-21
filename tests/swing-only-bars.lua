@@ -1,8 +1,6 @@
 -- Run from the addon root: lua tests/swing-only-bars.lua
 -- Main-hand, off-hand and ranged swing timers show only while their swing runs.
-ScarletUI = { db = { global = {
-    swingMainHandOnlyWhileSwinging = true, swingOffHandOnlyWhileSwinging = true, swingRangedOnlyWhileSwinging = true,
-} } }
+ScarletUI = { db = { global = { swingOnlyWhileSwinging = true } } }
 dofile("Modules/FrameTweaks.lua")
 
 local function Region() return { alpha = 1, SetAlpha = function(t, a) t.alpha = a end } end
@@ -66,33 +64,42 @@ assert(Full(main) and Full(off) and Full(ranged))
 for _, t in ipairs({ main, off, ranged }) do t:SetIsInEditMode(false) end
 assert(Hidden(main) and Hidden(off) and Hidden(ranged))
 
--- Each bar has its own switch, and turning one off brings its bar straight back.
-ScarletUI.db.global.swingOffHandOnlyWhileSwinging = false
+-- One switch for all three bars: turning it off brings them straight back.
+ScarletUI.db.global.swingOnlyWhileSwinging = false
 ScarletUI.UpdateSwingOnlyBars()
-assert(Full(off) and Hidden(ranged) and Hidden(main))
-ScarletUI.db.global.swingOffHandOnlyWhileSwinging = true
-ScarletUI.db.global.swingMainHandOnlyWhileSwinging = false
-ScarletUI.UpdateSwingOnlyBars()
-assert(Hidden(off) and Full(main) and Hidden(ranged))
+assert(Full(main) and Full(off) and Full(ranged), "off shows every bar")
 main:ResetSwingTimer(2.6)
-main:ClearSwingTimer() -- off, the main hand stays up between swings
+main:ClearSwingTimer() -- off, the bars stay up between swings
 assert(Full(main))
-ScarletUI.db.global.swingMainHandOnlyWhileSwinging = true
+ScarletUI.db.global.swingOnlyWhileSwinging = true
 ScarletUI.UpdateSwingOnlyBars()
-assert(Hidden(main))
+assert(Hidden(main) and Hidden(off) and Hidden(ranged), "on hides every idle bar")
 
 -- Setup reruns (after a reset) don't hook twice.
 local apply = off.ApplyRangePresentation
 ScarletUI:SetupSwingOnlyBars()
 assert(off.ApplyRangePresentation == apply)
 
--- The defaults turn all three on; the original UI leaves Blizzard's bars alone.
+-- The default is on; the original UI leaves Blizzard's bars alone.
 LibStub = function() return {} end
 dofile("Modules/Database.lua")
-for _, key in ipairs({ "swingMainHandOnlyWhileSwinging", "swingOffHandOnlyWhileSwinging", "swingRangedOnlyWhileSwinging" }) do
-    assert(ScarletUI.defaults.global[key] == true)
-    assert(ScarletUI.originalUIDefaults.global[key] == false)
+assert(ScarletUI.defaults.global.swingOnlyWhileSwinging == true)
+assert(ScarletUI.originalUIDefaults.global.swingOnlyWhileSwinging == false)
+
+-- The three old switches carry over: { main hand, off hand, ranged } -> the one
+-- switch. AceDB saved only the ones turned off (nil: on). Mixed goes with two of three.
+local KEYS = { "swingMainHandOnlyWhileSwinging", "swingOffHandOnlyWhileSwinging", "swingRangedOnlyWhileSwinging" }
+for _, case in ipairs({ { nil, nil, nil, true }, { false, false, false, false }, { false, nil, nil, true },
+    { nil, false, nil, true }, { nil, nil, false, true }, { false, false, nil, false }, { false, nil, false, false },
+    { nil, false, false, false } }) do
+    local global = { swingOnlyWhileSwinging = true }
+    for i, key in ipairs(KEYS) do global[key] = case[i] end
+    ScarletUI:MigrateSwingSwitches(global)
+    assert(global.swingOnlyWhileSwinging == case[4], "old switches carried over wrong")
+    for _, key in ipairs(KEYS) do assert(global[key] == nil, key .. " left behind") end
+    ScarletUI:MigrateSwingSwitches(global) -- the next login changes nothing
+    assert(global.swingOnlyWhileSwinging == case[4], "carried over twice")
 end
 
 SwingTimerMainHandFrame, SwingTimerOffHandFrame, SwingTimerRangedFrame, hooksecurefunc, LibStub = nil, nil, nil, nil, nil
-print("PASS: main-hand, off-hand and ranged swing timers show only while swinging, stay in place, show in Edit Mode, per-bar toggles")
+print("PASS: main-hand, off-hand and ranged swing timers show only while swinging, stay in place, show in Edit Mode, one switch, old switches carried over")

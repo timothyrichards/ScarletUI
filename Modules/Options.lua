@@ -181,23 +181,12 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                                 type = "header",
                                 order = 1,
                             },
-                            swingMainHandOnlyWhileSwinging = Toggle(database, "swingMainHandOnlyWhileSwinging", {
-                                name = "Main Hand Only While Swinging",
-                                hidden = function() return not (self.UpdateSwingOnlyBars and SwingTimerMainHandFrame) end,
+                            swingOnlyWhileSwinging = Toggle(database, "swingOnlyWhileSwinging", {
+                                name = "Only While Swinging",
+                                desc = "Hide the main hand, off hand and ranged swing bars between swings.",
+                                hidden = function() return not self.UpdateSwingOnlyBars end,
                                 width = 1.5,
                                 order = 2,
-                            }, function() self.UpdateSwingOnlyBars() end),
-                            swingOffHandOnlyWhileSwinging = Toggle(database, "swingOffHandOnlyWhileSwinging", {
-                                name = "Off Hand Only While Swinging",
-                                hidden = function() return not (self.UpdateSwingOnlyBars and SwingTimerOffHandFrame) end,
-                                width = 1.5,
-                                order = 3,
-                            }, function() self.UpdateSwingOnlyBars() end),
-                            swingRangedOnlyWhileSwinging = Toggle(database, "swingRangedOnlyWhileSwinging", {
-                                name = "Ranged Only While Swinging",
-                                hidden = function() return not (self.UpdateSwingOnlyBars and SwingTimerRangedFrame) end,
-                                width = 1.5,
-                                order = 4,
                             }, function() self.UpdateSwingOnlyBars() end),
                             autoShotClip = Toggle(database, "autoShotClip", {
                                 name = "Auto Shot and Wand Clipping Window",

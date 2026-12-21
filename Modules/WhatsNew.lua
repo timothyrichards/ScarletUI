@@ -97,8 +97,7 @@ local SURPRISES = {
     {
         page = "generalSettings.interface.combat",
         on = function(self, db)
-            return self.UpdateSwingOnlyBars and (db.swingMainHandOnlyWhileSwinging
-                or db.swingOffHandOnlyWhileSwinging or db.swingRangedOnlyWhileSwinging)
+            return self.UpdateSwingOnlyBars and db.swingOnlyWhileSwinging
         end,
         text = "Swing timer bars are hidden between swings. Untick Only While Swinging.",
     },
