@@ -240,9 +240,14 @@ local function ReadEnchant(link, enchantID)
     if texts[enchantID] then
         return texts[enchantID]
     end
+    ScarletUI.Pause() -- before each tooltip read: one can be slow (UpdateEnchantTexts)
     local lines = TooltipLines(link)
     if #lines > 0 then
-        local text = EnchantText.FindLine(lines) or EnchantText.FindLine(lines, TooltipLines(EnchantText.Unenchanted(link)))
+        local text = EnchantText.FindLine(lines)
+        if not text then
+            ScarletUI.Pause()
+            text = EnchantText.FindLine(lines, TooltipLines(EnchantText.Unenchanted(link)))
+        end
         if text then
             texts[enchantID] = EnchantText.Shorten(text)
             return texts[enchantID]
@@ -258,6 +263,7 @@ local function PlayerHasEnchanting()
     if GetProfessions and GetProfessionInfo then
         local first, second = GetProfessions()
         for _, index in ipairs({ first or false, second or false }) do
+            ScarletUI.Pause()
             if index and select(7, GetProfessionInfo(index)) == ENCHANTING then
                 return true
             end
@@ -265,6 +271,7 @@ local function PlayerHasEnchanting()
     end
     if IsPlayerSpell then
         for _, spellID in ipairs(ENCHANTING_RANKS) do
+            ScarletUI.Pause()
             if IsPlayerSpell(spellID) then
                 return true
             end
@@ -301,7 +308,8 @@ local function Label(button, side)
 end
 
 -- prefix is the slot buttons' name prefix: "Character" or "Inspect". retries counts
--- the timed rereads so far; event-driven calls leave it nil.
+-- the timed rereads so far; event-driven calls leave it nil. It Pauses between
+-- slots and tooltip reads, for the item level refresh (ItemLevel.lua) and the rereads.
 function ScarletUI:UpdateEnchantTexts(prefix, unit, retries)
     local versionText, interfaceVersion = self:GetWoWVersion()
     local rules = EnchantText.RULES[versionText]
@@ -311,6 +319,7 @@ function ScarletUI:UpdateEnchantTexts(prefix, unit, retries)
     local unread = false
 
     for slot, side in pairs(SLOTS) do
+        ScarletUI.Pause()
         local button = _G[prefix .. slot .. "Slot"]
         if button and (slot ~= "Ranged" or rangedButton) then
             local text, color
@@ -322,6 +331,7 @@ function ScarletUI:UpdateEnchantTexts(prefix, unit, retries)
                     text, color = ReadEnchant(link, enchantID), GREEN
                     unread = unread or not text
                 elseif link then
+                    ScarletUI.Pause()
                     local _, _, _, equipLoc, _, classID, subClassID = GetItemInfoInstant(link)
                     if EnchantText.CanEnchant(rules, slot, classID, subClassID, equipLoc, hasEnchanting) then
                         text, color = EnchantText.NO_ENCHANT, RED
@@ -347,7 +357,9 @@ function ScarletUI:UpdateEnchantTexts(prefix, unit, retries)
         self.enchantRetry[prefix] = true
         C_Timer.After(1, function()
             self.enchantRetry[prefix] = nil
-            self:UpdateEnchantTexts(prefix, prefix == "Inspect" and InspectFrame and InspectFrame.unit or unit, retries + 1)
+            self:Spread("enchant texts", function()
+                self:UpdateEnchantTexts(prefix, prefix == "Inspect" and InspectFrame and InspectFrame.unit or unit, retries + 1)
+            end)
         end)
     end
 end

@@ -56,7 +56,7 @@ ScarletUI.RegisterEventHandler = function(self, event, callback) self.events[eve
 dofile("Modules/CheapestItem.lua") -- ScarletUI.SetItemGlow
 dofile("Modules/ItemLevel.lua")
 -- Only the event registration is exercised; the rest of setup needs Blizzard frames.
-CharacterFrame = { HookScript = noop }
+CharacterFrame = { HookScript = noop, IsShown = function() return true end }
 EventRegistry = { RegisterCallback = noop }
 ScarletUI.retail = true
 local redrawn = 0

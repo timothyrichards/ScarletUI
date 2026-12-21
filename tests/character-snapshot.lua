@@ -137,7 +137,7 @@ local bagButtons = {}
 for bag = 0, BAGS do
     for slot = 1, SLOTS do bagButtons[#bagButtons + 1] = Region.New({ bag = bag, slot = slot }) end
 end
-ContainerFrameCombinedBags = { EnumerateValidItems = function() return ipairs(bagButtons) end }
+ContainerFrameCombinedBags = { IsShown = function() return true end, EnumerateValidItems = function() return ipairs(bagButtons) end }
 for _, name in ipairs(SLOT_NAMES) do _G["Character" .. name .. "Slot"] = Region.New() end
 NUM_CONTAINER_FRAMES, NUM_BAG_SLOTS, BACKPACK_CONTAINER = 0, BAGS, 0
 CharacterFrame, EventRegistry = Region.New(), { RegisterCallback = function() end }
