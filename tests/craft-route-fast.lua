@@ -1,0 +1,232 @@
+-- Run from the addon root: python tools/run-tests.py
+-- Craft Profit's Cheap and Fast level routes (Modules/CraftProfit.lua). Cheap
+-- (the default) takes the lowest expected spend per point; Fast takes the most
+-- points per craft at each level (orange, then yellow, then green, by skill-up
+-- chance), spend breaking ties, and learns a recipe when it saves a craft or
+-- more. Then the module in a fake Forever client: the Cheap / Fast toggle beside
+-- Target is saved per character, the footer and the toggle's tooltip show both
+-- routes' crafts and cost, and the steps, shopping list and Next action follow
+-- the chosen route.
+local mock = dofile("tests/mock.lua")
+ScarletUI = {}
+dofile("Modules/CraftProfit.lua")
+local CP = ScarletUI.CraftProfit
+
+local function R(t)
+    t.reagents = t.reagents or {}
+    t.skillUps = t.skillUps or 1
+    t.value = t.value or 0
+    return t
+end
+local function Crafts(route)
+    local n = 0
+    for _, step in ipairs(route.steps) do n = n + step.crafts end
+    assert(n == route.skillCrafts, "skillCrafts sums the steps' crafts")
+    return n
+end
+
+-- The owner's case at Alchemy 87: a green recipe that sells for what it costs
+-- (free, so Cheap takes it for many crafts) against an orange one at 2s a craft.
+local strength = R({ yellow = 60, grey = 100, cost = 30, value = 30, learned = true })
+local potion = R({ yellow = 110, grey = 130, cost = 200, learned = true })
+local cheap = CP.Route(87, 95, { strength, potion })
+local fast = CP.Route(87, 95, { strength, potion }, nil, nil, true)
+local slow = 0
+for k = 6, 13 do slow = slow + 40 / k end -- 1 / chance at 94 down to 87
+assert(#cheap.steps == 1 and cheap.steps[1].recipe == strength and cheap.total == 0)
+assert(#fast.steps == 1 and fast.steps[1].recipe == potion and Crafts(fast) == 8 and fast.total == 1600)
+assert(Crafts(cheap) == math.ceil(slow) and Crafts(cheap) == 36)
+-- Leaving fast out (or false) plans as Cheap did.
+assert(CP.Route(87, 95, { strength, potion }, nil, nil, false).steps[1].recipe == strength)
+
+-- No orange: the yellow recipe with the higher chance wins over a free green one.
+local yellow = R({ yellow = 80, grey = 120, cost = 500, learned = true }) -- 0.75 at 90
+local green = R({ yellow = 40, grey = 100, cost = 0, learned = true }) -- 1/6 at 90
+fast = CP.Route(90, 91, { green, yellow }, nil, nil, true)
+assert(fast.steps[1].recipe == yellow and fast.steps[1].crafts == 2)
+assert(CP.Route(90, 91, { green, yellow }).steps[1].recipe == green)
+
+-- Two orange recipes: the cheaper wins the tie; two points a craft beat one.
+local dearOrange = R({ yellow = 110, grey = 130, cost = 300, learned = true })
+local cheapOrange = R({ yellow = 110, grey = 130, cost = 100, learned = true })
+fast = CP.Route(90, 92, { dearOrange, cheapOrange }, nil, nil, true)
+assert(fast.steps[1].recipe == cheapOrange)
+local double = R({ yellow = 110, grey = 130, cost = 900, learned = true, skillUps = 2 })
+fast = CP.Route(90, 94, { cheapOrange, double }, nil, nil, true)
+assert(fast.steps[1].recipe == double and Crafts(fast) == 2)
+
+-- Green only where nothing better is left: the orange-then-yellow recipe until it
+-- turns grey at 98, then the green one.
+local short = R({ yellow = 95, grey = 98, cost = 100, learned = true })
+local wide = R({ yellow = 40, grey = 120, cost = 0, learned = true })
+fast = CP.Route(90, 100, { wide, short }, nil, nil, true)
+assert(#fast.steps == 2 and fast.steps[1].recipe == short and fast.steps[1].to == 98)
+assert(fast.steps[2].recipe == wide and fast.steps[2].from == 98 and fast.steps[2].to == 100)
+
+-- Learning: Fast learns an orange recipe that saves crafts, whatever its fee;
+-- Cheap doesn't, since the free green one costs nothing per point.
+local plans = R({ yellow = 120, grey = 140, cost = 50, learnAt = 50, learnCost = 5000 })
+fast = CP.Route(90, 100, { green, plans }, nil, nil, true)
+cheap = CP.Route(90, 100, { green, plans })
+assert(#fast.learn == 1 and fast.learn[1] == plans and fast.steps[1].recipe == plans and Crafts(fast) == 10)
+assert(fast.total == 10 * 50 + 5000)
+assert(#cheap.learn == 0 and cheap.steps[1].recipe == green)
+-- A recipe saving less than one craft isn't worth a trainer visit: orange to 98,
+-- then 0.8 at 99 (1.25 crafts), so learning an orange one would save a quarter craft.
+local almost = R({ yellow = 98, grey = 103, cost = 10, learned = true })
+local spare = R({ yellow = 200, grey = 220, cost = 10, learnAt = 1, learnCost = 1 })
+fast = CP.Route(95, 100, { almost, spare }, nil, nil, true)
+assert(#fast.learn == 0 and fast.steps[1].recipe == almost and Crafts(fast) == 6)
+-- Of two that save the same crafts, the lower fee.
+local spare2 = R({ yellow = 200, grey = 220, cost = 10, learnAt = 1, learnCost = 900 })
+local spare1 = R({ yellow = 200, grey = 220, cost = 10, learnAt = 1, learnCost = 400 })
+fast = CP.Route(90, 100, { wide, spare2, spare1 }, nil, nil, true)
+assert(#fast.learn == 1 and fast.learn[1] == spare1)
+-- Stuck: nothing learned reaches past 98, so Fast learns what does.
+fast = CP.Route(90, 100, { short, plans }, nil, nil, true)
+assert(not fast.stuckAt and fast.learn[1] == plans)
+
+-- Held materials stay free up to the units held in both routes: Cheap uses the
+-- held green recipe, Fast the bought orange one; with only held material the
+-- orange held recipe runs until the stock is gone, then the yellow paid one.
+local heldGreen = R({ yellow = 40, grey = 120, cost = 0, learned = true, limits = { [7] = 1 } })
+local paidOrange = R({ yellow = 200, grey = 220, cost = 400, learned = true })
+cheap = CP.Route(90, 95, { heldGreen, paidOrange }, { [7] = 100 })
+fast = CP.Route(90, 95, { heldGreen, paidOrange }, { [7] = 100 }, nil, true)
+assert(cheap.steps[1].recipe == heldGreen and cheap.total == 0)
+assert(fast.steps[1].recipe == paidOrange and Crafts(fast) == 5 and fast.total == 2000)
+local heldOrange = R({ yellow = 200, grey = 220, cost = 0, learned = true, limits = { [8] = 2 } })
+local paidYellow = R({ yellow = 80, grey = 120, cost = 100, learned = true })
+fast = CP.Route(90, 100, { paidYellow, heldOrange }, { [8] = 6 }, nil, true)
+assert(fast.steps[1].recipe == heldOrange and fast.steps[1].crafts == 3 and fast.steps[1].cost == 0)
+assert(fast.steps[2].recipe == paidYellow and fast.steps[2].from == 93)
+
+-- The module in a fake Forever client -------------------------------------
+UISpecialFrames, SlashCmdList = {}, {}
+Enum = {}
+EventUtil = { ContinueOnAddOnLoaded = function() end }
+SecondsToTime = function(s) return s .. " sec" end
+GameTooltip_Hide = function() end
+GameTooltip = mock.Frame("GameTooltip")
+local tip = {}
+GameTooltip.SetOwner = function(self, owner) self.owner, tip = owner, {} end
+GameTooltip.IsOwned = function(self, f) return self.owner == f end
+GameTooltip.ClearLines = function() tip = {} end
+GameTooltip.AddLine = function(_, text) tip[#tip + 1] = text end
+GameTooltip.AddDoubleLine = function(_, left, right) tip[#tip + 1] = left .. ": " .. right end
+time = os.time
+mock.templates.WowStyle1DropdownTemplate = function(f)
+    f.SetupMenu = function() end
+    f.GenerateMenu = function() end
+end
+
+-- Alchemy 87/150. Elixir of Minor Strength (grey 100, yellow judged 50: green) from a
+-- 10c Peacebloom; Healing Potion (grey 130, yellow judged 65: yellow) from a 5s Briarthorn.
+local NAMES = { [100] = "Peacebloom", [101] = "Briarthorn", [201] = "Elixir of Minor Strength", [202] = "Healing Potion" }
+local AH = { [100] = 10, [101] = 500 }
+C_Item = {
+    GetItemInfo = function(id)
+        local name = NAMES[id]
+        if not name then return nil end
+        return name, nil, nil, nil, nil, nil, nil, nil, nil, nil, 0, nil, nil, 0
+    end,
+    GetItemInfoInstant = function(id) return id, nil, nil, nil, 134400 end,
+    GetItemCount = function() return 0 end,
+}
+C_TooltipInfo = { GetItemByID = function() end }
+C_TradeSkillUI = {
+    GetBaseProfessionInfo = function() return { professionName = "Alchemy", skillLevel = 87, maxSkillLevel = 150 } end,
+    GetChildProfessionInfo = function() end,
+    GetAllRecipeIDs = function() return { 1, 2 } end,
+    GetRecipeInfo = function(id)
+        return { name = NAMES[200 + id], learned = true, maxTrivialLevel = id == 1 and 100 or 130, numSkillUps = 1 }
+    end,
+    GetRecipeSchematic = function(id)
+        return { outputItemID = 200 + id, reagentSlotSchematics = {
+            { reagents = { { itemID = 99 + id } }, quantityRequired = 1 } } }
+    end,
+    OpenRecipe = function() end,
+}
+
+local db = { global = { craftProfit = { enabled = true, route = true } },
+    char = { craftProfit = { professions = {}, targets = { Alchemy = 95 } } }, factionrealm = {} }
+ScarletUI = {
+    Timed = function(_, _, fn) return fn end,
+    db = db,
+    GetWoWVersion = function() return "FOREVER" end,
+    HasPriceSource = function() return true end,
+    BuyPrice = function(_, id) return AH[id] end,
+    VendorPrice = function() end,
+    AuctionPrice = function(_, id) return AH[id], 0 end,
+    PriceItemID = function(_, name) for id, n in pairs(NAMES) do if n == name then return id end end end,
+    IndexPriceItemNames = function() end,
+}
+dofile("Modules/CraftProfit.lua")
+CP = ScarletUI.CraftProfit
+ScarletUI:SetupCraftProfit()
+ScarletUICraftProfit:Show()
+mock.fire("TRADE_SKILL_SHOW")
+mock.fire("TRADE_SKILL_CLOSED")
+mock.wait(1)
+
+local list
+for _, f in ipairs(mock.frames) do
+    if f.kind == "Frame" and f.parent == ScarletUICraftProfit and f.rows then list = f end
+end
+local function Rows(kind)
+    local rows = {}
+    for _, row in ipairs(list.rows) do
+        if row.shown and row.entry.kind == kind then rows[#rows + 1] = row end
+    end
+    return rows
+end
+local function Redraw() list.mode.scripts.OnClick(list.mode); list.mode.scripts.OnClick(list.mode); mock.wait(1) end
+
+-- Default Cheap: the toggle sits left of Target and the route takes the green elixir.
+assert(list.speed.shown and list.speed.text == "Cheap" and db.char.craftProfit.routeFast == nil)
+assert(select(2, list.speed:GetPoint()) == list.targetLabel, "the toggle sits beside Target")
+local steps = Rows("step")
+assert(steps[1].name.text == "Elixir of Minor Strength", steps[1].name.text)
+assert(Rows("buy")[1].name.text == "Peacebloom")
+local route = list.route
+assert(not route.fast and route == route.cheapRoute and route.fastRoute.steps[1].recipe.recipe.name == "Healing Potion")
+local cheapCrafts, fastCrafts = route.cheapRoute.skillCrafts, route.fastRoute.skillCrafts
+assert(fastCrafts < cheapCrafts)
+-- Both routes' crafts and cost in the footer.
+local footer = list.total.text
+assert(footer:find(("Cheap|r %s, %d crafts"):format(CP.Money(route.cheapRoute.total), cheapCrafts), 1, true), footer)
+assert(footer:find(("Fast|r %s, %d crafts"):format(CP.Money(route.fastRoute.total), fastCrafts), 1, true), footer)
+assert(footer:find("|cffffd100Cheap", 1, true), "the chosen route's name is gold")
+-- And in the toggle's tooltip, with the difference.
+list.speed.scripts.OnEnter(list.speed)
+local text = table.concat(tip, "\n")
+assert(text:find(("Cheap: %d crafts"):format(cheapCrafts), 1, true), text)
+assert(text:find(("Fast: %d crafts"):format(fastCrafts), 1, true), text)
+assert(text:find(("Fast saves %d crafts and costs %s more."):format(cheapCrafts - fastCrafts,
+    CP.Money(route.fastRoute.total - route.cheapRoute.total)), 1, true), text)
+-- Next action points at the Cheap route's material.
+list.next.scripts.OnEnter(list.next)
+assert(list.next.action.text:find("Peacebloom", 1, true), list.next.action.text)
+
+-- Fast: saved per character; the steps, shopping list and Next action follow it.
+list.speed.scripts.OnClick(list.speed)
+mock.wait(1)
+assert(db.char.craftProfit.routeFast == true and db.global.craftProfit.routeFast == nil)
+assert(list.speed.text == "Fast" and list.route.fast and list.route == list.route.fastRoute)
+steps = Rows("step")
+assert(#steps == 1 and steps[1].name.text == "Healing Potion" and steps[1].cols[3].text == "~" .. fastCrafts)
+local buys = Rows("buy")
+assert(#buys == 1 and buys[1].name.text == "Briarthorn" and buys[1].cols[3].text == "buy " .. fastCrafts)
+assert(list.total.text:find("|cffffd100Fast", 1, true) and list.total.text:find("|cff999999Cheap", 1, true))
+list.next.scripts.OnEnter(list.next)
+assert(list.next.action.text:find("Briarthorn", 1, true), list.next.action.text)
+-- It stays across redraws, and Cheap comes back with another click.
+Redraw()
+assert(list.speed.text == "Fast" and Rows("step")[1].name.text == "Healing Potion")
+list.speed.scripts.OnClick(list.speed)
+mock.wait(1)
+assert(db.char.craftProfit.routeFast == nil and Rows("step")[1].name.text == "Elixir of Minor Strength")
+-- The profit list hides the toggle.
+list.mode.scripts.OnClick(list.mode)
+mock.wait(1)
+assert(not list.speed.shown)

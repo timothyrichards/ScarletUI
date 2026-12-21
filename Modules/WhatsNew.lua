@@ -16,6 +16,10 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.57.0", lines = {
+        "Craft Profit: the Level route has a Cheap / Fast switch beside Target. Cheap is the route you know, the lowest cost per skill point. Fast takes the fewest crafts: orange and yellow recipes first, green only where nothing better is left, even when its materials cost more.",
+        "The footer shows both routes' crafts and cost, so you can see what Fast costs and how many crafts it saves. The steps, shopping list and Next action follow the one you pick, saved per character.",
+    } },
     { version = "1.56.0", lines = {
         "Craft Profit: the Level route now counts every material in your bags and bank as free, up to the amount you hold, even ones with an auction price. It prefers recipes that use what you already bought, and the shopping list buys only what you are short.",
         "When a trainer visit swaps estimated (~) recipe skills for exact ones and that changes the route, a note under the route says so.",

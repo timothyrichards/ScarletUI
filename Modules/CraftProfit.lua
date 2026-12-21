@@ -349,6 +349,10 @@ end
 -- ponytail: so a recipe to learn gains nothing from held priced material until
 -- learned, and per-step rounding up can ask for a craft or so more than is held.
 -- A skill in breaks (skill = true) starts a new step, as at a rank cap.
+-- fast plans for the fewest crafts instead: each level takes the recipe with
+-- the most points per craft (orange, then yellow, then green, by skill-up
+-- chance), the lowest spend breaking ties, and learns a recipe when it saves at
+-- least one expected craft (the most crafts saved first, then the lower fee).
 local BIG = 1e12
 
 local function PerLevel(r, s, cost)
@@ -359,7 +363,16 @@ local function PerLevel(r, s, cost)
     return math.max(0, (cost or r.cost) - r.value) / (chance * ups), chance, ups
 end
 
-function CraftProfit.Route(skill, target, recipes, stock, breaks)
+-- Whether a pick (spend, chance x ups) beats another: true, false, or nil for a tie.
+-- Cheap: lower spend, then higher chance. Fast: more points per craft, then lower spend.
+local function Better(fast, spend, chance, rate, bSpend, bChance, bRate)
+    if fast and rate ~= bRate then return rate > bRate end
+    if spend ~= bSpend then return spend < bSpend end
+    if not fast and chance ~= bChance then return chance > bChance end
+    return nil
+end
+
+function CraftProfit.Route(skill, target, recipes, stock, breaks, fast)
     -- What these crafts pay for limited material past the stock left, or nil
     -- when some of it is past the stock and has no price.
     local function Overflow(r, used, crafts)
@@ -376,7 +389,7 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks)
     end
     local extraAt = {} -- Plan's paid overflow per level, for the steps' cost
     local function Plan(known)
-        local pick, per, stuckAt, used = {}, {}, nil, {}
+        local pick, per, rate, stuckAt, used = {}, {}, {}, nil, {}
         for s = skill, target - 1 do
             Pause()
             local best, bestCost, bestChance, bestUps, bestExtra
@@ -387,7 +400,8 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks)
                     if extra and extra > 0 then
                         spend = math.max(0, r.cost + extra * chance * ups - r.value) / (chance * ups)
                     end
-                    if extra and (not best or spend < bestCost or (spend == bestCost and chance > bestChance)) then
+                    if extra and (not best or Better(fast, spend, chance, chance * ups,
+                        bestCost, bestChance, bestChance * bestUps)) then
                         best, bestCost, bestChance, bestUps, bestExtra = r, spend, chance, ups, extra
                     end
                 end
@@ -396,9 +410,10 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks)
                 used[id] = (used[id] or 0) + n / (bestChance * bestUps)
             end
             pick[s], per[s], extraAt[s] = best, bestCost or BIG, bestExtra or 0
+            rate[s] = best and bestChance * bestUps
             if not best then stuckAt = stuckAt or s end
         end
-        return pick, per, stuckAt
+        return pick, per, rate, stuckAt
     end
 
     -- Without limits each level's pick stands alone (Plan's: the lowest spend,
@@ -407,22 +422,22 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks)
     -- limits a level's pick depends on what earlier levels used: plan again.
     local limited = false
     for _, r in ipairs(recipes) do limited = limited or (r.limits and next(r.limits) ~= nil) end
-    local order, pick, per, chanceAt, stuckAt = {}, {}, {}, {}, nil
+    local order, pick, per, chanceAt, rate, stuckAt = {}, {}, {}, {}, {}, nil
     local function Offer(r)
         Pause()
         for s = skill, target - 1 do
-            local spend, chance = PerLevel(r, s)
+            local spend, chance, ups = PerLevel(r, s)
             local cur = pick[s]
-            if spend and (not cur or spend < per[s] or (spend == per[s]
-                and (chance > chanceAt[s] or (chance == chanceAt[s] and order[r] < order[cur])))) then
-                pick[s], per[s], chanceAt[s] = r, spend, chance
+            local better = spend and cur and Better(fast, spend, chance, chance * ups, per[s], chanceAt[s], rate[s])
+            if spend and (not cur or better or (better == nil and order[r] < order[cur])) then
+                pick[s], per[s], chanceAt[s], rate[s] = r, spend, chance, chance * ups
             end
         end
     end
 
     local known = {}
     if limited then
-        pick, per, stuckAt = Plan(known)
+        pick, per, rate, stuckAt = Plan(known)
     else
         for i, r in ipairs(recipes) do order[r] = i end
         for s = skill, target - 1 do per[s] = BIG end
@@ -435,17 +450,25 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks)
         for _, r in ipairs(recipes) do
             if not r.learned and not known[r] then
                 Pause()
-                local saving = -r.learnCost
+                -- Cheap: copper saved past the fee. Fast: expected crafts saved, at least one.
+                local saving = fast and 0 or -r.learnCost
                 for s = math.max(skill, r.learnAt), target - 1 do
-                    local spend = PerLevel(r, s, r.fullCost)
-                    if spend then saving = saving + math.max(0, per[s] - spend) end
+                    local spend, chance, ups = PerLevel(r, s, r.fullCost)
+                    if spend and fast then
+                        saving = saving + math.max(0, (rate[s] and 1 / rate[s] or BIG) - 1 / (chance * ups))
+                    elseif spend then
+                        saving = saving + math.max(0, per[s] - spend)
+                    end
                 end
-                if saving > 0 and (not best or saving > bestSaving) then best, bestSaving = r, saving end
+                if saving > (fast and 1 - 1e-9 or 0) and (not best or saving > bestSaving
+                    or (fast and saving == bestSaving and r.learnCost < best.learnCost)) then
+                    best, bestSaving = r, saving
+                end
             end
         end
         if not best then break end
         known[best] = true
-        if limited then pick, per, stuckAt = Plan(known) else Offer(best) end
+        if limited then pick, per, rate, stuckAt = Plan(known) else Offer(best) end
     end
     if not limited then
         for s = skill, target - 1 do
@@ -453,7 +476,7 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks)
         end
     end
 
-    local route = { steps = {}, learn = {}, materials = 0, sales = 0, recipesCost = 0, stuckAt = stuckAt }
+    local route = { steps = {}, learn = {}, materials = 0, sales = 0, recipesCost = 0, stuckAt = stuckAt, skillCrafts = 0 }
     local step, used = nil, {}
     for s = skill, (stuckAt or target) - 1 do
         local r = pick[s]
@@ -476,6 +499,7 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks)
         local extra = s.extra > 0 and s.extra * s.crafts / s.expected or 0
         s.extra = nil
         s.cost = s.crafts * (s.recipe.cost - s.recipe.value) + extra
+        route.skillCrafts = route.skillCrafts + s.crafts
         route.materials = route.materials + s.crafts * s.recipe.cost + extra
         route.sales = route.sales + s.crafts * s.recipe.value
     end
@@ -1166,16 +1190,24 @@ local function BuildRoute(name, prof, target)
     -- there: a rank row at each cap it passes, its fee counted when a trainer showed it.
     local caps, breaks = CraftProfit.RankCaps(prof.max or 0, target), {}
     for _, c in ipairs(caps) do breaks[c] = true end
-    local route = CraftProfit.Route(skill, target, inputs, stock, breaks)
-    route.buys, route.crafts, route.spend = CraftProfit.Shopping(route.steps, RouteBuy, via, Held)
-    route.ranks = {}
-    for _, c in ipairs(caps) do
-        if c >= skill and c < (route.stuckAt or target) then
-            local cost, estimated = RankFee(name, c)
-            route.ranks[#route.ranks + 1] = { at = c, to = c + CraftProfit.RANK_STEP, cost = cost, estimated = estimated }
-            route.recipesCost, route.total = route.recipesCost + (cost or 0), route.total + (cost or 0)
+    -- Both routes are planned, so the footer can show what the other one costs and saves.
+    local fast = Cache().routeFast and true or false
+    local routes = {}
+    for _, f in ipairs({ false, true }) do
+        local r = CraftProfit.Route(skill, target, inputs, stock, breaks, f)
+        r.ranks = {}
+        for _, c in ipairs(caps) do
+            if c >= skill and c < (r.stuckAt or target) then
+                local cost, estimated = RankFee(name, c)
+                r.ranks[#r.ranks + 1] = { at = c, to = c + CraftProfit.RANK_STEP, cost = cost, estimated = estimated }
+                r.recipesCost, r.total = r.recipesCost + (cost or 0), r.total + (cost or 0)
+            end
         end
+        routes[f and "fast" or "cheap"] = r
     end
+    local route = routes[fast and "fast" or "cheap"]
+    route.fast, route.cheapRoute, route.fastRoute = fast, routes.cheap, routes.fast
+    route.buys, route.crafts, route.spend = CraftProfit.Shopping(route.steps, RouteBuy, via, Held)
     route.atCap = route.ranks[1] ~= nil and route.ranks[1].at == skill
 
     -- The plan's recipes and ranges, kept so a trainer visit can tell whether its exact
@@ -1267,6 +1299,13 @@ local function Target(name, prof)
     local target = CharStore("targets")[name]
     if not target or target <= skill then target = skill < cap and cap or cap + CraftProfit.RANK_STEP end
     return math.min(math.max(target, skill + 1), math.max(cap, CraftProfit.MAX_SKILL))
+end
+
+-- A route's name, cost and skill-up crafts for the footer: the chosen one's name gold, the other's grey.
+-- (Money's own colour codes end in |r, so a colour can't wrap the whole text.)
+local function RouteTotals(label, route, chosen)
+    return ("%s%s|r %s, %d crafts"):format(chosen and "|cffffd100" or "|cff999999", label,
+        CraftProfit.Money(route.total), route.skillCrafts)
 end
 
 local function StepColor(input, s)
@@ -1436,7 +1475,8 @@ local function Key()
     local parts = { tostring(name), version, math.floor(time() / 300) }
     if settings.route then
         -- The route counts what bags and bank hold.
-        parts[#parts + 1] = ("route %d %s"):format(bagVersion, prof and Target(name, prof) or "-")
+        parts[#parts + 1] = ("route %d %s %s"):format(bagVersion, prof and Target(name, prof) or "-",
+            cache.routeFast and "fast" or "cheap")
     else
         local key, ascending = SortKey()
         parts[#parts + 1] = ("profit %s %s %s"):format(tostring(settings.showAll), key, tostring(ascending))
@@ -1456,6 +1496,8 @@ local function Draw(list)
     list.showAllLabel:SetShown(not routeMode)
     list.target:SetShown(routeMode)
     list.targetLabel:SetShown(routeMode)
+    list.speed:SetShown(routeMode)
+    list.speed:SetText(cache.routeFast and "Fast" or "Cheap")
     list.footer:SetShown(routeMode)
     list.next:SetShown(routeMode)
     list.scroll:SetPoint("BOTTOMRIGHT", -30, routeMode and 44 or 10)
@@ -1481,7 +1523,8 @@ local function Draw(list)
     list.route = route
     if route then
         if not list.target:HasFocus() then list.target:SetText(Target(cache.selected, prof)) end
-        list.total:SetText(("Route %s   |cff999999Spend now|r %s"):format(CraftProfit.Money(route.total),
+        list.total:SetText(("%s   %s   |cff999999Spend now|r %s"):format(
+            RouteTotals("Cheap", route.cheapRoute, not route.fast), RouteTotals("Fast", route.fastRoute, route.fast),
             CraftProfit.Money(route.spend + route.recipesCost)))
         list.parts:SetText(("|cff999999Materials|r %s   |cff999999Recipes|r %s   |cff999999%s|r %s"):format(
             CraftProfit.Money(route.materials), CraftProfit.Money(route.recipesCost),
@@ -1626,6 +1669,38 @@ local function CreateList(parent, strata)
     list.targetLabel = list:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     list.targetLabel:SetPoint("RIGHT", list.target, "LEFT", -8, 0)
     list.targetLabel:SetText("Target")
+
+    -- Cheap (lowest spend per point) or Fast (fewest crafts) route, saved per character.
+    list.speed = CreateFrame("Button", nil, list, "UIPanelButtonTemplate")
+    list.speed:SetSize(54, 22)
+    list.speed:SetPoint("RIGHT", list.targetLabel, "LEFT", -8, 0)
+    local function SpeedTooltip(self)
+        local route = list.route
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine(Cache().routeFast and "Fast route" or "Cheap route")
+        GameTooltip:AddLine("Cheap: the lowest expected spend per point; a profitable recipe counts as free.", 1, 1, 1, true)
+        GameTooltip:AddLine("Fast: the fewest crafts; orange and yellow recipes first, green only where "
+            .. "nothing better is available.", 1, 1, 1, true)
+        if route then
+            for _, which in ipairs({ { "Cheap", route.cheapRoute }, { "Fast", route.fastRoute } }) do
+                GameTooltip:AddDoubleLine(which[1], ("%d crafts, %s"):format(which[2].skillCrafts,
+                    CraftProfit.Money(which[2].total)), 1, 0.82, 0, 1, 1, 1)
+            end
+            local saved = route.cheapRoute.skillCrafts - route.fastRoute.skillCrafts
+            local extra = route.fastRoute.total - route.cheapRoute.total
+            GameTooltip:AddLine(("Fast saves %d crafts and costs %s %s."):format(saved,
+                CraftProfit.Money(math.abs(extra)), extra < 0 and "less" or "more"), 0.6, 0.6, 0.6, true)
+        end
+        GameTooltip:AddLine("Click to switch.", 0.3, 1, 0.3)
+        GameTooltip:Show()
+    end
+    list.speed:SetScript("OnEnter", SpeedTooltip)
+    list.speed:SetScript("OnLeave", GameTooltip_Hide)
+    list.speed:SetScript("OnClick", function(self)
+        Cache().routeFast = not Cache().routeFast or nil
+        Refresh()
+        if GameTooltip:IsOwned(self) then SpeedTooltip(self) end
+    end)
 
     local scroll = CreateFrame("ScrollFrame", nil, list, "UIPanelScrollFrameTemplate")
     list.scroll = scroll
@@ -2547,7 +2622,7 @@ function ScarletUI:SetupCraftProfit()
     DIFFICULTY = { [E.Optimal] = "optimal", [E.Medium] = "medium", [E.Easy] = "easy", [E.Trivial] = "trivial" }
 
     window = CreateFrame("Frame", "ScarletUICraftProfit", UIParent, "BasicFrameTemplateWithInset")
-    window:SetSize(540, 440) -- room for the recipe names beside five columns, and the route's target box
+    window:SetSize(600, 440) -- room for the recipe names beside five columns, and the route's Cheap / Fast switch and target box
     window:SetPoint("CENTER")
     window:SetFrameStrata("HIGH")
     window:SetClampedToScreen(true)

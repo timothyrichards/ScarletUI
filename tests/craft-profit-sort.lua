@@ -67,7 +67,7 @@ for _, header in ipairs(list.headers) do
 end
 SlashCmdList.SCARLETUICRAFTPROFIT()
 list.scripts.OnShow(list)
-assert(window.width == 540 and window:IsShown())
+assert(window.width == 600 and window:IsShown())
 
 buttons = {}
 for _, f in ipairs(mock.frames) do
