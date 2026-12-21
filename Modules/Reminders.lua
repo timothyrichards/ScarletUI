@@ -5,6 +5,9 @@
 -- secure button (using an item is a protected action), so it only shows, hides,
 -- or changes item out of combat.
 --
+-- Hidden too while resting (a city or an inn), except around a ready check
+-- (`db.global.remindersHideResting`, see Quiet).
+--
 -- Food buff, every client: a food that leaves the character Well Fed, while
 -- that buff is missing. While a food is being eaten the icon counts down the
 -- seconds to Well Fed instead, and keeps counting through combat.
@@ -389,6 +392,15 @@ local function AnchoredPosition(side)
     return { point, point, x, y }
 end
 
+-- Resting areas hide the whole bar, but not while it is being dragged or from a
+-- ready check until READY_CHECK_LINGER seconds after it. The icons keep updating
+-- unseen, so the bar is right the moment it shows again.
+local READY_CHECK_LINGER = 60
+local moving, readyTimer
+local function Quiet()
+    return ScarletUI.db.global.remindersHideResting and not moving and not readyTimer and IsResting()
+end
+
 local function LayOutBar()
     if InCombatLockdown() then return end
     local global = ScarletUI.db.global
@@ -403,8 +415,8 @@ local function LayOutBar()
     -- from the left and the bar's width keeps its middle still.
     local side = anchor == "RIGHT" and "RIGHT" or "LEFT"
     local step = side == "RIGHT" and -1 or 1
-    local page, x, any = Page(), 0, false
-    for _, icon in ipairs(barIcons) do any = any or icon.active end
+    local page, x, any, quiet = Page(), 0, false, Quiet()
+    for _, icon in ipairs(barIcons) do any = any or icon.active and not quiet end
     -- The switch leads the bar while either page has an icon to show.
     if toggle then
         toggle:SetShown(CampOn() and any)
@@ -416,7 +428,7 @@ local function LayOutBar()
         end
     end
     for _, icon in ipairs(barIcons) do
-        icon:SetShown(icon.active and icon.page == page)
+        icon:SetShown(icon.active and not quiet and icon.page == page)
         if icon:IsShown() then
             icon:ClearAllPoints()
             icon:SetPoint(side, bar, side, x * step, 0)
@@ -426,8 +438,23 @@ local function LayOutBar()
     bar:SetWidth(math.max(ICON_SIZE, x - BAR_GAP))
 end
 
-function ScarletUI:UpdateRemindersAnchor()
+-- After a change to the bar's own settings.
+function ScarletUI:UpdateRemindersBar()
     if bar then LayOutBar() end
+end
+
+-- In combat LayOutBar does nothing; each icon's update after it catches up.
+local function OnBarEvent(_, event, _, seconds)
+    if event ~= "PLAYER_UPDATE_RESTING" then
+        if readyTimer then readyTimer:Cancel() end
+        -- The check's own length counts too, in case its end is never heard.
+        local length = event == "READY_CHECK" and (seconds or 30) or 0
+        readyTimer = C_Timer.NewTimer(length + READY_CHECK_LINGER, function()
+            readyTimer = nil
+            LayOutBar()
+        end)
+    end
+    LayOutBar()
 end
 
 local function CreateBar()
@@ -435,6 +462,10 @@ local function CreateBar()
     bar:SetSize(ICON_SIZE, ICON_SIZE)
     bar:SetMovable(true)
     bar:SetClampedToScreen(true)
+    bar:SetScript("OnEvent", OnBarEvent)
+    for _, event in ipairs({ "PLAYER_UPDATE_RESTING", "READY_CHECK", "READY_CHECK_FINISHED" }) do
+        bar:RegisterEvent(event)
+    end
     local global = ScarletUI.db.global
     anchor = global.remindersAnchor
     -- Each icon had its own position before they shared the bar; the food
@@ -447,12 +478,17 @@ end
 -- Dragging any icon on the bar moves it; Ctrl-click puts it back.
 local function MakeHandle(frame)
     frame:RegisterForDrag("LeftButton")
-    frame:SetScript("OnDragStart", function() bar:StartMoving() end)
+    frame:SetScript("OnDragStart", function()
+        moving = true
+        bar:StartMoving()
+    end)
     frame:SetScript("OnDragStop", function()
         bar:StopMovingOrSizing()
         local point, _, relativePoint, x, y = bar:GetPoint()
         ScarletUI.db.global.remindersPosition = AnchoredPosition(anchor) or { point, relativePoint, x, y }
         PlaceBar()
+        moving = nil
+        LayOutBar() -- hides it now if a resting area was entered meanwhile
     end)
 end
 
@@ -561,6 +597,7 @@ local function CreateReminder(spec)
     local list = CreateFrame("Frame", nil, icon)
     list:SetAllPoints(icon)
     list:Hide()
+    list:SetScript("OnHide", function() list:Hide() end) -- closed for good when the icon hides
     local listButtons, away = {}, 0
     -- The open list closes once the mouse has been off the items for a moment.
     list:SetScript("OnUpdate", function(_, elapsed)
@@ -677,6 +714,7 @@ local function CreateReminder(spec)
             icon:Hide()
             -- Not shown again by another icon's layout until its own update after combat.
             icon.active = false
+            moving = nil -- a drag cut short by combat may never report its end
             if toggle then toggle:Hide() end
             if spec.OnHide then spec.OnHide(true) end
             combat = true
@@ -752,8 +790,9 @@ function ScarletUI:SetupXPFood()
         OnEvent = function(event, _, _, spellID)
             if event == "UNIT_SPELLCAST_SUCCEEDED" then
                 -- Eating a listed food (the player's own casts are not secret)
-                -- starts the countdown. The icon is hidden in combat, where nobody eats.
-                for _, itemID in ipairs(icon:IsShown() and icon.items or {}) do
+                -- starts the countdown, seen or not (resting hides the bar). The
+                -- icon is inactive in combat, where nobody eats.
+                for _, itemID in ipairs(icon.active and icon.items or {}) do
                     if select(2, GetItemSpell(itemID)) == spellID then
                         wellFedAt, sawEating = GetTime() + EAT_TIME, nil
                         timer:Show()
