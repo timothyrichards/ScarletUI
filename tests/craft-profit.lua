@@ -134,12 +134,13 @@ skills = {}
 Event("SKILL_LINES_CHANGED")
 assert(Options() == "Mining", Options())
 -- A window name the lists never show (another spelling, not an unlearn) is kept.
+-- (Blacksmithing, back in the lists, comes back unscanned.)
 Skills()
 open = "Smelting"
 Event("TRADE_SKILL_SHOW")
 assert(profs.Smelting.unlisted)
 Event("SKILL_LINES_CHANGED")
-assert(Options() == "Mining,Smelting", Options())
+assert(Options() == "Blacksmithing,Mining,Smelting", Options())
 profs.Smelting = nil
 -- GetProfessions clients (no skill list): its names count, an empty answer drops nothing.
 local getNum, getInfo = GetNumSkillLines, GetSkillLineInfo
@@ -175,4 +176,56 @@ list:Show()
 mock.wait(1)
 assert(Options() == "", Options())
 assert(Selected() == nil, Selected())
+
+-- Learning a profession adds it at once, unscanned, with the tab open or closed;
+-- skills that open no recipe window stay out. The pick stays unless there was none.
+-- Classic rows: name, isHeader, isExpanded, rank, temp points, modifier, max rank.
+skills = { { "Professions", true, true }, { "Tailoring", false, false, 1, 0, 0, 75 },
+    { "Herbalism", false, false, 1, 0, 0, 75 }, { "Weapon Skills", true, true }, { "Swords", false, false, 1, 0, 0, 5 } }
+Event("SKILL_LINES_CHANGED")
+assert(Options() == "Tailoring", Options())
+assert(Selected() == "Tailoring", Selected()) -- none was picked before
+assert(profs.Tailoring.skill == 1 and profs.Tailoring.max == 75 and not profs.Tailoring.time)
+assert(list.status:GetText():find("not scanned"), list.status:GetText())
+-- Tab open with a pick: Cooking (Secondary Skills) joins, Tailoring stays picked.
+table.insert(skills, 4, { "Secondary Skills", true, true })
+table.insert(skills, 5, { "Cooking", false, false, 1, 0, 0, 75 })
+Event("SKILL_LINES_CHANGED")
+assert(Options() == "Cooking,Tailoring", Options())
+assert(Selected() == "Tailoring", Selected())
+-- Tab closed: Alchemy is learned and is there when the tab opens.
+list:Hide()
+table.insert(skills, 2, { "Alchemy", false, false, 1, 0, 0, 75 })
+Event("SKILL_LINES_CHANGED")
+list:Show()
+mock.wait(1)
+assert(Options() == "Alchemy,Cooking,Tailoring", Options())
+assert(Selected() == "Tailoring", Selected())
+-- A skill-up changes nothing in the list.
+skills[2][4] = 2
+Event("SKILL_LINES_CHANGED")
+assert(Options() == "Alchemy,Cooking,Tailoring", Options())
+-- Opening Alchemy's window scans it in place of the unscanned entry.
+open = "Alchemy"
+Event("TRADE_SKILL_SHOW")
+assert(profs.Alchemy.time and profs.Alchemy.recipes[1].name == "Alchemy recipe")
+assert(Options() == "Alchemy,Cooking,Tailoring", Options())
+-- GetProfessions clients: gathering skill lines stay out by skill line ID, whatever their name.
+Menu().Tailoring()
+GetNumSkillLines, GetSkillLineInfo = nil, nil
+local learned = { { "Alchemy", 171 }, { "Tailoring", 197 }, { "Cooking", 185 }, { "Kraeuterkunde", 182 } }
+GetProfessions = function() local t = {} for i in ipairs(learned) do t[i] = i end return unpack(t) end
+GetProfessionInfo = function(i) return learned[i][1], nil, 1, 75, 0, 0, learned[i][2] end
+Event("SKILL_LINES_CHANGED")
+assert(Options() == "Alchemy,Cooking,Tailoring", Options())
+table.insert(learned, { "Enchanting", 333 })
+Event("SKILL_LINES_CHANGED")
+assert(Options() == "Alchemy,Cooking,Enchanting,Tailoring", Options())
+assert(Selected() == "Tailoring", Selected())
+-- Dropping still works alongside: Cooking unlearned leaves the list.
+table.remove(learned, 3)
+Event("SKILL_LINES_CHANGED")
+assert(Options() == "Alchemy,Enchanting,Tailoring", Options())
+assert(Selected() == "Tailoring", Selected())
+GetProfessions, GetProfessionInfo = nil, nil
 print("craft-profit ok")
