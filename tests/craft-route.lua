@@ -376,7 +376,6 @@ end
 NAMES[300], NAMES[301], NAMES[302] = "Lava Core", "Fiery Core", "Bound Core"
 NAMES[304], NAMES[305] = "Dreamscale", "Frozen Rune"
 for i = 2, 20 do NAMES[400 + i] = "Ore " .. i end
-db.factionrealm.craftProfitPriced = { [300] = true, [301] = true, [401] = true } -- an old save's list: ignored
 C_Item.GetItemCount = function(id) return id == 100 and 3 or id == 305 and 10 or 0 end
 NAMES[901] = "Plans: Far Helm"
 C_TooltipInfo.GetItemByID = function(id)
@@ -435,6 +434,24 @@ for _, row in ipairs(Rows()) do
 end
 assert(runeCrafts > 0 and runeCrafts <= 10, runeCrafts)
 assert(runeRow and runeRow.entry.buy.held == runeCrafts and runeRow.entry.buy.buy == 0)
+-- Their tooltips say the runes are held, with no word about their price (the
+-- product's sale price still shows).
+local function NoPriceWords()
+    for _, line in ipairs(tip) do
+        assert(not line:find("no price", 1, true) and not line:find("price is old", 1, true), line)
+        assert(not (line:find("Frozen Rune", 1, true) and line:lower():find("price")), line)
+    end
+end
+for _, row in ipairs(Rows()) do
+    if row.entry.kind == "step" and row.name.text == "Rune Helm" then
+        row.scripts.OnEnter(row)
+        assert(TipHas("1x Frozen Rune  |cff999999held|r: held"), table.concat(tip, " / "))
+        NoPriceWords()
+    end
+end
+runeRow.scripts.OnEnter(runeRow)
+assert(tip[1] == "Frozen Rune", tip[1])
+NoPriceWords()
 
 -- Every kind of note fits one row: a capped profession with no unlearned recipes, a recipe
 -- not read, grey levels off and trainer recipes the game doesn't list; then one stuck at 100,

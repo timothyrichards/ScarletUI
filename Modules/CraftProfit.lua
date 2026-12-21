@@ -630,12 +630,17 @@ local function IsOld(days)
     return days ~= 0
 end
 
--- Where an item's buy price comes from, and whether it is old.
+local function Held(id)
+    return (C_Item.GetItemCount or GetItemCount)(id, true) or 0
+end
+
+-- Where an item's buy price comes from, and whether it is old. The route only
+-- plans an unpriced material as far as the units held, so that one is "held".
 local function PriceSource(id)
     if ScarletUI:VendorPrice(id) or Store("vendor")[id] then return "vendor", false end
     local price, days = ScarletUI:AuctionPrice(id)
     if price then return "AH " .. AgeText(days), IsOld(days) end
-    return "no price", true
+    return "held", false
 end
 
 -- GetProfessions skill lines that never open a recipe window (Herbalism, Skinning,
@@ -768,7 +773,7 @@ local function AddReagents(reagents, times)
     for _, reagent in ipairs(reagents) do
         local price, source, old = RouteBuy(reagent.id), PriceSource(reagent.id)
         GameTooltip:AddDoubleLine(("%dx %s  |cff999999%s|r"):format(reagent.count * times, ItemName(reagent.id), source),
-            price and CraftProfit.Money(price * reagent.count * times) or "no price", 1, 1, 1, 1, 1, 1)
+            price and CraftProfit.Money(price * reagent.count * times) or "held", 1, 1, 1, 1, 1, 1)
         if old then GameTooltip:AddLine("  price is old", unpack(OLD)) end
     end
 end
@@ -845,7 +850,7 @@ local function ShowRouteTooltip(row)
         GameTooltip:AddLine(ItemName(buy.id))
         GameTooltip:AddLine(("Need %d: %d in your bags and bank, %d to buy"):format(buy.held + buy.buy, buy.held, buy.buy),
             1, 1, 1)
-        GameTooltip:AddLine("Price: " .. source, unpack(old and OLD or GREY))
+        if source ~= "held" then GameTooltip:AddLine("Price: " .. source, unpack(old and OLD or GREY)) end
     elseif entry.kind == "note" and entry.tip then
         GameTooltip:AddLine(entry.name)
         if type(entry.tip) == "function" then entry.tip() else GameTooltip:AddLine(entry.tip, 1, 1, 1, true) end
@@ -1004,10 +1009,6 @@ local function LearnInfo(profName, recipe)
         end
     end
     return info
-end
-
-local function Held(id)
-    return (C_Item.GetItemCount or GetItemCount)(id, true) or 0
 end
 
 -- Whether a trainer visit for this profession listed recipes above the skill
@@ -2023,7 +2024,7 @@ local function AuctionStep(route)
             break
         end
     end
-    if not id then return nil end
+    if not (id and price) then return nil end -- the route buys only what it has a price for
     auctionItem = id
     local name = ItemName(id)
     if ah.buying then return { text = ("Buying %d %s..."):format(ah.buying.n, name) } end
@@ -2035,7 +2036,6 @@ local function AuctionStep(route)
         return { text = ("Search the auction house for %s (you need %d)"):format(name, need),
             run = function() Search(id) end }
     end
-    if not price then return { text = ("The route has no price for %s, so it won't buy it"):format(name) } end
     local function TooDear(unit)
         return { text = ("The cheapest %s is %s each, above the route's %s: not buying"):format(name,
             CraftProfit.Money(unit), CraftProfit.Money(price)) }
@@ -2477,6 +2477,8 @@ function ScarletUI:SetupCraftProfit()
         return
     end
     self.craftProfitSupported = true -- shows the setting, grayed out without a price source
+    -- An old save's list of items once priced, no longer used.
+    if self.db.factionrealm then self.db.factionrealm.craftProfitPriced = nil end
     -- Runs again when a price source loads later (Modules/Tooltips.lua).
     if window or not (self:HasPriceSource() and C_TradeSkillUI) then
         return

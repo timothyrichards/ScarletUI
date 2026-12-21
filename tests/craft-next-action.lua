@@ -97,9 +97,11 @@ ScarletUI = {
     IndexPriceItemNames = function() end,
     Print = function(_, text) printed[#printed + 1] = text end,
 }
+db.factionrealm.craftProfitPriced = { [100] = true } -- an old save's list, cleared at setup
 dofile("Modules/CraftProfit.lua")
 local Money = ScarletUI.CraftProfit.Money
 ScarletUI:SetupCraftProfit()
+assert(db.factionrealm.craftProfitPriced == nil)
 ScarletUICraftProfit:Show()
 mock.fire("TRADE_SKILL_SHOW")
 mock.wait(1)
