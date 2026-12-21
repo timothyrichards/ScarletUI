@@ -239,12 +239,22 @@ Chunked or incremental passes must be asserted with `mock.measure` (one change, 
 Hand-kept data tables (item and spell IDs, writs) carry a comment naming their
 source and what was not checked in game.
 
-Commands: `/sui` opens settings, `/sui welcome` the welcome window, `/sui whatsnew`
-the What's new window,
-`/sui move` opens Blizzard Edit Mode, `/sui debug` toggles diagnostics,
-`/sui raidframes` reports what the experimental raid frames turned off, and
-`/sui help` lists every command (`COMMANDS` in `ScarletUI.lua`; `tests/welcome.lua`
-fails if a subcommand has no line there).
+The minimap button's right-click menu (`Modules/MinimapMenu.lua`) lists the
+windows; a new window gets an entry there.
+
+Commands: `/sui help` lists the players' (`COMMANDS` in `ScarletUI.lua`): a short
+list, or all of them while the minimap button is hidden. It leaves out the alias
+`/sui bank` (`/sui chars`).
+Debugging commands work but aren't listed there:
+
+- `/sui debug` toggles the debug frame.
+- `/sui perf` toggles the slow handler timer: prints any Scarlet UI handler over
+  5 ms (`/sui perf 2`: over 2 ms).
+- `/sui setcheck` prints the gear sets of the item under the mouse.
+- `/sui threatdebug` prints what the threat calls return for each nameplate.
+- `/sui raidframes` reports what the experimental raid frames turned off.
+
+`tests/welcome.lua` fails if a command is in neither list.
 
 `tests/taint-rules.lua` reads the bytecode of every TOC-loaded file and fails on
 writing a global (or a field of a global table) that isn't ours, on references to
