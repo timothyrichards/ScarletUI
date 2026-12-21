@@ -16,6 +16,9 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.64.0", page = "generalSettings.moveFrames", lines = {
+        "Edit Mode now moves Scarlet UI's loot rolls, reminders, fishing panel and stat display: drag their red boxes, right-click one to put it back.",
+    } },
     { version = "1.63.1", page = "generalSettings.itemLevel", lines = {
         "No enchant now waits until you're high enough level to enchant that slot.",
         { "The cheapest item is outlined only when 4 or fewer bag slots are free.", page = "bagModuleSettings.highlightSettings" },
