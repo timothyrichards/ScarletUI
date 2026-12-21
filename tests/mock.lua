@@ -333,11 +333,15 @@ local function LuaCost()
     if info and Addon(info.short_src) then Charge(mock.LUA_COST) end
 end
 local realClock, realCreate, realWrap
+local wrapped = setmetatable({}, { __mode = "k" }) -- charging wrappers, so none is wrapped twice
 local function Charged(name, fn)
-    return function(...)
+    if wrapped[fn] then return fn end
+    local charged = function(...)
         Charge(mock.COST[name])
         return fn(...)
     end
+    wrapped[charged] = true
+    return charged
 end
 function mock.simulate(on)
     if on == false then
