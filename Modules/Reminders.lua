@@ -284,18 +284,44 @@ local function Weapon(slot)
     if classID == 2 and subclass ~= FISHING_POLE then return itemID, subclass end
 end
 
+-- The item IDs in the bags, each once, in slot order: read once per event
+-- (and frame) and shared, as an event updates every icon and each one looked
+-- through every bag slot (3 ms with full bags, tests/frame-budget.lua).
+local bagIDs, bagIDsAt, heard
+local function BagItemIDs()
+    if bagIDsAt ~= GetTime() then bagIDs = nil end
+    if not bagIDs then
+        local seen = {}
+        bagIDs, bagIDsAt = {}, GetTime()
+        for bag = BACKPACK_CONTAINER, NUM_BAG_SLOTS do
+            for slot = 1, C_Container.GetContainerNumSlots(bag) do
+                local itemID = C_Container.GetContainerItemID(bag, slot)
+                if itemID and not seen[itemID] then
+                    seen[itemID] = true
+                    bagIDs[#bagIDs + 1] = itemID
+                end
+            end
+        end
+    end
+    return bagIDs
+end
+
+-- An icon's event: a new one reads the bags again, once for all the icons it
+-- reaches (`heard`); the same event at an icon that heard it is a new one too.
+local function Heard(icon, event)
+    if not heard or heard.event ~= event or heard[icon] then
+        bagIDs, heard = nil, { event = event }
+    end
+    heard[icon] = true
+end
+
 -- The bag items `Rank` gives a number for, highest first, and the one to show:
 -- the picked item while the bags hold it, otherwise the first.
 local function FindItems(Rank, picked)
     local ranks, items = {}, {}
-    for bag = BACKPACK_CONTAINER, NUM_BAG_SLOTS do
-        for slot = 1, C_Container.GetContainerNumSlots(bag) do
-            local itemID = C_Container.GetContainerItemID(bag, slot)
-            if itemID and ranks[itemID] == nil then
-                ranks[itemID] = Rank(itemID) or false
-                if ranks[itemID] then items[#items + 1] = itemID end
-            end
-        end
+    for _, itemID in ipairs(BagItemIDs()) do
+        ranks[itemID] = Rank(itemID) or false
+        if ranks[itemID] then items[#items + 1] = itemID end
     end
     table.sort(items, function(a, b)
         if ranks[a] ~= ranks[b] then return ranks[a] > ranks[b] end
@@ -482,6 +508,7 @@ end
 -- `OnHide(combat)`, combat true when it hides for combat.
 -- The icon gets `Place()`, `Update()`, and `items`, the list as last drawn.
 local function CreateReminder(spec)
+    bagIDs = nil -- a new icon's first update reads the bags
     -- An item's icon and stack count, with its item tooltip and hints below it.
     local function ItemButton(parent, hint, note, name, template)
         local button = ScarletUI:CreateIconButton(parent, ICON_SIZE, name, template)
@@ -643,6 +670,7 @@ local function CreateReminder(spec)
 
     -- Hidden frames still receive events.
     icon:SetScript("OnEvent", function(_, event, ...)
+        Heard(icon, event)
         if event == "PLAYER_REGEN_DISABLED" then
             -- Fires before the combat lockdown, so the button can still hide.
             list:Hide()
