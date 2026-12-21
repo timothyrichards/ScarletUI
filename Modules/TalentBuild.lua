@@ -57,7 +57,8 @@
 local LETTERS = "abcdefghjkmnpqrstvwxyz"
 local LETTER_INDEX = {}
 for i = 1, #LETTERS do LETTER_INDEX[LETTERS:sub(i, i)] = i end
-local ROWS = 8 -- steps listed beside the window
+local ROW_HEIGHT = 20 -- a step in the list beside the window
+local BAR_WIDTH = 22 -- room UIPanelScrollFrameTemplate's bar takes on the right
 local ROW_SLACK = 300 -- half the 600 between rows, in node position units
 
 local NOT_A_LINK = "That isn't a link from Wowhead's Forever talent calculator (wowhead.com/forever/talent-calc)."
@@ -589,11 +590,22 @@ function ScarletUI:SetupTalentBuild()
         note:SetPoint("TOPLEFT", 12, -28)
         note:SetWidth(206)
         note:SetJustifyH("LEFT")
+        -- Every remaining step, in a scroll frame of our own: the panel grows
+        -- with the list up to the talent window's height, then the list
+        -- scrolls (the template's wheel and bar, the bar only when needed).
+        local list = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate")
+        list:SetPoint("TOPLEFT", 12, -28)
+        list.scrollBarHideable = true -- the template hides its bar with nothing to scroll
+        local content = CreateFrame("Frame", nil, list)
+        list:SetScrollChild(content)
         local rows = {}
-        for i = 1, ROWS do
-            local row = CreateFrame("Frame", nil, panel)
-            row:SetSize(206, 18)
-            row:SetPoint("TOPLEFT", 12, -28 - (i - 1) * 20)
+        local function Row(i)
+            local row = rows[i]
+            if row then return row end
+            row = CreateFrame("Frame", nil, content)
+            row:SetHeight(ROW_HEIGHT - 2)
+            row:SetPoint("TOPLEFT", 0, -(i - 1) * ROW_HEIGHT)
+            row:SetPoint("TOPRIGHT", 0, -(i - 1) * ROW_HEIGHT)
             row.icon = row:CreateTexture(nil, "ARTWORK")
             row.icon:SetSize(16, 16)
             row.icon:SetPoint("LEFT")
@@ -602,11 +614,43 @@ function ScarletUI:SetupTalentBuild()
             row.text:SetPoint("RIGHT")
             row.text:SetJustifyH("LEFT")
             rows[i] = row
+            return row
         end
         self.talentBuildPanel, self.talentBuildRows, self.talentBuildNote = panel, rows, note
+        self.talentBuildList = list
+
+        -- Sizes the panel for `count` rows. It sits 60 below the window's top
+        -- until its bottom would pass the window's; then it moves up, and at
+        -- the window's full height it scrolls. key: tab, build and steps left;
+        -- a new one (a talent learned, another tab or build) or a panel shown
+        -- again starts at the top, where the next step is; otherwise the
+        -- player's scroll stays.
+        local lastKey
+        local function ShowRows(count, key)
+            local window = math.max(PlayerSpellsFrame:GetHeight() or 0, 120)
+            local height = math.min(40 + count * ROW_HEIGHT, window)
+            local scrolls = 40 + count * ROW_HEIGHT > window
+            local width = scrolls and 206 - BAR_WIDTH or 206
+            list:SetSize(width, height - 40)
+            content:SetSize(width, count * ROW_HEIGHT)
+            list:EnableMouseWheel(scrolls)
+            if type(list.ScrollBar) == "table" then list.ScrollBar:SetShown(scrolls) end
+            if key ~= lastKey or not panel:IsShown() then list:SetVerticalScroll(0) end
+            lastKey = key
+            for i = count + 1, #rows do rows[i]:Hide() end
+            note:Hide()
+            list:Show()
+            panel:ClearAllPoints()
+            panel:SetPoint("TOPLEFT", PlayerSpellsFrame, "TOPRIGHT", 4, -math.min(60, window - height))
+            panel:SetHeight(height)
+            panel:Show()
+        end
 
         local function ShowNote(text, r, g, b)
-            for _, row in ipairs(rows) do row:Hide() end
+            list:Hide()
+            lastKey = nil
+            panel:ClearAllPoints()
+            panel:SetPoint("TOPLEFT", PlayerSpellsFrame, "TOPRIGHT", 4, -60)
             note:SetText(text)
             note:SetTextColor(r or 1, g or 1, b or 1)
             note:Show()
@@ -699,26 +743,20 @@ function ScarletUI:SetupTalentBuild()
                         local isNext = pending <= math.max(points or 0, 1)
                         if isNext then soon[info] = true end
                         if pending <= BADGES then numbers[info] = numbers[info] or pending end
-                        if pending <= ROWS then
-                            local row = rows[pending]
-                            local name, icon = Spell(configID, info)
-                            local text = ("%d. %s %d/%d"):format(pending, name, step[3], build.trees[step[1]][step[2]])
-                            if CanSpend(info) and (points == nil or pending <= points) then text = text .. "  - now" end
-                            row.icon:SetTexture(icon)
-                            row.text:SetText(text)
-                            row.text:SetTextColor(unpack(isNext and GOLD or WHITE))
-                            row:Show()
-                        end
+                        local row = Row(pending)
+                        local name, icon = Spell(configID, info)
+                        local text = ("%d. %s %d/%d"):format(pending, name, step[3], build.trees[step[1]][step[2]])
+                        if CanSpend(info) and (points == nil or pending <= points) then text = text .. "  - now" end
+                        row.icon:SetTexture(icon)
+                        row.text:SetText(text)
+                        row.text:SetTextColor(unpack(isNext and GOLD or WHITE))
+                        row:Show()
                     end
                 end
-                local listed = math.min(pending, ROWS)
-                if listed == 0 then
+                if pending == 0 then
                     ShowNote("Build complete.", unpack(GREEN))
                 else
-                    note:Hide()
-                    for i = listed + 1, ROWS do rows[i]:Hide() end
-                    panel:SetHeight(40 + listed * 20)
-                    panel:Show()
+                    ShowRows(pending, tab .. ":" .. saved .. ":" .. pending)
                 end
             else
                 ShowNote(NO_ORDER)
