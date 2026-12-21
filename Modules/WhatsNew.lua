@@ -16,6 +16,7 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.63.1", lines = { "Minimap button menu: the entry under the mouse keeps its text." } },
     { version = "1.63.1", page = "generalSettings.itemLevel", lines = {
         "No enchant now waits until you're high enough level to enchant that slot.",
         { "The cheapest item is outlined only when 4 or fewer bag slots are free.", page = "bagModuleSettings.highlightSettings" },
