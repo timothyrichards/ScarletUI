@@ -121,7 +121,7 @@ assert(button.shown, "shown in route mode with Auctionator")
 -- A tooltip saying what it does.
 button.scripts.OnEnter(button)
 local text = table.concat(tip, "\n")
-assert(text:find("Auctionator shopping list", 1, true) and text:find("another one can buy it", 1, true), text)
+assert(text:find("Auctionator shopping list", 1, true) and text:find("for any of your characters", 1, true), text)
 
 -- One click: one list, only Copper Bar (15 crafts need 30, 3 held: buy 27 at most 29c each).
 button.scripts.OnClick(button)
