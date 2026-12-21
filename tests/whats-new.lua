@@ -20,6 +20,7 @@ local function Options()
         generalSettings = Group("General", {
             interface = Group("Interface", { combat = Group("Mana Bar and Swing Timer"), leveling = Group("Leveling"), talents = Group("Talents") }),
             addonList = Group("AddOn List"),
+            moveFrames = Group("Move Frames"),
             minimap = Group(""),
             tracking = Group("Gathering Tracking"),
             shortcuts = Group("Shortcuts"),
@@ -31,6 +32,7 @@ local function Options()
         actionBarTogglesSettings = Group("Action Bars"),
         remindersSettings = Group("Reminders"),
         auctionSettings = Group("Craft Profit"),
+        statDisplaySettings = Group("Stat Display"),
     } }
 end
 
@@ -82,7 +84,7 @@ local function Login(saved)
     -- What the modules not loaded here set up on Forever.
     ScarletUI.moonwellProvider, ScarletUI.dialogKeysWatcher, ScarletUI.craftProfitSupported = {}, {}, true
     ScarletUI.ApplyDialogKeys, ScarletUI.CanOpenCraftRoute = noop, function() return true end
-    SwingTimerRangedFrame = {}
+    SwingTimerRangedFrame, ScarletUI.weaponReminderFrame = {}, {}
     printed = {}
     ScarletUI.Print = function(_, msg) printed[#printed + 1] = msg end
     ScarletUI.Options = Options
@@ -384,8 +386,8 @@ end
 Update("1.42.3")
 local titles = {}
 for i, card in ipairs(Cards()) do titles[i] = card.title .. " [" .. card.button.text .. "]" end
-assert(table.concat(titles, ", ") == "Level a profession [Open], Moonwells on the map [Leveling], Hunters: target range [Combat], "
-    .. "Answer pop-ups with Y and N [Turn on], Buffs running low [Reminders], CPU use by add-on [Layout]", table.concat(titles, ", "))
+assert(table.concat(titles, ", ") == "Level a profession [Open], Moonwells on the map [Leveling], Hunters: target range [Timers], "
+    .. "Answer pop-ups with Y and N [Turn on], Buffs running low [Reminders], CPU use by add-on [AddOn List]", table.concat(titles, ", "))
 assert(Texts():find("Six things you can use now.", 1, true))
 assert(not Texts():find("Version", 1, true), "No version headings")
 for i, card in ipairs(Cards()) do
@@ -476,7 +478,7 @@ local function Order(v)
     return a and a * 1e6 + b * 1e3 + c
 end
 local function Problem(list)
-    local last = math.huge
+    local last, features = math.huge, {}
     for _, note in ipairs(list) do
         local at = "note " .. tostring(note.version) .. ": "
         local order = Order(note.version)
@@ -487,6 +489,8 @@ local function Problem(list)
         if (note.news == nil) == (note.fix == nil) then return at .. "mark it news = \"feature\" or fix = \"text\"" end
         local mark = note.news or note.fix
         if type(mark) ~= "string" or mark == "" then return at .. "the mark holds its text" end
+        if note.news and features[note.news] then return at .. "a newer note on " .. note.news .. " replaces this one: delete it" end
+        features[note.news or 0] = note.news
         if note.news and not note.text then return at .. "news needs a text saying what players can do" end
         if note.fix and note.text then return at .. "a fix's text is the mark itself" end
         if note.button and not note.click then return at .. "a button needs a click" end
@@ -496,7 +500,7 @@ end
 notes = nil
 Login(ScarletUIDB)
 local real = ScarletUI.whatsNewNotes
-assert(#real >= 70, "The real notes")
+assert(#real >= 68, "The real notes")
 assert(not Problem(real), Problem(real))
 -- The check catches a new note put on top without a mark, or half marked.
 local function With(note)
@@ -509,4 +513,34 @@ assert(With({ version = "9.0.0", text = "No mark." }):find("mark it news", 1, tr
 assert(With({ version = "9.0.0", lines = { "The old shape." } }))
 assert(With({ version = "9.0.0", news = "Both", text = "Both.", fix = "Both." }) and With({ version = "9.0.0", news = "No text" }))
 assert(With({ version = "1.0.0", fix = "Out of order." }))
+assert(With({ version = "9.0.0", news = "Rested XP at login", text = "Again." }):find("delete it", 1, true), "A superseded note is dropped")
 print("PASS: every note is marked news or fix, and an unmarked one fails")
+
+-- 15. The whole addon on every client, as a hunter: the cards are only what
+-- that client has, whatever the class, under the buttons' real labels.
+local addon = dofile("tests/fixtures/addon.lua")(mock)
+local EVERYWHERE = "Answer pop-ups with Y and N [Turn on], Buffs running low [Reminders], CPU use by add-on [AddOn List]"
+local CLASSIC = "Elixirs and flasks [Reminders], Warlocks: missing stones [Reminders], Rested XP at login [Leveling], "
+    .. "Mages: food and water [Reminders], SUI Bandage macro [Reminders]"
+local MODERN = "Elixirs and flasks [Reminders], Rested XP at login [Leveling], SUI Bandage macro [Reminders]"
+local EXPECTED = {
+    VANILLA = EVERYWHERE .. ", " .. CLASSIC, TBC = EVERYWHERE .. ", " .. CLASSIC,
+    MOP = EVERYWHERE .. ", " .. MODERN, RETAIL = EVERYWHERE .. ", " .. MODERN,
+    FOREVER = "Level a profession [Craft Profit], Hunters: target range [Timers], " .. EVERYWHERE
+        .. ", " .. CLASSIC:gsub("^Elixirs and flasks %[Reminders%], ", "%0Follow a talent build [Talents], "),
+}
+for _, client in ipairs(mock.CLIENTS) do
+    addon.Load(client)
+    ScarletUI:ShowWhatsNew()
+    local got, buffs = {}, nil
+    for i, card in ipairs(Cards()) do
+        got[i] = card.title .. " [" .. card.button.text .. "]"
+        if card.title == "Buffs running low" then buffs = card.text end
+    end
+    got = table.concat(got, ", ")
+    assert(got == EXPECTED[client], client .. ": " .. got)
+    -- Weapon buffs are reminded of only before Wrath.
+    local weapon = client ~= "MOP" and client ~= "RETAIL"
+    assert((buffs:find("weapon", 1, true) ~= nil) == weapon, client .. ": " .. buffs)
+end
+print("PASS: each client's cards are only what it has")

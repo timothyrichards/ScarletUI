@@ -9,6 +9,10 @@
 -- /sui whatsnew and the button in /sui open it anyway, with every note. Plain
 -- frames only, built like the welcome window.
 
+-- A class's feature is gated on the client, not on what its setup made: the
+-- window shows once per account, whichever class logs in first.
+local function BeforeCataclysm(self) return select(2, self:GetWoWVersion()) < 40000 end
+
 -- One note per change a player would notice, newest first: a short line written
 -- for players. tools/release.py warns when the version it releases has none.
 -- Each note is marked one of two ways (tests/whats-new.lua fails on any other):
@@ -16,8 +20,9 @@
 --   news = "feature"   something players can do now; the feature is the card's
 --                      title, and `text` says in one line what it does. An
 --                      update to a feature that has a card reuses its exact
---                      name: only its newest note shows, so that line describes
---                      the whole feature as it is now, not just the change.
+--                      name and replaces its older note: only the newest shows,
+--                      so that line describes the whole feature as it is now,
+--                      not just the change.
 -- A version with both has a note for each. `page` (an option group path, as in
 -- SURPRISES) adds a button that opens that settings page. Where this client
 -- lacks the page a fix shows without a button, so its text names the setting,
@@ -69,7 +74,10 @@ local NOTES = {
     { version = "1.49.2", fix = "Forever: character and inspect windows now show necklace enchants, or No enchant in red.", page = "generalSettings.itemLevel" },
     { version = "1.49.1", fix = "Craft Profit reads a profession's recipes without stuttering." },
     { version = "1.49.0", fix = "Settings: search shows each setting's page; new change dots, Defaults buttons and Reload Now bar." },
-    { version = "1.48.0", news = "Buffs running low", text = "Food, flask and weapon icons return before they end.", page = "remindersSettings" },
+    {
+        version = "1.48.0", news = "Buffs running low", page = "remindersSettings",
+        text = function(self) return "Food, flask and " .. (self.weaponReminderFrame and "weapon" or "elixir") .. " icons return before they end." end,
+    },
     { version = "1.47.4", fix = "Raid frames no longer hitch when you leave combat." },
     { version = "1.47.3", fix = "Craft Profit opens without a hitch and stops redrawing while items load." },
     { version = "1.47.1", fix = "Craft Profit's Level route and scans no longer cause brief hitches." },
@@ -88,26 +96,24 @@ local NOTES = {
     { version = "1.43.2", fix = "Craft Profit: a roomier, centred header." },
     { version = "1.43.0", fix = "Settings regrouped under three headers, each feature's options under its own switch. Nothing was reset." },
     { version = "1.42.3", fix = "Shorter tooltips and option descriptions." },
-    { version = "1.42.2", news = "Gear sets at the bank", text = "Move a whole set with To Bags and To Bank.", shown = function() return C_EquipmentSet end },
+    { version = "1.42.2", news = "Gear sets at the bank", text = "Move a whole set with To Bags and To Bank.", shown = function(self) return self.gearSetBankEvents end },
     { version = "1.41.0", news = "Elixirs and flasks", text = "Click an icon to drink the ones in your bags.", page = "remindersSettings" },
     { version = "1.40.1", fix = "Bar Anchor: pick which end of the reminder bar stays put as icons change.", page = "remindersSettings" },
     { version = "1.40.0", news = "Follow a talent build", text = "Paste a Wowhead Forever build; the talent window shows it.", page = "generalSettings.interface.talents" },
     { version = "1.39.3", fix = "Talent Build: Save now closes the popup once your build is saved." },
     { version = "1.39.2", fix = "Raid frames (Forever): party frames no longer go missing after joining a party in combat." },
     { version = "1.39.1", fix = "Talent Build: the dark background no longer pokes out past the gold border." },
-    { version = "1.39.0", news = "Warlocks: missing stones", text = "Icons create a Healthstone or Soulstone when you have none.", page = "remindersSettings" },
+    { version = "1.39.0", news = "Warlocks: missing stones", text = "Icons create a Healthstone or Soulstone when you have none.", page = "remindersSettings", shown = BeforeCataclysm },
     { version = "1.38.2", fix = "Talent Build: a quieter talent window, with your next talent glowing gold.", page = "generalSettings.interface.talents" },
     { version = "1.38.1", fix = "Talent Build: Warlock links from Wowhead's Forever calculator now work." },
-    { version = "1.38.0", news = "Follow a talent build", text = "Paste a Wowhead Forever build; the talent window shows it.", page = "generalSettings.interface.talents" },
     { version = "1.37.2", news = "Rested XP at login", text = "A small window lists every character with rested XP.", page = "generalSettings.interface.leveling" },
-    { version = "1.36.0", news = "Mages: food and water", text = "Icons conjure more when you run low.", page = "remindersSettings" },
+    { version = "1.36.0", news = "Mages: food and water", text = "Icons conjure more when you run low.", page = "remindersSettings", shown = BeforeCataclysm },
     { version = "1.35.8", fix = "Offline characters' rested XP now counts the Well Rested legacy talent.", page = "bankCacheSettings" },
     { version = "1.35.7", fix = "Fixed an error when inspecting some players." },
     { version = "1.35.6", fix = "Fixed missing channel messages in dungeons and raids; new chat tabs ask for a reload.", page = "chatModuleSettings" },
     { version = "1.35.5", fix = "Highlight Cheapest Item skips reusable items such as sleeping bags.", page = "bagModuleSettings.highlightSettings" },
     { version = "1.35.4", fix = "Better LFG: an All option ticks or clears every excluded class." },
     { version = "1.35.2", fix = "Highlight Cheapest Item skips reagents such as runes, candles and Soul Shards.", page = "bagModuleSettings.highlightSettings" },
-    { version = "1.35.0", news = "Elixirs and flasks", text = "Click an icon to drink the ones in your bags.", page = "remindersSettings" },
     { version = "1.34.1", fix = "Notes here about a setting now have a button that opens it." },
     { version = "1.33.0", news = "SUI Bandage macro", text = "Uses your best bandage on yourself.", page = "remindersSettings" },
     { version = "1.32.0", fix = "This window: see what changed after each update.", page = "generalSettings.shortcuts" },
