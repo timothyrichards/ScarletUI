@@ -1683,9 +1683,7 @@ local function CreateList(parent, strata)
     list.export:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:SetText("Auctionator shopping list")
-        GameTooltip:AddLine("Makes an Auctionator shopping list from this route's shopping list: each item to buy, "
-            .. "with how many and the route's price as the most to pay. Auctionator's lists are shared by all your "
-            .. "characters, so another one can buy it. Click again to replace the list.", 1, 1, 1, true)
+        GameTooltip:AddLine("Save this route's shopping list to Auctionator, for any of your characters.", 1, 1, 1, true)
         GameTooltip:Show()
     end)
     list.export:SetScript("OnLeave", GameTooltip_Hide)
