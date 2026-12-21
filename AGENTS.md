@@ -215,8 +215,9 @@ behavior. After changes, verify every TOC entry exists and run `git diff --check
 No session can run the game, so never claim an in-game check. End your final
 message with an "Owner checks" paragraph: what the owner should look at in game
 for this change (the window or command to open, what they should see, and a
-`/run` probe where one helps). In your report, map each testable acceptance
-criterion to the named test that covers it, so QA can verify it without the client.
+`/run` probe where one helps). QA can't see that message, so map each testable
+acceptance criterion to the test that covers it in the body of your last commit
+message, one line per criterion: `criterion -> tests/x.lua: assertion name`.
 No separate build or lint tool is configured. `tools/` is not packaged.
 
 Tests never shell out (no `io.popen` or `os.execute`, so no git): compare against
