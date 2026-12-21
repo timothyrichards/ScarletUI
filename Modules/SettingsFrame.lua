@@ -1795,6 +1795,7 @@ function ScarletUI:ToggleSettingsFrame(show)
     if not frame then Build() end
     if show == nil then show = not frame:IsShown() end
     frame:SetShown(show)
+    if show then frame:Raise() end
 end
 
 -- Links from elsewhere (the welcome window) name an option group by its path
