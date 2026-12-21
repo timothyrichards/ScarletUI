@@ -866,7 +866,7 @@ function ScarletUI:GetAuctionSettingsPage(database, order)
         args = {
             craftProfit = {
                 name = "Craft Profit",
-                desc = PriceDesc(self, "Add a tab to the profession window listing profitable recipes (/cp)."),
+                desc = PriceDesc(self, "Add a tab to the profession window listing profitable recipes."),
                 type = "toggle",
                 hidden = function() return not self.craftProfitSupported end,
                 width = 1.5,

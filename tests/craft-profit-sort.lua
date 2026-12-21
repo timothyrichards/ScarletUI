@@ -22,7 +22,7 @@ assert(CP.Return(7700, 8000) == 96.25)
 assert(CP.Return(-120, 500) == -24)
 assert(CP.Return(95, 0) == nil and CP.Return(nil, nil) == nil and CP.Return(nil, 100) == nil)
 
--- The list, through the /cp window. Each recipe takes one reagent (or none).
+-- The list, through the profession window's tab. Each recipe takes one reagent (or none).
 local buy = { [1] = 100, [2] = 1000, [3] = 500 }
 local auction = { [11] = 200, [12] = 3000, [13] = 400, [14] = 1000, [15] = 100 }
 local function Recipe(id, name, reagent)
@@ -43,9 +43,9 @@ function ScarletUI:GetWoWVersion() return "FOREVER" end
 function ScarletUI:HasPriceSource() return true end
 function ScarletUI:BuyPrice(id) return buy[id] end
 function ScarletUI:AuctionPrice(id) return auction[id], auction[id] and 0 end -- read today
-C_TradeSkillUI, Enum, UISpecialFrames, SlashCmdList = {}, {}, {}, {}
+C_TradeSkillUI, Enum = {}, {}
 C_Item = { GetItemInfo = noop }
-EventUtil = { ContinueOnAddOnLoaded = noop }
+local book = mock.professionsBook()
 SecondsToTime = tostring
 time = function() return 60 end
 GameTooltip = mock.Frame("GameTooltip", "GameTooltip")
@@ -56,21 +56,12 @@ mock.templates.WowStyle1DropdownTemplate = function(f) f.GenerateMenu, f.SetupMe
 -- right after a redraw. (craft-profit-build.lua tests the spread over frames.)
 CP.BUDGET = math.huge
 ScarletUI:SetupCraftProfit()
-local window, list, buttons = ScarletUICraftProfit, nil, nil
-for _, f in ipairs(mock.frames) do
-    if f.headers then list = f end
-end
--- The client runs a shown frame's children's OnShow too; the mock doesn't.
-local function Open()
-    window:Show()
-    list.scripts.OnShow(list)
-end
+local list, buttons = book.List(), nil
 for _, header in ipairs(list.headers) do
     header.arrow.SetTexCoord = function(self, ...) self.coords = { ... } end
 end
-SlashCmdList.SCARLETUICRAFTPROFIT()
-list.scripts.OnShow(list)
-assert(window.width == 600 and window:IsShown())
+book.Open()
+assert(ScarletUICraftProfitPage:IsVisible() and list:IsVisible())
 
 buttons = {}
 for _, f in ipairs(mock.frames) do
@@ -133,8 +124,8 @@ Arrow(5, true)
 mock.fire("GET_ITEM_INFO_RECEIVED")
 mock.wait(1)
 assert(Order() == "Chain Anvil Bolt Dagger Edge")
-window:Hide()
-Open()
+book.Close()
+book.Open()
 assert(Order() == "Chain Anvil Bolt Dagger Edge")
 local reversed = {}
 for i = #recipes, 1, -1 do reversed[#reversed + 1] = recipes[i] end
