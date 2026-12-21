@@ -378,6 +378,7 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks)
     local function Plan(known)
         local pick, per, stuckAt, used = {}, {}, nil, {}
         for s = skill, target - 1 do
+            Pause()
             local best, bestCost, bestChance, bestUps, bestExtra
             for _, r in ipairs(recipes) do
                 if r.learned or known[r] then
@@ -1183,10 +1184,15 @@ local function BuildRoute(name, prof, target)
     for _, step in ipairs(route.steps) do plan[#plan + 1] = ("%d:%d-%d"):format(step.recipe.recipe.id, step.from, step.to) end
     plan = table.concat(plan, ",")
     CharStore("routePlan")[name] = plan
+    -- Whether the visit changed the plan is decided once, at the first build
+    -- after it; the note lasts while the plan stays as the visit left it, so a
+    -- later change (materials bought, a scan, the target) never blames the trainer.
     local visit = CharStore("trainerVisit")[name]
-    if visit then
-        visit.skill = visit.skill or skill
-        if visit.skill ~= skill then CharStore("trainerVisit")[name], visit = nil, nil end -- levelled since
+    if visit and visit.after == nil then
+        visit.changed, visit.after = visit.before ~= plan, plan
+    end
+    if visit and not (visit.changed and visit.after == plan) then
+        CharStore("trainerVisit")[name], visit = nil, nil
     end
 
     -- Each note is one short line; its tooltip (tip: a string or a function adding lines) has the detail.
@@ -1197,7 +1203,7 @@ local function BuildRoute(name, prof, target)
         Note(("No priced skill-up at %d, so the route stops there"):format(route.stuckAt),
             "No recipe the route can price gives a skill-up from here. Price more materials or learn more recipes.")
     end
-    if visit and visit.before ~= plan then
+    if visit then
         Note("Route changed: your trainer showed exact skills for estimated (~) recipes",
             "Your trainer visit replaced the estimated skills and fees (~) of some recipes with exact ones, "
             .. "so the route now plans with different recipes.")

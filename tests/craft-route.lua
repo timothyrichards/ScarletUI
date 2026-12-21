@@ -659,10 +659,28 @@ assert(not NoteTexts()[ESTIMATES])
 -- Steel Mace now starts at 255, not ~258: the plan changed, and a note says why.
 local VISIT = "Route changed: your trainer showed exact skills for estimated (~) recipes"
 assert(NoteTexts()[VISIT], "the visit's exact skills changed the plan")
--- Another visit records nothing new: the note stays until the skill moves.
+-- Another visit records nothing new: the note stays while the plan does.
 mock.fire("TRAINER_SHOW")
 mock.wait(1)
 assert(NoteTexts()[VISIT])
+-- A visit that leaves the plan as it was (it shows a recipe the game doesn't list):
+-- no note. Then buying bars changes the plan: still no note, the trainer didn't.
+GetTrainerServiceInfo = function() return "Gold Mace", "available" end
+GetTrainerServiceSkillReq = function() return "Blacksmithing", 290, false end
+mock.fire("TRAINER_SHOW")
+mock.wait(1)
+assert(not NoteTexts()[VISIT], "the plan stayed as it was")
+local planBefore = db.char.craftProfit.routePlan.Blacksmithing
+local OldCount = C_Item.GetItemCount
+C_Item.GetItemCount = function(id) return id == 100 and 500 or OldCount(id) end
+mock.fire("BAG_UPDATE_DELAYED")
+Redraw()
+assert(db.char.craftProfit.routePlan.Blacksmithing ~= planBefore, "held bars change the plan")
+assert(not NoteTexts()[VISIT], "a later change in held stock isn't the trainer's")
+C_Item.GetItemCount = OldCount
+mock.fire("BAG_UPDATE_DELAYED")
+db.global.craftProfit.learn["Gold Mace"] = nil
+Redraw()
 
 -- Past the rank's cap -----------------------------------------------------
 -- RouteOrder: at 150 of 150 to 225 (the owner's Engineering case), the rank first, then
@@ -711,7 +729,6 @@ local rank = RankRows()[1]
 assert(#RankRows() == 1 and rank.name.text == "Train Artisan Blacksmithing", rank and rank.name.text)
 -- No trainer showed a rank fee yet: Classic's Artisan fee, marked ~.
 assert(rank.cols[2].text == "trainer" and rank.cols[3].text == "at 225" and rank.cols[4].text == "~" .. CP.Money(50000))
-assert(not NoteTexts()[VISIT], "the skill moved since the visit: the note is gone")
 assert(Rows()[1] == rank, "at the cap the rank comes first")
 assert(not NoteTexts()["At this rank's cap: train the next rank to go higher"])
 steps = Steps()
