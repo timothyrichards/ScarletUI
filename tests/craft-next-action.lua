@@ -236,6 +236,15 @@ assert(Has(printed[#printed], "bought 10 Copper Bar for " .. Money(400)), printe
 -- The 10 bought wait in the mailbox: 17 still needed.
 text = Hover()
 assert(Enabled() and Has(text, "for Copper Bar (you need 17)"), text)
+-- The shopping list (and so its Auctionator export) counts them as had too, at once
+-- (3 in the bank, 10 in the mail): it used to ask for the 10 again until the mail was collected.
+mock.wait(1)
+local barRow
+for _, row in ipairs(list.rows) do
+    if row.shown and row.entry and row.entry.kind == "buy" and row.entry.buy.id == 100 then barRow = row end
+end
+assert(barRow and barRow.entry.buy.buy == 17 and barRow.cols[2].text == "have 13" and barRow.cols[3].text == "buy 17",
+    barRow and (tostring(barRow.cols[2].text) .. " " .. barRow.entry.buy.buy))
 -- A search whose results come as item listings: the cheapest one that holds no more than needed.
 Click()
 itemResults = {

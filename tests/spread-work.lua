@@ -1,9 +1,10 @@
 -- Run from the addon root: lua tests/spread-work.lua
 -- Work made cheaper per frame gives the same results, in the same order, as
 -- before: Craft Profit's route (learning a recipe now updates the plan instead
--- of planning again, unless a recipe uses stock-limited materials) against the
--- old planner kept below, and the price-name
--- index run a few ms per frame against the old one-pass index.
+-- of planning again) against the old planner kept below, and the price-name
+-- index run a few ms per frame against the old one-pass index. Only recipe sets
+-- without held stock: since the overbuy fix, held stock is planned differently
+-- from v1.46.2 on purpose (tests/craft-route-replay.lua covers it).
 local mock = dofile("tests/mock.lua")
 ScarletUI = {}
 dofile("Modules/CraftProfit.lua")
@@ -101,7 +102,7 @@ end
 
 -- Random recipe sets, with deliberate ties (few costs, shared colour levels).
 math.randomseed(7)
-local function Recipes(n, withLimits)
+local function Recipes(n)
     local list = {}
     for i = 1, n do
         local yellow = 100 + 10 * math.random(0, 12)
@@ -113,7 +114,6 @@ local function Recipes(n, withLimits)
             learnAt = not learned and 100 + 10 * math.random(0, 14) or nil,
             learnCost = not learned and 100 * math.random(0, 30) or nil,
         }
-        if withLimits and math.random() < 0.3 then list[i].limits = { [math.random(1, 3)] = math.random(1, 3) } end
     end
     return list
 end
@@ -131,13 +131,11 @@ local function Same(a, b, where)
 end
 
 local learnedSome = 0
-for case = 1, 400 do
-    local withLimits = case > 300 -- the last 100 use materials held in limited stock
-    local recipes = Recipes(math.random(1, 40), withLimits)
-    local stock = withLimits and { 20 * math.random(0, 5), 20 * math.random(0, 5), 20 * math.random(0, 5) } or nil
+for case = 1, 300 do
+    local recipes = Recipes(math.random(1, 40))
     local skill = 100 + math.random(0, 150)
     local target = skill + math.random(1, 120)
-    local old, new = Old.Route(skill, target, recipes, stock), CP.Route(skill, target, recipes, stock)
+    local old, new = Old.Route(skill, target, recipes), CP.Route(skill, target, recipes)
     Same(old.steps, new.steps, "case " .. case .. " steps")
     assert(#old.learn == #new.learn, "case " .. case)
     for i, r in ipairs(old.learn) do assert(new.learn[i] == r, "case " .. case .. " learn order") end
