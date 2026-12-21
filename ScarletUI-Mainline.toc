@@ -36,6 +36,7 @@ Modules\GearSetBank.lua
 Modules\TalentBuild.lua
 Modules\StatDisplay.lua
 Modules\GameMenu.lua
+Modules\MinimapMenu.lua
 Modules\FrameTweaks.lua
 Modules\DialogKeys.lua
 Modules\ItemLevel.lua
