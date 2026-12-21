@@ -1,7 +1,9 @@
 -- Run from the addon root: lua tests/welcome.lua
 -- The first-run welcome window: fresh installs get it in place of the CVar and
--- Edit Mode popups and the silent chat tabs; existing installs don't. Also its
--- settings links (pages found by option path) and /sui help listing every command.
+-- Edit Mode popups and the silent chat tabs; existing installs don't. Here its
+-- three set-up actions (tests/welcome-features.lua has the feature boxes);
+-- also settings links (pages found by option path) and /sui help listing every
+-- command.
 local function noop() end
 
 -- Frames: enough of the API for the welcome and settings windows, recording
@@ -116,7 +118,8 @@ function Options()
         editModeSettings = Group("Edit Mode Profile", nil, function() return not ScarletUI.editMode end),
         bagModuleSettings = Group("Bags"),
         gimmicksSettings = Group("Gimmicks", { sealSlots = Group("Seal Slots") }, function() return not ScarletUI.sealSlotsSupported end),
-        CVarModuleSettings = Group("CVars"),
+        CVarModuleSettings = Group("CVars", { enabled = { type = "toggle", name = "Enable CVar Overrides", get = function() end } }),
+        chatModuleSettings = Group("Chat", { enabled = { type = "toggle", name = "Manage Chat", get = function() end } }),
         nameplatesModuleSettings = nameplates and Group("Nameplates") or nil,
         -- A page NAV doesn't list is appended, and still found.
         extraSettings = Group("Extra"),
@@ -165,11 +168,12 @@ local function Find(template, text)
             and (not text or f.text == text) then return f end
     end
 end
--- The welcome's choice rows, top to bottom: { row, check, label }.
+-- The welcome's shown rows, top to bottom: { row, check, label }. Here the
+-- options hold only the three set-up actions: game settings, layout, chat tabs.
 local function Choices()
     local list = {}
     for _, f in ipairs(frames) do
-        if f.template == "UICheckButtonTemplate" and f.parent.parent == Welcome() then
+        if f.template == "UICheckButtonTemplate" and f.parent.parent == Welcome() and f.parent.shown then
             local label
             for _, g in ipairs(frames) do
                 if g.parent == f.parent and g.text and not label then label = g end
@@ -201,10 +205,10 @@ assert(not WelcomeShown(), "Not in combat")
 combat = false
 Fire("PLAYER_REGEN_ENABLED")
 assert(WelcomeShown(), "Shown once combat ends")
--- Every row on: CVars, the Edit Mode layout, chat tabs; all pre-checked.
+-- Every row on: CVars, the Edit Mode layout, chat tabs; all offered ticked.
 local rows = Choices()
-assert(#rows == 3 and rows[1].row.shown and rows[2].row.shown and rows[3].row.shown)
-assert(rows[2].label:find("Install", 1, true) and rows[3].label:find("LFG", 1, true) == nil, "Forever and Retail have no LFG tab")
+assert(#rows == 3 and rows[1].label == "Recommended game settings" and rows[2].label == "Scarlet UI's screen layout")
+assert(rows[3].label == "Loot and Trade chat tabs", "Forever and Retail have no LFG tab")
 for _, r in ipairs(rows) do assert(r.check.checked and r.check.enabled) end
 local apply, skip = Find("UIPanelButtonTemplate", "Apply"), Find("UIPanelButtonTemplate", "Skip")
 assert(apply and skip and apply.enabled)
@@ -240,29 +244,69 @@ NextFrame()
 assert(#popups == 0 and #printed == 0 and ScarletUI.db.global.welcome == "done")
 print("PASS: a fresh install gets the welcome window after the loading screen and combat, instead of popups and silent chat tabs; Apply sets up every ticked row")
 
--- 2. /sui welcome later: done rows are ticked and greyed, nothing is redone,
--- and an unticked row is left alone.
-ScarletUI.db.global.chatModule.enabled = false
+-- 2. /sui welcome later: each box is the real state, so Apply with nothing
+-- changed redoes and undoes nothing, whatever the player changed since.
+local function State()
+    local list = {}
+    local function Walk(t, path)
+        for k, v in pairs(t) do
+            if type(v) == "table" then Walk(v, path .. "." .. tostring(k)) else list[#list + 1] = path .. "." .. tostring(k) .. "=" .. tostring(v) end
+        end
+    end
+    Walk(ScarletUI.db.global, "")
+    table.sort(list)
+    return table.concat(list, "\n")
+end
+local reloads = 0
+ScarletUI.ShowReloadDialog = function() reloads = reloads + 1 end
 ScarletUI:ShowWelcome()
-apply = Find("UIPanelButtonTemplate", "Apply")
+apply, rows = Find("UIPanelButtonTemplate", "Apply"), Choices()
+assert(rows[1].check.checked and rows[1].check.enabled, "CVars on, and can be switched off")
+assert(rows[2].check.checked and not rows[2].check.enabled, "The active layout has no off")
+assert(rows[3].check.checked and rows[3].check.enabled, "Chat tabs on")
+-- The player's own changes: another layout, one chat tab off, CVars off.
+activeLayout = "Mine"
+ScarletUI.db.global.chatModule.tabs.loot = false
+ScarletUI:FinishCVarSetup(false)
+ScarletUI:ShowWelcome()
 rows = Choices()
-assert(rows[1].check.checked and not rows[1].check.enabled, "CVars already on")
-assert(rows[2].check.checked and not rows[2].check.enabled, "Layout already active")
-assert(rows[3].check.enabled, "Chat was turned off")
-assert(Find("UIPanelButtonTemplate", "Close"), "Skip reads Close once the welcome is done")
-Click(rows[3].check) -- untick
-assert(not apply.enabled, "Nothing left to apply")
-Click(rows[3].check)
-assert(apply.enabled)
-Click(rows[3].check)
-ScarletUI:ApplyWelcome(false)
-assert(not ScarletUI.db.global.chatModule.enabled and switched == 1, "Unticked later means left alone")
--- Ticked, it turns chat back on.
+assert(not rows[1].check.checked and not rows[2].check.checked and rows[2].check.enabled and rows[3].check.checked)
+local before, wrote = State(), writes
+opened = {}
+Click(apply)
+assert(not Welcome().shown and State() == before and writes == wrote and switched == 1 and activeLayout == "Mine" and #opened == 0
+    and reloads == 0, "Apply with nothing changed leaves the player's own changes alone")
+-- A box clicked and clicked back is no change; Skip drops the changed ones.
+ScarletUI:ShowWelcome()
+Click(rows[1].check) Click(rows[1].check)
+Click(apply)
+assert(State() == before)
+ScarletUI:ShowWelcome()
+for _, r in ipairs(rows) do Click(r.check) end
+Click(Find("UIPanelButtonTemplate", "Skip"))
+assert(not Welcome().shown and State() == before and switched == 1 and #opened == 0, "Skip changes nothing")
+ScarletUI:ShowWelcome()
+assert(not rows[1].check.checked and not rows[2].check.checked and rows[3].check.checked, "and the next opening shows the real state")
+-- Ticked, each is set up; the chat tabs unticked turn chat off and ask for a reload.
+for _, r in ipairs(rows) do Click(r.check) end
+Click(apply)
+assert(ScarletUI.db.global.CVarModule.enabled and switched == 2 and activeLayout == ScarletUI:GetEditModeProfileName())
+assert(not ScarletUI.db.global.chatModule.enabled and reloads == 1)
+-- Back on, the tab the player switched off stays off; with both off, both return.
 opened = {}
 ScarletUI:ShowWelcome()
+assert(not rows[3].check.checked)
+Click(rows[3].check)
 Click(apply)
-assert(ScarletUI.db.global.chatModule.enabled and #opened == 2)
-print("PASS: /sui welcome later shows what is already set up and only applies ticked rows")
+assert(ScarletUI.db.global.chatModule.enabled and #opened == 1 and opened[1] == "Trade", "The player's own tab choice is kept")
+ScarletUI.db.global.chatModule.tabs.trade = false
+opened = {}
+ScarletUI:ShowWelcome()
+assert(not rows[3].check.checked, "No tab wanted reads as off")
+Click(rows[3].check)
+Click(apply)
+assert(#opened == 2 and ScarletUI.db.global.chatModule.tabs.loot and ScarletUI.db.global.chatModule.tabs.trade)
+print("PASS: /sui welcome later shows the real state, and only boxes the player changed are applied")
 
 -- 3. Skip on a first run declines every row, so no popup comes later.
 layoutExists, activeLayout, switched, writes, cvars = false, nil, 0, 0, {}
@@ -305,27 +349,23 @@ Start()
 assert(#printed == 0)
 print("PASS: existing installs see no welcome window and keep their popups")
 
--- 5. Rows and links follow this client: no Edit Mode row without Edit Mode, no
--- threat link without nameplates, no Gimmicks link without Seal Slots (Forever
--- only). Each link opens its page by option path.
+-- 5. Without Edit Mode there is no layout row. Settings pages are found by
+-- option path, and a name's click opens one.
 ScarletUI.editMode, nameplates = false, false
 ScarletUI:ShowWelcome()
 assert(WelcomeShown())
-assert(not Choices()[2].row.shown)
-assert(not Find("UIPanelButtonTemplate", "Interface") and not Find("UIPanelButtonTemplate", "Nameplates"))
-assert(Find("UIPanelButtonTemplate", "Bags & Bank") and not Find("UIPanelButtonTemplate", "Gimmicks"),
-    "No Gimmicks link without Seal Slots")
+rows = Choices()
+assert(#rows == 2 and rows[2].label == "Loot and Trade chat tabs", "No layout row without Edit Mode")
 assert(ScarletUI:SettingsLinkName("gimmicksSettings") == nil)
 ScarletUI.editMode, nameplates, ScarletUI.sealSlotsSupported = true, true, true
 ScarletUI:ShowWelcome()
-assert(Find("UIPanelButtonTemplate", "Gimmicks"), "The Gimmicks link shows where Seal Slots is set up")
-local link = Find("UIPanelButtonTemplate", "Nameplates")
-assert(link and Choices()[2].row.shown)
-Click(link)
+rows = Choices()
+assert(#rows == 3)
+rows[1].row.scripts.OnClick(rows[1].row)
 assert(ScarletUISettings.shown)
 local title
-for _, f in ipairs(frames) do if f.text == "Nameplates" and f ~= link then title = f end end
-assert(title, "The Nameplates page is drawn")
+for _, f in ipairs(frames) do if f.text == "Game Settings" then title = f end end
+assert(title, "The Game Settings page is drawn")
 -- Found by any path into the page, or a page holding the path, or one NAV doesn't list.
 assert(ScarletUI:SettingsLinkName("generalSettings.interface.leveling") == "Leveling")
 assert(ScarletUI:SettingsLinkName("generalSettings.interface") == "Combat", "A page inside the group")
@@ -337,10 +377,8 @@ assert(ScarletUI:SettingsLinkName("gimmicks") == nil and ScarletUI:SettingsLinkN
 -- card on the Layout page, and its link opens that page.
 assert(ScarletUI:SettingsLinkName("editModeSettings") == "Edit Mode Profile")
 assert(ScarletUI:SettingsLinkName("generalSettings.shortcuts") == "Shortcuts")
-ScarletUI:ShowWelcome()
-assert(not Find("UIPanelButtonTemplate", "Edit Mode Profile"), "No Moving things link")
 assert(ScarletUI:OpenSettingsPage("missingSettings") == false)
-print("PASS: welcome rows and links follow the client; settings pages are found by option path")
+print("PASS: welcome rows follow the client; settings pages are found by option path")
 
 -- 6. /sui help lists every /sui subcommand and every slash command the add-on registers.
 local commands, files = {}, { "ScarletUI.lua" }
