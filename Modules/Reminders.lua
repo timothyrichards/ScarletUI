@@ -445,14 +445,6 @@ local function ResetBar()
     PlaceBar()
 end
 
--- The bar's Edit Mode box is at least two icons wide, for its label. It hangs on
--- the edge the bar keeps still, so saving the box's spot can't shift a narrower bar.
-local function BoxSpot()
-    local position = AnchoredPosition(anchor, bar)
-    if position then return unpack(position) end
-    return BarSpot()
-end
-
 local function CreateBar()
     bar, barIcons = CreateFrame("Frame", "ScarletUIReminders", UIParent), {}
     bar:SetSize(ICON_SIZE, ICON_SIZE)
@@ -465,9 +457,8 @@ local function CreateBar()
     if global.xpFoodModule.position then
         global.remindersPosition, global.xpFoodModule.position = global.xpFoodModule.position, nil
     end
-    ScarletUI.remindersBoxes = { { label = "Reminders", Spot = BoxSpot, Save = SaveBar, Reset = ResetBar, Size = function()
-        return math.max(bar:GetWidth(), ICON_SIZE * 2 + BAR_GAP), ICON_SIZE
-    end } }
+    ScarletUI.remindersBoxes = { { label = "Reminders", Spot = BarSpot, Save = SaveBar, Reset = ResetBar,
+        Size = function() return bar:GetSize() end } }
 end
 
 -- Dragging any icon on the bar moves it; Ctrl-click puts it back.

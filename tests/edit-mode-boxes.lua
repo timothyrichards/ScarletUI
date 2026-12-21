@@ -61,8 +61,10 @@ local function Boxes()
     local shown, count = {}, 0
     for _, region in ipairs(mock.frames) do
         for _, label in ipairs(LABELS) do
-            local frame = region.parent
-            if region.text == label and frame and frame.template == "BackdropTemplate" and frame.shown then
+            local art = region.parent
+            local frame = art and art.parent
+            if region.text == label and art.template == "BackdropTemplate" and frame.shown then
+                frame.art = art
                 assert(not shown[label], "one box each")
                 shown[label], count = frame, count + 1
                 if not rawget(frame, "laid") then
@@ -124,7 +126,7 @@ for _, client in ipairs(mock.CLIENTS) do
     assert(boxes["Loot rolls"] and boxes["Reminders"], client .. ": loot rolls and reminders have a box")
     assert(count == (retail and 2 or 4) and (retail or boxes["Fishing panel"] and boxes["Stat display"]), client .. ": a box each")
     for label, box in pairs(boxes) do
-        assert(box.width >= 80 and box.height >= 30 and box.scripts.OnDragStart, client .. ": room to grab " .. label)
+        assert(box.art.width >= #label * mock.charWidth + 16 and box.height >= 30 and box.scripts.OnDragStart, client .. ": room to grab " .. label)
         assert(not box.secure and box.parent == UIParent and not Holds(box), client .. ": nothing protected hangs on " .. label)
     end
     -- Nothing saved: the boxes sit on the default spots, and showing them saves nothing.
@@ -140,7 +142,7 @@ for _, client in ipairs(mock.CLIENTS) do
     assert(Text(G.lootRollPosition) == "BOTTOM BOTTOM " .. (math.floor(300.4 + boxes["Loot rolls"].width / 2 - 960 + 0.5)) .. " 201",
         "whole pixels, bottom center")
     Drag(boxes["Reminders"], 500, 400)
-    assert(Text(G.remindersPosition) == "BOTTOM BOTTOM -418 400", "by the bar's anchor: its middle")
+    assert(Text(G.remindersPosition) == "BOTTOM BOTTOM " .. 500 + boxes["Reminders"].width / 2 - 960 .. " 400", "by the bar's anchor: its middle")
     if not retail then
         Drag(boxes["Fishing panel"], 40, 60)
         assert(Text(G.fishingModule.position) == "BOTTOMLEFT BOTTOMLEFT 40 60" and At(ScarletUIFishingBar) == "40 60")
@@ -152,7 +154,7 @@ for _, client in ipairs(mock.CLIENTS) do
     -- The saved spots survive the reload and place the real frames.
     Load(client, Copy(ScarletUIDB))
     assert(Edges(ScarletUILootRollMover) == math.floor(300.4 + ScarletUILootRollMover.width / 2 + 0.5) - ScarletUILootRollMover.width / 2)
-    assert(Text({ select(4, ScarletUIReminders:GetPoint()) }) == "-418 400")
+    assert(At(ScarletUIReminders) == "500 400")
     if not retail then
         assert(At(ScarletUIFishingBar) == "40 60")
         G.statDisplay.enabled = true
@@ -237,8 +239,8 @@ G.statDisplay.positions.CASTER = nil
 Exit()
 Unchanged("Edit Mode closed")
 
--- The reminders' box is wider than a bar with one icon. It hangs on the edge the Bar
--- Anchor keeps still, so the bar moves exactly as far as its box, from the default spot too.
+-- With one icon the reminders' bar is narrower than its box's label. The bar moves exactly as
+-- far as its box, from the default spot too, and doesn't shift sideways at the screen's edges.
 G.campReminderModule.enabled = false -- its switch would be a second icon
 S:UpdateCampReminders()
 for _, side in ipairs({ "CENTER", "LEFT", "RIGHT" }) do
@@ -246,13 +248,32 @@ for _, side in ipairs({ "CENTER", "LEFT", "RIGHT" }) do
     S:UpdateRemindersAnchor()
     S:SlashCommand("move")
     local box, bar = Boxes()["Reminders"], ScarletUIReminders
-    assert(bar.width == 36 and box.width == 84, bar.width .. " " .. box.width)
+    assert(bar.width == 36 and box.width == 36 and box.art.width > 36)
     for _ = 1, 2 do
         local barX, barY = Edges(bar)
         local boxX, boxY = Edges(box)
         Drag(box, boxX + 100, boxY - 30)
         assert(At(bar) == barX + 100 .. " " .. barY - 30, side .. ": the bar moves as far as its box")
         assert(At(box) == boxX + 100 .. " " .. boxY - 30, side .. ": the box stays where it was dropped")
+    end
+    -- Flush to either side: reached by a drag, and kept by a nudge or a drag up and by reopening.
+    for _, edge in ipairs({ 0, WIDTH - 36 }) do
+        Drag(box, edge, 300)
+        assert(At(bar) == edge .. " 300" and At(box) == At(bar), side .. ": flush to the edge")
+        box.scripts.OnKeyDown(box, "UP")
+        assert(At(bar) == edge .. " 301" and At(box) == At(bar), side .. ": a nudge up only goes up")
+        box.scripts.OnKeyDown(box, edge == 0 and "LEFT" or "RIGHT")
+        assert(At(bar) == edge .. " 301", side .. ": and stops at the edge")
+        Exit()
+        S:SlashCommand("move")
+        Drag(box, Edges(box), 350)
+        assert(At(bar) == edge .. " 350", side .. ": a drag up only goes up")
+        -- Placed at the edge from outside Edit Mode, by the bar's own handle.
+        G.remindersPosition = { "BOTTOMLEFT", "BOTTOMLEFT", edge, 200 }
+        S:UpdateRemindersAnchor()
+        assert(At(box) == edge .. " 200")
+        box.scripts.OnKeyDown(box, "UP")
+        assert(At(bar) == edge .. " 201", side .. ": nor is a bar already there shifted")
     end
     Exit()
 end

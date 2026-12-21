@@ -479,6 +479,11 @@ local function PlaceBox(box)
     frame:SetSize(box.Size())
     frame:ClearAllPoints()
     frame:SetPoint(point, UIParent, relativePoint, x, y)
+    -- Only the drawn part and the mouse area grow to fit the label: the frame keeps the
+    -- real one's size, so both meet the screen's edge at the same spot.
+    local spare = math.max(0, box.text:GetStringWidth() + 16 - frame:GetWidth()) / 2
+    box.art:SetSize(frame:GetWidth() + spare * 2, frame:GetHeight())
+    frame:SetHitRectInsets(-spare, -spare, 0, 0)
 end
 
 local function DropBox(box)
@@ -502,18 +507,21 @@ local function NudgeBox(box, x, y)
 end
 
 local function CreateBox(box)
-    local frame = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+    local frame = CreateFrame("Frame", nil, UIParent)
     box.frame = frame
     frame:Hide()
     frame:SetFrameStrata("HIGH") -- over the frames, under Edit Mode's window
     frame:SetMovable(true)
     frame:SetClampedToScreen(true)
-    frame:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 2 })
-    frame:SetBackdropColor(0.69, 0.13, 0.09, 0.5)
-    frame:SetBackdropBorderColor(1, 0.35, 0.29)
-    local label = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    label:SetPoint("CENTER")
-    label:SetText(box.label)
+    local art = CreateFrame("Frame", nil, frame, "BackdropTemplate")
+    box.art = art
+    art:SetPoint("CENTER")
+    art:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 2 })
+    art:SetBackdropColor(0.69, 0.13, 0.09, 0.5)
+    art:SetBackdropBorderColor(1, 0.35, 0.29)
+    box.text = art:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    box.text:SetPoint("CENTER")
+    box.text:SetText(box.label)
 
     frame:EnableMouse(true)
     frame:RegisterForDrag("LeftButton")
