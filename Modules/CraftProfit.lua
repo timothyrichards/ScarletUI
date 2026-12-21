@@ -641,28 +641,59 @@ local function PriceSource(id)
     return "no price", true
 end
 
+-- GetProfessions skill lines that never open a recipe window (Herbalism, Skinning,
+-- Fishing, Archaeology): no list entry until a scan.
+local NO_RECIPES = { [182] = true, [393] = true, [356] = true, [794] = true }
+-- The Classic skill list has no IDs: its rows count when they carry the name of a
+-- crafting profession's spell (Alchemy, Blacksmithing, Enchanting, Engineering,
+-- Leatherworking, Tailoring, Cooking, First Aid, Mining, Jewelcrafting,
+-- Inscription, Poisons), in the client's language. Spells a client lacks give no name.
+local CRAFT_SPELLS = { 2259, 2018, 7411, 4036, 2108, 3908, 2550, 3273, 2575, 25229, 45357, 2842 }
+local function CraftNames()
+    local names = {}
+    for _, id in ipairs(CRAFT_SPELLS) do
+        local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
+        if name then names[name] = true end
+    end
+    return names
+end
+
+-- A skill rank to keep, or nil when it isn't a plain number (secret on Forever).
+local function Rank(value)
+    if type(value) == "number" and not (issecretvalue and issecretvalue(value)) then return value end
+end
+
 -- What the game lists now: known (name = true), under (a skill-list name = its
--- header) and collapsed (header = true). GetProfessions and the Classic skill
--- list are read where the client has them. nil while the lists show no skill
+-- header), collapsed (header = true) and crafts (a profession with recipes =
+-- { skill, max }). GetProfessions and the Classic skill list are read where the
+-- client has them. nil while the lists show no skill
 -- at all: every character has weapon skills and languages, so an empty list
 -- hasn't loaded yet (at login, on a loading screen).
 local function LiveProfessions()
-    local live, rows = { known = {}, under = {}, collapsed = {} }, 0
+    local live, rows = { known = {}, under = {}, collapsed = {}, crafts = {} }, 0
     if GetProfessions and GetProfessionInfo then
         for _, index in pairs({ GetProfessions() }) do
-            local name = GetProfessionInfo(index)
-            if name then live.known[name], rows = true, rows + 1 end
+            local name, _, skill, max, _, _, line = GetProfessionInfo(index)
+            if name then
+                live.known[name], rows = true, rows + 1
+                if not NO_RECIPES[line] then
+                    live.crafts[name] = { skill = Rank(skill), max = Rank(max) }
+                end
+            end
         end
     end
     if GetNumSkillLines and GetSkillLineInfo then
-        local header
+        local header, crafts = nil, CraftNames()
         for i = 1, GetNumSkillLines() do
-            local name, isHeader, expanded = GetSkillLineInfo(i)
+            local name, isHeader, expanded, skill, _, _, max = GetSkillLineInfo(i)
             if isHeader then
                 header = name
                 if name and not expanded then live.collapsed[name], live.anyCollapsed = true, true end
             elseif name then
                 live.known[name], live.under[name], rows = true, header, rows + 1
+                if crafts[name] then
+                    live.crafts[name] = { skill = Rank(skill), max = Rank(max) }
+                end
             end
         end
     end
@@ -677,28 +708,51 @@ local function MaybeHidden(prof, live)
     return true
 end
 
--- Drops the saved professions the character has unlearned; their recipe data
--- goes with them, the others' stays. Kept: a profession hidden under a
--- collapsed header, and one whose last scan saw its name missing from the
--- lists (unlisted: the window spells it another way). Returns whether anything went.
-local function PruneProfessions()
+-- Whether a list name at this rank is a saved window that spells it another way
+-- (unlisted, such as Smelting for Mining): that window's entry is the one listed.
+-- ponytail: matched by rank; a new profession at the same rank waits for its scan.
+local function SpelledOtherwise(cache, rank)
+    if not rank.skill then return false end
+    for _, prof in pairs(cache.professions) do
+        if prof.unlisted and Rank(prof.skill) == rank.skill and Rank(prof.max) == rank.max then return true end
+    end
+    return false
+end
+
+-- Brings the saved professions in line with the lists. Drops the ones the
+-- character has unlearned; their recipe data goes with them, the others' stays.
+-- Kept: a profession hidden under a collapsed header, and one whose last scan
+-- saw its name missing from the lists (unlisted: the window spells it another
+-- way). Adds a newly learned one, unscanned (no time, no recipes) until its
+-- window opens; the pick stays. Returns whether anything changed.
+local function SyncProfessions()
     local live = LiveProfessions()
     if not live then return false end
-    local cache, dropped = Cache(), false
+    local cache, changed = Cache(), false
     for name, prof in pairs(cache.professions) do
         if live.known[name] then
             prof.header = live.under[name] or prof.header
         elseif not prof.unlisted and not MaybeHidden(prof, live) then
             cache.professions[name] = nil
             if scanned == name then scanned = nil end
-            dropped = true
+            changed = true
         end
     end
-    if dropped then
+    for name, rank in pairs(live.crafts) do
+        local prof = cache.professions[name]
+        if prof and prof.time then -- scanned: nothing to add
+        elseif SpelledOtherwise(cache, rank) then
+            if prof then cache.professions[name], changed = nil, true end
+        elseif not prof then
+            cache.professions[name] = { skill = rank.skill, max = rank.max, recipes = {}, header = live.under[name] }
+            changed = true
+        end
+    end
+    if changed then
         if not cache.professions[cache.selected] then cache.selected = nil end
         Changed()
     end
-    return dropped
+    return changed
 end
 
 local function ProfessionNames()
@@ -1327,7 +1381,7 @@ function Changed() version = version + 1 end
 
 local function Key()
     local cache, settings = Cache(), Settings()
-    PruneProfessions() -- also when the tab opens: SKILL_LINES_CHANGED may have come before this list existed
+    SyncProfessions() -- also when the tab opens: SKILL_LINES_CHANGED may have come before this list existed
     if not cache.professions[cache.selected] then cache.selected = ProfessionNames()[1] end
     local name = cache.selected
     local prof = cache.professions[name]
@@ -1432,7 +1486,10 @@ local function RefreshList(list)
     local key = Key()
     local prof = Cache().professions[Cache().selected]
     -- The scan's age moves on by itself, so the status line is set every time.
-    if prof then
+    if prof and not prof.time then -- learned, not scanned yet
+        list.status:SetText(("%d/%d   |cff999999not scanned|r"):format(prof.skill or 0, prof.max or 0))
+        list.empty:SetText("Open this profession's window to scan its recipes.")
+    elseif prof then
         list.status:SetText(("%d/%d   |cff999999scanned %s ago|r"):format(prof.skill or 0, prof.max or 0,
             SecondsToTime(math.max(time() - prof.time, 1))))
         list.empty:SetText("Nothing profitable or break-even with a skill-up right now.\n"
@@ -1708,7 +1765,7 @@ local function Scan()
         greyOff = greyOff > 0 and greyOff or nil }
     local old = cache.professions[name]
     -- The lists' name for the open profession: missing (with nothing collapsed) means the
-    -- window spells it another way, so PruneProfessions keeps it; worked out anew each scan.
+    -- window spells it another way, so SyncProfessions keeps it; worked out anew each scan.
     local live = LiveProfessions()
     new.time, new.header = old and old.time, live and live.under[name] or old and old.header
     if live and not live.known[name] and not live.anyCollapsed then new.unlisted = true end
@@ -2487,8 +2544,8 @@ function ScarletUI:SetupCraftProfit()
                 Queue() -- the refresh it would have run
             end
         elseif event == "SKILL_LINES_CHANGED" then
-            -- Fires on skill-ups too; only an unlearned profession changes the lists.
-            if PruneProfessions() then Queue() end
+            -- Fires on skill-ups too; only a learned or unlearned profession changes the lists.
+            if SyncProfessions() then Queue() end
         elseif event == "BAG_UPDATE_DELAYED" then
             bagVersion = bagVersion + 1 -- only the route reads bags
             CheckMail()
