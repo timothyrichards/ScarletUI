@@ -4,6 +4,7 @@
 -- The two route views were re-recorded when held materials became free up to the
 -- units held, priced or not. The route view dropped its "No priced skill-up" note
 -- when the route started just ending at its last step.
+-- The footers were re-recorded when the route showed Cheap and Fast totals.
 return {
     {
         "102 / Recipe 2 / 1,0.5,0.25 / 73|cffeda55fc|r|1,1,1 / 73|cffc7c7cfs|r 15|cffeda55fc|r|1,1,1 / 72|cffc7c7cfs|r 42|cffeda55fc|r|0.3,1,0.3 / 9921%|0.3,1,0.3",
@@ -1027,7 +1028,7 @@ return {
         "nil / Grey levels of 26 recipes are rough guesses / 0.6,0.6,0.6 / |1,1,1 / |1,1,1 / |1,1,1 / |1,1,1",
         "nil / Open your trainer with Unavailable ticked for its recipes / 0.6,0.6,0.6 / |1,1,1 / |1,1,1 / |1,1,1 / |1,1,1",
         "nil / Craft counts (~) are estimates / 0.6,0.6,0.6 / |1,1,1 / |1,1,1 / |1,1,1 / |1,1,1",
-        "Route -2|cffc7c7cfs|r 47|cffeda55fc|r   |cff999999Spend now|r 4|cffc7c7cfs|r 83|cffeda55fc|r / |cff999999Materials|r 4|cffc7c7cfs|r 83|cffeda55fc|r   |cff999999Recipes|r 0|cffeda55fc|r   |cff999999Sold to vendor|r -7|cffc7c7cfs|r 30|cffeda55fc|r",
+        "|cffffd100Cheap|r -2|cffc7c7cfs|r 47|cffeda55fc|r, 45 crafts   |cff999999Fast|r 3|cffc7c7cfs|r 63|cffeda55fc|r, 38 crafts   |cff999999Spend now|r 4|cffc7c7cfs|r 83|cffeda55fc|r / |cff999999Materials|r 4|cffc7c7cfs|r 83|cffeda55fc|r   |cff999999Recipes|r 0|cffeda55fc|r   |cff999999Sold to vendor|r -7|cffc7c7cfs|r 30|cffeda55fc|r",
         "Step,,Cost",
     },
     {
@@ -1042,7 +1043,7 @@ return {
         "nil / Grey levels of 26 recipes are rough guesses / 0.6,0.6,0.6 / |1,1,1 / |1,1,1 / |1,1,1 / |1,1,1",
         "nil / Open your trainer with Unavailable ticked for its recipes / 0.6,0.6,0.6 / |1,1,1 / |1,1,1 / |1,1,1 / |1,1,1",
         "nil / Craft counts (~) are estimates / 0.6,0.6,0.6 / |1,1,1 / |1,1,1 / |1,1,1 / |1,1,1",
-        "Route 11|cffc7c7cfs|r 25|cffeda55fc|r   |cff999999Spend now|r 83|cffc7c7cfs|r 89|cffeda55fc|r / |cff999999Materials|r 83|cffc7c7cfs|r 89|cffeda55fc|r   |cff999999Recipes|r 0|cffeda55fc|r   |cff999999Sold to vendor|r -72|cffc7c7cfs|r 64|cffeda55fc|r",
+        "|cffffd100Cheap|r 11|cffc7c7cfs|r 25|cffeda55fc|r, 343 crafts   |cff999999Fast|r 43|cffc7c7cfs|r 15|cffeda55fc|r, 246 crafts   |cff999999Spend now|r 83|cffc7c7cfs|r 89|cffeda55fc|r / |cff999999Materials|r 83|cffc7c7cfs|r 89|cffeda55fc|r   |cff999999Recipes|r 0|cffeda55fc|r   |cff999999Sold to vendor|r -72|cffc7c7cfs|r 64|cffeda55fc|r",
         "Step,,Cost",
     },
 }
