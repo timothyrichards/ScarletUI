@@ -239,7 +239,7 @@ local SURPRISES = {
     {
         page = "generalSettings.interface.combat",
         on = function(self, db) return self.hunterDeadZoneOverlay and db.hunterDeadZone end,
-        text = "The ranged swing timer turns red and reads \"Dead zone\" while your enemy target is too far for melee but too close for Auto Shot. Untick Hunter Dead Zone.",
+        text = "The ranged swing timer shows where your enemy target stands: blue \"Melee\", red \"Dead zone\" (too far for melee, too close for Auto Shot) or green \"Ranged\". Untick Hunter Dead Zone.",
     },
     {
         page = "CVarModuleSettings",
