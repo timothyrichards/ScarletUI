@@ -104,6 +104,13 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                                 width = 1.5,
                                 order = 2,
                             }),
+                            moonwellPins = Toggle(database, "moonwellPins", {
+                                name = "Moonwells on World Map",
+                                desc = "Pin the moonwells that work for Tailoring's Mooncloth on the world map.",
+                                hidden = function() return not self.moonwellProvider end,
+                                width = 1.5,
+                                order = 2.5,
+                            }, function() self:UpdateMoonwellPins() end),
                             restedReminder = Toggle(database.bankCacheModule, "restedReminder", {
                                 name = "Rested XP Reminder",
                                 desc = "At login, list your other characters with at least half a level of rested XP. Needs Character Viewer.",
