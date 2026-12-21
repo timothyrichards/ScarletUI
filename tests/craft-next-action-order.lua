@@ -111,12 +111,14 @@ local steps = list.route.steps
 assert(#steps >= 2 and steps[1].recipe.recipe.name == "Elixir of Minor Strength"
     and steps[#steps].recipe.recipe.name == "Elixir of Minor Fortitude", "route: " .. #steps .. " steps")
 
--- Both windows open: the first step is crafted, not blocked by the later step's trainer reason.
+-- Both windows open: the first step is crafted (as many as the bags allow), not blocked
+-- by the later step's trainer reason.
 local text = Hover()
-assert(button.action.run and Has(text, ("Click: Craft %dx Elixir of Minor Strength"):format(steps[1].crafts)), text)
+local n = math.min(steps[1].crafts, 85)
+assert(button.action.run and Has(text, ("Click: Craft %dx Elixir of Minor Strength"):format(n)), text)
 assert(not Has(text, "Fortitude"), text)
 button.scripts.OnClick(button)
-assert(calls[#calls][1] == "CraftRecipe" and calls[#calls][2] == 1 and calls[#calls][3] == steps[1].crafts)
+assert(calls[#calls][1] == "CraftRecipe" and calls[#calls][2] == 1 and calls[#calls][3] == n)
 
 -- Nothing to craft (no herbs): the reason is about the first step, still not Fortitude.
 BAGS[765] = 0

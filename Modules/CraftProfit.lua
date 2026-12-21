@@ -326,14 +326,18 @@ end
 -- Returns { steps = { recipe, from, to, crafts, cost }, learn = { recipes },
 -- total, materials, recipesCost, sales, stuckAt }.
 -- A recipe with limits = { [itemID] = per craft } uses held material (stock:
--- itemID = units held) for free, its cost counting none of it, as far as the
--- stock goes, counting every recipe that shares the material. Past that a unit
--- costs prices[itemID] (r.prices) per unit, or, without a price, levels stop
--- picking the recipe.
--- The learning pass judges a recipe at fullCost (held material with a price at
--- that price) when given, so a few held units don't make it look free throughout.
--- ponytail: so a recipe to learn gains nothing from held priced material until
--- learned, and per-step rounding up can ask for a craft or so more than is held.
+-- itemID = units held), its cost counting none of it, as far as the stock goes,
+-- counting every recipe that shares the material. Past that a unit costs
+-- prices[itemID] (r.prices) per unit, or, without a price, levels stop picking
+-- the recipe. When levels pick, held material is free only as far as a plan with
+-- none of it free (each unit at its price) would leave it over (free: itemID =
+-- units, worked out when not given): bought for the plan, it keeps the plan as
+-- it was, so all of it is used; left over from an earlier plan, it goes first.
+-- The steps' costs count all of the stock as free.
+-- The learning pass counts a recipe's free material as used up level by level
+-- (what the plan's picks leave of it), so a few held units don't make it look
+-- free throughout.
+-- ponytail: per-step rounding up can ask for a craft or so more than is held.
 -- A skill in breaks (skill = true) starts a new step, as at a rank cap.
 -- fast plans for the fewest crafts instead: each level takes the recipe with
 -- the most points per craft (orange, then yellow, then green, by skill-up
@@ -358,13 +362,23 @@ local function Better(fast, spend, chance, rate, bSpend, bChance, bRate)
     return nil
 end
 
-function CraftProfit.Route(skill, target, recipes, stock, breaks, fast)
-    -- What these crafts pay for limited material past the stock left, or nil
-    -- when some of it is past the stock and has no price.
-    local function Overflow(r, used, crafts)
+function CraftProfit.Route(skill, target, recipes, stock, breaks, fast, free)
+    if not free then
+        free = {}
+        if stock and next(stock) then
+            local need = {}
+            for _, step in ipairs(CraftProfit.Route(skill, target, recipes, stock, breaks, fast, {}).steps) do
+                for id, n in pairs(step.recipe.limits or {}) do need[id] = (need[id] or 0) + n * step.crafts end
+            end
+            for id, held in pairs(stock) do free[id] = math.max(0, held - (need[id] or 0)) end
+        end
+    end
+    -- What these crafts pay for limited material past what is left of have, or nil
+    -- when some of it is past that and has no price.
+    local function Overflow(r, used, crafts, have)
         local extra = 0
         for id, n in pairs(r.limits or {}) do
-            local over = (used[id] or 0) + n * crafts - ((stock or {})[id] or 0)
+            local over = (used[id] or 0) + n * crafts - (have[id] or 0)
             if over > 1e-9 then
                 local price = r.prices and r.prices[id]
                 if not price then return nil end
@@ -373,33 +387,32 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks, fast)
         end
         return extra
     end
-    local extraAt = {} -- Plan's paid overflow per level, for the steps' cost
     local function Plan(known)
         local pick, per, rate, stuckAt, used = {}, {}, {}, nil, {}
         for s = skill, target - 1 do
             Pause()
-            local best, bestCost, bestChance, bestUps, bestExtra
+            local best, bestCost, bestChance, bestUps
             for _, r in ipairs(recipes) do
                 if r.learned or known[r] then
                     local spend, chance, ups = PerLevel(r, s)
-                    local extra = spend and Overflow(r, used, 1 / (chance * ups))
+                    local extra = spend and Overflow(r, used, 1 / (chance * ups), free)
                     if extra and extra > 0 then
                         spend = math.max(0, r.cost + extra * chance * ups - r.value) / (chance * ups)
                     end
                     if extra and (not best or Better(fast, spend, chance, chance * ups,
                         bestCost, bestChance, bestChance * bestUps)) then
-                        best, bestCost, bestChance, bestUps, bestExtra = r, spend, chance, ups, extra
+                        best, bestCost, bestChance, bestUps = r, spend, chance, ups
                     end
                 end
             end
             for id, n in pairs(best and best.limits or {}) do
                 used[id] = (used[id] or 0) + n / (bestChance * bestUps)
             end
-            pick[s], per[s], extraAt[s] = best, bestCost or BIG, bestExtra or 0
+            pick[s], per[s] = best, bestCost or BIG
             rate[s] = best and bestChance * bestUps
             if not best then stuckAt = stuckAt or s end
         end
-        return pick, per, rate, stuckAt
+        return pick, per, rate, stuckAt, used
     end
 
     -- Without limits each level's pick stands alone (Plan's: the lowest spend,
@@ -421,9 +434,9 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks, fast)
         end
     end
 
-    local known = {}
+    local known, used = {}, {}
     if limited then
-        pick, per, rate, stuckAt = Plan(known)
+        pick, per, rate, stuckAt, used = Plan(known)
     else
         for i, r in ipairs(recipes) do order[r] = i end
         for s = skill, target - 1 do per[s] = BIG end
@@ -437,13 +450,19 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks, fast)
             if not r.learned and not known[r] then
                 Pause()
                 -- Cheap: copper saved past the fee. Fast: expected crafts saved, any.
-                local saving = fast and 0 or -r.learnCost
+                local saving, mine, left = fast and 0 or -r.learnCost, {}, {}
+                for id, n in pairs(free) do left[id] = n - (used[id] or 0) end
                 for s = math.max(skill, r.learnAt), target - 1 do
-                    local spend, chance, ups = PerLevel(r, s, r.fullCost)
+                    local spend, chance, ups = PerLevel(r, s)
                     if spend and fast then
                         saving = saving + math.max(0, (rate[s] and 1 / rate[s] or BIG) - 1 / (chance * ups))
                     elseif spend then
-                        saving = saving + math.max(0, per[s] - spend)
+                        local extra = Overflow(r, mine, 1 / (chance * ups), left)
+                        spend = extra and math.max(0, r.cost + extra * chance * ups - r.value) / (chance * ups)
+                        if spend and spend < per[s] then
+                            saving = saving + per[s] - spend
+                            for id, n in pairs(r.limits or {}) do mine[id] = (mine[id] or 0) + n / (chance * ups) end
+                        end
                     end
                 end
                 if saving > (fast and 1e-9 or 0) and (not best or saving > bestSaving
@@ -454,7 +473,39 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks, fast)
         end
         if not best then break end
         known[best] = true
-        if limited then pick, per, rate, stuckAt = Plan(known) else Offer(best) end
+        if limited then pick, per, rate, stuckAt, used = Plan(known) else Offer(best) end
+    end
+    -- Cheap: a recipe added early can save less than its fee once later ones are
+    -- known (they cover its levels nearly as cheaply), so drop it again. Else the
+    -- plan learns it now and drops it once a later recipe is learned, leaving
+    -- what was bought for it over.
+    local function Total()
+        local total = 0
+        for s = skill, target - 1 do total = total + per[s] end
+        return total
+    end
+    local dropping = not fast
+    while dropping do -- each pass drops one recipe or stops
+        dropping = false
+        local before, kept = Total(), { pick, per, chanceAt, rate, stuckAt, used }
+        for _, r in ipairs(recipes) do
+            if known[r] then
+                Pause()
+                known[r] = nil
+                if limited then
+                    pick, per, rate, stuckAt, used = Plan(known)
+                else
+                    pick, per, chanceAt, rate = {}, {}, {}, {}
+                    for s = skill, target - 1 do per[s] = BIG end
+                    for _, o in ipairs(recipes) do
+                        if o.learned or known[o] then Offer(o) end
+                    end
+                end
+                if Total() - before < r.learnCost then dropping = true break end
+                known[r] = true
+                pick, per, chanceAt, rate, stuckAt, used = unpack(kept, 1, 6)
+            end
+        end
     end
     if not limited then
         for s = skill, target - 1 do
@@ -463,7 +514,7 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks, fast)
     end
 
     local route = { steps = {}, learn = {}, materials = 0, sales = 0, recipesCost = 0, stuckAt = stuckAt, skillCrafts = 0 }
-    local step, used = nil, {}
+    local step, used, spent = nil, {}, {}
     for s = skill, (stuckAt or target) - 1 do
         local r = pick[s]
         local _, chance, ups = PerLevel(r, s)
@@ -477,7 +528,9 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks, fast)
             end
         end
         step.to, step.expected = s + 1, step.expected + 1 / (chance * ups)
-        step.extra = step.extra + (extraAt[s] or 0)
+        -- The steps' costs pay only for material past the whole stock.
+        step.extra = step.extra + (Overflow(r, spent, 1 / (chance * ups), stock or {}) or 0)
+        for id, n in pairs(r.limits or {}) do spent[id] = (spent[id] or 0) + n / (chance * ups) end
     end
     for _, s in ipairs(route.steps) do
         s.crafts = math.ceil(s.expected - 1e-9)
@@ -557,6 +610,7 @@ local window, requestSync, Refresh, Changed
 local auctionHouseOpen -- between AUCTION_HOUSE_SHOW and AUCTION_HOUSE_CLOSED
 local trainerOpen, tradeOpen -- between TRAINER_SHOW and TRAINER_CLOSED, TRADE_SKILL_SHOW and TRADE_SKILL_CLOSE
 local UpdateNext, NextAction -- the Next action button (see Next action below)
+local InMail -- auction house purchases still in the mailbox (see Next action below)
 local hovered -- the list row under the mouse
 local scanned -- the open profession the last scan read; nil after TRADE_SKILL_SHOW
 local lists = {} -- the pop-up window's list and the profession page's list
@@ -656,6 +710,13 @@ end
 
 local function Held(id)
     return (C_Item.GetItemCount or GetItemCount)(id, true) or 0
+end
+
+-- What the route counts as had: bags, bank, and its auction house purchases still
+-- in the mailbox, so the shopping list (and its Auctionator export) never asks again
+-- for what is on its way.
+local function Owned(id)
+    return Held(id) + InMail(id)
 end
 
 -- Where an item's buy price comes from, and whether it is old. The route only
@@ -1143,7 +1204,7 @@ local function BuildRoute(name, prof, target)
             local unsold, limits, prices = false, nil, nil
             for _, reagent in ipairs(r.reagents) do
                 local id = reagent.id
-                local price, held = unitCost(id), Held(id)
+                local price, held = unitCost(id), Owned(id)
                 if held > 0 and (price or held >= reagent.count) then
                     limits, prices = limits or {}, prices or {}
                     limits[id], stock[id], prices[id] = (limits[id] or 0) + reagent.count, held, price
@@ -1154,13 +1215,11 @@ local function BuildRoute(name, prof, target)
             if not ((learn.learnAt or 0) >= target or unsold or (not learned and not (learn.cost and learn.learnAt))) then
                 local function Cost(id) return limits and limits[id] and 0 or unitCost(id) end
                 local cost, value = CraftProfit.Evaluate(r, Cost, Value)
-                local fullCost = prices and next(prices) and CraftProfit.Evaluate(r,
-                    function(id) return unitCost(id) or (limits[id] and 0) end, Value) or nil
                 local yellow, _, exact = CraftProfit.YellowGrey(r.id, bounds[r.id], r.grey, learn.learnAt)
                 if not exact then estimated = estimated + 1 end
                 inputs[#inputs + 1] = {
                     recipe = r, reagents = r.reagents, learned = learned, grey = grey, yellow = yellow, exact = exact,
-                    cost = cost, value = value, skillUps = r.skillUps, limits = limits, prices = prices, fullCost = fullCost,
+                    cost = cost, value = value, skillUps = r.skillUps, limits = limits, prices = prices,
                     learnAt = learn.learnAt, learnCost = learn.cost, learnInfo = learn,
                 }
             end
@@ -1188,7 +1247,7 @@ local function BuildRoute(name, prof, target)
     end
     local route = routes[fast and "fast" or "cheap"]
     route.fast, route.cheapRoute, route.fastRoute = fast, routes.cheap, routes.fast
-    route.buys, route.crafts, route.spend = CraftProfit.Shopping(route.steps, RouteBuy, via, Held)
+    route.buys, route.crafts, route.spend = CraftProfit.Shopping(route.steps, RouteBuy, via, Owned)
     route.atCap = route.ranks[1] ~= nil and route.ranks[1].at == skill
 
     -- The plan's recipes and ranges, kept so a trainer visit can tell whether its exact
@@ -2039,7 +2098,7 @@ end
 -- Copies used meanwhile lower the count it waits from, so mail still counts as
 -- arriving after the player crafts with what was held; CheckMail runs on every
 -- bag change, list shown or not.
-local function InMail(id)
+function InMail(id)
     local record = CharStore("bought")[id]
     if not record then return 0 end
     record.held = math.min(record.held, Held(id))
@@ -2057,12 +2116,14 @@ end
 
 local function Bought(id, n)
     CharStore("bought")[id] = { n = InMail(id) + n, held = Held(id), time = time() }
+    bagVersion = bagVersion + 1 -- the route counts mail as had: its shopping list shrinks now
+    Refresh()
 end
 
 -- What the route still has to get of a shopping-list item: its whole need less
 -- what bags, bank and mailbox hold now.
 local function StillNeeded(buy)
-    return math.max(buy.held + buy.buy - Held(buy.id) - InMail(buy.id), 0)
+    return math.max(buy.held + buy.buy - Owned(buy.id), 0)
 end
 
 local function InBags(id)
@@ -2169,7 +2230,7 @@ local function AuctionStep(route)
     for _, input in ipairs(route.learn) do
         local learn = input.learnInfo
         if learn.source == "AH" and learn.itemID and not Known(input.recipe)
-            and Held(learn.itemID) + InMail(learn.itemID) == 0 then
+            and Owned(learn.itemID) == 0 then
             id, need, price = learn.itemID, 1, learn.cost
             break
         end
