@@ -29,6 +29,10 @@ local FEATURES = {
     ["Seal Slots"] = { "gimmicksSettings.enabled" },
     ["Same action bars everywhere"] = { "actionBarTogglesSettings.share" },
 }
+-- The Reminders page's switches that are no icons, which its box leaves alone.
+-- A new switch on that page goes here, or in ICONS in Modules/Welcome.lua and below.
+local NOT_ICONS = { consumableMacros = true, bandageMacro = true, remindersHideResting = true }
+local ICONS = { xpFood = true, weapon = true, flask = true, elixir = true, camp = true }
 local SETUP = { ["Recommended game settings"] = true, ["Scarlet UI's screen layout"] = true,
     ["Loot and Trade chat tabs"] = true, ["Loot, Trade and LFG chat tabs"] = true }
 
@@ -99,9 +103,10 @@ for _, client in ipairs(mock.CLIENTS) do
     end
     ScarletUIWelcome = nil
     dofile("Modules/Welcome.lua")
-    local reloads, tip = 0, nil
+    local reloads, tip, why = 0, nil, nil
     ScarletUI.ShowReloadDialog = function() reloads = reloads + 1 end
-    GameTooltip.SetText = function(_, text) tip = text end
+    GameTooltip.SetText = function(_, text) tip, why = text, nil end
+    GameTooltip.AddLine = function(_, text) why = text end
     GameTooltip.Hide = function() tip = nil end
     MinimalSliderWithSteppersMixin = { Label = { Right = 2 }, Event = { OnValueChanged = "OnValueChanged" } }
     mock.templates.MinimalSliderWithSteppersTemplate = function(f)
@@ -208,21 +213,40 @@ for _, client in ipairs(mock.CLIENTS) do
     assert(minerals.get() == false, "The player's own pick stays")
     -- Reminders remember which icons were on, and leave the macros alone.
     if Option("remindersSettings.weapon") then
+        local page = Option("remindersSettings")
+        for key, option in pairs(page.args) do
+            if option.type == "toggle" then
+                assert(NOT_ICONS[key] or ICONS[key] or key:match("^classBuff_") or key:match("^warlockStone"),
+                    client .. ": is the Reminders page's " .. key .. " an icon? The welcome window must know")
+            end
+        end
+        -- Every icon off reads as off, whatever else on the page is on; ticked, only the icons change.
+        local resting = Option("remindersSettings.remindersHideResting")
+        assert(resting.get(), "Hide in Towns and Inns is on by default")
+        for key, option in pairs(page.args) do
+            if option.type == "toggle" and not NOT_ICONS[key] and not Value(option.hidden) then option.set(nil, false) end
+        end
+        assert(not Open()["Buff reminders"].check.checked, client .. ": every icon off reads as off")
+        Click(Open()["Buff reminders"].check)
+        Button("Apply").scripts.OnClick(Button("Apply"))
+        assert(Option("remindersSettings.weapon").get() and resting.get() and not Option("remindersSettings.bandageMacro").get(),
+            client .. ": ticking reminders switches only the icons")
         Option("remindersSettings.weapon").set(nil, false)
         Option("remindersSettings.consumableMacros").set(nil, true)
         Click(Open()["Buff reminders"].check)
         Button("Apply").scripts.OnClick(Button("Apply"))
         assert(not Option("remindersSettings.xpFood").get() and not ScarletUI:IsSettingsPageEnabled("remindersSettings"))
         assert(Option("remindersSettings.consumableMacros").get(), "Unticking reminders keeps the macros")
+        assert(resting.get(), client .. ": Unticking reminders keeps Hide in Towns and Inns")
         Click(Open()["Buff reminders"].check)
         Button("Apply").scripts.OnClick(Button("Apply"))
         assert(Option("remindersSettings.xpFood").get() and not Option("remindersSettings.weapon").get(), "The icon the player had off stays off")
         assert(ScarletUI:IsSettingsPageEnabled("remindersSettings"))
         -- Switched off on its own page, which remembers the macros too, ticking the box brings them back.
-        local macros = { "remindersSettings.consumableMacros", "remindersSettings.bandageMacro" }
+        local macros = { "remindersSettings.consumableMacros", "remindersSettings.bandageMacro", "remindersSettings.remindersHideResting" }
         for _, path in ipairs(macros) do Option(path).set(nil, true) end
         ScarletUI:SetSettingsPageEnabled({ id = "remindersSettings", groups = { Option("remindersSettings") } }, false)
-        for _, path in ipairs(macros) do assert(not Option(path).get(), "The page's switch turns the macros off") end
+        for _, path in ipairs(macros) do assert(not Option(path).get(), "The page's switch turns them off too") end
         Click(Open()["Buff reminders"].check)
         Button("Apply").scripts.OnClick(Button("Apply"))
         for _, path in ipairs(macros) do assert(Option(path).get(), client .. ": ticking reminders brings back " .. path) end
@@ -259,7 +283,8 @@ for _, client in ipairs(mock.CLIENTS) do
         local box = rows["Craft Profit"]
         assert(not box.check.checked and box.check.enabled == false)
         box.row.scripts.OnEnter(box.row)
-        assert(tip == "Needs the Auctionator addon.")
+        assert(tip:find("profitable recipes", 1, true) and why == "Needs the Auctionator addon.",
+            "A greyed box says what the feature does, then why it is greyed")
         Button("Apply").scripts.OnClick(Button("Apply"))
         assert(ScarletUI.db.global.craftProfit.enabled, "and Apply leaves the saved setting")
     end

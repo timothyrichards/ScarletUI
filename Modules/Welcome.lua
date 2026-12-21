@@ -210,13 +210,20 @@ local function Option(options, path)
     return node
 end
 
--- The Reminders page with only its icons, so switching them off leaves its macros alone.
--- Conjured stacks are numbers that only count while the page is on.
+-- The Reminders page's icon switches by option key, or how the per-class ones'
+-- keys start. Named, not told apart by type: the page has other switches too.
+local ICONS = { xpFood = true, weapon = true, flask = true, elixir = true, camp = true }
+local function IsIcon(key)
+    return ICONS[key] or key:match("^classBuff_") or key:match("^warlockStone")
+end
+
+-- The Reminders page with only its icons, so switching them off leaves its
+-- macros and Hide in Towns and Inns alone. Conjured stacks are numbers that
+-- only count while the page is on.
 local function Icons(page)
     local icons, settings = {}, {}
     for key, option in pairs(page.args) do
-        local icon = option.type == "toggle" and not key:match("Macros?$")
-            or key:match("^conjure") and ScarletUI:IsSettingsPageEnabled(REMINDERS)
+        local icon = IsIcon(key) or key:match("^conjure") and ScarletUI:IsSettingsPageEnabled(REMINDERS)
         if icon and not Value(option.hidden) then
             icons[key] = option
             settings[#settings + 1] = option
@@ -274,7 +281,7 @@ end
 -- applies it as if switched on its page.
 local function Switch(state, on)
     -- The Reminders page's switch remembers what was on. Back on takes the whole
-    -- page: switched off there, it remembers the macros too.
+    -- page: switched off there, it remembers the page's other switches too.
     if state.page and on ~= ScarletUI:IsSettingsPageEnabled(REMINDERS) then
         ScarletUI:SetSettingsPageEnabled({ id = REMINDERS, groups = { on and state.page or state.icons } }, on)
     end
@@ -365,7 +372,8 @@ local function FeatureRow(feature)
     end)
     local function Describe(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(row.state.blocked or Value(feature.desc), 1, 1, 1)
+        GameTooltip:SetText(Value(feature.desc), 1, 1, 1)
+        if row.state.blocked then GameTooltip:AddLine(row.state.blocked, 0.6, 0.6, 0.6) end -- why its box is greyed
         GameTooltip:Show()
     end
     for _, part in ipairs({ row, row.check }) do
