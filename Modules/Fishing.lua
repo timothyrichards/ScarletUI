@@ -141,16 +141,30 @@ function ScarletUI:SetupFishing()
     CreateFrame("Frame", nil, bar, "DialogBorderDarkTemplate")
     bar:SetMovable(true)
     bar:SetClampedToScreen(true)
-    function self:PlaceFishingBar()
+    local function Spot()
         local position = self.db.global.fishingModule.position
+        if position then return unpack(position, 1, 4) end
+        return "CENTER", "CENTER", 0, -180
+    end
+    function self:PlaceFishingBar()
+        local point, relativePoint, x, y = Spot()
         bar:ClearAllPoints()
-        if position then
-            bar:SetPoint(position[1], UIParent, position[2], position[3], position[4])
-        else
-            bar:SetPoint("CENTER", UIParent, "CENTER", 0, -180)
-        end
+        bar:SetPoint(point, UIParent, relativePoint, x, y)
     end
     self:PlaceFishingBar()
+    -- `from` is what was dragged: the bar, or its Edit Mode box.
+    local function SavePosition(from)
+        local point, _, relativePoint, x, y = from:GetPoint()
+        self.db.global.fishingModule.position = { point, relativePoint, x, y }
+        self:PlaceFishingBar()
+    end
+    local function ResetPosition()
+        self.db.global.fishingModule.position = nil
+        self:PlaceFishingBar()
+    end
+    -- RefreshBar sizes the bar while it is hidden too.
+    self.fishingBoxes = { { label = "Fishing panel", Spot = Spot, Size = function() return bar:GetSize() end,
+        Save = SavePosition, Reset = ResetPosition } }
 
     local function IconButton(parent)
         return self:CreateIconButton(parent, ICON_SIZE)
@@ -195,13 +209,10 @@ function ScarletUI:SetupFishing()
     handle:SetScript("OnDragStart", function() bar:StartMoving() end)
     handle:SetScript("OnDragStop", function()
         bar:StopMovingOrSizing()
-        local point, _, relativePoint, x, y = bar:GetPoint()
-        self.db.global.fishingModule.position = { point, relativePoint, x, y }
+        SavePosition(bar)
     end)
     handle:SetScript("OnClick", function()
-        if not IsControlKeyDown() then return end
-        self.db.global.fishingModule.position = nil
-        self:PlaceFishingBar()
+        if IsControlKeyDown() then ResetPosition() end
     end)
     handle:SetScript("OnEnter", function()
         local key = self.db.global.fishingModule.key

@@ -441,13 +441,21 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                 order = 5,
                 args = {
                     moveLootRolls = {
-                        name = "Loot Roll Position",
-                        desc = "Drag the Need/Greed roll frames where you want them (/sui loot).",
+                        name = function() return self.editModeCallbacks and "Scarlet UI Frames" or "Loot Roll Position" end,
+                        desc = function()
+                            if not self.editModeCallbacks then
+                                return "Drag the Need/Greed roll frames where you want them (/sui loot)."
+                            end
+                            -- Retail has neither the fishing panel nor the stat display.
+                            return ("Drag the red boxes in Edit Mode: %s. Right-click a box to put it back."):format(
+                                self.fishingBoxes and "loot rolls, reminders, fishing panel and stat display" or "loot rolls and reminders")
+                        end,
                         type = "execute",
                         hidden = function() return not GroupLootContainer end,
                         width = 1.5,
                         order = 0,
                         arg = { button = "Move" },
+                        disabled = function() return self:InCombat() end,
                         func = function() self:ToggleLootRollMover() end,
                     },
                 },
