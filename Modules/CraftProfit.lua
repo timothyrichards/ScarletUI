@@ -1500,6 +1500,8 @@ local function Draw(list)
     list.speed:SetText(cache.routeFast and "Fast" or "Cheap")
     list.footer:SetShown(routeMode)
     list.next:SetShown(routeMode)
+    list.export:SetShown(routeMode and ScarletUI:CanMakeShoppingList())
+    list.footer:SetPoint("BOTTOMRIGHT", list.export:IsShown() and -160 or -130, 6)
     list.scroll:SetPoint("BOTTOMRIGHT", -30, routeMode and 44 or 10)
     -- The route has no sorting; the profit list's sort stays saved for switching back.
     local headers = routeMode and { "Step", "", "Skill", "Crafts", "Cost" } or { "Recipe", "Cost", "Value", "Profit", "Return" }
@@ -1598,6 +1600,42 @@ end
 function Refresh()
     for _, list in ipairs(lists) do
         if list:IsVisible() then RefreshList(list) end
+    end
+end
+
+-- The route's shopping list as Auctionator shopping list "Scarlet UI: <profession>",
+-- for buying on any character (the lists are account-wide). Exporting again replaces
+-- it: the name holds no skill range, as Auctionator's API can't delete the old list.
+-- Only what the route buys, each at most at the route's price.
+local function ExportShoppingList(list)
+    local name, route = Cache().selected, list.route
+    if not (name and route) then return end
+    local items, loading, unknown = {}, false, 0
+    for _, buy in ipairs(route.buys) do
+        if buy.buy > 0 then
+            local itemName = ItemInfo(buy.id)
+            if not itemName then ItemName(buy.id) end -- asks the client for it
+            if itemName then
+                -- Auctionator keeps the max in gold (copper / 10000) and multiplies it back, which
+                -- can land a hair under the copper (29 comes back 28.99...) and drop an auction
+                -- at exactly the route's price; half a copper more survives the round trip.
+                items[#items + 1] = { name = itemName, quantity = buy.buy, maxPrice = buy.price and math.ceil(buy.price) + 0.5 }
+            elseif missingItems[buy.id] then
+                unknown = unknown + 1 -- the server doesn't know it: left out, not waited for
+            else
+                loading = true
+            end
+        end
+    end
+    if loading then
+        ScarletUI:Print("Craft Profit: item names are still loading. Try again in a moment.")
+    elseif #items == 0 then
+        ScarletUI:Print("Craft Profit: the route has nothing to buy.")
+    else
+        local listName = "Scarlet UI: " .. name
+        ScarletUI:MakeShoppingList(listName, items)
+        ScarletUI:Print(("Craft Profit: made the Auctionator shopping list \"%s\" (%s%s)."):format(listName,
+            Plural(#items, "item"), unknown > 0 and ", " .. unknown .. " unknown left out" or ""))
     end
 end
 
@@ -1743,6 +1781,22 @@ local function CreateList(parent, strata)
         if action.run and self.action and action.text == self.action.text then action.run() end
         UpdateNext(list)
     end)
+    -- Shown in route mode while Auctionator is loaded (Draw).
+    list.export = CreateFrame("Button", nil, list)
+    list.export:SetSize(22, 22)
+    list.export:SetPoint("RIGHT", list.next, "LEFT", -6, 0)
+    list.export:SetNormalTexture("Interface\\Icons\\INV_Misc_Note_01")
+    list.export:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    list.export:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText("Auctionator shopping list")
+        GameTooltip:AddLine("Makes an Auctionator shopping list from this route's shopping list: each item to buy, "
+            .. "with how many and the route's price as the most to pay. Auctionator's lists are shared by all your "
+            .. "characters, so another one can buy it. Click again to replace the list.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    list.export:SetScript("OnLeave", GameTooltip_Hide)
+    list.export:SetScript("OnClick", function() ExportShoppingList(list) end)
     list.total = list.footer:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     list.total:SetPoint("TOPLEFT")
     list.total:SetPoint("TOPRIGHT")

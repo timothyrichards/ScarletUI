@@ -5,8 +5,8 @@
 -- chance), spend breaking ties, and learns a recipe when it saves a craft or
 -- more. Then the module in a fake Forever client: the Cheap / Fast toggle beside
 -- Target is saved per character, the footer and the toggle's tooltip show both
--- routes' crafts and cost, and the steps, shopping list and Next action follow
--- the chosen route.
+-- routes' crafts and cost, and the steps, shopping list, Next action and the
+-- Auctionator export follow the chosen route.
 local mock = dofile("tests/mock.lua")
 ScarletUI = {}
 dofile("Modules/CraftProfit.lua")
@@ -169,6 +169,10 @@ ScarletUI = {
     AuctionPrice = function(_, id) return AH[id], 0 end,
     PriceItemID = function(_, name) for id, n in pairs(NAMES) do if n == name then return id end end end,
     IndexPriceItemNames = function() end,
+    -- Auctionator's shopping list: the export button shows, and what it was handed is kept.
+    CanMakeShoppingList = function() return true end,
+    MakeShoppingList = function(_, name, items) exported = { name = name, items = items } end,
+    Print = function() end,
 }
 dofile("Modules/CraftProfit.lua")
 CP = ScarletUI.CraftProfit
@@ -213,9 +217,12 @@ assert(text:find(("Cheap: %d crafts"):format(cheapCrafts), 1, true), text)
 assert(text:find(("Fast: %d crafts"):format(fastCrafts), 1, true), text)
 assert(text:find(("Fast saves %d crafts and costs %s more."):format(cheapCrafts - fastCrafts,
     CP.Money(route.fastRoute.total - route.cheapRoute.total)), 1, true), text)
--- Next action points at the Cheap route's material.
+-- Next action and the Auctionator export follow the Cheap route.
 list.next.scripts.OnEnter(list.next)
 assert(list.next.action.text:find("Peacebloom", 1, true), list.next.action.text)
+assert(list.export.shown)
+list.export.scripts.OnClick(list.export)
+assert(exported and #exported.items == 1 and exported.items[1].name == "Peacebloom")
 
 -- Fast: saved per character; the steps, shopping list and Next action follow it.
 list.speed.scripts.OnClick(list.speed)
@@ -229,6 +236,10 @@ assert(#buys == 1 and buys[1].name.text == "Briarthorn" and buys[1].cols[3].text
 assert(list.total.text:find("|cffffd100Fast", 1, true) and list.total.text:find("|cff999999Cheap", 1, true))
 list.next.scripts.OnEnter(list.next)
 assert(list.next.action.text:find("Briarthorn", 1, true), list.next.action.text)
+exported = nil
+list.export.scripts.OnClick(list.export)
+assert(exported and #exported.items == 1 and exported.items[1].name == "Briarthorn"
+    and exported.items[1].quantity == fastCrafts)
 -- It stays across redraws, and Cheap comes back with another click.
 Redraw()
 assert(list.speed.text == "Fast" and Rows("step")[1].name.text == "Healing Potion")
