@@ -423,6 +423,17 @@ assert(wheel == true and list.ScrollBar.shown and list.offset == 0)
 list.offset = 300
 Refresh()
 assert(list.offset == 300, "a refresh scrolled the list back")
+-- Another tab, or another build, with as many steps left starts at the top too.
+db.char.talentBuilds[2] = EXAMPLE
+tab = 2
+Refresh()
+assert(Row(51) and list.offset == 0, "another tab kept the scroll")
+list.offset = 300
+db.char.talentBuilds[2] = EXAMPLE:gsub("^https://", "")
+Refresh()
+assert(Row(51) and list.offset == 0, "another build kept the scroll")
+db.char.talentBuilds[2], tab = nil, 1
+Refresh()
 -- Click-through, ours, over the button, no text on it.
 for _, o in pairs(shown) do
     assert(o.parent == ScarletUI.talentBuildHolder and not o.mouse and next(o.scripts) == nil)

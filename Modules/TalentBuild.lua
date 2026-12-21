@@ -621,11 +621,12 @@ function ScarletUI:SetupTalentBuild()
 
         -- Sizes the panel for `count` rows. It sits 60 below the window's top
         -- until its bottom would pass the window's; then it moves up, and at
-        -- the window's full height it scrolls. lastCount: a new count (a
-        -- talent learned) or a panel shown again starts at the top, where
-        -- the next step is; otherwise the player's scroll stays.
-        local lastCount
-        local function ShowRows(count)
+        -- the window's full height it scrolls. key: tab, build and steps left;
+        -- a new one (a talent learned, another tab or build) or a panel shown
+        -- again starts at the top, where the next step is; otherwise the
+        -- player's scroll stays.
+        local lastKey
+        local function ShowRows(count, key)
             local window = math.max(PlayerSpellsFrame:GetHeight() or 0, 120)
             local height = math.min(40 + count * ROW_HEIGHT, window)
             local scrolls = 40 + count * ROW_HEIGHT > window
@@ -634,8 +635,8 @@ function ScarletUI:SetupTalentBuild()
             content:SetSize(width, count * ROW_HEIGHT)
             list:EnableMouseWheel(scrolls)
             if type(list.ScrollBar) == "table" then list.ScrollBar:SetShown(scrolls) end
-            if count ~= lastCount or not panel:IsShown() then list:SetVerticalScroll(0) end
-            lastCount = count
+            if key ~= lastKey or not panel:IsShown() then list:SetVerticalScroll(0) end
+            lastKey = key
             for i = count + 1, #rows do rows[i]:Hide() end
             note:Hide()
             list:Show()
@@ -647,7 +648,7 @@ function ScarletUI:SetupTalentBuild()
 
         local function ShowNote(text, r, g, b)
             list:Hide()
-            lastCount = nil
+            lastKey = nil
             panel:ClearAllPoints()
             panel:SetPoint("TOPLEFT", PlayerSpellsFrame, "TOPRIGHT", 4, -60)
             note:SetText(text)
@@ -755,7 +756,7 @@ function ScarletUI:SetupTalentBuild()
                 if pending == 0 then
                     ShowNote("Build complete.", unpack(GREEN))
                 else
-                    ShowRows(pending)
+                    ShowRows(pending, tab .. ":" .. saved .. ":" .. pending)
                 end
             else
                 ShowNote(NO_ORDER)
