@@ -1895,8 +1895,11 @@ local function TrainerAction(route, profName)
         reason = level and ("The next %s rank needs level %d"):format(profName, level)
             or ("You can't train the next %s rank yet"):format(profName)
     end
+    -- Learning ahead for a later step is fine, but a reason is only ever about the route's first step.
+    local first = route.steps[1] and route.steps[1].recipe
     for _, input in ipairs(route.learn) do
         local recipe, service = input.recipe, services[input.recipe.name]
+        local why
         if service and service.kind == "available" and not Known(recipe) then
             local cost = Readable(GetTrainerServiceCost(service.index))
             local money = Readable(GetMoney())
@@ -1904,10 +1907,11 @@ local function TrainerAction(route, profName)
                 return { text = ("Learn %s for %s"):format(recipe.name, CraftProfit.Money(cost)),
                     run = function() BuyTrainerService(service.index) end }
             end
-            reason = reason or ("You need %s to learn %s"):format(CraftProfit.Money(cost), recipe.name)
+            why = ("You need %s to learn %s"):format(CraftProfit.Money(cost), recipe.name)
         elseif service and service.kind == "unavailable" then
-            reason = reason or ("%s needs skill %d"):format(recipe.name, input.learnAt)
+            why = ("%s needs skill %d"):format(recipe.name, input.learnAt)
         end
+        if input == first then reason = reason or why end
     end
     return { text = reason or "This trainer teaches nothing the route needs" }
 end
@@ -2035,9 +2039,20 @@ local function CraftAction(route, profName)
     if not (T.CraftRecipe and T.GetRecipeInfo) then return { text = "This client doesn't let add-ons craft" } end
     local step = route.steps[1]
     if not step then return nil end
+    -- GetRecipeInfo has no numAvailable field (TradeSkillRecipeInfo in the API docs):
+    -- the count is GetCraftableCount's, as Blizzard's recipe list shows it ("[113]").
+    -- A client without it falls back to the bags.
+    local function Craftable(recipe)
+        if T.GetCraftableCount then return Readable(T.GetCraftableCount(recipe.id)) or 0 end
+        local n
+        for _, reagent in ipairs(recipe.reagents) do
+            n = math.min(n or math.huge, math.floor(InBags(reagent.id) / reagent.count))
+        end
+        return n or 0
+    end
     local function Try(recipe, want)
         local info = T.GetRecipeInfo(recipe.id)
-        local can = info and info.learned and Readable(info.numAvailable) or 0
+        local can = info and info.learned and Craftable(recipe) or 0
         local n = math.min(want, can)
         if n > 0 then
             return { text = ("Craft %dx %s"):format(n, recipe.name), run = function() T.CraftRecipe(recipe.id, n) end }
@@ -2059,7 +2074,7 @@ local function CraftAction(route, profName)
 end
 
 -- Where to go next when nothing can be done here.
-local function Guidance(route, profName)
+local function Guidance(route, profName, crafting)
     if route.atCap then return ("Go to your %s trainer: train the next rank"):format(profName) end
     local step = route.steps[1]
     if not step then
@@ -2080,7 +2095,11 @@ local function Guidance(route, profName)
     for _, reagent in ipairs(recipe.reagents) do
         if InBags(reagent.id) < reagent.count then short = reagent break end
     end
-    if not short then return ("Open %s: craft %s"):format(profName, recipe.name) end
+    if not short then
+        -- At this profession's window the button crafts, so the step is blocked by something else (a tool, a forge).
+        if crafting then return ("Craft %s from the %s window"):format(recipe.name, profName) end
+        return ("Open %s: craft %s"):format(profName, recipe.name)
+    end
     if InMail(short.id) > 0 then return "Collect your auction house purchases from the mailbox" end
     if Held(short.id) >= short.count then return ("Take %s out of your bank"):format(ItemName(short.id)) end
     for _, buy in ipairs(route.buys) do
@@ -2103,10 +2122,17 @@ function NextAction(list)
     local route, name = list.route, Cache().selected
     if not route then return { text = "Open a profession window so the route can read it" } end
     if InCombatLockdown() then return { text = "Leave combat first" } end
-    local here = (trainerOpen and TrainerAction(route, name)) or (auctionHouseOpen and AuctionAction(route))
-        or (tradeOpen and not route.atCap and CraftAction(route, name))
-    if here and here.run then return here end
-    return { text = Guidance(route, name), note = here and here.text }
+    -- In route order: crafting serves the first step, so it comes before learning or buying for
+    -- later ones; the first action that can run wins, else the first reason (about the first step).
+    local craft = tradeOpen and not route.atCap and CraftAction(route, name) or nil
+    local actions = {}
+    actions[#actions + 1] = craft
+    actions[#actions + 1] = trainerOpen and TrainerAction(route, name) or nil
+    actions[#actions + 1] = auctionHouseOpen and AuctionAction(route) or nil
+    for _, action in ipairs(actions) do
+        if action.run then return action end
+    end
+    return { text = Guidance(route, name, craft ~= nil), note = actions[1] and actions[1].text }
 end
 
 -- Sets the button's state from NextAction, and its tooltip while it has one.
