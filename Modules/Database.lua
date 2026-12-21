@@ -11,9 +11,7 @@ ScarletUI.defaults = {
         fiveSecondRule = true,
         autoShotClip = true,
         hunterDeadZone = true,
-        swingMainHandOnlyWhileSwinging = true,
-        swingOffHandOnlyWhileSwinging = true,
-        swingRangedOnlyWhileSwinging = true,
+        swingOnlyWhileSwinging = true,
         questXPBar = true,
         xpPerHour = true,
         itemLevelCharacter = true,
@@ -113,6 +111,8 @@ ScarletUI.defaults = {
         reminderLowMinutes = 10,
         -- The edge of the reminders bar that stays still: CENTER, LEFT or RIGHT.
         remindersAnchor = "CENTER",
+        -- No reminder icons while resting, except around a ready check.
+        remindersHideResting = true,
         -- Forever's camp items, the second page of the reminders bar.
         campReminderModule = {
             enabled = true,
@@ -209,9 +209,7 @@ ScarletUI.originalUIDefaults = {
         fiveSecondRule = false,
         autoShotClip = false,
         hunterDeadZone = false,
-        swingMainHandOnlyWhileSwinging = false,
-        swingOffHandOnlyWhileSwinging = false,
-        swingRangedOnlyWhileSwinging = false,
+        swingOnlyWhileSwinging = false,
         questXPBar = false,
         xpPerHour = false,
         itemLevelCharacter = true,
@@ -273,6 +271,18 @@ function ScarletUI:PrepareCVarSettings()
         module.onboarding = existing and "done" or "offer"
         if module.enabled == nil then module.enabled = existing end
     end
+end
+
+-- Only While Swinging was three switches up to 1.63.0: main hand, off hand and ranged,
+-- each on by default, so only a switched-off one was saved. A mixed set takes the
+-- setting two of the three bars had, so only one bar changes.
+function ScarletUI:MigrateSwingSwitches(global)
+    local off = 0
+    for _, key in ipairs({ "swingMainHandOnlyWhileSwinging", "swingOffHandOnlyWhileSwinging", "swingRangedOnlyWhileSwinging" }) do
+        if global[key] == false then off = off + 1 end
+        global[key] = nil
+    end
+    if off > 0 then global.swingOnlyWhileSwinging = off == 1 end
 end
 
 function ScarletUI:ResetDefaults()

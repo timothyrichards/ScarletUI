@@ -1,5 +1,6 @@
 -- Run from the addon root: lua tests/minimap-click.lua
--- Minimap button: right-click toggles the bank viewer, shift-right-click is Edit Mode.
+-- Minimap button: right-click toggles the menu (tests/minimap-menu.lua), shift-right-click is
+-- Edit Mode, any other click the settings. A bag portrait's right-click opens the bank viewer.
 local launcher, shift = nil, false
 IsShiftKeyDown = function() return shift end
 dofile("tests/client-compatibility.lua")
@@ -15,6 +16,8 @@ local log, printed = {}, {}
 ScarletUI.db = { global = { minimapIcon = {}, bankCacheModule = { enabled = true } } }
 ScarletUI.ToggleSettingsFrame = function() log[#log + 1] = "settings" end
 ScarletUI.ToggleBankViewer = function() log[#log + 1] = "bank" end
+ScarletUI.ToggleMinimapMenu = function() log[#log + 1] = "menu" end
+ScarletUI.HideMinimapMenu, ScarletUI.IsMinimapMenuShown = function() end, function() return false end
 ScarletUI.OpenEditMode = function() log[#log + 1] = "editmode" end
 ScarletUI.Print = function(_, msg) printed[#printed + 1] = msg end
 ScarletUI:SetupMinimapIcon()
@@ -25,19 +28,24 @@ local function Click(button, shiftHeld, expected)
     assert(table.concat(log, ",") == expected, button .. " -> " .. table.concat(log, ","))
 end
 Click("LeftButton", false, "settings")
-Click("RightButton", false, "bank")
+Click("RightButton", false, "menu")
+Click("MiddleButton", false, "settings")
+Click("LeftButton", true, "settings")
 Click("RightButton", true, "editmode")
 assert(#printed == 0)
 
--- With the module off, right-click says so and opens nothing; shift-right-click still works.
+-- With the character viewer off, the menu and shift-right-click still work; the bags' way in says so.
 ScarletUI.db.global.bankCacheModule.enabled = false
-Click("RightButton", false, "")
+Click("RightButton", false, "menu")
+log = {}
+ScarletUI:ToggleBankFromUI()
+assert(#log == 0)
 assert(#printed == 1 and printed[1]:find("turned off"))
 Click("RightButton", true, "editmode")
 
 local lines = {}
 launcher.OnTooltipShow({ AddLine = function(_, text) lines[#lines + 1] = text end })
-assert(#lines == 2 and lines[2]:find("right%-click|r characters") and lines[2]:find("Shift%-right%-click|r Edit Mode"))
+assert(#lines == 2 and lines[2]:find("right%-click|r menu") and lines[2]:find("Shift%-right%-click|r Edit Mode"))
 print("minimap-click ok")
 
 -- Bag portrait: the dropdown only takes left-button mouse events, so an overlay child takes

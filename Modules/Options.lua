@@ -181,23 +181,12 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                                 type = "header",
                                 order = 1,
                             },
-                            swingMainHandOnlyWhileSwinging = Toggle(database, "swingMainHandOnlyWhileSwinging", {
-                                name = "Main Hand Only While Swinging",
-                                hidden = function() return not (self.UpdateSwingOnlyBars and SwingTimerMainHandFrame) end,
+                            swingOnlyWhileSwinging = Toggle(database, "swingOnlyWhileSwinging", {
+                                name = "Only While Swinging",
+                                desc = "Hide the main hand, off hand and ranged swing bars between swings.",
+                                hidden = function() return not self.UpdateSwingOnlyBars end,
                                 width = 1.5,
                                 order = 2,
-                            }, function() self.UpdateSwingOnlyBars() end),
-                            swingOffHandOnlyWhileSwinging = Toggle(database, "swingOffHandOnlyWhileSwinging", {
-                                name = "Off Hand Only While Swinging",
-                                hidden = function() return not (self.UpdateSwingOnlyBars and SwingTimerOffHandFrame) end,
-                                width = 1.5,
-                                order = 3,
-                            }, function() self.UpdateSwingOnlyBars() end),
-                            swingRangedOnlyWhileSwinging = Toggle(database, "swingRangedOnlyWhileSwinging", {
-                                name = "Ranged Only While Swinging",
-                                hidden = function() return not (self.UpdateSwingOnlyBars and SwingTimerRangedFrame) end,
-                                width = 1.5,
-                                order = 4,
                             }, function() self.UpdateSwingOnlyBars() end),
                             autoShotClip = Toggle(database, "autoShotClip", {
                                 name = "Auto Shot and Wand Clipping Window",
@@ -252,7 +241,7 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                     }, function() self:InspectFrameItemLevel() end),
                     enchantText = Toggle(database, "enchantText", {
                         name = "Enchants",
-                        desc = "Show each item's enchant beside its slot, and No enchant in red where one is missing.",
+                        desc = "Show each item's enchant beside its slot, and No enchant in red where one is missing and the level is high enough for one.",
                         width = 1,
                         order = 3,
                     }, function()
@@ -593,12 +582,12 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
                 get = function(_) return database.remindersAnchor end,
                 set = function(_, val)
                     database.remindersAnchor = val
-                    self:UpdateRemindersAnchor()
+                    self:UpdateRemindersBar()
                 end,
             },
             reminderLowMinutes = {
                 name = "Low Buff Minutes",
-                desc = "Out of combat, show food, weapon, flask and elixir buffs again with their time left once it drops under this many minutes (or a quarter of the buff's length, if that is less); 0 turns it off.",
+                desc = "Remind you again when a buff has less than this many minutes left (0 is off).",
                 type = "range",
                 min = 0,
                 max = 30,
@@ -617,6 +606,12 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
                     end
                 end,
             },
+            remindersHideResting = Toggle(database, "remindersHideResting", {
+                name = "Hide in Towns and Inns",
+                desc = "Hide the icons while you're resting in a city or an inn; a ready check brings them back until a minute after it.",
+                width = 1.5,
+                order = 0.3,
+            }, function() self:UpdateRemindersBar() end),
             macrosHeader = {
                 name = "Macros",
                 type = "header",
@@ -1007,7 +1002,9 @@ function ScarletUI:GetBagSettingsPage(database, defaults, order)
         args = {
             highlightCheapestItem = Toggle(database, "highlightCheapestItem", {
                 name = "Highlight Cheapest Item",
-                desc = "Outline the item in your bags worth least to a vendor.",
+                desc = function()
+                    return ("Outline the item in your bags worth least to a vendor when %d or fewer bag slots are free."):format(self.CHEAPEST_MAX_FREE_SLOTS)
+                end,
                 width = 1.5,
                 order = 0,
             }, function() self:UpdateCheapestItem() end),
