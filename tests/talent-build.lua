@@ -288,6 +288,7 @@ hooksecurefunc = function(target, ...) hooked[#hooked + 1] = target; return hook
 GameTooltip = { SetOwner = noop, SetText = noop, AddLine = noop, Show = noop, Hide = noop }
 EventUtil = { ContinueOnAddOnLoaded = function(_, fn) fn() end }
 PlayerSpellsFrame = CreateFrame("Frame", "PlayerSpellsFrame", UIParent)
+PlayerSpellsFrame:SetSize(660, 600) -- the panel stops at its height
 local talents = CreateFrame("Frame", nil, PlayerSpellsFrame)
 talents.SearchBox = CreateFrame("EditBox", nil, talents)
 local tab, inspecting = 1, false
@@ -401,6 +402,38 @@ assert(Next(shown) == "103" and IsDim(shown[102]) and IsDim(shown[204]))
 assert(shown[104] == nil and shown[201] == nil, "talents outside the build stay as they are")
 assert(panel.shown and Row(1) == "1. Talent103 1/5", Row(1))
 assert(Row(2) == "2. Talent103 2/5" and rows[8].shown and IsGoldRow(1) and not IsGoldRow(2))
+-- Every remaining step is listed, not just the first few. 51 rows are taller
+-- than the window: the panel takes the window's height, top to bottom, and
+-- the list scrolls with the wheel and a bar, starting at the top.
+local list = ScarletUI.talentBuildList
+local wheel
+function list:SetVerticalScroll(offset) self.offset = offset end
+function list:EnableMouseWheel(on) wheel = on end
+list.ScrollBar = CreateFrame("Slider", nil, list)
+list.offset = 300 -- the window closed while scrolled: it opens at the top
+talents:Hide(); Refresh()
+assert(not panel.shown)
+talents:Show(); Refresh()
+assert(Row(51) == "51. Talent302 3/3" and rows[52] == nil, tostring(Row(51)))
+assert(rows[1].parent == list:GetScrollChild() and list.parent == panel)
+assert(panel.height == 600 and select(5, panel:GetPoint()) == 0, panel.height)
+assert(list.height == 560 and list:GetScrollChild().height == 51 * 20, list.height .. " " .. tostring(list:GetScrollChild().height))
+assert(wheel == true and list.ScrollBar.shown and list.offset == 0)
+-- The player's scroll stays across refreshes while the list is the same.
+list.offset = 300
+Refresh()
+assert(list.offset == 300, "a refresh scrolled the list back")
+-- Another tab, or another build, with as many steps left starts at the top too.
+db.char.talentBuilds[2] = EXAMPLE
+tab = 2
+Refresh()
+assert(Row(51) and list.offset == 0, "another tab kept the scroll")
+list.offset = 300
+db.char.talentBuilds[2] = EXAMPLE:gsub("^https://", "")
+Refresh()
+assert(Row(51) and list.offset == 0, "another build kept the scroll")
+db.char.talentBuilds[2], tab = nil, 1
+Refresh()
 -- Click-through, ours, over the button, no text on it.
 for _, o in pairs(shown) do
     assert(o.parent == ScarletUI.talentBuildHolder and not o.mouse and next(o.scripts) == nil)
@@ -468,6 +501,30 @@ assert(Badges(shown) == "204:1 208:2 106:3", Badges(shown))
 assert(Row(1) == "1. Talent204 5/5" and Row(2) == "2. Talent208 2/2" and Row(3) == "3. Talent106 1/3", Row(3))
 assert(Next(shown) == "204" and IsDim(shown[208]))
 ranks[204], ranks[208] = nil, nil
+
+-- Few steps left: the panel is as tall as its rows, 60 below the window's
+-- top, with no wheel or bar. Learning a talent updates the list and scrolls
+-- back to the top, where the next step is.
+local kept = {}
+for id, rank in pairs(ranks) do kept[id] = rank end
+list.offset = 300
+for t = 1, 3 do
+    for index, target in pairs(build.trees[t]) do ranks[t * 100 + index] = target end
+end
+ranks[302] = 0
+Refresh()
+assert(Row(1) == "1. Talent302 1/3" and Row(3) == "3. Talent302 3/3" and not Row(4), tostring(Row(4)))
+assert(panel.height == 100 and select(5, panel:GetPoint()) == -60, panel.height)
+assert(wheel == false and not list.ScrollBar.shown and list.offset == 0 and IsGoldRow(1))
+ranks[302] = 1
+Refresh()
+assert(Row(1) == "1. Talent302 2/3" and not Row(3) and panel.height == 80 and IsGoldRow(1))
+ranks[302] = 3
+Refresh()
+assert(panel.shown and not list.shown and ScarletUI.talentBuildNote.text == "Build complete.")
+for id in pairs(ranks) do ranks[id] = kept[id] end
+Refresh()
+assert(Row(1) == "1. Talent204 1/5" and list.shown, tostring(Row(1)))
 
 -- A tab switch with the popup open refills it for the new tab, so Save and
 -- Clear act on the build shown.
