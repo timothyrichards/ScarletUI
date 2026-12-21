@@ -61,6 +61,29 @@ for _, client in ipairs(mock.CLIENTS) do
     assert(Menu().parent == UIParent and Menu().template == "BackdropTemplate" and not Menu():IsProtected())
     for _, row in ipairs(Rows()) do assert(row.template == nil and not row:IsProtected()) end
 
+    -- The hover bar draws behind the row's texts, only on the row under the mouse, and
+    -- goes out when the menu closes. HIGHLIGHT is the top layer: a bar there covers them.
+    local LAYERS = { BACKGROUND = 1, BORDER = 2, ARTWORK = 3, OVERLAY = 4, HIGHLIGHT = 5 }
+    local function Bar(row)
+        for _, region in ipairs({ row:GetRegions() }) do
+            if region.kind == "Texture" then return region end
+        end
+    end
+    for _, row in ipairs(Rows()) do
+        local bar = Bar(row)
+        for _, text in ipairs({ row.label, row.note }) do
+            assert(LAYERS[bar.layer] < LAYERS[text.layer], client .. ": the hover bar covers " .. row.label.text)
+        end
+        assert(not bar:IsShown())
+        row.scripts.OnEnter(row)
+        assert(bar:IsShown())
+        row.scripts.OnLeave(row)
+        assert(not bar:IsShown())
+        row.scripts.OnEnter(row)
+        Fresh()
+        assert(not bar:IsShown(), client .. ": still lit when opened again")
+    end
+
     -- 2. Each entry opens its window and closes the menu.
     Row("Characters").scripts.OnClick()
     assert(not Open() and ScarletUIBank:IsShown(), client .. ": Characters")
@@ -126,9 +149,11 @@ for _, client in ipairs(mock.CLIENTS) do
 
     -- Combat: it opens, and Move frames alone greys out until combat ends.
     Fresh()
+    local move = Row("Move frames")
+    move.scripts.OnEnter(move)
     mock.fire("PLAYER_REGEN_DISABLED")
     mock.combat(true)
-    local move = Row("Move frames")
+    assert(not Bar(move):IsShown(), "no hover bar on a disabled row")
     assert(Open() and move.note.text == "in combat" and move.label.textColor[1] == 0.5)
     Fresh()
     assert(move.note.text == "in combat")

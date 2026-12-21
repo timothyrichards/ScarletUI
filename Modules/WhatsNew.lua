@@ -16,6 +16,12 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.63.1", lines = { "Minimap button menu: the entry under the mouse keeps its text." } },
+    { version = "1.63.1", page = "generalSettings.itemLevel", lines = {
+        "No enchant now waits until you're high enough level to enchant that slot.",
+        { "The cheapest item is outlined only when 4 or fewer bag slots are free.", page = "bagModuleSettings.highlightSettings" },
+        { "Only While Swinging is now one switch for all three swing timer bars.", page = "generalSettings.interface.combat" },
+    } },
     { version = "1.63.0", lines = { "Right-click the minimap button for a menu of Scarlet UI's windows: characters, settings, Edit Mode and more." } },
     { version = "1.62.0", page = "remindersSettings", lines = { "Hide in Towns and Inns: reminder icons stay hidden in cities and inns, except around a ready check." } },
     { version = "1.61.0", page = "generalSettings.interface.leveling", lines = { "Moonwells for Mooncloth now show as pins on the world map." } },
@@ -99,8 +105,7 @@ local SURPRISES = {
     {
         page = "generalSettings.interface.combat",
         on = function(self, db)
-            return self.UpdateSwingOnlyBars and (db.swingMainHandOnlyWhileSwinging
-                or db.swingOffHandOnlyWhileSwinging or db.swingRangedOnlyWhileSwinging)
+            return self.UpdateSwingOnlyBars and db.swingOnlyWhileSwinging
         end,
         text = "Swing timer bars are hidden between swings. Untick Only While Swinging.",
     },
@@ -157,7 +162,7 @@ local SURPRISES = {
     {
         page = "bagModuleSettings.highlightSettings",
         on = function(_, db) return db.highlightCheapestItem end,
-        text = "Your bags' least valuable item is outlined, to sell first. Untick Highlight Cheapest Item.",
+        text = "When your bags are nearly full, their least valuable item is outlined, to sell first. Untick Highlight Cheapest Item.",
     },
 }
 

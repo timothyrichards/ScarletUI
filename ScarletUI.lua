@@ -144,6 +144,7 @@ function ScarletUI:OnInitialize()
         end
     end
     self:MigrateSettingsPages(self.db.global)
+    self:MigrateSwingSwitches(self.db.global)
 
     -- Seed the default mouseover casting override on clients that support it.
     local CVarModule = self.db.global.CVarModule
