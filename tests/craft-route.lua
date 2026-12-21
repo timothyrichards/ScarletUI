@@ -125,6 +125,46 @@ assert(route.materials == 7 * 500 and not route.stuckAt)
 route = CP.Route(250, 260, { free1, paid }, {})
 assert(#route.steps == 1 and route.steps[1].recipe == paid)
 
+-- Held material with a price is free too, up to the units held; past that each unit
+-- costs its price. 6 held at 100c, 2 per craft: 3 free crafts, then 200c a craft,
+-- dearer than the 150c recipe, which takes over.
+local held = R({ yellow = 300, grey = 320, cost = 0, learned = true, limits = { [8] = 2 }, prices = { [8] = 100 } })
+local bought = R({ yellow = 300, grey = 320, cost = 150, learned = true })
+route = CP.Route(250, 260, { held, bought }, { [8] = 6 })
+assert(route.steps[1].recipe == held and route.steps[1].crafts == 3 and route.steps[1].cost == 0)
+assert(route.steps[2].recipe == bought and route.steps[2].crafts == 7 and route.materials == 7 * 150)
+-- Cheaper than the other recipe even when bought (100c a craft): it keeps going, the
+-- units past the stock costed. 5 held, 2 per craft: 2.5 crafts free, 7.5 bought.
+held.prices[8], held.limits[8] = 50, 2
+route = CP.Route(250, 260, { held, bought }, { [8] = 5 })
+assert(#route.steps == 1 and route.steps[1].recipe == held and route.steps[1].crafts == 10)
+assert(near(route.steps[1].cost, (20 - 5) * 50) and near(route.materials, 15 * 50), route.materials)
+
+-- The owner's case: Elixir of Minor Fortitude (2 Earthroot, 1 Peacebloom, both held
+-- and priced) against cheaper-to-buy recipes. Held, it costs nothing and wins while
+-- it still gives skill-ups; with nothing held its materials cost more and it loses.
+local fort = R({ yellow = 90, grey = 130, cost = 0, learned = true,
+    reagents = { { id = 2449, count = 2 }, { id = 2447, count = 1 } },
+    limits = { [2449] = 2, [2447] = 1 }, prices = { [2449] = 60, [2447] = 40 } })
+local mana = R({ yellow = 90, grey = 130, cost = 120, learned = true })
+route = CP.Route(80, 100, { mana, fort }, { [2449] = 425, [2447] = 167 })
+assert(#route.steps == 1 and route.steps[1].recipe == fort and route.total == 0)
+local buys = CP.Shopping(route.steps, function(id) return fort.prices[id] end, function() end,
+    function(id) return ({ [2449] = 425, [2447] = 167 })[id] end)
+assert(#buys == 2)
+for _, entry in ipairs(buys) do assert(entry.buy == 0 and entry.held > 0) end
+route = CP.Route(80, 100, { mana, fort }, {})
+assert(route.steps[1].recipe == mana)
+-- Held but short (Earthroot at 30c, so buying more still beats the other recipe): the
+-- shopping list buys only the shortfall.
+fort.prices[2449] = 30
+route = CP.Route(80, 100, { mana, fort }, { [2449] = 10, [2447] = 167 })
+buys = CP.Shopping(route.steps, function(id) return fort.prices[id] end, function() end,
+    function(id) return ({ [2449] = 10, [2447] = 167 })[id] end)
+local earth
+for _, entry in ipairs(buys) do if entry.id == 2449 then earth = entry end end
+assert(route.steps[1].recipe == fort and earth.held == 10 and earth.buy == 2 * route.steps[1].crafts - 10)
+
 -- Intermediates: 1 stone (10c, or crafted from a 100c rough stone 2), 3 bar (40c),
 -- 4 bolt (30c, or two crafted from one bar: 20c each).
 local prices = { [1] = 10, [2] = 100, [3] = 40, [4] = 30 }
@@ -135,7 +175,8 @@ assert(cost(1) == 10 and via(1) == nil) -- buying the stone is cheaper
 assert(cost(4) == 20 and via(4) == bolt)
 assert(cost(99) == nil) -- no price, no recipe
 local helm = R({ reagents = { { id = 4, count = 3 }, { id = 3, count = 2 } }, cost = 0, learned = true })
-local buys, crafts, spend = CP.Shopping({ { recipe = helm, crafts = 5 } }, function(id) return prices[id] end, via,
+local crafts, spend
+buys, crafts, spend = CP.Shopping({ { recipe = helm, crafts = 5 } }, function(id) return prices[id] end, via,
     function(id) return id == 3 and 4 or 0 end)
 -- 15 bolts: 8 crafts (16 bolts) from 8 bars; 10 bars for the helms; 4 bars held.
 assert(#crafts == 1 and crafts[1].recipe == bolt and crafts[1].count == 8)
@@ -263,13 +304,14 @@ assert(rows[1].cols[2].text == "AH 1d" and rows[1].cols[2].textColor[1] == 1 and
 assert(rows[1].cols[3].text == "at 250" and rows[1].cols[4].text == CP.Money(5000))
 assert(rows[2].entry.kind == "step" and rows[2].name.text == "Iron Mace" and rows[2].cols[2].text == "255-270")
 assert(rows[2].cols[3].text == "~15")
--- No auction sale assumed: each mace counts at the 10c a vendor pays, not 95s.
-assert(rows[2].cols[4].text == CP.Money(15 * (100 - 10)), rows[2].cols[4].text)
+-- No auction sale assumed: each mace counts at the 10c a vendor pays, not 95s. The 3
+-- bars held are free: only the 27 bought cost.
+assert(rows[2].cols[4].text == CP.Money(15 * (100 - 10) - 3 * 50), rows[2].cols[4].text)
 assert(rows[3].entry.kind == "heading")
 -- 30 bars needed, 3 held: buy 27.
 assert(rows[4].entry.kind == "buy" and rows[4].cols[2].text == "have 3" and rows[4].cols[3].text == "buy 27")
 assert(rows[4].cols[4].text == CP.Money(1350))
-assert(list.total.text:find(CP.Money(1500 - 150 + 5000), 1, true), list.total.text)
+assert(list.total.text:find(CP.Money(1350 - 150 + 5000), 1, true), list.total.text)
 assert(list.total.text:find(CP.Money(1350 + 5000), 1, true), "spend now = shopping + recipe")
 local function Notes()
     local notes = {}
@@ -614,6 +656,31 @@ mock.wait(1)
 steel = LearnRow("Steel Mace")
 assert(steel and steel.cols[3].text == "at 255" and steel.cols[4].text == CP.Money(3000), steel and steel.cols[3].text)
 assert(not NoteTexts()[ESTIMATES])
+-- Steel Mace now starts at 255, not ~258: the plan changed, and a note says why.
+local VISIT = "Route changed: your trainer showed exact skills for estimated (~) recipes"
+assert(NoteTexts()[VISIT], "the visit's exact skills changed the plan")
+-- Another visit records nothing new: the note stays while the plan does.
+mock.fire("TRAINER_SHOW")
+mock.wait(1)
+assert(NoteTexts()[VISIT])
+-- A visit that leaves the plan as it was (it shows a recipe the game doesn't list):
+-- no note. Then buying bars changes the plan: still no note, the trainer didn't.
+GetTrainerServiceInfo = function() return "Gold Mace", "available" end
+GetTrainerServiceSkillReq = function() return "Blacksmithing", 290, false end
+mock.fire("TRAINER_SHOW")
+mock.wait(1)
+assert(not NoteTexts()[VISIT], "the plan stayed as it was")
+local planBefore = db.char.craftProfit.routePlan.Blacksmithing
+local OldCount = C_Item.GetItemCount
+C_Item.GetItemCount = function(id) return id == 100 and 500 or OldCount(id) end
+mock.fire("BAG_UPDATE_DELAYED")
+Redraw()
+assert(db.char.craftProfit.routePlan.Blacksmithing ~= planBefore, "held bars change the plan")
+assert(not NoteTexts()[VISIT], "a later change in held stock isn't the trainer's")
+C_Item.GetItemCount = OldCount
+mock.fire("BAG_UPDATE_DELAYED")
+db.global.craftProfit.learn["Gold Mace"] = nil
+Redraw()
 
 -- Past the rank's cap -----------------------------------------------------
 -- RouteOrder: at 150 of 150 to 225 (the owner's Engineering case), the rank first, then

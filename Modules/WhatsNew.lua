@@ -16,6 +16,10 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.56.0", lines = {
+        "Craft Profit: the Level route now counts every material in your bags and bank as free, up to the amount you hold, even ones with an auction price. It prefers recipes that use what you already bought, and the shopping list buys only what you are short.",
+        "When a trainer visit swaps estimated (~) recipe skills for exact ones and that changes the route, a note under the route says so.",
+    } },
     { version = "1.55.2", lines = {
         "Craft Profit: Next action now crafts the route's first step when your profession window is open and the materials are in your bags. Before, it wrongly said you couldn't craft it.",
         "With a trainer open too, Next action no longer gets stuck on a later recipe's skill requirement, and its reason is always about the step you're on.",
