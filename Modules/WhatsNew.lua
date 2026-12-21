@@ -18,6 +18,7 @@
 local NOTES = {
     { version = "1.60.0", page = "generalSettings.interface.talents", lines = {
         "Talent build guide: the Talent Build list beside the talent window now shows every step left in your build, not just the next eight. It grows with the list up to the talent window's height, then scrolls with the mouse wheel. It opens at the top, with the next talent to learn highlighted.",
+        "The consumable reminder bar now shows Flask first, then Weapon, Food and Elixir.",
     } },
     { version = "1.59.0", lines = {
         "Craft Profit: the Level route has a Cheap / Fast switch beside Target. Cheap is the route you know, the lowest cost per skill point. Fast takes the fewest crafts: orange and yellow recipes first, green only where nothing better is left, even when its materials cost more.",
