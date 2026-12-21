@@ -16,6 +16,7 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.62.0", page = "remindersSettings", lines = { "Hide in Towns and Inns: reminder icons stay hidden in cities and inns, except around a ready check." } },
     { version = "1.61.0", page = "generalSettings.interface.leveling", lines = { "Moonwells for Mooncloth now show as pins on the world map." } },
     { version = "1.60.5", lines = { "Craft Profit: the Level route no longer tells you to learn a recipe you already know." } },
     { version = "1.60.4", lines = { "Smoother frames on bag changes, bank opening and buff reminders with full bags." } },
