@@ -1944,7 +1944,7 @@ local function TrainerAction(route, profName)
             or ("You can't train the next %s rank yet"):format(profName)
     end
     -- Learning ahead for a later step is fine, but a reason is only ever about the route's first step.
-    local first = route.steps[1] and route.steps[1].recipe
+    local first, listed = route.steps[1] and route.steps[1].recipe, false
     for _, input in ipairs(route.learn) do
         local recipe, service = input.recipe, services[input.recipe.name]
         local why
@@ -1960,8 +1960,10 @@ local function TrainerAction(route, profName)
             why = ("%s needs skill %d"):format(recipe.name, input.learnAt)
         end
         if input == first then reason = reason or why end
+        listed = listed or service ~= nil
     end
-    return { text = reason or "This trainer teaches nothing the route needs" }
+    return { text = reason or (listed and "Nothing to learn here for the current step")
+        or "This trainer teaches nothing the route needs" }
 end
 
 -- The auction house step under way: id (the item searched), kind ("commodity"
@@ -2002,7 +2004,9 @@ local function CheapestItem(key, need)
     return best
 end
 
-local function AuctionAction(route)
+local auctionItem -- the item AuctionStep's action is about
+local function AuctionStep(route)
+    auctionItem = nil
     local A = C_AuctionHouse
     if not (A and A.SendSearchQuery and A.MakeItemKey) then
         return { text = "This client's auction house can't be searched by add-ons" }
@@ -2024,6 +2028,7 @@ local function AuctionAction(route)
         end
     end
     if not id then return nil end
+    auctionItem = id
     local name = ItemName(id)
     if ah.buying then return { text = ("Buying %d %s..."):format(ah.buying.n, name) } end
     if ah.id ~= id or not ah.kind then
@@ -2078,6 +2083,18 @@ local function AuctionAction(route)
         ah.buying = { n = best.quantity, total = best.buyout, auctionID = best.auctionID }
         A.PlaceBid(best.auctionID, best.buyout)
     end }
+end
+
+-- A reason is only ever about the route's first step: one about a later step's item is left out.
+local function AuctionAction(route)
+    local action = AuctionStep(route)
+    local step = route.steps[1]
+    if action and not action.run and auctionItem and step then
+        local first = step.recipe.learnInfo and step.recipe.learnInfo.itemID == auctionItem
+        for _, reagent in ipairs(step.recipe.recipe.reagents) do first = first or reagent.id == auctionItem end
+        if not first then action.text = nil end
+    end
+    return action
 end
 
 local function CraftAction(route, profName)

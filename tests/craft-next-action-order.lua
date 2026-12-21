@@ -27,7 +27,7 @@ local calls = {}
 local function Call(name, ...) calls[#calls + 1] = { name, ... } end
 
 -- 765 Silverleaf, 3371 Empty Vial; 2454 Strength, 3383 Fortitude.
-local NAMES = { [765] = "Silverleaf", [3371] = "Empty Vial", [2454] = "Elixir of Minor Strength",
+local NAMES = { [2447] = "Peacebloom", [765] = "Silverleaf", [3371] = "Empty Vial", [2454] = "Elixir of Minor Strength",
     [3383] = "Elixir of Minor Fortitude" }
 local BAGS = { [765] = 85, [3371] = 255 }
 C_Item = {
@@ -39,7 +39,7 @@ C_Item = {
     GetItemCount = function(id) return BAGS[id] or 0 end,
 }
 C_TooltipInfo = { GetItemByID = function() end }
-local AH = { [765] = 10, [3371] = 4, [2454] = 20, [3383] = 40 }
+local AH = { [2447] = 5, [765] = 10, [3371] = 4, [2454] = 20, [3383] = 40 }
 local OUTPUT = { [1] = 2454, [2] = 3383 }
 C_TradeSkillUI = {
     GetBaseProfessionInfo = function() return { professionName = "Alchemy", skillLevel = 15, maxSkillLevel = 150 } end,
@@ -54,7 +54,8 @@ C_TradeSkillUI = {
     GetRecipeSchematic = function(id)
         return { outputItemID = OUTPUT[id], reagentSlotSchematics = {
             { reagents = { { itemID = 765 } }, quantityRequired = id },
-            { reagents = { { itemID = 3371 } }, quantityRequired = 1 } } }
+            { reagents = { { itemID = 3371 } }, quantityRequired = 1 },
+            id == 2 and { reagents = { { itemID = 2447 } }, quantityRequired = 1 } or nil } }
     end,
     -- Blizzard's recipe list count ("[85]"); TradeSkillRecipeInfo has no numAvailable.
     GetCraftableCount = function(id) return id == 1 and 85 or 0 end,
@@ -126,5 +127,19 @@ assert(not Has(text, "Fortitude needs skill"), text)
 -- At the trainer alone: no reason about a later step either.
 mock.fire("TRADE_SKILL_CLOSE")
 text = Hover()
-assert(not button.action.run and not Has(text, "Fortitude needs skill"), text)
+assert(not button.action.run and not Has(text, "Fortitude needs skill")
+    and Has(text, "Nothing to learn here for the current step"), text)
+IsTradeskillTrainer = function() return false end
+mock.fire("TRAINER_CLOSED")
+
+-- At a busy auction house with herbs and vials for the whole route: the shopping list's next item is Peacebloom,
+-- Fortitude's alone, so no reason about it shows.
+BAGS[765], BAGS[3371] = 1000, 1000
+mock.fire("BAG_UPDATE_DELAYED")
+mock.wait(1)
+C_AuctionHouse = { MakeItemKey = function(id) return { itemID = id } end, SendSearchQuery = function() end,
+    IsThrottledMessageSystemReady = function() return false end }
+mock.fire("AUCTION_HOUSE_SHOW")
+text = Hover()
+assert(not button.action.run and not Has(text, "busy") and not Has(text, "Peacebloom"), text)
 assert(#mock.errors == 0, mock.errors[1])
