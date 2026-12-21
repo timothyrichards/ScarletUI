@@ -131,13 +131,12 @@ ScarletUI.ClearItemPriceCache = ClearPriceCache
 
 -- The cache for this hover, emptied first if the day turned or a price source
 -- came or went.
-local cacheAuctionator, cacheBooty
+local cacheAuctionator
 local function PriceCache()
     local day = GetServerTime and math.floor(GetServerTime() / 86400)
     local auctionator = Auctionator and Auctionator.API and Auctionator.API.v1
-    local booty = BootyBayBrokerAPI
-    if day ~= cacheDay or auctionator ~= cacheAuctionator or booty ~= cacheBooty then
-        cacheDay, cacheAuctionator, cacheBooty, priceCache = day, auctionator, booty, {}
+    if day ~= cacheDay or auctionator ~= cacheAuctionator then
+        cacheDay, cacheAuctionator, priceCache = day, auctionator, {}
     end
     return priceCache
 end
@@ -407,11 +406,10 @@ function ScarletUI:SetupItemPriceTooltips()
     end
 end
 
--- A price source loaded on demand after login turns the Auction Prices
--- features on; before login, OnEnable's own setup finds it.
-local PRICE_ADDONS = { Auctionator = true, BootyBayBroker = true }
+-- Auctionator loaded on demand after login turns the Auction Prices features
+-- on; before login, OnEnable's own setup finds it.
 ScarletUI:RegisterEventHandler("ADDON_LOADED", function(_, name)
-    if PRICE_ADDONS[name] and IsLoggedIn() then
+    if name == "Auctionator" and IsLoggedIn() then
         ScarletUI:SetupItemPriceTooltips()
         ScarletUI:SetupCraftProfit()
         LibStub("AceConfigRegistry-3.0"):NotifyChange("ScarletUI")

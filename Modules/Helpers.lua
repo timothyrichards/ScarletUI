@@ -153,29 +153,21 @@ function ScarletUI:ConvertToPascalCase(string)
     end)
 end
 
--- Auction prices: the one place that knows the price sources. Auctionator
--- first when it has a price, else BootyBayBroker's published BootyBayBrokerAPI.
--- Without either the Auction Prices features stay off; a source that loads
--- later in the session (load on demand) sets them up on its ADDON_LOADED
--- (Modules/Tooltips.lua).
+-- Auction prices: the one place that knows the price source, Auctionator.
+-- Without it the Auction Prices features stay off; if it loads later in the
+-- session (load on demand), its ADDON_LOADED sets them up (Modules/Tooltips.lua).
 local PRICE_CALLER = "ScarletUI"
 
 local function AuctionatorAPI()
     return Auctionator and Auctionator.API and Auctionator.API.v1
 end
 
-local function BootyBayBrokerPrices()
-    local api = BootyBayBrokerAPI
-    return api and api.GetItemPrice and api
-end
-
 function ScarletUI:HasPriceSource()
-    return (AuctionatorAPI() or BootyBayBrokerPrices()) and true or false
+    return AuctionatorAPI() and true or false
 end
 
--- An item's auction price in copper per unit, its age in whole days (nil when
--- unknown) and, when the source tells it (BootyBayBroker), its age in seconds;
--- or nil. Auctionator only knows the day.
+-- An item's auction price in copper per unit and its age in whole days (nil
+-- when unknown), or nil.
 function ScarletUI:AuctionPrice(itemID)
     if not itemID then return nil end
     local auctionator = AuctionatorAPI()
@@ -183,10 +175,6 @@ function ScarletUI:AuctionPrice(itemID)
     if price then
         return price, auctionator.GetAuctionAgeByItemID(PRICE_CALLER, itemID)
     end
-    local booty = BootyBayBrokerPrices()
-    if not booty then return nil end
-    local copper, _, age = booty.GetItemPrice(itemID)
-    return copper, copper and age and math.floor(age / 86400), copper and age
 end
 
 -- A merchant's price for one, which Auctionator caches when you open a merchant, or nil.
@@ -203,8 +191,7 @@ end
 -- Item IDs by name. The client only resolves names of items it has cached, so
 -- names are also indexed from the item IDs in Auctionator's price database (an
 -- internal table, hence the guards). Names the client has not loaded yet are
--- requested and picked up by a later pass. With BootyBayBroker alone, only
--- names the client has cached resolve (it publishes no item list).
+-- requested and picked up by a later pass.
 -- A pass goes over the whole price database the first time (tens of thousands
 -- of IDs), then only over IDs still unnamed. It runs INDEX_BUDGET ms per frame
 -- and carries on in the next, so it never takes a whole frame; onDone runs when

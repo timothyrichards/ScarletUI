@@ -1,5 +1,5 @@
 -- Craft Profit: lists the recipes that make a profit, or break even while
--- still giving a skill-up, from Auctionator or BootyBayBroker prices. Forever only. It shows as
+-- still giving a skill-up, from Auctionator prices. Forever only. It shows as
 -- a side tab on the profession window and as a pop-up window (/cp). Recipe
 -- data only exists while a profession window is open, so each scan is cached
 -- per character in db.char.craftProfit.
@@ -94,12 +94,11 @@ function CraftProfit.Record(history, day, price)
 end
 
 -- The local calendar day a price was read on, counted as Auctionator counts its
--- scan days (so its age in days lines up), from the age in seconds when the
--- source tells it, else in days. nil without an age: then the day is unknown.
+-- scan days (so its age in days lines up), from its age in days. nil without
+-- an age: then the day is unknown.
 local zero -- the scan days' day 0 in this clock's time zone, read once
-function CraftProfit.ScanDay(now, days, seconds)
+function CraftProfit.ScanDay(now, days)
     zero = zero or time({ year = 2020, month = 1, day = 1, hour = 0 })
-    if seconds then return math.floor((now - seconds - zero) / 86400) end
     return days and math.floor((now - zero) / 86400) - days
 end
 
@@ -579,13 +578,13 @@ end
 -- a row and its spike mark ask for the same item.
 local productMemo = {}
 local function ReadProductPrice(id)
-    local price, age, seconds = ScarletUI:AuctionPrice(id)
+    local price, age = ScarletUI:AuctionPrice(id)
     if not price then return nil end
     local saved = ScarletUI.db.factionrealm
     saved.craftProfitPrices = saved.craftProfitPrices or {}
     local history = saved.craftProfitPrices[id] or {}
     saved.craftProfitPrices[id] = history
-    local day = CraftProfit.ScanDay(time(), age, seconds)
+    local day = CraftProfit.ScanDay(time(), age)
     if day then CraftProfit.Record(history, day, price) end
     local value, usual, days, spike = CraftProfit.Steady(history, price)
     return value, usual, days, spike, price, age
@@ -624,52 +623,77 @@ local function RouteBuy(id)
     return price
 end
 
-local function AgeText(days, seconds)
-    if seconds then
-        if seconds < 3600 then return ("%dm"):format(seconds / 60) end
-        if seconds < 2 * 86400 then return ("%dh"):format(seconds / 3600) end
-        return ("%dd"):format(seconds / 86400)
-    end
+local function AgeText(days)
     if days == 0 then return "today" end
     return days and ("%dd"):format(days) or "age ?"
 end
 
--- Older than `hours` when the source gives seconds, else not from today.
-local function IsOld(days, seconds, hours)
-    if seconds then return seconds > hours * 3600 end
+-- Not from today.
+local function IsOld(days)
     return days ~= 0
 end
 
 -- Where an item's buy price comes from, and whether it is old.
 local function PriceSource(id)
     if ScarletUI:VendorPrice(id) or Store("vendor")[id] then return "vendor", false end
-    local price, days, seconds = ScarletUI:AuctionPrice(id)
-    if price then return "AH " .. AgeText(days, seconds), IsOld(days, seconds, 24) end
+    local price, days = ScarletUI:AuctionPrice(id)
+    if price then return "AH " .. AgeText(days), IsOld(days) end
     return "no price", true
 end
 
+-- GetProfessions skill lines that never open a recipe window (Herbalism, Skinning,
+-- Fishing, Archaeology): no list entry until a scan.
+local NO_RECIPES = { [182] = true, [393] = true, [356] = true, [794] = true }
+-- The Classic skill list has no IDs: its rows count when they carry the name of a
+-- crafting profession's spell (Alchemy, Blacksmithing, Enchanting, Engineering,
+-- Leatherworking, Tailoring, Cooking, First Aid, Mining, Jewelcrafting,
+-- Inscription, Poisons), in the client's language. Spells a client lacks give no name.
+local CRAFT_SPELLS = { 2259, 2018, 7411, 4036, 2108, 3908, 2550, 3273, 2575, 25229, 45357, 2842 }
+local function CraftNames()
+    local names = {}
+    for _, id in ipairs(CRAFT_SPELLS) do
+        local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
+        if name then names[name] = true end
+    end
+    return names
+end
+
+-- A skill rank to keep, or nil when it isn't a plain number (secret on Forever).
+local function Rank(value)
+    if type(value) == "number" and not (issecretvalue and issecretvalue(value)) then return value end
+end
+
 -- What the game lists now: known (name = true), under (a skill-list name = its
--- header) and collapsed (header = true). GetProfessions and the Classic skill
--- list are read where the client has them. nil while the lists show no skill
+-- header), collapsed (header = true) and crafts (a profession with recipes =
+-- { skill, max }). GetProfessions and the Classic skill list are read where the
+-- client has them. nil while the lists show no skill
 -- at all: every character has weapon skills and languages, so an empty list
 -- hasn't loaded yet (at login, on a loading screen).
 local function LiveProfessions()
-    local live, rows = { known = {}, under = {}, collapsed = {} }, 0
+    local live, rows = { known = {}, under = {}, collapsed = {}, crafts = {} }, 0
     if GetProfessions and GetProfessionInfo then
         for _, index in pairs({ GetProfessions() }) do
-            local name = GetProfessionInfo(index)
-            if name then live.known[name], rows = true, rows + 1 end
+            local name, _, skill, max, _, _, line = GetProfessionInfo(index)
+            if name then
+                live.known[name], rows = true, rows + 1
+                if not NO_RECIPES[line] then
+                    live.crafts[name] = { skill = Rank(skill), max = Rank(max) }
+                end
+            end
         end
     end
     if GetNumSkillLines and GetSkillLineInfo then
-        local header
+        local header, crafts = nil, CraftNames()
         for i = 1, GetNumSkillLines() do
-            local name, isHeader, expanded = GetSkillLineInfo(i)
+            local name, isHeader, expanded, skill, _, _, max = GetSkillLineInfo(i)
             if isHeader then
                 header = name
                 if name and not expanded then live.collapsed[name], live.anyCollapsed = true, true end
             elseif name then
                 live.known[name], live.under[name], rows = true, header, rows + 1
+                if crafts[name] then
+                    live.crafts[name] = { skill = Rank(skill), max = Rank(max) }
+                end
             end
         end
     end
@@ -684,28 +708,51 @@ local function MaybeHidden(prof, live)
     return true
 end
 
--- Drops the saved professions the character has unlearned; their recipe data
--- goes with them, the others' stays. Kept: a profession hidden under a
--- collapsed header, and one whose last scan saw its name missing from the
--- lists (unlisted: the window spells it another way). Returns whether anything went.
-local function PruneProfessions()
+-- Whether a list name at this rank is a saved window that spells it another way
+-- (unlisted, such as Smelting for Mining): that window's entry is the one listed.
+-- ponytail: matched by rank; a new profession at the same rank waits for its scan.
+local function SpelledOtherwise(cache, rank)
+    if not rank.skill then return false end
+    for _, prof in pairs(cache.professions) do
+        if prof.unlisted and Rank(prof.skill) == rank.skill and Rank(prof.max) == rank.max then return true end
+    end
+    return false
+end
+
+-- Brings the saved professions in line with the lists. Drops the ones the
+-- character has unlearned; their recipe data goes with them, the others' stays.
+-- Kept: a profession hidden under a collapsed header, and one whose last scan
+-- saw its name missing from the lists (unlisted: the window spells it another
+-- way). Adds a newly learned one, unscanned (no time, no recipes) until its
+-- window opens; the pick stays. Returns whether anything changed.
+local function SyncProfessions()
     local live = LiveProfessions()
     if not live then return false end
-    local cache, dropped = Cache(), false
+    local cache, changed = Cache(), false
     for name, prof in pairs(cache.professions) do
         if live.known[name] then
             prof.header = live.under[name] or prof.header
         elseif not prof.unlisted and not MaybeHidden(prof, live) then
             cache.professions[name] = nil
             if scanned == name then scanned = nil end
-            dropped = true
+            changed = true
         end
     end
-    if dropped then
+    for name, rank in pairs(live.crafts) do
+        local prof = cache.professions[name]
+        if prof and prof.time then -- scanned: nothing to add
+        elseif SpelledOtherwise(cache, rank) then
+            if prof then cache.professions[name], changed = nil, true end
+        elseif not prof then
+            cache.professions[name] = { skill = rank.skill, max = rank.max, recipes = {}, header = live.under[name] }
+            changed = true
+        end
+    end
+    if changed then
         if not cache.professions[cache.selected] then cache.selected = nil end
         Changed()
     end
-    return dropped
+    return changed
 end
 
 local function ProfessionNames()
@@ -746,8 +793,8 @@ local function ShowRouteTooltip(row)
             local vendor = VendorSell(recipe.output)
             GameTooltip:AddDoubleLine(("Makes %gx %s, vendor pays"):format(recipe.yield, ItemName(recipe.output)),
                 vendor and CraftProfit.Money(vendor * recipe.yield) or "?", 0.6, 1, 0.6, 1, 1, 1)
-            local price, days, seconds = ScarletUI:AuctionPrice(recipe.output)
-            GameTooltip:AddDoubleLine("Auction price after cut, AH " .. AgeText(days, seconds),
+            local price, days = ScarletUI:AuctionPrice(recipe.output)
+            GameTooltip:AddDoubleLine("Auction price after cut, AH " .. AgeText(days),
                 price and CraftProfit.Money(price * CraftProfit.AH_CUT * recipe.yield) or "none", 0.6, 0.6, 0.6, 1, 1, 1)
             GameTooltip:AddLine("The route counts what a vendor pays.", unpack(GREY))
         end
@@ -767,8 +814,7 @@ local function ShowRouteTooltip(row)
             GameTooltip:AddDoubleLine((learn.source == "vendor" and "Merchant price of " or "Auction price of ")
                 .. ItemName(learn.itemID), CraftProfit.Money(learn.cost), 1, 1, 1, 1, 1, 1)
             if learn.source == "AH" then
-                GameTooltip:AddLine("Price from " .. (learn.seconds and SecondsToTime(math.max(learn.seconds, 60)) .. " ago"
-                    or learn.days == 0 and "a scan today" or learn.days and learn.days .. " day(s) ago" or "an unknown time"),
+                GameTooltip:AddLine("Price from " .. (learn.days == 0 and "a scan today" or learn.days and learn.days .. " day(s) ago" or "an unknown time"),
                     unpack(learn.old and OLD or GREY))
                 if learn.old then
                     GameTooltip:AddLine("Old price: check live listings before buying. Right-click to leave it out.",
@@ -925,7 +971,7 @@ local function ItemLearnAt(itemID, profName)
 end
 
 -- How to learn a recipe: { cost, source = "trainer" | "vendor" | "AH", learnAt,
--- itemID, time (trainer), days, seconds, old (AH), estimated, feeUnknown };
+-- itemID, time (trainer), days, old (AH), estimated, feeUnknown };
 -- cost nil when nothing is known.
 -- A recipe in the shipped table (Forever) that no trainer visit has recorded and
 -- no known item teaches counts as a trainer recipe unless its source text says
@@ -954,10 +1000,9 @@ local function LearnInfo(profName, recipe)
             if vendor then
                 info.cost, info.source = vendor, "vendor"
             else
-                info.cost, info.days, info.seconds = ScarletUI:AuctionPrice(info.itemID)
+                info.cost, info.days = ScarletUI:AuctionPrice(info.itemID)
                 info.source = "AH"
-                -- Recipe listings are few, so a cheap one sells fast: hours matter.
-                info.old = IsOld(info.days, info.seconds, 6)
+                info.old = IsOld(info.days)
             end
         end
     end
@@ -1194,7 +1239,7 @@ local function RouteEntries()
         if item.kind == "learn" then
             local input = item.input
             local learn = input.learnInfo
-            local source = learn.source == "AH" and "AH " .. AgeText(learn.days, learn.seconds) or learn.source
+            local source = learn.source == "AH" and "AH " .. AgeText(learn.days) or learn.source
             Add({ kind = "learn", input = input, recipe = input.recipe, icon = input.recipe.icon,
                 name = "Learn " .. input.recipe.name, color = { 1, 0.82, 0 },
                 cols = { source, (learn.estimated and "at ~" or "at ") .. input.learnAt,
@@ -1336,7 +1381,7 @@ function Changed() version = version + 1 end
 
 local function Key()
     local cache, settings = Cache(), Settings()
-    PruneProfessions() -- also when the tab opens: SKILL_LINES_CHANGED may have come before this list existed
+    SyncProfessions() -- also when the tab opens: SKILL_LINES_CHANGED may have come before this list existed
     if not cache.professions[cache.selected] then cache.selected = ProfessionNames()[1] end
     local name = cache.selected
     local prof = cache.professions[name]
@@ -1441,11 +1486,14 @@ local function RefreshList(list)
     local key = Key()
     local prof = Cache().professions[Cache().selected]
     -- The scan's age moves on by itself, so the status line is set every time.
-    if prof then
+    if prof and not prof.time then -- learned, not scanned yet
+        list.status:SetText(("%d/%d   |cff999999not scanned|r"):format(prof.skill or 0, prof.max or 0))
+        list.empty:SetText("Open this profession's window to scan its recipes.")
+    elseif prof then
         list.status:SetText(("%d/%d   |cff999999scanned %s ago|r"):format(prof.skill or 0, prof.max or 0,
             SecondsToTime(math.max(time() - prof.time, 1))))
         list.empty:SetText("Nothing profitable or break-even with a skill-up right now.\n"
-            .. "Tick Show all to see every recipe by profit, or scan the auction house with Auctionator or BootyBayBroker.")
+            .. "Tick Show all to see every recipe by profit, or scan the auction house with Auctionator.")
     else
         list.status:SetText("")
         list.empty:SetText("Open a profession window to scan its recipes.")
@@ -1717,7 +1765,7 @@ local function Scan()
         greyOff = greyOff > 0 and greyOff or nil }
     local old = cache.professions[name]
     -- The lists' name for the open profession: missing (with nothing collapsed) means the
-    -- window spells it another way, so PruneProfessions keeps it; worked out anew each scan.
+    -- window spells it another way, so SyncProfessions keeps it; worked out anew each scan.
     local live = LiveProfessions()
     new.time, new.header = old and old.time, live and live.under[name] or old and old.header
     if live and not live.known[name] and not live.anyCollapsed then new.unlisted = true end
@@ -2522,8 +2570,8 @@ function ScarletUI:SetupCraftProfit()
                 Queue() -- the refresh it would have run
             end
         elseif event == "SKILL_LINES_CHANGED" then
-            -- Fires on skill-ups too; only an unlearned profession changes the lists.
-            if PruneProfessions() then Queue() end
+            -- Fires on skill-ups too; only a learned or unlearned profession changes the lists.
+            if SyncProfessions() then Queue() end
         elseif event == "BAG_UPDATE_DELAYED" then
             bagVersion = bagVersion + 1 -- only the route reads bags
             CheckMail()

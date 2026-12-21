@@ -16,6 +16,10 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.55.1", lines = {
+        "Booty Bay Broker support was removed. Craft Profit and the item tooltip prices now read prices from Auctionator only.",
+        "Craft Profit: a profession you learn now joins the profession menu right away, no reload needed. It shows as not scanned until you open its window.",
+    } },
     { version = "1.55.0", page = "generalSettings.interface.combat", lines = {
         "Hunter Dead Zone now shows where your enemy target stands on the ranged swing timer: blue Melee, red Dead zone, or green Ranged. The red Dead zone, which never showed before, now appears between melee and Auto Shot range.",
     } },
