@@ -3,9 +3,9 @@
 -- talent-calc link into a build and its learning order, mapping its digits to
 -- the client's talent nodes by position, and the highlights over the talent
 -- window: only build talents below their rank, the next steps (one per
--- unspent point) bright and the rest dim, dots numbering the next three steps
--- (a talent its lowest number) and no other text, the list numbered by
--- order with "now" only for an unspent point, click-through overlays of our
+-- unspent point) bright and the rest dim, dots numbering the list's first three
+-- rows (a talent its lowest number) and no other text, the list a row per run
+-- of points in one talent, in order, with "now" only for an unspent point, click-through overlays of our
 -- own, no hooks or writes on Blizzard's frames. Also the plain-text export,
 -- matched by the client's talent names. The example link and texts live only here.
 local mock = dofile("tests/mock.lua")
@@ -288,7 +288,7 @@ hooksecurefunc = function(target, ...) hooked[#hooked + 1] = target; return hook
 GameTooltip = { SetOwner = noop, SetText = noop, AddLine = noop, Show = noop, Hide = noop }
 EventUtil = { ContinueOnAddOnLoaded = function(_, fn) fn() end }
 PlayerSpellsFrame = CreateFrame("Frame", "PlayerSpellsFrame", UIParent)
-PlayerSpellsFrame:SetSize(660, 600) -- the panel stops at its height
+PlayerSpellsFrame:SetSize(660, 500) -- the panel stops at its height
 local talents = CreateFrame("Frame", nil, PlayerSpellsFrame)
 talents.SearchBox = CreateFrame("EditBox", nil, talents)
 local tab, inspecting = 1, false
@@ -359,7 +359,11 @@ local function Next(byNode)
     table.sort(list)
     return table.concat(list, " ")
 end
-local function Row(i) return rows[i].shown and rows[i].text.text end
+-- A row as "1. Name 1 > 5": its name and its count, the arrow texture as ">".
+CreateColor = function(...) return { ... } end
+local function Row(i)
+    return rows[i] and rows[i].shown and rows[i].text.text .. " " .. rows[i].count.text:gsub("|T.-|t", ">")
+end
 -- The step dots shown, as "node:number" by number. Step 1 is filled gold
 -- with a dark digit, 2 and 3 dark with a gold digit.
 local function Badges(byNode)
@@ -400,9 +404,26 @@ local shown = Shown()
 assert(Count(shown) == 17, Count(shown))
 assert(Next(shown) == "103" and IsDim(shown[102]) and IsDim(shown[204]))
 assert(shown[104] == nil and shown[201] == nil, "talents outside the build stay as they are")
-assert(panel.shown and Row(1) == "1. Talent103 1/5", Row(1))
-assert(Row(2) == "2. Talent103 2/5" and rows[8].shown and IsGoldRow(1) and not IsGoldRow(2))
--- Every remaining step is listed, not just the first few. 51 rows are taller
+assert(panel.shown and Row(1) == "1. Talent103 5/5", Row(1))
+assert(Row(2) == "2. Talent102 3/5" and rows[8].shown and IsGoldRow(1) and not IsGoldRow(2), Row(2))
+assert(rows[1].bar and not rows[2].bar, "only the first row is highlighted")
+-- Each run of the order is one row, in the order's sequence; a talent the
+-- build comes back to has a later row of its own.
+local runs = {}
+for _, step in ipairs(build.order) do
+    local id, last = step[1] * 100 + step[2], runs[#runs]
+    if last and last.id == id then last.to = step[3] else runs[#runs + 1] = { id = id, from = step[3] - 1, to = step[3] } end
+end
+local seen, back = {}, 0
+for i, run in ipairs(runs) do
+    local name = run.id == 117 and "Override117" or "Talent" .. run.id
+    local count = run.from == 0 and run.to .. "/" .. build.trees[math.floor(run.id / 100)][run.id % 100] or run.from .. " > " .. run.to
+    assert(Row(i) == i .. ". " .. name .. " " .. count, Row(i))
+    if seen[run.id] then back = back + 1 end
+    seen[run.id] = true
+end
+assert(#runs == 19 and back == 2, #runs .. " rows, " .. back .. " returns")
+-- Everything left is listed, not just the first few rows. They are taller
 -- than the window: the panel takes the window's height, top to bottom, and
 -- the list scrolls with the wheel and a bar, starting at the top.
 local list = ScarletUI.talentBuildList
@@ -414,24 +435,24 @@ list.offset = 300 -- the window closed while scrolled: it opens at the top
 talents:Hide(); Refresh()
 assert(not panel.shown)
 talents:Show(); Refresh()
-assert(Row(51) == "51. Talent302 3/3" and rows[52] == nil, tostring(Row(51)))
+assert(Row(19) == "19. Talent302 3/3" and rows[20] == nil, tostring(Row(19)))
 assert(rows[1].parent == list:GetScrollChild() and list.parent == panel)
-assert(panel.height == 600 and select(5, panel:GetPoint()) == 0, panel.height)
-assert(list.height == 560 and list:GetScrollChild().height == 51 * 20, list.height .. " " .. tostring(list:GetScrollChild().height))
+assert(panel.height == 500 and select(5, panel:GetPoint()) == 0, panel.height)
+assert(list.height == 460 and list:GetScrollChild().height == 19 * 28, list.height .. " " .. tostring(list:GetScrollChild().height))
 assert(wheel == true and list.ScrollBar.shown and list.offset == 0)
 -- The player's scroll stays across refreshes while the list is the same.
 list.offset = 300
 Refresh()
 assert(list.offset == 300, "a refresh scrolled the list back")
--- Another tab, or another build, with as many steps left starts at the top too.
+-- Another tab, or another build, with as many points left starts at the top too.
 db.char.talentBuilds[2] = EXAMPLE
 tab = 2
 Refresh()
-assert(Row(51) and list.offset == 0, "another tab kept the scroll")
+assert(Row(19) and list.offset == 0, "another tab kept the scroll")
 list.offset = 300
 db.char.talentBuilds[2] = EXAMPLE:gsub("^https://", "")
 Refresh()
-assert(Row(51) and list.offset == 0, "another build kept the scroll")
+assert(Row(19) and list.offset == 0, "another build kept the scroll")
 db.char.talentBuilds[2], tab = nil, 1
 Refresh()
 -- Click-through, ours, over the button, no text on it.
@@ -445,8 +466,8 @@ for _, f in ipairs(mock.frames) do
         assert(not (f.parent == o.badge and f.kind == "FontString" and f ~= o.badge.digit), "more text on a badge")
     end
 end
--- Steps 1 to 5 are all one talent: one dot, its lowest number.
-assert(Badges(shown) == "103:1", Badges(shown))
+-- The dots are the first three rows' numbers.
+assert(Badges(shown) == "103:1 102:2 204:3", Badges(shown))
 -- The next talent's pulse runs on across refreshes instead of restarting.
 local pulse, plays = shown[103].pulse, 0
 function pulse:Play() self.playing = true; plays = plays + 1 end
@@ -457,34 +478,34 @@ assert(plays == 1 and Shown()[103] == shown[103], "pulse restarted")
 -- "now" needs an unspent point, not just canPurchaseRank.
 purchasable[103] = true
 Refresh()
-assert(Row(1) == "1. Talent103 1/5", "now with no unspent point: " .. Row(1))
+assert(Row(1) == "1. Talent103 5/5", "now with no unspent point: " .. Row(1))
 unspent = 1
 Refresh()
-assert(Row(1) == "1. Talent103 1/5  - now" and Row(2) == "2. Talent103 2/5", Row(2))
+assert(Row(1) == "1. Talent103 now  5/5" and Row(2) == "2. Talent102 3/5", Row(1))
 assert(Next(Shown()) == "103")
--- Three points: three steps, one talent; seven: the next talent too, gold
+-- Three points: all in the first row's talent; seven: the next talent too, gold
 -- in the list, but no "now" where no point can go.
 unspent = 3
 Refresh()
-assert(Row(3) == "3. Talent103 3/5  - now" and Row(4) == "4. Talent103 4/5" and IsGoldRow(3) and not IsGoldRow(4))
+assert(Row(1) == "1. Talent103 now  5/5" and IsGoldRow(1) and not IsGoldRow(2))
 assert(Next(Shown()) == "103", Next(Shown()))
 unspent = 7
 Refresh()
-assert(Next(Shown()) == "102 103" and Row(6) == "6. Talent102 1/5" and IsGoldRow(7) and not IsGoldRow(8), Next(Shown()))
+assert(Next(Shown()) == "102 103" and Row(2) == "2. Talent102 3/5" and IsGoldRow(2) and not IsGoldRow(3), Next(Shown()))
 assert(plays == 1, "the first talent's pulse restarted")
 -- No currency from the client: canPurchaseRank decides alone, one next step.
 unspent, noCurrency = 0, true
 Refresh()
-assert(Row(1) == "1. Talent103 1/5  - now" and Row(2) == "2. Talent103 2/5  - now" and Next(Shown()) == "103", Row(1))
+assert(Row(1) == "1. Talent103 now  5/5" and Row(2) == "2. Talent102 3/5" and Next(Shown()) == "103", Row(1))
 noCurrency = false
-assert(Badges(Shown()) == "103:1", "badges follow steps, not points")
+assert(Badges(Shown()) == "103:1 102:2 204:3", "badges follow rows, not points")
 unspent = 0
 
 -- Points spent: the next step is the first one not taken, even out of order.
 ranks[103], ranks[102] = 2, 5
 Refresh()
 shown = Shown()
-assert(Next(shown) == "103" and Row(1) == "1. Talent103 3/5", "2 of 5 taken: next is the third rank")
+assert(Next(shown) == "103" and Row(1) == "1. Talent103 2 > 5" and Row(2) == "2. Talent204 5/5", "2 of 5 taken: three left")
 assert(shown[102] == nil, "a talent at its rank stays as it is")
 ranks[103] = 5
 ranks[104] = 2 -- outside the build
@@ -492,19 +513,19 @@ Refresh()
 shown = Shown()
 assert(Next(shown) == "204" and shown[104] == nil and shown[103] == nil)
 -- Points past the order don't matter: the order skips what's taken.
-assert(Row(1) == "1. Talent204 1/5", Row(1))
--- Three steps on three talents: dots 1, 2, 3, matching the list.
+assert(Row(1) == "1. Talent204 5/5", Row(1))
+-- Rows of one point and of several: dots 1, 2, 3, matching the list.
 ranks[204], ranks[208] = 4, 1
 Refresh()
 shown = Shown()
 assert(Badges(shown) == "204:1 208:2 106:3", Badges(shown))
-assert(Row(1) == "1. Talent204 5/5" and Row(2) == "2. Talent208 2/2" and Row(3) == "3. Talent106 1/3", Row(3))
+assert(Row(1) == "1. Talent204 4 > 5" and Row(2) == "2. Talent208 1 > 2" and Row(3) == "3. Talent106 3/3", Row(3))
 assert(Next(shown) == "204" and IsDim(shown[208]))
 ranks[204], ranks[208] = nil, nil
 
--- Few steps left: the panel is as tall as its rows, 60 below the window's
+-- Few rows left: the panel is as tall as its rows, 60 below the window's
 -- top, with no wheel or bar. Learning a talent updates the list and scrolls
--- back to the top, where the next step is.
+-- back to the top, where the next talent is, though the row count stays.
 local kept = {}
 for id, rank in pairs(ranks) do kept[id] = rank end
 list.offset = 300
@@ -513,18 +534,31 @@ for t = 1, 3 do
 end
 ranks[302] = 0
 Refresh()
-assert(Row(1) == "1. Talent302 1/3" and Row(3) == "3. Talent302 3/3" and not Row(4), tostring(Row(4)))
-assert(panel.height == 100 and select(5, panel:GetPoint()) == -60, panel.height)
+assert(Row(1) == "1. Talent302 3/3" and not Row(2), tostring(Row(2)))
+assert(panel.height == 68 and select(5, panel:GetPoint()) == -60, panel.height)
 assert(wheel == false and not list.ScrollBar.shown and list.offset == 0 and IsGoldRow(1))
-ranks[302] = 1
+for rank = 1, 2 do
+    ranks[302], list.offset = rank, 300
+    Refresh()
+    assert(Row(1) == "1. Talent302 " .. rank .. " > 3" and not Row(2) and IsGoldRow(1), Row(1))
+    assert(panel.height == 68 and list.offset == 0, "a point spent kept the scroll")
+end
+-- A talent in two of the first three rows wears its lowest number.
+ranks[101], ranks[115], ranks[302] = 0, 1, 3
 Refresh()
-assert(Row(1) == "1. Talent302 2/3" and not Row(3) and panel.height == 80 and IsGoldRow(1))
+assert(Row(1) == "1. Talent101 1/2" and Row(2) == "2. Talent115 1 > 3" and Row(3) == "3. Talent101 1 > 2", Row(3))
+assert(Badges(Shown()) == "101:1 115:2" and panel.height == 124, Badges(Shown()))
+-- With what the build puts between them already learned, two runs are one.
+ranks[115] = 3
+Refresh()
+assert(Row(1) == "1. Talent101 2/2" and not Row(2), Row(1))
+ranks[101] = 2
 ranks[302] = 3
 Refresh()
 assert(panel.shown and not list.shown and ScarletUI.talentBuildNote.text == "Build complete.")
 for id in pairs(ranks) do ranks[id] = kept[id] end
 Refresh()
-assert(Row(1) == "1. Talent204 1/5" and list.shown, tostring(Row(1)))
+assert(Row(1) == "1. Talent204 5/5" and list.shown, tostring(Row(1)))
 
 -- A tab switch with the popup open refills it for the new tab, so Save and
 -- Clear act on the build shown.
@@ -639,7 +673,7 @@ edit:SetText(TEXT)
 Save()
 assert(db.char.talentBuilds[1] == TEXT and not popup.shown, status.text)
 shown = Shown()
-assert(Count(shown) == 2 and Next(shown) == "103" and Row(1) == "1. Talent103 1/5" and Row(6) == "6. Talent204 1/1", Row(6))
+assert(Count(shown) == 2 and Next(shown) == "103" and Row(1) == "1. Talent103 5/5" and Row(2) == "2. Talent204 1/1", Row(2))
 -- An unmatched line: saved, and the popup stays open to say which.
 button.scripts.OnClick(button)
 local WITH_FOO = "Talent103 5/5\nFoo 3/5\nTalent102 2/5\nOverride117 2/5"
