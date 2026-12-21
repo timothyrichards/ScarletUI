@@ -98,9 +98,11 @@ ScarletUI = {
     IndexPriceItemNames = function() end,
     Print = function(_, text) printed[#printed + 1] = text end,
 }
+db.factionrealm.craftProfitPriced = { [100] = true } -- an old save's list, cleared at setup
 dofile("Modules/CraftProfit.lua")
 local Money = ScarletUI.CraftProfit.Money
 ScarletUI:SetupCraftProfit()
+assert(db.factionrealm.craftProfitPriced == nil)
 ScarletUICraftProfit:Show()
 mock.fire("TRADE_SKILL_SHOW")
 mock.wait(1)
@@ -278,12 +280,36 @@ C_TradeSkillUI.GetCraftableCount = nil
 text = Hover()
 assert(Enabled() and Has(text, "Click: Craft 3x Iron Mace"), text)
 C_TradeSkillUI.GetCraftableCount = count
--- Window closed: disabled, and Next says to open it.
+-- Window closed, on a client that can't open recipes: disabled, Next says to open it, and why.
 mock.fire("TRADE_SKILL_CLOSE")
 text = Hover()
-assert(not Enabled() and Has(text, "Next: Open Blacksmithing: craft Iron Mace"), text)
+assert(not Enabled() and Has(text, "Next: Open Blacksmithing: craft Iron Mace")
+    and Has(text, "This client can't open recipes"), text)
+-- Where the client can (Forever's C_TradeSkillUI.OpenRecipe): one click opens the window at
+-- the step's recipe, loading Blizzard's professions UI first; the next click crafts.
+local loads = 0
+ProfessionsFrame_LoadUI = function() loads = loads + 1 end
+C_TradeSkillUI.OpenRecipe = function(id) Call("OpenRecipe", id) end
+before = Calls()
+text = Hover()
+assert(Enabled() and Has(text, "Click: Open Blacksmithing at Iron Mace"), text)
+assert(Calls() == before, "hovering never acts")
+-- In combat it doesn't open and says why.
+mock.combat(true)
+text = Hover()
+assert(not Enabled() and Has(text, "Leave combat first"), text)
+Click()
+assert(Calls() == before)
+mock.combat(false)
+text = Hover()
+Click()
+assert(Calls() == before + 1 and calls[#calls][1] == "OpenRecipe" and calls[#calls][2] == 2 and loads == 1)
+available = 3
 mock.fire("TRADE_SKILL_SHOW")
 mock.wait(1)
+text = Hover()
+assert(Enabled() and Has(text, "Click: Craft 3x Iron Mace"), text)
+C_TradeSkillUI.OpenRecipe, ProfessionsFrame_LoadUI = nil, nil
 -- No materials: disabled, the bars still in the mailbox.
 available = 0
 BAGS[100] = 1
@@ -301,4 +327,20 @@ assert(db.char.craftProfit.bought[100])
 HELD[100] = 16
 mock.fire("BAG_UPDATE_DELAYED")
 assert(db.char.craftProfit.bought[100] == nil)
+
+-- 7. Copper Bar has no price and none is held: Iron Mace is left out, so the route
+-- ends where it is, and Next says nothing is left, with no word about prices.
+AH[100], HELD[100], BAGS[100] = nil, 0, 0
+ScarletUICraftProfit:Show()
+list.mode.scripts.OnClick(list.mode) -- back to the route
+mock.fire("BAG_UPDATE_DELAYED")
+mock.wait(1)
+assert(button.shown)
+text = Hover()
+assert(not Enabled() and Has(text, "Next: Nothing left to do on this route"), text)
+assert(not text:lower():find("price") and not text:lower():find("scan"), text)
+for _, row in ipairs(list.rows) do
+    local name = row.name and row.name.text or ""
+    assert(not name:lower():find("price") and not name:lower():find("scan"), name)
+end
 assert(#mock.errors == 0, mock.errors[1])
