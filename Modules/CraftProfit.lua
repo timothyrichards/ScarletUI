@@ -648,11 +648,22 @@ local function PriceSource(id)
     return "no price", true
 end
 
--- Skill lines that never open a recipe window: no list entry until a scan.
--- ponytail: English names for the Classic skill list (it has no IDs); GetProfessions uses skill line IDs.
-local NO_RECIPES = { Herbalism = true, Skinning = true, Fishing = true, Archaeology = true, Riding = true,
-    Lockpicking = true, [182] = true, [393] = true, [356] = true, [794] = true }
-local PROFESSION_HEADERS = { [TRADE_SKILLS or "Professions"] = true, [SECONDARY_SKILLS or "Secondary Skills"] = true }
+-- GetProfessions skill lines that never open a recipe window (Herbalism, Skinning,
+-- Fishing, Archaeology): no list entry until a scan.
+local NO_RECIPES = { [182] = true, [393] = true, [356] = true, [794] = true }
+-- The Classic skill list has no IDs: its rows count when they carry the name of a
+-- crafting profession's spell (Alchemy, Blacksmithing, Enchanting, Engineering,
+-- Leatherworking, Tailoring, Cooking, First Aid, Mining, Jewelcrafting,
+-- Inscription, Poisons), in the client's language. Spells a client lacks give no name.
+local CRAFT_SPELLS = { 2259, 2018, 7411, 4036, 2108, 3908, 2550, 3273, 2575, 25229, 45357, 2842 }
+local function CraftNames()
+    local names = {}
+    for _, id in ipairs(CRAFT_SPELLS) do
+        local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
+        if name then names[name] = true end
+    end
+    return names
+end
 
 -- A skill rank to keep, or nil when it isn't a plain number (secret on Forever).
 local function Rank(value)
@@ -672,14 +683,14 @@ local function LiveProfessions()
             local name, _, skill, max, _, _, line = GetProfessionInfo(index)
             if name then
                 live.known[name], rows = true, rows + 1
-                if not NO_RECIPES[line] and not NO_RECIPES[name] then
+                if not NO_RECIPES[line] then
                     live.crafts[name] = { skill = Rank(skill), max = Rank(max) }
                 end
             end
         end
     end
     if GetNumSkillLines and GetSkillLineInfo then
-        local header
+        local header, crafts = nil, CraftNames()
         for i = 1, GetNumSkillLines() do
             local name, isHeader, expanded, skill, _, _, max = GetSkillLineInfo(i)
             if isHeader then
@@ -687,7 +698,7 @@ local function LiveProfessions()
                 if name and not expanded then live.collapsed[name], live.anyCollapsed = true, true end
             elseif name then
                 live.known[name], live.under[name], rows = true, header, rows + 1
-                if PROFESSION_HEADERS[header] and not NO_RECIPES[name] then
+                if crafts[name] then
                     live.crafts[name] = { skill = Rank(skill), max = Rank(max) }
                 end
             end
@@ -702,6 +713,17 @@ local function MaybeHidden(prof, live)
     if not live.anyCollapsed then return false end
     if prof.header then return live.collapsed[prof.header] == true end
     return true
+end
+
+-- Whether a list name at this rank is a saved window that spells it another way
+-- (unlisted, such as Smelting for Mining): that window's entry is the one listed.
+-- ponytail: matched by rank; a new profession at the same rank waits for its scan.
+local function SpelledOtherwise(cache, rank)
+    if not rank.skill then return false end
+    for _, prof in pairs(cache.professions) do
+        if prof.unlisted and Rank(prof.skill) == rank.skill and Rank(prof.max) == rank.max then return true end
+    end
+    return false
 end
 
 -- Brings the saved professions in line with the lists. Drops the ones the
@@ -724,7 +746,11 @@ local function SyncProfessions()
         end
     end
     for name, rank in pairs(live.crafts) do
-        if not cache.professions[name] then
+        local prof = cache.professions[name]
+        if prof and prof.time then -- scanned: nothing to add
+        elseif SpelledOtherwise(cache, rank) then
+            if prof then cache.professions[name], changed = nil, true end
+        elseif not prof then
             cache.professions[name] = { skill = rank.skill, max = rank.max, recipes = {}, header = live.under[name] }
             changed = true
         end

@@ -11,6 +11,10 @@ C_Item = { GetItemInfo = function() end }
 SecondsToTime = function(s) return s .. " sec" end
 GameTooltip_Hide = function() end
 time = os.time
+-- Crafting profession spells by ID (the Classic skill list matches their names).
+local spellNames = { [2259] = "Alchemy", [2018] = "Blacksmithing", [7411] = "Enchanting", [3908] = "Tailoring",
+    [2550] = "Cooking", [2575] = "Mining" }
+C_Spell = { GetSpellName = function(id) return spellNames[id] end }
 
 -- The dropdown keeps its menu; Menu() returns { name = select function }.
 mock.templates.WowStyle1DropdownTemplate = function(f)
@@ -180,8 +184,10 @@ assert(Selected() == nil, Selected())
 -- Learning a profession adds it at once, unscanned, with the tab open or closed;
 -- skills that open no recipe window stay out. The pick stays unless there was none.
 -- Classic rows: name, isHeader, isExpanded, rank, temp points, modifier, max rank.
+-- Only a crafting spell's name counts, in any language: Herbalism (English or German) stays out.
 skills = { { "Professions", true, true }, { "Tailoring", false, false, 1, 0, 0, 75 },
-    { "Herbalism", false, false, 1, 0, 0, 75 }, { "Weapon Skills", true, true }, { "Swords", false, false, 1, 0, 0, 5 } }
+    { "Herbalism", false, false, 1, 0, 0, 75 }, { "Kraeuterkunde", false, false, 1, 0, 0, 75 },
+    { "Weapon Skills", true, true }, { "Swords", false, false, 1, 0, 0, 5 } }
 Event("SKILL_LINES_CHANGED")
 assert(Options() == "Tailoring", Options())
 assert(Selected() == "Tailoring", Selected()) -- none was picked before
@@ -210,6 +216,17 @@ open = "Alchemy"
 Event("TRADE_SKILL_SHOW")
 assert(profs.Alchemy.time and profs.Alchemy.recipes[1].name == "Alchemy recipe")
 assert(Options() == "Alchemy,Cooking,Tailoring", Options())
+-- Mining learned, its window spelled Smelting (the window's rank, 100/150): one entry, Smelting.
+table.insert(skills, 2, { "Mining", false, false, 100, 0, 0, 150 })
+Event("SKILL_LINES_CHANGED")
+assert(Options() == "Alchemy,Cooking,Mining,Tailoring", Options())
+open = "Smelting"
+Event("TRADE_SKILL_SHOW")
+assert(Options() == "Alchemy,Cooking,Smelting,Tailoring", Options())
+Event("SKILL_LINES_CHANGED")
+assert(Options() == "Alchemy,Cooking,Smelting,Tailoring", Options())
+profs.Smelting = nil
+table.remove(skills, 2)
 -- GetProfessions clients: gathering skill lines stay out by skill line ID, whatever their name.
 Menu().Tailoring()
 GetNumSkillLines, GetSkillLineInfo = nil, nil
