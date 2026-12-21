@@ -16,6 +16,7 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.60.4", lines = { "Smoother frames on bag changes, bank opening and buff reminders with full bags." } },
     { version = "1.60.3", lines = { "Craft Profit: the Level route's shopping list no longer overbuys; what you bought gets used." } },
     { version = "1.60.2", lines = { "Shorter What's new notes and welcome window, quicker to read." } },
     { version = "1.60.1", lines = { "The reminder bar now shows Flask first, then Weapon, Food and Elixir." } },

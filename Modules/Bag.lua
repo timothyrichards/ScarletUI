@@ -88,7 +88,14 @@ local orderedBankSlots = {}
 local hiddenBankBags = {}
 local bankSearchText = ""
 local bankBagButtons = {}
-local lastBankBagCounts = {}
+local lastBankLayout = {}
+
+-- What a bank container's slots are built for: its slot count and, for a bank
+-- bag, which bag it is (its border color and header icon).
+local function BankLayout(bag)
+    local itemID = bag ~= BANK_CONTAINER and GetInventoryItemID("player", ContainerIDToInventoryID(bag))
+    return GetContainerNumSlots(bag) .. ":" .. tostring(itemID)
+end
 
 -- Button pools for reuse across rebuilds
 local bagButtonPool = {}
@@ -1914,14 +1921,30 @@ function ScarletUI:SetupBank()
         self.bankEventFrame:RegisterEvent("PLAYERBANKSLOTS_CHANGED")
         self.bankEventFrame:RegisterEvent("BAG_UPDATE")
         self.bankEventFrame:RegisterEvent("PLAYERBANKBAGSLOTS_CHANGED")
-        self.bankEventFrame:SetScript("OnEvent", function(_, event)
-            if event == "BANKFRAME_OPENED" then
+        -- The slots rebuilt only when a bank bag changed, otherwise redrawn: the
+        -- rebuild places every slot twice (8 ms for a full bank on each open,
+        -- tests/frame-budget.lua).
+        local function RefreshBank()
+            local changed = BankLayout(BANK_CONTAINER) ~= lastBankLayout[BANK_CONTAINER]
+            for bag = NUM_BAG_SLOTS + 1, NUM_BAG_SLOTS + NUM_BANKBAGSLOTS do
+                if changed then break end
+                changed = BankLayout(bag) ~= lastBankLayout[bag]
+            end
+            if changed then
                 ScarletUI:SetupBank()
-                ScarletUI_BankFrame:Show()
-                OpenAllBags()
                 UpdateBank()
                 UpdateBankBagSlots()
                 RebuildBankSlotLayout()
+            else
+                UpdateBank()
+            end
+        end
+        self.bankEventFrame:SetScript("OnEvent", function(_, event)
+            if event == "BANKFRAME_OPENED" then
+                ScarletUI_BankFrame:Show()
+                OpenAllBags()
+                RefreshBank()
+                UpdateBankBagSlots()
             elseif event == "BANKFRAME_CLOSED" then
                 ScarletUI_BankFrame:Hide()
                 CloseAllBags()
@@ -1930,32 +1953,11 @@ function ScarletUI:SetupBank()
                     UpdateBank()
                 end
             elseif event == "BAG_UPDATE" then
-                if ScarletUI_BankFrame:IsShown() then
-                    local changed = false
-                    if GetContainerNumSlots(BANK_CONTAINER) ~= (lastBankBagCounts[BANK_CONTAINER] or 0) then
-                        changed = true
-                    end
-                    for bag = NUM_BAG_SLOTS + 1, NUM_BAG_SLOTS + NUM_BANKBAGSLOTS do
-                        if GetContainerNumSlots(bag) ~= (lastBankBagCounts[bag] or 0) then
-                            changed = true
-                            break
-                        end
-                    end
-                    if changed then
-                        ScarletUI:SetupBank()
-                        UpdateBank()
-                        UpdateBankBagSlots()
-                        RebuildBankSlotLayout()
-                    else
-                        UpdateBank()
-                    end
-                end
+                if ScarletUI_BankFrame:IsShown() then RefreshBank() end
             elseif event == "PLAYERBANKBAGSLOTS_CHANGED" then
                 if ScarletUI_BankFrame:IsShown() then
-                    ScarletUI:SetupBank()
-                    UpdateBank()
+                    RefreshBank()
                     UpdateBankBagSlots()
-                    RebuildBankSlotLayout()
                 end
             end
         end)
@@ -2154,11 +2156,11 @@ function ScarletUI:SetupBank()
 
     self.bankSlots = bankSlots
 
-    -- Track per-bag slot counts for detecting bag swaps
-    wipe(lastBankBagCounts)
-    lastBankBagCounts[BANK_CONTAINER] = GetContainerNumSlots(BANK_CONTAINER)
+    -- What the slots were built for, to tell a bag swap from an item moving
+    wipe(lastBankLayout)
+    lastBankLayout[BANK_CONTAINER] = BankLayout(BANK_CONTAINER)
     for bag = NUM_BAG_SLOTS + 1, NUM_BAG_SLOTS + NUM_BANKBAGSLOTS do
-        lastBankBagCounts[bag] = GetContainerNumSlots(bag)
+        lastBankLayout[bag] = BankLayout(bag)
     end
 end
 

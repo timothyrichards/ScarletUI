@@ -1246,11 +1246,12 @@ do
     for i = 1, 25 do roster.raid[i] = "raid" .. i end
     Tick()
     mock.wait(0)
-    local sim, setups, layouts, slowest = 0, {}, 0, 0
-    local realClock, realSetup, realApply = debugprofilestop, DefaultCompactUnitFrameSetup, ScarletUI.ApplyRaidFrameLayout
-    debugprofilestop = function() return sim end
+    local setups, layouts, slowest = {}, 0, 0
+    local realSetup, realApply = DefaultCompactUnitFrameSetup, ScarletUI.ApplyRaidFrameLayout
+    -- The addon's own work costs on the simulated clock too, not just the setup.
+    mock.simulate()
     DefaultCompactUnitFrameSetup = function(frame)
-        sim = sim + 1.5
+        mock.charge(1.5)
         setups[frame] = (setups[frame] or 0) + 1
         realSetup(frame)
     end
@@ -1286,9 +1287,9 @@ do
     mock.combat(false)
     local list = ScarletUI.eventHandlers.PLAYER_REGEN_ENABLED
     for i = (existing.PLAYER_REGEN_ENABLED or 0) + 1, #list do
-        local start = sim
+        local start = debugprofilestop()
         list[i]("PLAYER_REGEN_ENABLED")
-        slowest = math.max(slowest, sim - start)
+        slowest = math.max(slowest, debugprofilestop() - start)
     end
     assert(slowest < 16, "combat end took " .. slowest .. " ms")
     mock.wait(0) -- the rest, a frame at a time, each timed by /sui perf
@@ -1300,7 +1301,8 @@ do
     for name in pairs(calls) do assert(not name:find("protected in combat"), name) end
     assert(#mock.errors == errors, tostring(mock.errors[#mock.errors]))
     ScarletUI.slowLimit = nil
-    debugprofilestop, DefaultCompactUnitFrameSetup, ScarletUI.ApplyRaidFrameLayout = realClock, realSetup, realApply
+    mock.simulate(false)
+    DefaultCompactUnitFrameSetup, ScarletUI.ApplyRaidFrameLayout = realSetup, realApply
 end
 looks.PartyFrame.GetPoint = { "TOPLEFT", manager, "TOPRIGHT", 30, -170 }
 looks.CompactRaidFrameContainer.GetPoint = { "TOPLEFT", manager, "TOPRIGHT", 30, -150 }
@@ -1950,28 +1952,30 @@ do
     end
     Party()
     for i = 1, 40, 5 do roles["raid" .. i] = "HEALER" end
-    local sim, setups, drawn, order, layouts = 0, {}, {}, {}, 0
-    local real = { clock = debugprofilestop, setup = DefaultCompactUnitFrameSetup, role = CompactUnitFrame_UpdateRoleIcon,
+    local setups, drawn, order, layouts = {}, {}, {}, 0
+    local real = { setup = DefaultCompactUnitFrameSetup, role = CompactUnitFrame_UpdateRoleIcon,
         apply = ScarletUI.ApplyRaidFrameLayout, register = CompactUnitFrame_RegisterEvents,
         unregister = CompactUnitFrame_UnregisterEvents }
-    debugprofilestop = function() return sim end
+    -- Every widget call and line of the addon's own work advances the clock
+    -- (mock.simulate), with Blizzard's calls below charged by hand on top.
+    mock.simulate()
     DefaultCompactUnitFrameSetup = function(frame)
-        sim = sim + 2
+        mock.charge(2)
         setups[frame] = (setups[frame] or 0) + 1
         real.setup(frame)
     end
     CompactUnitFrame_UpdateRoleIcon = function(frame) -- once in each button's displays
-        sim = sim + 0.3
+        mock.charge(0.3)
         order[#order + 1] = { frame, drawn[frame] ~= frame.unit }
         drawn[frame] = frame.unit
         real.role(frame)
     end
-    CompactUnitFrame_RegisterEvents = function(frame) sim = sim + 0.1; return real.register(frame) end
-    CompactUnitFrame_UnregisterEvents = function(frame) sim = sim + 0.1; return real.unregister(frame) end
+    CompactUnitFrame_RegisterEvents = function(frame) mock.charge(0.1); return real.register(frame) end
+    CompactUnitFrame_UnregisterEvents = function(frame) mock.charge(0.1); return real.unregister(frame) end
     ScarletUI.ApplyRaidFrameLayout = function(...)
         if not InCombatLockdown() then
             layouts = layouts + 1
-            sim = sim + 0.1 * 12
+            mock.charge(0.1 * 12)
         end
         return real.apply(...)
     end
@@ -2053,7 +2057,8 @@ do
     end
     assert(layouts == 1, "the layout once combat ends: " .. layouts)
     assert(#mock.errors == errors, tostring(mock.errors[#mock.errors]))
-    debugprofilestop, DefaultCompactUnitFrameSetup, CompactUnitFrame_UpdateRoleIcon = real.clock, real.setup, real.role
+    mock.simulate(false)
+    DefaultCompactUnitFrameSetup, CompactUnitFrame_UpdateRoleIcon = real.setup, real.role
     CompactUnitFrame_RegisterEvents, CompactUnitFrame_UnregisterEvents = real.register, real.unregister
     ScarletUI.ApplyRaidFrameLayout = real.apply
     for i = 1, 40, 5 do roles["raid" .. i] = nil end

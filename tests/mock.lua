@@ -41,6 +41,20 @@
 --   mock.Timed         a drop-in ScarletUI.Timed (set ScarletUI.Timed = mock.Timed
 --                      before setup) whose functions mock.measure counts by name
 --   mock.count(name)   counts one `name` for mock.measure (a build, a redraw)
+--   mock.simulate()    puts time on a simulated clock: debugprofilestop (so
+--                      mock.measure's frames and the addon's own budgets) reads
+--                      what the addon has cost, not the test's real run time.
+--                      Each call in mock.COST costs its ms (widget methods, and
+--                      the global API, wrapped by this call: make it after
+--                      defining the fakes, before loading files that keep their
+--                      own copy), and every 1000 Lua instructions run in the
+--                      addon's files (Modules/*.lua, ScarletUI.lua) cost
+--                      mock.LUA_COST. mock.simulate(false) or mock.reset() stops it
+--   mock.COST[name]    what one call of a widget method or WoW API costs, in ms
+--   mock.charge(ms)    adds to the simulated clock (a test's fake of something slow)
+--   mock.blame = true  makes mock.measure's report also give blame: where the
+--                      longest frame's cost went, as "Bag.lua:376 2.10 ms"
+--                      lines by the addon line nearest each charge, most first
 --   mock.errors        what reached geterrorhandler() (Ace's safecall around
 --                      OnInitialize, OnEnable and callbacks), with tracebacks
 --   mock.CLIENTS       { "VANILLA", "TBC", "MOP", "FOREVER", "RETAIL" }
@@ -240,6 +254,9 @@ function mock.combat(on) combat = on and true or false end
 -- mock.measure's state: the frame number now (a timer made in frame n runs in
 -- n + 1 at the earliest), and while measuring, the report and the frame's start.
 local frameNo, meter = 0, nil
+-- While mock.blame is set and mock.measure runs: what this frame charged, by
+-- the addon line (Modules/*.lua or ScarletUI.lua) nearest the call.
+local blamed = nil
 
 local function Busy() if meter then meter.busy = true end end
 
@@ -248,17 +265,118 @@ local function EndFrame()
         local took = debugprofilestop() - meter.start
         if meter.busy then
             meter.frames[#meter.frames + 1] = took
-            meter.longest = math.max(meter.longest, took)
+            if took > meter.longest then meter.longest, meter.blame = took, blamed end
         end
     end
     frameNo = frameNo + 1
     if meter then meter.start, meter.busy = debugprofilestop(), false end
+    blamed = meter and mock.blame and {} or nil
 end
 
 function mock.count(name)
     if meter then
         meter.fired[name] = meter.fired[name] + 1
         meter.busy = true
+    end
+end
+
+-- Simulated cost: what a call costs in the client, a little over its usual
+-- time on a fast PC. Widget methods always charge; global API once
+-- mock.simulate() wraps it.
+-- ponytail: flat guesses per call, not profiled; raise one if /sui perf in
+-- game shows a handler this test passes taking longer.
+mock.COST = {
+    -- Layout and drawing (widget methods).
+    SetPoint = 0.004, SetAllPoints = 0.004, ClearAllPoints = 0.002, SetSize = 0.003, SetWidth = 0.002,
+    SetHeight = 0.002, SetParent = 0.004, Show = 0.003, Hide = 0.003, SetAttribute = 0.008,
+    SetText = 0.003, SetFormattedText = 0.004, SetTexture = 0.002, SetAtlas = 0.003, SetTextColor = 0.001,
+    CreateFrame = 0.05, -- also each CreateTexture, CreateFontString, ...
+    -- Items and bags.
+    GetItemInfo = 0.006, ["C_Item.GetItemInfo"] = 0.006, GetItemInfoInstant = 0.003,
+    ["C_Item.GetItemInfoInstant"] = 0.003, GetDetailedItemLevelInfo = 0.006, ["C_Item.GetDetailedItemLevelInfo"] = 0.006,
+    ["C_Item.GetCurrentItemLevel"] = 0.006, GetItemCount = 0.008, ["C_Item.GetItemCount"] = 0.008,
+    ["C_Container.GetContainerItemInfo"] = 0.006, ["C_Container.GetContainerItemLink"] = 0.003,
+    ["C_Container.GetContainerItemID"] = 0.002, ["C_Container.GetContainerNumSlots"] = 0.001,
+    GetInventoryItemLink = 0.003, GetInventoryItemID = 0.002,
+    -- Tooltip scans build a whole tooltip's lines.
+    ["C_TooltipInfo.GetBagItem"] = 0.08, ["C_TooltipInfo.GetHyperlink"] = 0.08, ["C_TooltipInfo.GetInventoryItem"] = 0.08,
+    -- Professions: 400 recipes read in one go took 11 to 14 ms in game (tests/craft-profit-scan.lua).
+    ["C_TradeSkillUI.GetRecipeInfo"] = 0.035, ["C_TradeSkillUI.GetRecipeSchematic"] = 0.05,
+    -- Units and auras.
+    ["C_UnitAuras.GetAuraDataByIndex"] = 0.004, ["C_UnitAuras.GetAuraDataBySpellName"] = 0.008,
+}
+local spent, simulating = 0, false
+local function Addon(src) return src:find("^Modules[/\\]") ~= nil or src == "ScarletUI.lua" end
+-- Only what the addon runs costs: a call with an addon line on the stack, not a
+-- test's fake of Blizzard's code (a secure header laying out its buttons).
+local function Charge(ms)
+    if not simulating then return end
+    for level = 3, 40 do
+        local info = debug.getinfo(level, "Sl")
+        if not info then return end
+        if Addon(info.short_src) then
+            spent = spent + ms
+            if blamed then
+                local site = info.short_src:match("[^/\\]+$") .. ":" .. info.currentline
+                blamed[site] = (blamed[site] or 0) + ms
+            end
+            return
+        end
+    end
+end
+function mock.charge(ms) Charge(ms) end
+
+-- The addon's own Lua: about 200 million instructions a second in the client.
+mock.LUA_COST = 0.005 -- ms per 1000 instructions
+local function LuaCost()
+    local info = debug.getinfo(2, "S")
+    if info and Addon(info.short_src) then Charge(mock.LUA_COST) end
+end
+local realClock, realCreate, realWrap
+local wrapped = setmetatable({}, { __mode = "k" }) -- charging wrappers, so none is wrapped twice
+local function Charged(name, fn)
+    if wrapped[fn] then return fn end
+    local charged = function(...)
+        Charge(mock.COST[name])
+        return fn(...)
+    end
+    wrapped[charged] = true
+    return charged
+end
+function mock.simulate(on)
+    if on == false then
+        simulating = false
+        if realClock then debugprofilestop, realClock = realClock, nil end
+        if realCreate then coroutine.create, coroutine.wrap, realCreate, realWrap = realCreate, realWrap, nil, nil end
+        debug.sethook()
+        return
+    end
+    for name in pairs(mock.COST) do
+        local space, field = name:match("^([^.]+)%.(.+)$")
+        local owner = space and _G[space] or not space and _G
+        field = field or name
+        if type(owner) == "table" and type(owner[field]) == "function" then owner[field] = Charged(name, owner[field]) end
+    end
+    simulating = true
+    realClock = realClock or debugprofilestop
+    debugprofilestop = function() return spent end
+    debug.sethook(LuaCost, "", 1000)
+    -- A coroutine runs no Lua hook of its own thread's: each new one gets it.
+    if not realCreate then
+        realCreate, realWrap = coroutine.create, coroutine.wrap
+        coroutine.create = function(fn)
+            local co = realCreate(fn)
+            debug.sethook(co, LuaCost, "", 1000)
+            return co
+        end
+        coroutine.wrap = function(fn)
+            local co = coroutine.create(fn)
+            return function(...)
+                local results = { coroutine.resume(co, ...) }
+                if not results[1] then error(results[2], 2) end
+                return unpack(results, 2)
+            end
+        end
     end
 end
 
@@ -276,8 +394,15 @@ function mock.measure(fn)
     local ok, err = pcall(fn)
     EndFrame()
     local report = meter
-    meter = nil
+    meter, blamed = nil, nil
     report.start, report.busy = nil, nil
+    if report.blame then
+        local sites = {}
+        for site, ms in pairs(report.blame) do sites[#sites + 1] = { site, ms } end
+        table.sort(sites, function(a, b) return a[2] > b[2] end)
+        for i, entry in ipairs(sites) do sites[i] = ("%s %.2f ms"):format(entry[1], entry[2]) end
+        report.blame = sites
+    end
     if not ok then error(err, 0) end
     return report
 end
@@ -647,6 +772,10 @@ for verb in ([[Set Get Is Has Can Enable Disable Register Unregister Clear Start
     Raise Lower Add Remove Click Play Adjust Apply Release Num Fade]]):gmatch("%a+") do
     VERBS[verb] = true
 end
+for name in pairs(mock.COST) do
+    if methods[name] then methods[name] = Charged(name, methods[name]) end
+end
+
 Frame.__index = function(_, key)
     if methods[key] then return methods[key] end
     if type(key) == "string" and VERBS[key:match("^%u%l+")] then return noop end
@@ -654,6 +783,7 @@ end
 
 function mock.Frame(kind, name, parent, template, layer)
     if type(parent) == "string" then parent = _G[parent] end
+    Charge(mock.COST.CreateFrame)
     local f = setmetatable({
         kind = kind, name = name, parent = parent, template = template, layer = layer,
         shown = true, scripts = {}, events = {}, unitEvents = {}, attributes = {},
@@ -721,7 +851,8 @@ local function InsetFrameTemplate(f)
 end
 
 local function Install()
-    combat, clock, timers, stripped = false, 0, {}, {}
+    mock.simulate(false)
+    combat, clock, timers, stripped, spent = false, 0, {}, {}, 0
     mock.frames, mock.templates = {}, { InsetFrameTemplate = InsetFrameTemplate }
     CreateFrame = function(kind, name, parent, template) return mock.Frame(kind, name, parent, template) end
     UIParent = mock.Frame("Frame", "UIParent")
