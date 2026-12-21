@@ -16,7 +16,8 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
-    { version = "1.59.1", lines = {
+    { version = "1.60.0", page = "generalSettings.interface.talents", lines = {
+        "Talent build guide: the Talent Build list beside the talent window now shows every step left in your build, not just the next eight. It grows with the list up to the talent window's height, then scrolls with the mouse wheel. It opens at the top, with the next talent to learn highlighted.",
         "The consumable reminder bar now shows Flask first, then Weapon, Food and Elixir.",
     } },
     { version = "1.59.0", lines = {
