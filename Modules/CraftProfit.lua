@@ -253,6 +253,39 @@ end
 -- up to MAX_SKILL (Classic's Apprentice 75 to Artisan 300).
 -- ponytail: fixed steps, not read from the game; a client with other caps needs them read.
 CraftProfit.RANK_STEP, CraftProfit.MAX_SKILL = 75, 300
+-- Each rank by the cap it raises the skill to: its name and Classic's trainer fee,
+-- the last estimate when no trainer visit showed one.
+CraftProfit.RANKS = {
+    [75] = { name = "Apprentice", fee = 10 }, [150] = { name = "Journeyman", fee = 500 },
+    [225] = { name = "Expert", fee = 10000 }, [300] = { name = "Artisan", fee = 50000 },
+}
+
+-- The route's rows in the order the player does them: each rank at its cap
+-- before anything past it, each recipe learned just before its first craft.
+-- route: Route's result plus ranks ({ at = cap }, ascending). Returns
+-- { kind = "rank", rank } / { kind = "learn", input } / { kind = "step", step }.
+function CraftProfit.RouteOrder(route)
+    local order, ranks, nextRank, pending = {}, route.ranks or {}, 1, {}
+    for _, input in ipairs(route.learn) do pending[input] = true end
+    local function Ranks(upTo)
+        while ranks[nextRank] and ranks[nextRank].at <= upTo do
+            order[#order + 1] = { kind = "rank", rank = ranks[nextRank] }
+            nextRank = nextRank + 1
+        end
+    end
+    local function Learn(input)
+        pending[input] = nil
+        order[#order + 1] = { kind = "learn", input = input }
+    end
+    for _, step in ipairs(route.steps) do
+        Ranks(step.from)
+        if pending[step.recipe] then Learn(step.recipe) end
+        order[#order + 1] = { kind = "step", step = step }
+    end
+    for _, input in ipairs(route.learn) do if pending[input] then Learn(input) end end
+    Ranks(math.huge)
+    return order
+end
 
 -- The rank caps a route from below cap to stop passes: cap, cap + RANK_STEP, ... below stop.
 function CraftProfit.RankCaps(cap, stop)
@@ -755,8 +788,8 @@ local function ShowRouteTooltip(row)
             1, 1, 1, true)
         if rank.estimated then
             GameTooltip:AddDoubleLine("Trainer fee", "about " .. CraftProfit.Money(rank.cost), 1, 1, 1, 1, 1, 1)
-            GameTooltip:AddLine("Estimated from another profession's rank at this skill until your trainer shows it.",
-                OLD[1], OLD[2], OLD[3], true)
+            GameTooltip:AddLine("Estimated from another profession's rank at this skill, or Classic's fee, "
+                .. "until your trainer shows it.", OLD[1], OLD[2], OLD[3], true)
         elseif rank.cost then
             GameTooltip:AddDoubleLine("Trainer fee", CraftProfit.Money(rank.cost), 1, 1, 1, 1, 1, 1)
         else
@@ -956,7 +989,7 @@ end
 -- The fee of the rank a trainer teaches at this cap (its skill requirement is
 -- above the previous cap), from the trainer visits recorded, and whether it is
 -- an estimate: another profession's rank at the same cap (rank fees are alike
--- across professions). nil when no visit showed one.
+-- across professions), else Classic's fee for that rank. nil when none is known.
 local function RankFee(profName, cap)
     local estimate
     for prof, ranks in pairs(Store("ranks")) do
@@ -967,6 +1000,8 @@ local function RankFee(profName, cap)
             end
         end
     end
+    local classic = CraftProfit.RANKS[cap + CraftProfit.RANK_STEP]
+    estimate = estimate or classic and classic.fee
     return estimate, estimate ~= nil
 end
 
@@ -1155,36 +1190,33 @@ local function RouteEntries()
     local route, notes, skipped = BuildRoute(name, prof, Target(name, prof))
     local entries = {}
     local function Add(entry) entries[#entries + 1] = entry end
-    for _, input in ipairs(route.learn) do
-        local learn = input.learnInfo
-        local source = learn.source == "AH" and "AH " .. AgeText(learn.days, learn.seconds) or learn.source
-        Add({ kind = "learn", input = input, recipe = input.recipe, icon = input.recipe.icon,
-            name = "Learn " .. input.recipe.name, color = { 1, 0.82, 0 },
-            cols = { source, (learn.estimated and "at ~" or "at ") .. input.learnAt,
-                learn.feeUnknown and "fee ?" or (learn.estimated and "~" or "") .. CraftProfit.Money(learn.cost) },
-            colors = { learn.old and OLD or GREY, learn.estimated and OLD or nil, learn.estimated and OLD or nil } })
-    end
-    local nextRank = 1
-    local function AddRanks(upTo) -- the rank rows at caps up to this skill
-        local rank = route.ranks[nextRank]
-        while rank and rank.at <= upTo do
-            Add({ kind = "rank", rank = rank, name = ("Train %s to %d"):format(name, rank.to), color = { 1, 0.82, 0 },
+    for _, item in ipairs(CraftProfit.RouteOrder(route)) do
+        if item.kind == "learn" then
+            local input = item.input
+            local learn = input.learnInfo
+            local source = learn.source == "AH" and "AH " .. AgeText(learn.days, learn.seconds) or learn.source
+            Add({ kind = "learn", input = input, recipe = input.recipe, icon = input.recipe.icon,
+                name = "Learn " .. input.recipe.name, color = { 1, 0.82, 0 },
+                cols = { source, (learn.estimated and "at ~" or "at ") .. input.learnAt,
+                    learn.feeUnknown and "fee ?" or (learn.estimated and "~" or "") .. CraftProfit.Money(learn.cost) },
+                colors = { learn.old and OLD or GREY, learn.estimated and OLD or nil, learn.estimated and OLD or nil } })
+        elseif item.kind == "rank" then
+            local rank = item.rank
+            local named = CraftProfit.RANKS[rank.to]
+            Add({ kind = "rank", rank = rank, color = { 1, 0.82, 0 },
+                name = named and ("Train %s %s"):format(named.name, name) or ("Train %s to %d"):format(name, rank.to),
                 cols = { "trainer", "at " .. rank.at,
                     rank.cost and (rank.estimated and "~" or "") .. CraftProfit.Money(rank.cost) or "fee ?" },
                 colors = { GREY, nil, (rank.estimated or not rank.cost) and OLD or nil } })
-            nextRank = nextRank + 1
-            rank = route.ranks[nextRank]
+        else
+            local step = item.step
+            local recipe = step.recipe.recipe
+            Add({ kind = "step", step = step, recipe = recipe, icon = recipe.icon, name = recipe.name,
+                color = StepColor(step.recipe, step.from),
+                cols = { ("%d-%d"):format(step.from, step.to), "~" .. step.crafts, CraftProfit.Money(step.cost) },
+                colors = { nil, nil, step.cost <= 0 and { 0.3, 1, 0.3 } or nil } })
         end
     end
-    for _, step in ipairs(route.steps) do
-        local recipe = step.recipe.recipe
-        AddRanks(step.from)
-        Add({ kind = "step", step = step, recipe = recipe, icon = recipe.icon, name = recipe.name,
-            color = StepColor(step.recipe, step.from),
-            cols = { ("%d-%d"):format(step.from, step.to), "~" .. step.crafts, CraftProfit.Money(step.cost) },
-            colors = { nil, nil, step.cost <= 0 and { 0.3, 1, 0.3 } or nil } })
-    end
-    AddRanks(math.huge)
     if #route.buys > 0 then
         Add({ kind = "heading", name = "Shopping list", color = { 1, 0.82, 0 },
             cols = { nil, nil, CraftProfit.Money(route.spend) } })
