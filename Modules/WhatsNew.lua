@@ -20,6 +20,10 @@ local NOTES = {
         "Craft Profit: the Level route now counts every material in your bags and bank as free, up to the amount you hold, even ones with an auction price. It prefers recipes that use what you already bought, and the shopping list buys only what you are short.",
         "When a trainer visit swaps estimated (~) recipe skills for exact ones and that changes the route, a note under the route says so.",
     } },
+    { version = "1.55.2", lines = {
+        "Craft Profit: Next action now crafts the route's first step when your profession window is open and the materials are in your bags. Before, it wrongly said you couldn't craft it.",
+        "With a trainer open too, Next action no longer gets stuck on a later recipe's skill requirement, and its reason is always about the step you're on.",
+    } },
     { version = "1.55.1", lines = {
         "Booty Bay Broker support was removed. Craft Profit and the item tooltip prices now read prices from Auctionator only.",
         "Craft Profit: a profession you learn now joins the profession menu right away, no reload needed. It shows as not scanned until you open its window.",
