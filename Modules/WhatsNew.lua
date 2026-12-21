@@ -16,6 +16,9 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.54.2", lines = {
+        "Talents: the Respec label beside the Primary and Secondary tabs is gone. The game only reveals the reset price inside a class trainer's reset dialog, so the label could almost never show it.",
+    } },
     { version = "1.54.1", lines = {
         "Craft Profit: at your rank's skill cap, the Level route now starts with training the next rank (named, like Train Expert Engineering), and each Learn step sits right before the first craft that uses it, so the list reads in the order you do it.",
         "The rank's training fee shows an estimate (~) instead of fee ? until a trainer lists it.",
