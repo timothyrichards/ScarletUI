@@ -6,8 +6,8 @@
 -- our own over Blizzard's button; the next one to learn (one per unspent
 -- point) gets a bright pulsing border with a glow. The list beside the window
 -- has a row per run of points in one talent, in the build's order. The first
--- three rows' talents get a numbered dot (1 to 3, as in the list), a talent
--- its lowest number; no other text on the buttons.
+-- row's talent, where the next point goes, gets a dot with a plus, which stays
+-- until the build moves on to another talent; no other text on the buttons.
 --
 -- The plain text is matched by talent name: each line is checked against the
 -- names the game gives this character's talents (in the client's language, so
@@ -355,10 +355,7 @@ end
 local GOLD, DIM, GREEN, WHITE = { 1, 0.82, 0 }, { 0.8, 0.65, 0.1, 0.3 }, { 0.2, 1, 0.2 }, { 1, 1, 1 }
 local GREY = { 0.6, 0.6, 0.6 }
 local DARK = { 0.08, 0.06, 0.02 }
-local BADGES = 3 -- rows numbered on the buttons
--- The dots: row 1 gold with a dark rim and digit, 2 and 3 smaller,
--- dark with a gold rim and digit. Diameter, rim, fill, digit.
-local BADGE_STYLE = { { 17, DARK, GOLD, DARK }, { 14, GOLD, DARK, GOLD } }
+local BADGE_SIZE = 17 -- the dot where the next point goes: gold, dark rim and plus
 local CIRCLE = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 -- One edge per side, just outside the button, `size` pixels thick: anchor
 -- points, the x offset in sizes, and the call that sets the thickness.
@@ -521,12 +518,16 @@ function ScarletUI:SetupTalentBuild()
             o.glow:SetBlendMode("ADD")
             o.glow:SetVertexColor(1, 0.82, 0, 0.7)
             o.glow:SetPoint("CENTER")
-            -- The step dot, on the border at the top-right corner: a rim
-            -- circle, a fill circle inside it, a digit.
+            -- The dot, on the border at the top-right corner: a rim circle, a
+            -- fill circle inside it, a plus.
             local badge = CreateFrame("Frame", nil, o)
+            badge:SetSize(BADGE_SIZE, BADGE_SIZE)
             badge:SetPoint("CENTER", o, "TOPRIGHT", 2, 2)
-            for _, key in ipairs({ "rim", "fill" }) do
-                local circle = badge:CreateTexture(nil, "ARTWORK", nil, key == "rim" and 1 or 2)
+            for i, key in ipairs({ "rim", "fill" }) do
+                local circle = badge:CreateTexture(nil, "ARTWORK", nil, i)
+                local size = BADGE_SIZE - (i - 1) * 3
+                circle:SetSize(size, size)
+                circle:SetColorTexture(unpack(i == 1 and DARK or GOLD))
                 circle:SetPoint("CENTER")
                 local mask = badge:CreateMaskTexture()
                 mask:SetTexture(CIRCLE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
@@ -534,9 +535,11 @@ function ScarletUI:SetupTalentBuild()
                 circle:AddMaskTexture(mask)
                 badge[key] = circle
             end
-            badge.digit = badge:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-            badge.digit:SetPoint("CENTER", 0.5, 0)
-            badge.digit:SetShadowOffset(0, 0)
+            badge.plus = badge:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            badge.plus:SetPoint("CENTER", 0.5, 0)
+            badge.plus:SetShadowOffset(0, 0)
+            badge.plus:SetText("+")
+            badge.plus:SetTextColor(unpack(DARK))
             o.badge = badge
             -- The pulse fades the border and glow, not the dot, which stays readable.
             o.pulse = o:CreateAnimationGroup()
@@ -564,20 +567,6 @@ function ScarletUI:SetupTalentBuild()
                 end
             end
             for _, edge in ipairs(o.edges) do edge:SetColorTexture(unpack(color)) end
-        end
-        local function Badge(o, number)
-            local badge = o.badge
-            if not number then return badge:Hide() end
-            local size, rim, fill, digit = unpack(BADGE_STYLE[number == 1 and 1 or 2])
-            badge:SetSize(size, size)
-            badge:SetFrameLevel(o:GetFrameLevel() + 1)
-            badge.rim:SetSize(size, size)
-            badge.rim:SetColorTexture(unpack(rim))
-            badge.fill:SetSize(size - 3, size - 3)
-            badge.fill:SetColorTexture(unpack(fill))
-            badge.digit:SetText(tostring(number))
-            badge.digit:SetTextColor(unpack(digit))
-            badge:Show()
         end
 
         -- The upcoming steps, beside the window.
@@ -747,8 +736,8 @@ function ScarletUI:SetupTalentBuild()
             -- soon: the nodes of the next steps not taken, one per unspent
             -- point and at least one; a talent counts once. runs: the steps
             -- not taken, those one after another in the same talent joined,
-            -- a row each. numbers: the first BADGES rows, a talent its lowest.
-            local soon, numbers = {}, {}
+            -- a row each. current: the first row's node, where the next point goes.
+            local soon, current = {}, nil
             if build.order then
                 local pending, runs = 0, {} -- pending: steps not taken so far
                 for _, step in ipairs(build.order) do
@@ -763,11 +752,11 @@ function ScarletUI:SetupTalentBuild()
                         run.to = step[3]
                     end
                 end
+                current = runs[1] and runs[1].info
                 for i, run in ipairs(runs) do
                     local info = run.info
                     local isNext = run.first <= math.max(points or 0, 1)
                     if isNext then soon[info] = true end
-                    if i <= BADGES then numbers[info] = numbers[info] or i end
                     local row = Row(i)
                     local name, icon = Spell(configID, info)
                     -- From no rank: the rank it reaches of the build's; else the ranks it goes from and to.
@@ -808,7 +797,8 @@ function ScarletUI:SetupTalentBuild()
                         end
                         o.glow:SetSize(talentButton:GetWidth() * 1.75, talentButton:GetHeight() * 1.75)
                         o.glow:SetShown(isNext)
-                        Badge(o, numbers[info])
+                        o.badge:SetFrameLevel(o:GetFrameLevel() + 1)
+                        o.badge:SetShown(info == current)
                         if not isNext then
                             o.pulse:Stop()
                         elseif not o.pulse:IsPlaying() then

@@ -3,8 +3,8 @@
 -- talent-calc link into a build and its learning order, mapping its digits to
 -- the client's talent nodes by position, and the highlights over the talent
 -- window: only build talents below their rank, the next steps (one per
--- unspent point) bright and the rest dim, dots numbering the list's first three
--- rows (a talent its lowest number) and no other text, the list a row per run
+-- unspent point) bright and the rest dim, a dot with a plus on the list's
+-- first talent only and no other text, the list a row per run
 -- of points in one talent, in order, with "now" only for an unspent point, click-through overlays of our
 -- own, no hooks or writes on Blizzard's frames. Also the plain-text export,
 -- matched by the client's talent names. The example link and texts live only here.
@@ -364,26 +364,18 @@ CreateColor = function(...) return { ... } end
 local function Row(i)
     return rows[i] and rows[i].shown and rows[i].text.text .. " " .. rows[i].count.text:gsub("|T.-|t", ">")
 end
--- The step dots shown, as "node:number" by number. Step 1 is filled gold
--- with a dark digit, 2 and 3 dark with a gold digit.
+-- The nodes with a dot: a dark plus on gold, on the next talent only.
 local function Badges(byNode)
     local list = {}
     for id, o in pairs(byNode) do
         local b = o.badge
         if b.shown then
-            local n = tonumber(b.digit.text)
-            assert(n and n >= 1 and n <= 3, "badge text " .. tostring(b.digit.text))
-            local gold = n == 1 and b.fill or b.digit
-            local dark = n == 1 and b.digit or b.fill
-            local goldColor, darkColor = gold.color or gold.textColor, dark.color or dark.textColor
-            assert(goldColor[1] == 1 and goldColor[2] == 0.82 and darkColor[1] < 0.2, "badge " .. n .. " colors")
+            assert(b.plus.text == "+" and b.plus.textColor[1] < 0.2 and b.fill.color[1] == 1 and b.fill.color[2] == 0.82)
             assert(not b.mouse and next(b.scripts) == nil and b.parent == o, "badge not click-through")
-            list[n] = id .. ":" .. n
+            list[#list + 1] = id
         end
     end
-    local out = {}
-    for n = 1, 3 do out[#out + 1] = list[n] end
-    return table.concat(out, " ")
+    return table.concat(list, " ")
 end
 local function IsGoldRow(i) return rows[i].text.textColor[1] == 1 and rows[i].text.textColor[2] == 0.82 end
 
@@ -463,11 +455,11 @@ end
 for _, f in ipairs(mock.frames) do
     for _, o in ipairs(overlays) do
         assert(not (f.parent == o and f.kind == "FontString"), "text on an overlay")
-        assert(not (f.parent == o.badge and f.kind == "FontString" and f ~= o.badge.digit), "more text on a badge")
+        assert(not (f.parent == o.badge and f.kind == "FontString" and f ~= o.badge.plus), "more text on a badge")
     end
 end
--- The dots are the first three rows' numbers.
-assert(Badges(shown) == "103:1 102:2 204:3", Badges(shown))
+-- One dot, on the first row's talent.
+assert(Badges(shown) == "103", Badges(shown))
 -- The next talent's pulse runs on across refreshes instead of restarting.
 local pulse, plays = shown[103].pulse, 0
 function pulse:Play() self.playing = true; plays = plays + 1 end
@@ -492,13 +484,14 @@ assert(Next(Shown()) == "103", Next(Shown()))
 unspent = 7
 Refresh()
 assert(Next(Shown()) == "102 103" and Row(2) == "2. Talent102 3/5" and IsGoldRow(2) and not IsGoldRow(3), Next(Shown()))
+assert(Badges(Shown()) == "103", "one dot, however many points: " .. Badges(Shown()))
 assert(plays == 1, "the first talent's pulse restarted")
 -- No currency from the client: canPurchaseRank decides alone, one next step.
 unspent, noCurrency = 0, true
 Refresh()
 assert(Row(1) == "1. Talent103 now  5/5" and Row(2) == "2. Talent102 3/5" and Next(Shown()) == "103", Row(1))
 noCurrency = false
-assert(Badges(Shown()) == "103:1 102:2 204:3", "badges follow rows, not points")
+assert(Badges(Shown()) == "103")
 unspent = 0
 
 -- Points spent: the next step is the first one not taken, even out of order.
@@ -506,6 +499,7 @@ ranks[103], ranks[102] = 2, 5
 Refresh()
 shown = Shown()
 assert(Next(shown) == "103" and Row(1) == "1. Talent103 2 > 5" and Row(2) == "2. Talent204 5/5", "2 of 5 taken: three left")
+assert(Badges(shown) == "103", "the dot stays while the talent wants more points")
 assert(shown[102] == nil, "a talent at its rank stays as it is")
 ranks[103] = 5
 ranks[104] = 2 -- outside the build
@@ -514,11 +508,11 @@ shown = Shown()
 assert(Next(shown) == "204" and shown[104] == nil and shown[103] == nil)
 -- Points past the order don't matter: the order skips what's taken.
 assert(Row(1) == "1. Talent204 5/5", Row(1))
--- Rows of one point and of several: dots 1, 2, 3, matching the list.
+-- Rows of one point and of several. The dot has moved on with the list.
 ranks[204], ranks[208] = 4, 1
 Refresh()
 shown = Shown()
-assert(Badges(shown) == "204:1 208:2 106:3", Badges(shown))
+assert(Badges(shown) == "204", Badges(shown))
 assert(Row(1) == "1. Talent204 4 > 5" and Row(2) == "2. Talent208 1 > 2" and Row(3) == "3. Talent106 3/3", Row(3))
 assert(Next(shown) == "204" and IsDim(shown[208]))
 ranks[204], ranks[208] = nil, nil
@@ -543,11 +537,11 @@ for rank = 1, 2 do
     assert(Row(1) == "1. Talent302 " .. rank .. " > 3" and not Row(2) and IsGoldRow(1), Row(1))
     assert(panel.height == 68 and list.offset == 0, "a point spent kept the scroll")
 end
--- A talent in two of the first three rows wears its lowest number.
+-- A talent the build comes back to: the dot is on the first row's talent.
 ranks[101], ranks[115], ranks[302] = 0, 1, 3
 Refresh()
 assert(Row(1) == "1. Talent101 1/2" and Row(2) == "2. Talent115 1 > 3" and Row(3) == "3. Talent101 1 > 2", Row(3))
-assert(Badges(Shown()) == "101:1 115:2" and panel.height == 124, Badges(Shown()))
+assert(Badges(Shown()) == "101" and panel.height == 124, Badges(Shown()))
 -- With what the build puts between them already learned, two runs are one.
 ranks[115] = 3
 Refresh()
@@ -616,7 +610,7 @@ unspent = 1
 Refresh()
 shown = Shown()
 assert(IsGreen(shown[103]) and IsDim(shown[102]) and Next(shown) == "")
-assert(Badges(shown) == "", "no order, no numbers")
+assert(Badges(shown) == "", "no order, no dot")
 assert(ScarletUI.talentBuildNote.shown and ScarletUI.talentBuildNote.text:find("green border"))
 
 -- Errors in the popup save nothing and keep it open with the message.
