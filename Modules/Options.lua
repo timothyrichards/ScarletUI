@@ -582,7 +582,7 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
                 get = function(_) return database.remindersAnchor end,
                 set = function(_, val)
                     database.remindersAnchor = val
-                    self:UpdateRemindersAnchor()
+                    self:UpdateRemindersBar()
                 end,
             },
             reminderLowMinutes = {
@@ -606,6 +606,12 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
                     end
                 end,
             },
+            remindersHideResting = Toggle(database, "remindersHideResting", {
+                name = "Hide in Towns and Inns",
+                desc = "Hide the icons while you're resting in a city or an inn; a ready check brings them back until a minute after it.",
+                width = 1.5,
+                order = 0.3,
+            }, function() self:UpdateRemindersBar() end),
             macrosHeader = {
                 name = "Macros",
                 type = "header",

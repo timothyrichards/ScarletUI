@@ -192,7 +192,7 @@ local function Fakes()
         "BACKPACK_TOOLTIP", "MARKED_AFK", "MARKED_AFK_MESSAGE", "CLEARED_AFK" }) do _G[name] = name end
     local function Color() return { r = 1, g = 1, b = 1, GetRGB = function() return 1, 1, 1 end, GenerateHexColor = Const("ffffffff"),
         WrapTextInColorCode = function(_, text) return text end } end
-    GREEN_FONT_COLOR, RED_FONT_COLOR = Color(), Color()
+    GREEN_FONT_COLOR, RED_FONT_COLOR, CreateColor = Color(), Color(), Color
     BAG_ITEM_QUALITY_COLORS = ITEM_QUALITY_COLORS
     MAP_AREA_LABEL_TYPE = { AREA_NAME = 0 }
     for _, bar in ipairs({ "ActionButton", "MultiBarBottomLeftButton", "MultiBarBottomRightButton", "MultiBarRightButton", "MultiBarLeftButton" }) do
