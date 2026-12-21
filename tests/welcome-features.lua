@@ -17,8 +17,9 @@ local FEATURES = {
     ["Threat colors on nameplates"] = { "nameplatesModuleSettings.threatColors.threatColored" },
     ["Buff reminders"] = { "remindersSettings.xpFood", "remindersSettings.weapon", "remindersSettings.flask",
         "remindersSettings.elixir", "remindersSettings.camp", "remindersSettings.classBuff_trueshotAura" },
-    ["Swing and range timers"] = { COMBAT .. "swingMainHandOnlyWhileSwinging", COMBAT .. "swingOffHandOnlyWhileSwinging",
-        COMBAT .. "swingRangedOnlyWhileSwinging", COMBAT .. "autoShotClip", COMBAT .. "hunterDeadZone" },
+    ["Swing timers hide when idle"] = { COMBAT .. "swingMainHandOnlyWhileSwinging", COMBAT .. "swingOffHandOnlyWhileSwinging",
+        COMBAT .. "swingRangedOnlyWhileSwinging" },
+    ["Shot range and clipping"] = { COMBAT .. "autoShotClip", COMBAT .. "hunterDeadZone" },
     ["Group list sorted by role"] = { "betterLFGSettings.enabled" },
     ["Scarlet UI raid frames"] = { "raidFramesSettings.enabled" },
     ["Item levels and enchants"] = { GEAR .. "itemLevelCharacter", GEAR .. "itemLevelInspect", GEAR .. "itemLevelBag", GEAR .. "enchantText" },
@@ -217,6 +218,15 @@ for _, client in ipairs(mock.CLIENTS) do
         Button("Apply").scripts.OnClick(Button("Apply"))
         assert(Option("remindersSettings.xpFood").get() and not Option("remindersSettings.weapon").get(), "The icon the player had off stays off")
         assert(ScarletUI:IsSettingsPageEnabled("remindersSettings"))
+        -- Switched off on its own page, which remembers the macros too, ticking the box brings them back.
+        local macros = { "remindersSettings.consumableMacros", "remindersSettings.bandageMacro" }
+        for _, path in ipairs(macros) do Option(path).set(nil, true) end
+        ScarletUI:SetSettingsPageEnabled({ id = "remindersSettings", groups = { Option("remindersSettings") } }, false)
+        for _, path in ipairs(macros) do assert(not Option(path).get(), "The page's switch turns the macros off") end
+        Click(Open()["Buff reminders"].check)
+        Button("Apply").scripts.OnClick(Button("Apply"))
+        for _, path in ipairs(macros) do assert(Option(path).get(), client .. ": ticking reminders brings back " .. path) end
+        assert(Option("remindersSettings.xpFood").get() and not Option("remindersSettings.weapon").get())
     end
     -- Threat colors do nothing with nameplates off: the box reads off, and ticking it turns both on.
     local threat, plates = Option("nameplatesModuleSettings.threatColors.threatColored"), Option("nameplatesModuleSettings.enabled")

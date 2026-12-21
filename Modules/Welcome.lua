@@ -90,10 +90,16 @@ local GROUPS = {
             reminders = true, -- the Reminders page's own switch, see Reminders
         },
         {
-            name = "Swing and range timers",
-            desc = "Swing timers show only while you swing; hunters also see their target's range.",
+            -- The bars are the game's own: off, they show all the time.
+            name = "Swing timers hide when idle",
+            desc = "Hides the game's swing timers between swings. Unticked, they always show.",
             paths = { COMBAT .. "swingMainHandOnlyWhileSwinging", COMBAT .. "swingOffHandOnlyWhileSwinging",
-                COMBAT .. "swingRangedOnlyWhileSwinging", COMBAT .. "autoShotClip", COMBAT .. "hunterDeadZone" },
+                COMBAT .. "swingRangedOnlyWhileSwinging" },
+        },
+        {
+            name = "Shot range and clipping",
+            desc = "Marks when moving cancels a shot on the ranged swing timer, and a hunter's target range.",
+            paths = { COMBAT .. "autoShotClip", COMBAT .. "hunterDeadZone" },
         },
         {
             name = "Group list sorted by role",
@@ -204,7 +210,7 @@ local function Option(options, path)
     return node
 end
 
--- The Reminders page with only its icons, so switching them leaves its macros alone.
+-- The Reminders page with only its icons, so switching them off leaves its macros alone.
 -- Conjured stacks are numbers that only count while the page is on.
 local function Icons(page)
     local icons, settings = {}, {}
@@ -234,9 +240,8 @@ local function Read(feature, options)
     if feature.reminders then
         local page = Option(options, REMINDERS)
         if not page then return nil end
-        local icons
-        icons, state.settings = Icons(page)
-        state.page = { id = REMINDERS, groups = { icons } }
+        state.icons, state.settings = Icons(page)
+        state.page = page
         state.paths[1] = REMINDERS
     else
         for _, path in ipairs(feature.paths) do
@@ -268,9 +273,10 @@ end
 -- Saves a changed box through the settings' own setters, so each feature
 -- applies it as if switched on its page.
 local function Switch(state, on)
-    -- The Reminders page's switch remembers which icons were on.
+    -- The Reminders page's switch remembers what was on. Back on takes the whole
+    -- page: switched off there, it remembers the macros too.
     if state.page and on ~= ScarletUI:IsSettingsPageEnabled(REMINDERS) then
-        ScarletUI:SetSettingsPageEnabled(state.page, on)
+        ScarletUI:SetSettingsPageEnabled({ id = REMINDERS, groups = { on and state.page or state.icons } }, on)
     end
     if on then
         if state.needs and not state.needs.get() then state.needs.set(nil, true) end
