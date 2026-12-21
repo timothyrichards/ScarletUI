@@ -144,6 +144,9 @@ assert(button.parent == list.bar and list.bar.shown and button.shown)
 local point, _, y = list.bar:GetPoint()
 assert(point == "TOPLEFT" and y == -54, "right under the header strip")
 for _, f in ipairs(mock.frames) do assert(f.text ~= "Next action", "the old button is gone") end
+-- Both ends of each line anchor to the same height, or the two lines overlap.
+assert(list.hint.points[1][1] == "TOPLEFT" and list.hint.points[2][1] == "TOPRIGHT", "the hint on the top line")
+assert(list.say.points[1][1] == "BOTTOMLEFT" and list.say.points[2][1] == "BOTTOMRIGHT", "the step on the bottom line")
 local text = Hover()
 assert(Has(text, "Next step") and Has(text, "Does the next thing in the list for wherever you are"), text)
 

@@ -1766,7 +1766,7 @@ local function CreateList(parent)
     end
     list.tabs[2]:SetPoint("TOPRIGHT", -10, -13)
     list.tabs[1]:SetPoint("RIGHT", list.tabs[2], "LEFT", -2, 0)
-    list.status:SetPoint("RIGHT", list.tabs[1], "LEFT", -6, 0)
+    list.status:SetWidth(220) -- up to the tabs, level with the dropdown
     list.status:SetJustifyH("LEFT")
     list.status:SetWordWrap(false)
 
@@ -1807,13 +1807,13 @@ local function CreateList(parent)
     nextLabel:SetText("NEXT")
     -- Beside it: what to do first, or what the click does when the step takes several.
     list.hint = list.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    list.hint:SetPoint("LEFT", nextLabel, "RIGHT", 8, 0)
-    list.hint:SetPoint("RIGHT", list.next, "LEFT", -10, 0)
+    list.hint:SetPoint("TOPLEFT", nextLabel, "TOPRIGHT", 8, 0)
+    list.hint:SetPoint("TOPRIGHT", -112, -8) -- clear of the button
     list.hint:SetJustifyH("LEFT")
     list.hint:SetWordWrap(false)
     list.say = list.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
     list.say:SetPoint("BOTTOMLEFT", 12, 9)
-    list.say:SetPoint("RIGHT", list.next, "LEFT", -10, 0)
+    list.say:SetPoint("BOTTOMRIGHT", -112, 9)
     list.say:SetJustifyH("LEFT")
     list.say:SetWordWrap(false)
 
@@ -1862,7 +1862,7 @@ local function CreateList(parent)
     for i, name in ipairs({ "Cheap", "Fast" }) do
         local choice = Box("Button", list)
         choice.name, choice.fast = name, i == 2
-        choice:SetSize(180, 26)
+        choice:SetSize(190, 26)
         choice.dot = choice:CreateTexture(nil, "ARTWORK")
         choice.dot:SetTexture("Interface\\Buttons\\UI-RadioButton")
         choice.dot:SetSize(14, 14)
