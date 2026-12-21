@@ -277,12 +277,36 @@ C_TradeSkillUI.GetCraftableCount = nil
 text = Hover()
 assert(Enabled() and Has(text, "Click: Craft 3x Iron Mace"), text)
 C_TradeSkillUI.GetCraftableCount = count
--- Window closed: disabled, and Next says to open it.
+-- Window closed, on a client that can't open recipes: disabled, Next says to open it, and why.
 mock.fire("TRADE_SKILL_CLOSE")
 text = Hover()
-assert(not Enabled() and Has(text, "Next: Open Blacksmithing: craft Iron Mace"), text)
+assert(not Enabled() and Has(text, "Next: Open Blacksmithing: craft Iron Mace")
+    and Has(text, "This client can't open recipes"), text)
+-- Where the client can (Forever's C_TradeSkillUI.OpenRecipe): one click opens the window at
+-- the step's recipe, loading Blizzard's professions UI first; the next click crafts.
+local loads = 0
+ProfessionsFrame_LoadUI = function() loads = loads + 1 end
+C_TradeSkillUI.OpenRecipe = function(id) Call("OpenRecipe", id) end
+before = Calls()
+text = Hover()
+assert(Enabled() and Has(text, "Click: Open Blacksmithing at Iron Mace"), text)
+assert(Calls() == before, "hovering never acts")
+-- In combat it doesn't open and says why.
+mock.combat(true)
+text = Hover()
+assert(not Enabled() and Has(text, "Leave combat first"), text)
+Click()
+assert(Calls() == before)
+mock.combat(false)
+text = Hover()
+Click()
+assert(Calls() == before + 1 and calls[#calls][1] == "OpenRecipe" and calls[#calls][2] == 2 and loads == 1)
+available = 3
 mock.fire("TRADE_SKILL_SHOW")
 mock.wait(1)
+text = Hover()
+assert(Enabled() and Has(text, "Click: Craft 3x Iron Mace"), text)
+C_TradeSkillUI.OpenRecipe, ProfessionsFrame_LoadUI = nil, nil
 -- No materials: disabled, the bars still in the mailbox.
 available = 0
 BAGS[100] = 1
