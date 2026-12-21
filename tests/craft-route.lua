@@ -189,12 +189,6 @@ buys, crafts = CP.Shopping({ { recipe = helm, crafts = 5 } }, function(id) retur
     function(id) return id == 4 and 15 or 0 end)
 assert(#crafts == 0)
 
--- A note's tooltip ranks what holds recipes back, most first, ties by key, capped.
-local top, more = CP.Ranked({ [7] = 3, [5] = 1, [9] = 2, [6] = 1 }, 3)
-assert(#top == 3 and top[1].key == 7 and top[1].n == 3 and top[2].key == 9 and top[3].key == 5 and more == 1)
-top, more = CP.Ranked({ a = 1 }, 15)
-assert(#top == 1 and more == 0)
-
 -- The module in a fake Forever client -------------------------------------
 UISpecialFrames, SlashCmdList = {}, {}
 Enum = {}
@@ -377,16 +371,12 @@ local function TipHas(text)
     for _, line in ipairs(tip) do if line == text then return true end end
 end
 
--- 300 Lava Core and 301 Fiery Core have no price now but had one; 302 Bound Core
--- binds on pickup; 303 Ghost Ore and 401 Ore 1 haven't loaded; 402..420 Ore 2..20
--- have no price now but had one. 304 Dreamscale and 305 Frozen Rune have never
--- had a price (no one sells them); 10 Frozen Runes are held.
+-- None of 300 Lava Core, 301 Fiery Core, 302 Bound Core, 303 Ghost Ore, 304
+-- Dreamscale, 401..420 Ore 1..20 or 305 Frozen Rune has a price; 10 Frozen Runes
+-- are held. Even ones that had a price before leave their recipes out silently.
 NAMES[300], NAMES[301], NAMES[302] = "Lava Core", "Fiery Core", "Bound Core"
 NAMES[304], NAMES[305] = "Dreamscale", "Frozen Rune"
 for i = 2, 20 do NAMES[400 + i] = "Ore " .. i end
-local priced = { [300] = true, [301] = true, [302] = true, [303] = true }
-for i = 1, 20 do priced[400 + i] = true end
-db.factionrealm.craftProfitPriced = priced
 C_Item.GetItemCount = function(id) return id == 100 and 3 or id == 305 and 10 or 0 end
 NAMES[901] = "Plans: Far Helm"
 C_TooltipInfo.GetItemByID = function(id)
@@ -396,14 +386,14 @@ end
 local EXTRA = {
     [3] = { "Lava Helm", { 300 } }, [4] = { "Lava Boots", { 300 } }, [5] = { "Lava Belt", { 300, 301 } },
     [6] = { "Fire Belt", { 301 } },
-    [7] = { "Bound Helm", { 302 } },                    -- binds on pickup, none held: not counted
+    [7] = { "Bound Helm", { 302 } },                    -- binds on pickup, none held: left out
     [8] = { "Ghost Helm", { 303 } },
-    [9] = { "Old Helm", { 300 }, grey = 250 },          -- grey at 250, below skill: not counted
+    [9] = { "Old Helm", { 300 }, grey = 250 },          -- grey at 250, below skill: no skill-up
     [30] = { "Mystery Helm", { 100 }, learned = false }, -- no learn price or level: not a candidate
-    [31] = { "Far Helm", { 300 }, learned = false },     -- learned at 280, past the target: not counted
-    [32] = { "Dream Helm", { 304 } },                   -- no one sells Dreamscale: not referenced
+    [31] = { "Far Helm", { 300 }, learned = false },     -- learned at 280, past the target: left out
+    [32] = { "Dream Helm", { 304 } },                   -- no one sells Dreamscale: left out
     [33] = { "Rune Helm", { 305 } },                    -- Frozen Runes held: free, up to 10 crafts
-    [34] = { "Rune Plate", { 305 }, count = 20 },       -- needs 20, 10 held: not referenced
+    [34] = { "Rune Plate", { 305 }, count = 20 },       -- needs 20, 10 held: left out
 }
 for i = 1, 20 do EXTRA[9 + i] = { "Ore Helm " .. i, { 400 + i } } end
 local ids = { 1, 2 }
@@ -427,15 +417,13 @@ list.mode.scripts.OnClick(list.mode) -- back to the route
 mock.fire("TRADE_SKILL_LIST_UPDATE")
 mock.wait(1)
 
+-- No note about the unpriced materials or their recipes, and no trainer hint (visited).
 notes = Notes()
-local texts = {}
-for _, row in ipairs(notes) do texts[#texts + 1] = row.name.text end
--- Lava Helm, Lava Boots, Lava Belt, Fire Belt, Ghost Helm and the 20 Ore Helms. Nothing
--- about Mystery Helm, Bound Helm, Dream Helm or Rune Plate, and no trainer hint (visited).
-assert(texts[1] == "25 recipes left out: no current price (scan the AH)", texts[1])
-assert(texts[2] == "Craft counts (~) are estimates" and #texts == 2, #texts)
+assert(#notes == 1 and notes[1].name.text == "Craft counts (~) are estimates", notes[1].name.text)
 for _, row in ipairs(Rows()) do
-    assert(not row.name.text:find("Dream") and not row.name.text:find("Mystery") and not row.name.text:find("Rune Plate"))
+    for _, word in ipairs({ "Lava", "Fire Belt", "Bound", "Ghost", "Dream", "Mystery", "Far Helm", "Ore Helm", "Rune Plate" }) do
+        assert(not row.name.text:find(word, 1, true), row.name.text)
+    end
 end
 
 -- Rune Helm costs nothing to make from held Frozen Runes, so the route takes it, but only
@@ -447,39 +435,28 @@ for _, row in ipairs(Rows()) do
 end
 assert(runeCrafts > 0 and runeCrafts <= 10, runeCrafts)
 assert(runeRow and runeRow.entry.buy.held == runeCrafts and runeRow.entry.buy.buy == 0)
-
--- The tooltip names the materials, most first, 15 at most; one not loaded yet shows no raw id.
-local leftOut = notes[1]
-leftOut.scripts.OnEnter(leftOut)
-assert(tip[1] == texts[1] and tip[3] == "Lava Core: 3 recipes" and tip[4] == "Fiery Core: 2 recipes", tip[3])
-assert(tip[2]:find("had a price before", 1, true))
-local lines = 0
-for _, line in ipairs(tip) do
-    if line:find(": 1 recipe$") then lines = lines + 1 end
-    assert(not line:find("item %d"), line)
+-- Their tooltips say the runes are held, with no word about their price (the
+-- product's sale price still shows).
+local function NoPriceWords()
+    for _, line in ipairs(tip) do
+        assert(not line:find("no price", 1, true) and not line:find("price is old", 1, true), line)
+        assert(not (line:find("Frozen Rune", 1, true) and line:lower():find("price")), line)
+    end
 end
-assert(lines == 13 and TipHas("+8 more"), lines) -- 23 materials: 2 above, 13 of the singles, 8 cut
-assert(TipHas("Loading...: 1 recipe"))
--- The name arrives: the open tooltip redraws with it.
-NAMES[401] = "Ore 1"
-mock.fire("GET_ITEM_INFO_RECEIVED", 401, true)
-mock.wait(1)
-assert(TipHas("Ore 1: 1 recipe"))
--- The server doesn't know Ghost Ore: no scan can price it, so Ghost Helm drops out silently.
-mock.fire("GET_ITEM_INFO_RECEIVED", 303, false)
-mock.wait(1)
-assert(Notes()[1].name.text == "24 recipes left out: no current price (scan the AH)" and TipHas("+7 more"))
-leftOut.scripts.OnLeave(leftOut)
-
--- A material that has never had a price leaves its recipes out without a word.
-db.factionrealm.craftProfitPriced = {}
-list.mode.scripts.OnClick(list.mode); list.mode.scripts.OnClick(list.mode)
-notes = Notes()
-assert(#notes == 1 and notes[1].name.text == "Craft counts (~) are estimates", notes[1].name.text)
-db.factionrealm.craftProfitPriced = priced
+for _, row in ipairs(Rows()) do
+    if row.entry.kind == "step" and row.name.text == "Rune Helm" then
+        row.scripts.OnEnter(row)
+        assert(TipHas("1x Frozen Rune  |cff999999held|r: held"), table.concat(tip, " / "))
+        NoPriceWords()
+    end
+end
+runeRow.scripts.OnEnter(runeRow)
+assert(tip[1] == "Frozen Rune", tip[1])
+NoPriceWords()
 
 -- Every kind of note fits one row: a capped profession with no unlearned recipes, a recipe
--- not read, grey levels off and trainer recipes the game doesn't list; then one stuck at 100.
+-- not read, grey levels off and trainer recipes the game doesn't list; then one stuck at 100,
+-- which just ends there without a note.
 local profs = db.char.craftProfit.professions
 profs.Mining = { skill = 300, max = 300, time = os.time(), greyOff = 1200,
     recipes = { { id = 99, name = "Smelt Ghost", reagents = {}, yield = 1 } } }
@@ -495,7 +472,12 @@ for _, name in ipairs({ "Blacksmithing", "Mining", "Herbalism" }) do
     end
 end
 -- Mining and Herbalism have no recipe the route can use, so no estimated yellow and no estimates note.
-assert(#seen == 2 + 5 + 2, #seen)
+assert(#seen == 1 + 5 + 1, table.concat(seen, " | "))
+-- Mining: the rank-cap note and the open-the-window note (Smelt Ghost wasn't read) still show.
+assert(seen[2] == "At this rank's cap: train the next rank to go higher", seen[2])
+assert(seen[3] == "Open this profession's window so the route can read it", seen[3])
+-- Herbalism, stuck at 100: no note about it.
+assert(seen[7] == "The game lists no unlearned recipes: known ones only", seen[7])
 
 -- A rescan reads each recipe's schematic once a session: the next list update
 -- gives the same recipes in the same order without asking for it again.
