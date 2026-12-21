@@ -790,8 +790,9 @@ function ScarletUI:SetupXPFood()
         OnEvent = function(event, _, _, spellID)
             if event == "UNIT_SPELLCAST_SUCCEEDED" then
                 -- Eating a listed food (the player's own casts are not secret)
-                -- starts the countdown. The icon is hidden in combat, where nobody eats.
-                for _, itemID in ipairs(icon:IsShown() and icon.items or {}) do
+                -- starts the countdown, seen or not (resting hides the bar). The
+                -- icon is inactive in combat, where nobody eats.
+                for _, itemID in ipairs(icon.active and icon.items or {}) do
                     if select(2, GetItemSpell(itemID)) == spellID then
                         wellFedAt, sawEating = GetTime() + EAT_TIME, nil
                         timer:Show()

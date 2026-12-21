@@ -152,4 +152,20 @@ Shown(true, "Off: resting and ready checks change nothing")
 option.set(nil, true)
 Shown(false, "On hides them again")
 
+-- Eating in town: a ready check mid-meal finds the countdown running.
+local FOOD = 787
+C_Container.GetContainerItemID = function() return FOOD end
+global.xpFoodModule.enabled = true
+ScarletUI:SetupXPFood()
+local food, timer = ScarletUIXPFood, nil
+for _, frame in ipairs(mock.frames) do
+    if frame.parent == food and type(frame.text) == "table" then timer = frame end
+end
+assert(food.active and not food.shown and not timer.shown)
+mock.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", FOOD)
+mock.wait(4)
+mock.fire("READY_CHECK", "Someone", 30)
+timer.scripts.OnUpdate(timer)
+assert(food.shown and timer.shown and timer.text.text == 6, "The countdown started while hidden")
+
 print("PASS: reminders hide while resting, come back for a ready check and on leaving, wait for combat to end, and stay as they were with the switch off")
