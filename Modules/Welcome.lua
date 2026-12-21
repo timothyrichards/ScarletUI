@@ -30,7 +30,7 @@ local function Shown(entry) return not entry.shown or entry.shown(ScarletUI) end
 local CHOICES = {
     {
         name = "Recommended game settings",
-        desc = "Raid frame class colors, mouseover casting, and threat numbers on every character; turning off CVar Overrides restores yours.",
+        desc = "Class-colored raid frames, mouseover casting and threat numbers, on every character.",
         done = function(self) return self.db.global.CVarModule.enabled end,
         accept = function(self) self:FinishCVarSetup(true) end,
         decline = function(self) self:FinishCVarSetup(false) end,
@@ -43,7 +43,7 @@ local CHOICES = {
                 .. " Scarlet UI's Edit Mode layout (" .. self:GetEditModeVariantLabel(variant) .. ")"
         end,
         desc = function(self)
-            return 'A layout named "' .. self:GetEditModeProfileName() .. '" for your screen size; your own layouts are kept.'
+            return 'A layout named "' .. self:GetEditModeProfileName() .. '" for your screen. Your layouts stay.'
         end,
         done = function(self)
             local variant = self:GetEditModeVariant()
@@ -60,8 +60,8 @@ local CHOICES = {
     {
         name = function(self) return self.lightWeightMode and "Loot and Trade chat tabs" or "Loot, Trade and LFG chat tabs" end,
         desc = function(self)
-            return (self.lightWeightMode and "Moves loot and Trade" or "Moves loot, Trade, and LFG")
-                .. " out of General and sets the chat font to " .. self.db.global.chatModule.fontSize .. "."
+            return (self.lightWeightMode and "Loot and Trade" or "Loot, Trade and LFG")
+                .. " move out of General; chat font size " .. self.db.global.chatModule.fontSize .. "."
         end,
         -- Chat is on by default, but nothing is applied until this is answered.
         done = function(self) return self.db.global.chatModule.enabled and not Pending() end,
@@ -79,21 +79,21 @@ local LINKS = {
     {
         name = "Threat colors",
         pages = { "nameplatesModuleSettings" },
-        desc = "Enemy nameplates colored by who has aggro, with your threat as a number.",
+        desc = "Nameplates colored by aggro, with your threat as a number.",
     },
     {
         name = "Bag tweaks",
         pages = { "bagModuleSettings" },
         desc = function(self)
-            return (self.SetupBags and "One frame for your bags and one for the bank, item levels" or "Item levels")
-                .. " on gear, and the cheapest item outlined to sell."
+            return (self.SetupBags and "One bag frame, one bank frame, item levels" or "Item levels on gear")
+                .. ", and the cheapest item outlined."
         end,
     },
     {
         name = "Gimmicks",
         pages = { "gimmicksSettings" },
         -- The page shows only where Seal Slots is set up, so the link does too.
-        desc = "A slot machine for Unsealed Wrath, off until you turn it on.",
+        desc = "A slot machine for Unsealed Wrath. Off by default.",
     },
 }
 
@@ -192,7 +192,7 @@ function Render()
             row.done = choice.done(ScarletUI) and true or false
             row.label:SetText(Value(choice.name))
             row.label:SetFontObject(row.done and "GameFontDisable" or "GameFontHighlight")
-            row.sub:SetText(row.done and "Already set up. Change it any time in /sui." or Value(choice.desc))
+            row.sub:SetText(row.done and "Already set up." or Value(choice.desc))
             row.check:SetChecked(row.done or wanted[choice])
             row.check:SetEnabled(not row.done)
             local height = 4 + row.label:GetStringHeight() + 3 + row.sub:GetStringHeight() + 12
@@ -248,13 +248,13 @@ local function Build()
 
     intro = Text(frame, "GameFontHighlight", WIDTH - 92)
     intro:SetPoint("TOPLEFT", 72, -34)
-    intro:SetText("Scarlet UI adds small touches to Blizzard's interface. Pick what to set up; you can change it all later in /sui.")
+    intro:SetText("Pick what to set up. You can change it all later in /sui.")
     setupHeader = Text(frame, "GameFontNormal", WIDTH - 40)
     setupHeader:SetText("Set up")
     linksHeader = Text(frame, "GameFontNormal", WIDTH - 40)
     linksHeader:SetText("Find your way")
     footer = Text(frame, "GameFontHighlightSmall", WIDTH - 40)
-    footer:SetText("/sui opens the settings, /sui help lists every command, and /sui welcome brings this window back.")
+    footer:SetText("/sui opens settings. /sui welcome brings this window back.")
     for i in ipairs(CHOICES) do rows[i] = ChoiceRow(i) end
     for i in ipairs(LINKS) do linkRows[i] = LinkRow() end
 
