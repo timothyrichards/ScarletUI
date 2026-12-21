@@ -778,6 +778,26 @@ local function AddReagents(reagents, times)
     end
 end
 
+-- Learned: at the last scan, or since (a recipe learned from an item or trainer).
+local function Known(recipe)
+    return recipe.learned ~= false or (IsPlayerSpell and IsPlayerSpell(recipe.id)) or false
+end
+
+-- Whether a route step row's click (or Next action) can open a recipe now: nil
+-- when it can, else why not, for the tooltip. Blizzard's tracker opens recipes the same way.
+local function StepOpenBlock(recipe)
+    if not Known(recipe) then return "Not learned yet, so it can't open" end
+    if InCombatLockdown() then return "Can't open recipes in combat" end
+    if not T.OpenRecipe then return "This client can't open recipes" end
+end
+
+local function OpenStepRecipe(recipe)
+    if StepOpenBlock(recipe) then return end
+    -- Blizzard_Professions loads on demand; it must be loaded to hear the open response.
+    if not ProfessionsFrame and ProfessionsFrame_LoadUI then ProfessionsFrame_LoadUI() end
+    T.OpenRecipe(recipe.id)
+end
+
 local function ShowRouteTooltip(row)
     local entry = row.entry
     if entry.kind == "step" then
@@ -800,6 +820,8 @@ local function ShowRouteTooltip(row)
                 price and CraftProfit.Money(price * CraftProfit.AH_CUT * recipe.yield) or "none", 0.6, 0.6, 0.6, 1, 1, 1)
             GameTooltip:AddLine("The route counts what a vendor pays.", unpack(GREY))
         end
+        local blocked = StepOpenBlock(recipe)
+        if blocked then GameTooltip:AddLine(blocked, unpack(OLD)) else GameTooltip:AddLine("Click to open this recipe", unpack(GREY)) end
         GameTooltip:AddLine("Right-click to leave this recipe out", unpack(GREY))
     elseif entry.kind == "learn" then
         local input, learn = entry.input, entry.input.learnInfo
@@ -858,6 +880,8 @@ local function ShowRouteTooltip(row)
         GameTooltip:AddLine(entry.craft.recipe.name)
         GameTooltip:AddLine("Cheaper to craft than to buy. Its materials are in the shopping list.", 1, 1, 1, true)
         AddReagents(entry.craft.recipe.reagents, entry.craft.count)
+        local blocked = StepOpenBlock(entry.craft.recipe)
+        if blocked then GameTooltip:AddLine(blocked, unpack(OLD)) else GameTooltip:AddLine("Click to open this recipe", unpack(GREY)) end
     else
         GameTooltip:Hide()
         return
@@ -1314,7 +1338,13 @@ local function Row(list, i)
             GameTooltip:Hide()
             Changed()
             Refresh()
-        elseif button == "LeftButton" and entry.recipe and entry.recipe.learned ~= false then
+        elseif button ~= "LeftButton" then
+            return
+        elseif entry.kind == "step" or entry.kind == "craft" then
+            -- Route rows: recipe steps and the shopping list's Craft first rows open, not Learn,
+            -- Train or bought materials.
+            OpenStepRecipe(entry.recipe)
+        elseif not entry.kind and entry.recipe.learned ~= false then
             T.OpenRecipe(entry.recipe.id)
         end
     end)
@@ -1963,10 +1993,6 @@ local function InBags(id)
     return (C_Item.GetItemCount or GetItemCount)(id) or 0
 end
 
-local function Known(recipe)
-    return recipe.learned ~= false or (IsPlayerSpell and IsPlayerSpell(recipe.id)) or false
-end
-
 -- An action is { text, run }: text names exactly what run does. Without run,
 -- text says why nothing can be done here.
 local function TrainerAction(route, profName)
@@ -2188,7 +2214,8 @@ local function CraftAction(route, profName)
     return { text = "You can't craft " .. recipe.name .. " right now" }
 end
 
--- Where to go next when nothing can be done here.
+-- Where to go next when nothing can be done here; second, the recipe to craft
+-- when the way there is opening the profession window.
 local function Guidance(route, profName, crafting)
     if route.atCap then return ("Go to your %s trainer: train the next rank"):format(profName) end
     local step = route.steps[1]
@@ -2213,7 +2240,7 @@ local function Guidance(route, profName, crafting)
     if not short then
         -- At this profession's window the button crafts, so the step is blocked by something else (a tool, a forge).
         if crafting then return ("Craft %s from the %s window"):format(recipe.name, profName) end
-        return ("Open %s: craft %s"):format(profName, recipe.name)
+        return ("Open %s: craft %s"):format(profName, recipe.name), recipe
     end
     if InMail(short.id) > 0 then return "Collect your auction house purchases from the mailbox" end
     if Held(short.id) >= short.count then return ("Take %s out of your bank"):format(ItemName(short.id)) end
@@ -2227,7 +2254,7 @@ local function Guidance(route, profName, crafting)
         end
     end
     local craft = route.crafts[1]
-    if craft then return ("Open %s: craft %dx %s first"):format(profName, craft.count, craft.recipe.name) end
+    if craft then return ("Open %s: craft %dx %s first"):format(profName, craft.count, craft.recipe.name), craft.recipe end
     return ("Get %d %s"):format(short.count, ItemName(short.id))
 end
 
@@ -2247,7 +2274,17 @@ function NextAction(list)
     for _, action in ipairs(actions) do
         if action.run then return action end
     end
-    return { text = Guidance(route, name, craft ~= nil), note = actions[1] and actions[1].text }
+    local text, recipe = Guidance(route, name, craft ~= nil)
+    local note = actions[1] and actions[1].text
+    -- The profession window isn't open on it: the click opens it at the recipe, and the next one crafts.
+    if recipe then
+        local blocked = StepOpenBlock(recipe)
+        if not blocked then
+            return { text = ("Open %s at %s"):format(name, recipe.name), run = function() OpenStepRecipe(recipe) end }
+        end
+        note = note or blocked
+    end
+    return { text = text, note = note }
 end
 
 -- Sets the button's state from NextAction, and its tooltip while it has one.
@@ -2609,6 +2646,8 @@ function ScarletUI:SetupCraftProfit()
             UpdateNextButtons()
         elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_MONEY" then
             UpdateNextButtons()
+            -- A step row's tooltip says whether a click opens its recipe, which combat changes.
+            if event ~= "PLAYER_MONEY" and hovered and hovered:IsVisible() then ShowTooltip(hovered) end
         elseif event == "GET_ITEM_INFO_RECEIVED" then
             -- Any item anyone loads fires this; only the ones a build waits for count.
             if not itemID or (issecretvalue and issecretvalue(itemID)) then return end

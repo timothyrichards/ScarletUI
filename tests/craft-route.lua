@@ -350,9 +350,66 @@ for _, row in ipairs(rows) do reset = row.entry.kind == "reset" and row or reset
 assert(reset)
 reset.scripts.OnClick(reset, "LeftButton")
 assert(Rows()[1].name.text == "Learn Iron Mace")
--- Left-click opens a learned recipe only.
-Rows()[1].scripts.OnClick(Rows()[1], "LeftButton")
+-- Left-click on a route row opens a learned recipe step only: Learn, the
+-- shopping list heading and its rows don't react.
+local loaded = 0
+ProfessionsFrame_LoadUI = function() loaded = loaded + 1 end
+local lines
+GameTooltip.SetOwner = function() lines = {} end
+GameTooltip.AddLine = function(_, text) lines[#lines + 1] = text end
+GameTooltip.AddDoubleLine = function(_, left, right) lines[#lines + 1] = left .. ": " .. right end
+GameTooltip.Show = function() end
+local function Says(row, text)
+    row.scripts.OnEnter(row)
+    for _, line in ipairs(lines) do if line == text then return true end end
+end
+local function RowOf(kind)
+    for _, row in ipairs(Rows()) do if row.entry.kind == kind then return row end end
+end
+for _, kind in ipairs({ "learn", "heading", "buy" }) do
+    RowOf(kind).scripts.OnClick(RowOf(kind), "LeftButton")
+    assert(C_TradeSkillUI.opened == nil and loaded == 0, kind)
+    assert(not Says(RowOf(kind), "Click to open this recipe"), kind)
+end
+-- Iron Mace's step isn't learned yet: the click does nothing and the tooltip says so.
+local step = RowOf("step")
+assert(step.name.text == "Iron Mace" and step.highlightTexture.file, "step rows highlight on hover")
+step.scripts.OnClick(step, "LeftButton")
+assert(C_TradeSkillUI.opened == nil and loaded == 0)
+assert(Says(step, "Not learned yet, so it can't open") and not Says(step, "Click to open this recipe"))
+-- Leave Iron Mace out: Copper Mace, learned, is the step. Its click opens it, loading
+-- Blizzard's professions UI first when it isn't yet.
+RowOf("learn").scripts.OnClick(RowOf("learn"), "RightButton")
+step = RowOf("step")
+assert(step.name.text == "Copper Mace" and step.highlightTexture.file)
+assert(Says(step, "Click to open this recipe") and Says(step, "Right-click to leave this recipe out"))
+step.scripts.OnClick(step, "LeftButton")
+assert(C_TradeSkillUI.opened == 1 and loaded == 1, tostring(C_TradeSkillUI.opened))
+C_TradeSkillUI.opened = nil
+ProfessionsFrame = {} -- loaded: not loaded again
+step.scripts.OnClick(step, "LeftButton")
+assert(C_TradeSkillUI.opened == 1 and loaded == 1)
+C_TradeSkillUI.opened = nil
+-- A shopping list Craft first row (none in this route, so one stands in) still opens its recipe.
+local stepEntry = step.entry
+step.entry = { kind = "craft", recipe = stepEntry.recipe, craft = { recipe = stepEntry.recipe, count = 2 } }
+assert(Says(step, "Click to open this recipe"))
+step.scripts.OnClick(step, "LeftButton")
+assert(C_TradeSkillUI.opened == 1)
+step.entry, C_TradeSkillUI.opened = stepEntry, nil
+-- In combat it doesn't open, and the tooltip says why.
+mock.combat(true)
+step.scripts.OnClick(step, "LeftButton")
 assert(C_TradeSkillUI.opened == nil)
+assert(Says(step, "Can't open recipes in combat") and not Says(step, "Click to open this recipe"))
+mock.combat(false)
+assert(Says(step, "Click to open this recipe"))
+step.scripts.OnLeave(step)
+ProfessionsFrame, ProfessionsFrame_LoadUI = nil, nil
+for _, row in ipairs(Rows()) do
+    if row.entry.kind == "reset" then row.scripts.OnClick(row, "LeftButton") end
+end
+assert(Rows()[1].name.text == "Learn Iron Mace")
 
 -- Back to profits: the list is as it was.
 list.mode.scripts.OnClick(list.mode)
