@@ -616,6 +616,34 @@ assert(steel and steel.cols[3].text == "at 255" and steel.cols[4].text == CP.Mon
 assert(not NoteTexts()[ESTIMATES])
 
 -- Past the rank's cap -----------------------------------------------------
+-- RouteOrder: at 150 of 150 to 225 (the owner's Engineering case), the rank first, then
+-- each Learn just before its recipe's first craft, in skill order; a rank at every cap.
+do
+    local bomb, gyro, slugs = { name = "bomb" }, { name = "gyro" }, { name = "slugs" }
+    local function S(r, from, to) return { recipe = r, from = from, to = to } end
+    local function Kinds(order)
+        local t = {}
+        for _, o in ipairs(order) do
+            t[#t + 1] = o.kind == "rank" and "rank" .. o.rank.at
+                or o.kind == "learn" and "learn " .. o.input.name or o.step.recipe.name .. o.step.from
+        end
+        return table.concat(t, ",")
+    end
+    local r = { steps = { S(bomb, 150, 170), S(gyro, 170, 210), S(slugs, 210, 225) },
+        learn = { gyro, slugs }, ranks = { { at = 150 } } }
+    local got = Kinds(CP.RouteOrder(r))
+    assert(got == "rank150,bomb150,learn gyro,gyro170,learn slugs,slugs210", got)
+    -- Two caps: the second rank right before the first step at 225.
+    r.steps[#r.steps + 1] = S(slugs, 225, 260)
+    r.ranks[2] = { at = 225 }
+    got = Kinds(CP.RouteOrder(r))
+    assert(got == "rank150,bomb150,learn gyro,gyro170,learn slugs,slugs210,rank225,slugs225", got)
+    -- A recipe used again later is learned once; below the cap no rank, steps in order.
+    r = { steps = { S(bomb, 100, 120), S(gyro, 120, 130), S(bomb, 130, 140) }, learn = { gyro }, ranks = {} }
+    got = Kinds(CP.RouteOrder(r))
+    assert(got == "bomb100,learn gyro,gyro120,bomb130", got)
+    assert(CP.RANKS[225].name == "Expert" and CP.RANKS[300].name == "Artisan")
+end
 assert(#CP.RankCaps(150, 250) == 2 and CP.RankCaps(150, 250)[2] == 225 and #CP.RankCaps(150, 150) == 0)
 assert(#CP.RankCaps(0, 300) == 0, "no cap read yet: no ranks")
 local function RankRows()
@@ -631,8 +659,10 @@ local bs = profs.Blacksmithing
 bs.skill, bs.max = 225, 225
 Redraw()
 local rank = RankRows()[1]
-assert(#RankRows() == 1 and rank.name.text == "Train Blacksmithing to 300", rank and rank.name.text)
-assert(rank.cols[2].text == "trainer" and rank.cols[3].text == "at 225" and rank.cols[4].text == "fee ?")
+assert(#RankRows() == 1 and rank.name.text == "Train Artisan Blacksmithing", rank and rank.name.text)
+-- No trainer showed a rank fee yet: Classic's Artisan fee, marked ~.
+assert(rank.cols[2].text == "trainer" and rank.cols[3].text == "at 225" and rank.cols[4].text == "~" .. CP.Money(50000))
+assert(Rows()[1] == rank, "at the cap the rank comes first")
 assert(not NoteTexts()["At this rank's cap: train the next rank to go higher"])
 steps = Steps()
 local first
@@ -640,7 +670,7 @@ for i, row in ipairs(Rows()) do if row.entry.kind == "step" then first = first o
 assert(Rows()[first - 1] == rank and steps[1].cols[2].text == "225-" .. steps[1].entry.step.to)
 assert(steps[#steps].entry.step.to == 300 and steps[1].cols[3].text:sub(1, 1) == "~")
 rank.scripts.OnEnter(rank)
-assert(TipHas("Its name and fee aren't known until your trainer shows it, so the route's cost leaves the fee out."))
+assert(TipHas("Trainer fee: about " .. CP.Money(50000)))
 -- Next action: train the rank, not craft past the cap.
 GetMoney = function() return 1e6 end
 local trained
@@ -689,5 +719,22 @@ assert(trained == 1)
 bs.skill, bs.max, db.char.craftProfit.targets.Blacksmithing = 150, 150, 300
 Redraw()
 assert(#RankRows() == 2 and RankRows()[2].cols[3].text == "at 225")
+assert(RankRows()[1].name.text == "Train Expert Blacksmithing" and RankRows()[2].name.text == "Train Artisan Blacksmithing")
+-- Rows in the order they're done: rank 1 first, rank 2 before any step past 225,
+-- each Learn row right before its recipe's first step.
+assert(Rows()[1] == RankRows()[1])
+local at, firstUse = 0, {}
+for _, row in ipairs(Rows()) do
+    local e = row.entry
+    if e.kind == "rank" then
+        assert(e.rank.at >= at); at = e.rank.at
+    elseif e.kind == "step" then
+        assert(e.step.from >= at and e.step.from < at + CP.RANK_STEP, "a step past a rank not yet trained")
+        firstUse[e.step.recipe] = firstUse[e.step.recipe] or row
+    end
+end
+for i, row in ipairs(Rows()) do
+    if row.entry.kind == "learn" then assert(firstUse[row.entry.input] == Rows()[i + 1], row.name.text) end
+end
 
 print("PASS: level route skill-up odds, cheapest route, shopping list, module route view, trainer estimates, ranks past the cap")
