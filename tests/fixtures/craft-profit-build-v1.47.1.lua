@@ -1,6 +1,8 @@
 -- What Modules/CraftProfit.lua as released in v1.47.1 drew for each entry of VIEWS in
 -- tests/craft-profit-build.lua.
 -- Recorded once from that version; the test compares the current module against it.
+-- The two route views were re-recorded when held materials became free up to the
+-- units held, priced or not.
 return {
     {
         "102 / Recipe 2 / 1,0.5,0.25 / 73|cffeda55fc|r|1,1,1 / 73|cffc7c7cfs|r 15|cffeda55fc|r|1,1,1 / 72|cffc7c7cfs|r 42|cffeda55fc|r|0.3,1,0.3 / 9921%|0.3,1,0.3",
@@ -1015,26 +1017,32 @@ return {
         "Recipe,Cost,Return",
     },
     {
-        "204 / Recipe 104 / 1,0.5,0.25 / |1,1,1 / 200-260|1,1,1 / ~62|1,1,1 / -1|cffc7c7cfs|r 86|cffeda55fc|r|0.3,1,0.3",
-        "nil / Shopping list / 1,0.82,0 / |1,1,1 / |1,1,1 / |1,1,1 / 13|cffc7c7cfs|r 2|cffeda55fc|r|1,1,1",
-        "134400 / Mat 1016 / 1,1,1 / |1,1,1 / |0.6,0.6,0.6 / buy 62|1,1,1 / 13|cffc7c7cfs|r 2|cffeda55fc|r|1,1,1",
+        "104 / Recipe 4 / 1,0.5,0.25 / |1,1,1 / 200-235|1,1,1 / ~18|1,1,1 / -1|cffc7c7cfs|r 62|cffeda55fc|r|0.3,1,0.3",
+        "152 / Recipe 52 / 1,0.5,0.25 / |1,1,1 / 235-239|1,1,1 / ~4|1,1,1 / -16|cffeda55fc|r|0.3,1,0.3",
+        "204 / Recipe 104 / 1,0.5,0.25 / |1,1,1 / 239-260|1,1,1 / ~23|1,1,1 / -69|cffeda55fc|r|0.3,1,0.3",
+        "nil / Shopping list / 1,0.82,0 / |1,1,1 / |1,1,1 / |1,1,1 / 4|cffc7c7cfs|r 83|cffeda55fc|r|1,1,1",
+        "134400 / Mat 1024 / 1,1,1 / |1,1,1 / have 22|0.6,0.6,0.6 / |1,1,1 / |1,1,1",
+        "134400 / Mat 1016 / 1,1,1 / |1,1,1 / |0.6,0.6,0.6 / buy 23|1,1,1 / 4|cffc7c7cfs|r 83|cffeda55fc|r|1,1,1",
         "nil / Grey levels of 26 recipes are rough guesses / 0.6,0.6,0.6 / |1,1,1 / |1,1,1 / |1,1,1 / |1,1,1",
         "nil / Open your trainer with Unavailable ticked for its recipes / 0.6,0.6,0.6 / |1,1,1 / |1,1,1 / |1,1,1 / |1,1,1",
         "nil / Craft counts (~) are estimates / 0.6,0.6,0.6 / |1,1,1 / |1,1,1 / |1,1,1 / |1,1,1",
-        "Route -1|cffc7c7cfs|r 86|cffeda55fc|r   |cff999999Spend now|r 13|cffc7c7cfs|r 2|cffeda55fc|r / |cff999999Materials|r 13|cffc7c7cfs|r 2|cffeda55fc|r   |cff999999Recipes|r 0|cffeda55fc|r   |cff999999Sold to vendor|r -14|cffc7c7cfs|r 88|cffeda55fc|r",
+        "Route -2|cffc7c7cfs|r 47|cffeda55fc|r   |cff999999Spend now|r 4|cffc7c7cfs|r 83|cffeda55fc|r / |cff999999Materials|r 4|cffc7c7cfs|r 83|cffeda55fc|r   |cff999999Recipes|r 0|cffeda55fc|r   |cff999999Sold to vendor|r -7|cffc7c7cfs|r 30|cffeda55fc|r",
         "Step,,Cost",
     },
     {
-        "204 / Recipe 104 / 1,0.5,0.25 / |1,1,1 / 200-295|1,1,1 / ~257|1,1,1 / -7|cffc7c7cfs|r 71|cffeda55fc|r|0.3,1,0.3",
+        "104 / Recipe 4 / 1,0.5,0.25 / |1,1,1 / 200-235|1,1,1 / ~18|1,1,1 / -1|cffc7c7cfs|r 62|cffeda55fc|r|0.3,1,0.3",
+        "152 / Recipe 52 / 1,0.5,0.25 / |1,1,1 / 235-239|1,1,1 / ~4|1,1,1 / -16|cffeda55fc|r|0.3,1,0.3",
+        "204 / Recipe 104 / 1,0.5,0.25 / |1,1,1 / 239-295|1,1,1 / ~218|1,1,1 / -6|cffc7c7cfs|r 54|cffeda55fc|r|0.3,1,0.3",
         "218 / Recipe 118 / 0.25,0.75,0.25 / |1,1,1 / 295-299|1,1,1 / ~103|1,1,1 / 19|cffc7c7cfs|r 57|cffeda55fc|r|1,1,1",
-        "nil / Shopping list / 1,0.82,0 / |1,1,1 / |1,1,1 / |1,1,1 / 92|cffc7c7cfs|r 8|cffeda55fc|r|1,1,1",
-        "134400 / Mat 1016 / 1,1,1 / |1,1,1 / |0.6,0.6,0.6 / buy 257|1,1,1 / 53|cffc7c7cfs|r 97|cffeda55fc|r|1,1,1",
+        "nil / Shopping list / 1,0.82,0 / |1,1,1 / |1,1,1 / |1,1,1 / 83|cffc7c7cfs|r 89|cffeda55fc|r|1,1,1",
+        "134400 / Mat 1024 / 1,1,1 / |1,1,1 / have 22|0.6,0.6,0.6 / |1,1,1 / |1,1,1",
+        "134400 / Mat 1016 / 1,1,1 / |1,1,1 / |0.6,0.6,0.6 / buy 218|1,1,1 / 45|cffc7c7cfs|r 78|cffeda55fc|r|1,1,1",
         "134400 / Mat 1032 / 1,1,1 / |1,1,1 / |0.6,0.6,0.6 / buy 103|1,1,1 / 38|cffc7c7cfs|r 11|cffeda55fc|r|1,1,1",
         "nil / No priced skill-up at 299, so the route stops there / 0.6,0.6,0.6 / |1,1,1 / |1,1,1 / |1,1,1 / |1,1,1",
         "nil / Grey levels of 26 recipes are rough guesses / 0.6,0.6,0.6 / |1,1,1 / |1,1,1 / |1,1,1 / |1,1,1",
         "nil / Open your trainer with Unavailable ticked for its recipes / 0.6,0.6,0.6 / |1,1,1 / |1,1,1 / |1,1,1 / |1,1,1",
         "nil / Craft counts (~) are estimates / 0.6,0.6,0.6 / |1,1,1 / |1,1,1 / |1,1,1 / |1,1,1",
-        "Route 11|cffc7c7cfs|r 86|cffeda55fc|r   |cff999999Spend now|r 92|cffc7c7cfs|r 8|cffeda55fc|r / |cff999999Materials|r 92|cffc7c7cfs|r 8|cffeda55fc|r   |cff999999Recipes|r 0|cffeda55fc|r   |cff999999Sold to vendor|r -80|cffc7c7cfs|r 22|cffeda55fc|r",
+        "Route 11|cffc7c7cfs|r 25|cffeda55fc|r   |cff999999Spend now|r 83|cffc7c7cfs|r 89|cffeda55fc|r / |cff999999Materials|r 83|cffc7c7cfs|r 89|cffeda55fc|r   |cff999999Recipes|r 0|cffeda55fc|r   |cff999999Sold to vendor|r -72|cffc7c7cfs|r 64|cffeda55fc|r",
         "Step,,Cost",
     },
 }

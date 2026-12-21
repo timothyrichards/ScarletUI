@@ -339,46 +339,62 @@ end
 -- ponytail: greedy add, not an exact optimum over every set of recipes to learn.
 -- Returns { steps = { recipe, from, to, crafts, cost }, learn = { recipes },
 -- total, materials, recipesCost, sales, stuckAt }.
--- A recipe with limits = { [itemID] = per craft } uses a material only from
--- stock (itemID = units held): levels stop picking it once its crafts would use
--- more than is held, counting every recipe that shares the material.
--- ponytail: the learning pass ignores limits, and per-step rounding up can ask
--- for a craft or so more than is held.
+-- A recipe with limits = { [itemID] = per craft } uses held material (stock:
+-- itemID = units held) for free, its cost counting none of it, as far as the
+-- stock goes, counting every recipe that shares the material. Past that a unit
+-- costs prices[itemID] (r.prices) per unit, or, without a price, levels stop
+-- picking the recipe.
+-- The learning pass judges a recipe at fullCost (held material with a price at
+-- that price) when given, so a few held units don't make it look free throughout.
+-- ponytail: so a recipe to learn gains nothing from held priced material until
+-- learned, and per-step rounding up can ask for a craft or so more than is held.
 -- A skill in breaks (skill = true) starts a new step, as at a rank cap.
 local BIG = 1e12
 
-local function PerLevel(r, s)
+local function PerLevel(r, s, cost)
     if not r.learned and s < r.learnAt then return nil end
     local chance = CraftProfit.SkillUpChance(s, r.yellow, r.grey)
     if chance <= 0 then return nil end
     local ups = s < r.yellow and math.max(r.skillUps or 1, 1) or 1
-    return math.max(0, r.cost - r.value) / (chance * ups), chance, ups
+    return math.max(0, (cost or r.cost) - r.value) / (chance * ups), chance, ups
 end
 
 function CraftProfit.Route(skill, target, recipes, stock, breaks)
-    local function Fits(r, used, crafts)
+    -- What these crafts pay for limited material past the stock left, or nil
+    -- when some of it is past the stock and has no price.
+    local function Overflow(r, used, crafts)
+        local extra = 0
         for id, n in pairs(r.limits or {}) do
-            if (used[id] or 0) + n * crafts > ((stock or {})[id] or 0) + 1e-9 then return false end
+            local over = (used[id] or 0) + n * crafts - ((stock or {})[id] or 0)
+            if over > 1e-9 then
+                local price = r.prices and r.prices[id]
+                if not price then return nil end
+                extra = extra + math.min(over, n * crafts) * price
+            end
         end
-        return true
+        return extra
     end
+    local extraAt = {} -- Plan's paid overflow per level, for the steps' cost
     local function Plan(known)
         local pick, per, stuckAt, used = {}, {}, nil, {}
         for s = skill, target - 1 do
-            local best, bestCost, bestChance, bestUps
+            local best, bestCost, bestChance, bestUps, bestExtra
             for _, r in ipairs(recipes) do
                 if r.learned or known[r] then
                     local spend, chance, ups = PerLevel(r, s)
-                    if spend and Fits(r, used, 1 / (chance * ups))
-                        and (not best or spend < bestCost or (spend == bestCost and chance > bestChance)) then
-                        best, bestCost, bestChance, bestUps = r, spend, chance, ups
+                    local extra = spend and Overflow(r, used, 1 / (chance * ups))
+                    if extra and extra > 0 then
+                        spend = math.max(0, r.cost + extra * chance * ups - r.value) / (chance * ups)
+                    end
+                    if extra and (not best or spend < bestCost or (spend == bestCost and chance > bestChance)) then
+                        best, bestCost, bestChance, bestUps, bestExtra = r, spend, chance, ups, extra
                     end
                 end
             end
             for id, n in pairs(best and best.limits or {}) do
                 used[id] = (used[id] or 0) + n / (bestChance * bestUps)
             end
-            pick[s], per[s] = best, bestCost or BIG
+            pick[s], per[s], extraAt[s] = best, bestCost or BIG, bestExtra or 0
             if not best then stuckAt = stuckAt or s end
         end
         return pick, per, stuckAt
@@ -420,7 +436,7 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks)
                 Pause()
                 local saving = -r.learnCost
                 for s = math.max(skill, r.learnAt), target - 1 do
-                    local spend = PerLevel(r, s)
+                    local spend = PerLevel(r, s, r.fullCost)
                     if spend then saving = saving + math.max(0, per[s] - spend) end
                 end
                 if saving > 0 and (not best or saving > bestSaving) then best, bestSaving = r, saving end
@@ -442,7 +458,7 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks)
         local r = pick[s]
         local _, chance, ups = PerLevel(r, s)
         if not step or step.recipe ~= r or (breaks and breaks[s]) then
-            step = { recipe = r, from = s, expected = 0 }
+            step = { recipe = r, from = s, expected = 0, extra = 0 }
             route.steps[#route.steps + 1] = step
             if not r.learned and not used[r] then
                 used[r] = true
@@ -451,11 +467,15 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks)
             end
         end
         step.to, step.expected = s + 1, step.expected + 1 / (chance * ups)
+        step.extra = step.extra + (extraAt[s] or 0)
     end
     for _, s in ipairs(route.steps) do
         s.crafts = math.ceil(s.expected - 1e-9)
-        s.cost = s.crafts * (s.recipe.cost - s.recipe.value)
-        route.materials = route.materials + s.crafts * s.recipe.cost
+        -- Material bought past the stock, scaled up with the rounded-up crafts.
+        local extra = s.extra > 0 and s.extra * s.crafts / s.expected or 0
+        s.extra = nil
+        s.cost = s.crafts * (s.recipe.cost - s.recipe.value) + extra
+        route.materials = route.materials + s.crafts * s.recipe.cost + extra
         route.sales = route.sales + s.crafts * s.recipe.value
     end
     route.total = route.materials - route.sales + route.recipesCost
@@ -1087,8 +1107,11 @@ local function BuildRoute(name, prof, target)
     -- learned only at or past the target, unlearned ones with no known way to learn
     -- them, and ones needing a material that has never had a price (not on the
     -- auction house, at no merchant seen, not craftable from priced materials) and
-    -- isn't held: a scan won't change those. Held such material counts as free, up
-    -- to the units held. One that had a price before but has none now is a note.
+    -- isn't held: a scan won't change those. One that had a price before but has
+    -- none now is a note. Every held material counts as free, up to the units
+    -- held (shared by all recipes); past that a unit costs its price, so the
+    -- route prefers recipes that use up what is held. Unpriced held material
+    -- needs a craft's worth held.
     local inputs, blocked, leftOut, unlearned, skipped, rescan, stock = {}, {}, 0, 0, 0, false, {}
     local priced, estimated = Priced(), 0
     for _, r in ipairs(prof.recipes) do
@@ -1102,15 +1125,15 @@ local function BuildRoute(name, prof, target)
             skipped = skipped + 1
         elseif grey > skill then
             local learn = learned and {} or LearnInfo(name, r)
-            local stale, unsold, limits = {}, false, nil
+            local stale, unsold, limits, prices = {}, false, nil, nil
             for _, reagent in ipairs(r.reagents) do
                 local id = reagent.id
-                if not unitCost(id) then
-                    local held = Held(id)
-                    if held >= reagent.count then
-                        limits = limits or {}
-                        limits[id], stock[id] = (limits[id] or 0) + reagent.count, held
-                    elseif priced[id] and not CantBuy(id) then
+                local price, held = unitCost(id), Held(id)
+                if held > 0 and (price or held >= reagent.count) then
+                    limits, prices = limits or {}, prices or {}
+                    limits[id], stock[id], prices[id] = (limits[id] or 0) + reagent.count, held, price
+                elseif not price then
+                    if priced[id] and not CantBuy(id) then
                         stale[#stale + 1] = id
                     else
                         unsold = true
@@ -1123,13 +1146,15 @@ local function BuildRoute(name, prof, target)
                 leftOut = leftOut + 1
                 for _, id in ipairs(stale) do blocked[id] = (blocked[id] or 0) + 1 end
             else
-                local function Cost(id) return unitCost(id) or (stock[id] and 0) end
+                local function Cost(id) return limits and limits[id] and 0 or unitCost(id) end
                 local cost, value = CraftProfit.Evaluate(r, Cost, Value)
+                local fullCost = prices and next(prices) and CraftProfit.Evaluate(r,
+                    function(id) return unitCost(id) or (limits[id] and 0) end, Value) or nil
                 local yellow, _, exact = CraftProfit.YellowGrey(r.id, bounds[r.id], r.grey, learn.learnAt)
                 if not exact then estimated = estimated + 1 end
                 inputs[#inputs + 1] = {
                     recipe = r, reagents = r.reagents, learned = learned, grey = grey, yellow = yellow, exact = exact,
-                    cost = cost, value = value, skillUps = r.skillUps, limits = limits,
+                    cost = cost, value = value, skillUps = r.skillUps, limits = limits, prices = prices, fullCost = fullCost,
                     learnAt = learn.learnAt, learnCost = learn.cost, learnInfo = learn,
                 }
             end
@@ -1152,6 +1177,18 @@ local function BuildRoute(name, prof, target)
     end
     route.atCap = route.ranks[1] ~= nil and route.ranks[1].at == skill
 
+    -- The plan's recipes and ranges, kept so a trainer visit can tell whether its exact
+    -- skills changed them (RecordTrainer keeps the plan from before the visit).
+    local plan = {}
+    for _, step in ipairs(route.steps) do plan[#plan + 1] = ("%d:%d-%d"):format(step.recipe.recipe.id, step.from, step.to) end
+    plan = table.concat(plan, ",")
+    CharStore("routePlan")[name] = plan
+    local visit = CharStore("trainerVisit")[name]
+    if visit then
+        visit.skill = visit.skill or skill
+        if visit.skill ~= skill then CharStore("trainerVisit")[name], visit = nil, nil end -- levelled since
+    end
+
     -- Each note is one short line; its tooltip (tip: a string or a function adding lines) has the detail.
     local notes = {}
     local function Note(text, tip) notes[#notes + 1] = { text = text, tip = tip } end
@@ -1159,6 +1196,11 @@ local function BuildRoute(name, prof, target)
     if route.stuckAt then
         Note(("No priced skill-up at %d, so the route stops there"):format(route.stuckAt),
             "No recipe the route can price gives a skill-up from here. Price more materials or learn more recipes.")
+    end
+    if visit and visit.before ~= plan then
+        Note("Route changed: your trainer showed exact skills for estimated (~) recipes",
+            "Your trainer visit replaced the estimated skills and fees (~) of some recipes with exact ones, "
+            .. "so the route now plans with different recipes.")
     end
     if rescan then Note("Open this profession's window so the route can read it") end
     if prof.greyOff then
@@ -1820,7 +1862,7 @@ end
 -- current skill are seen only while its Unavailable filter is ticked.
 local function RecordTrainer()
     if not (IsTradeskillTrainer and IsTradeskillTrainer()) then return end
-    local learn = Store("learn")
+    local learn, replaced = Store("learn"), {}
     for i = 1, GetNumTrainerServices() do
         local name, kind = GetTrainerServiceInfo(i)
         if name and kind ~= "used" then
@@ -1833,10 +1875,18 @@ local function RecordTrainer()
                 ranks[prof] = ranks[prof] or {}
                 if rank then ranks[prof][rank] = GetTrainerServiceCost(i) or 0 end
             else
+                if prof and not learn[name] then replaced[prof] = true end -- was estimated (~), if at all
                 learn[name] = { cost = GetTrainerServiceCost(i) or 0, skill = rank, time = time(), prof = prof }
             end
             -- Unavailable services are listed only while that filter is ticked.
             if kind == "unavailable" and prof then Store("trainerUnavailable")[prof] = true end
+        end
+    end
+    -- The route's note on a plan changed by this visit compares with the plan before it.
+    if CraftProfit.THRESHOLDS then
+        for prof in pairs(replaced) do
+            local before = CharStore("routePlan")[prof]
+            if before then CharStore("trainerVisit")[prof] = { before = before } end
         end
     end
     Changed()
