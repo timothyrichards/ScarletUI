@@ -24,7 +24,14 @@ python tools/release.py patch|minor|major --dry-run   # preview
 python tools/release.py patch|minor|major
 ```
 
-Before releasing, add an entry for the new version to `NOTES` in `Modules/WhatsNew.lua` if players would notice the change: a few short lines written for players, not commit messages. Commit it on `master` first (the script refuses a dirty tree). A release without an entry shows no What's new window; `release.py` warns about that but doesn't stop. An entry about a setting gets its settings `page` (or a per-line `page`, see the comment above `NOTES`), which shows a button that opens it; name the setting in the text but don't tell players to type /sui.
+Before releasing, add a note for the new version to the top of `NOTES` in `Modules/WhatsNew.lua` if players would notice the change: one short line written for players, not a commit message. Mark each note as one of:
+
+- News, for something players can now do: `{ version = "1.62.0", news = "Moonwells on the map", text = "Pins for Tailoring's Mooncloth." }`. `news` names the feature and is its card's title; `text` says in one line (60 characters at most) what players can do with it. For a feature that already has a card, use its exact name again: only the newest note shows, so write `text` for the whole feature as it is now.
+- Fix, for a fix or a small change: `{ version = "1.61.1", fix = "Moonwell pins no longer overlap." }`. Fixes fold into one line, and an update with only fixes doesn't open the window.
+
+A release with both gets one note for each, with the same version. When unsure, mark it a fix. A note about a setting also gets its settings `page` (see the comment above `NOTES`), which shows a button that opens it; name the setting in a fix's text but don't tell players to type /sui.
+
+Commit the note on `master` first (the script refuses a dirty tree). `release.py` runs `tests/whats-new.lua` with the other tests and refuses to release if a note has no mark, or both. It only warns when the new version has no note.
 
 - PATCH for fixes.
 - MINOR for new features or options.

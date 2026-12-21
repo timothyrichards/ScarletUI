@@ -353,3 +353,18 @@ for _, row in ipairs(list.rows) do
     assert(not name:lower():find("price") and not name:lower():find("scan"), name)
 end
 assert(#mock.errors == 0, mock.errors[1])
+
+-- The What's new card's Open button: the window on its Level route, from the
+-- profit list too; nothing while Craft Profit is off.
+local window = ScarletUICraftProfit
+window:Hide()
+db.global.craftProfit.route = nil
+assert(ScarletUI:CanOpenCraftRoute())
+ScarletUI:OpenCraftRoute()
+assert(window:IsShown() and list.mode.text == "Profits", "Open on the Level route")
+window:Hide()
+db.global.craftProfit.enabled = false
+assert(not ScarletUI:CanOpenCraftRoute())
+ScarletUI:OpenCraftRoute()
+assert(not window:IsShown(), "Off: stays closed")
+print("PASS: the What's new card opens the Level route")

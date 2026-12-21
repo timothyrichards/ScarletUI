@@ -2712,6 +2712,16 @@ function ScarletUI:ToggleCraftProfit()
     end
 end
 
+-- The What's new card's Open button: the window, on its Level route.
+function ScarletUI:CanOpenCraftRoute() return window ~= nil and Settings().enabled end
+function ScarletUI:OpenCraftRoute()
+    if not self:CanOpenCraftRoute() then return end
+    Settings().route = true
+    window:Show()
+    window:Raise()
+    Refresh()
+end
+
 function ScarletUI:SetupCraftProfit()
     -- The standalone Craft Profit addon defines CraftProfit_Toggle; leave it to it.
     if self:GetWoWVersion() ~= "FOREVER" or CraftProfit_Toggle then
