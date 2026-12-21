@@ -310,15 +310,15 @@ local function Check(width, spacing)
     assert(last.row.parent.height == last.y + last.row.height - 4 + 8, "The body ends under the last row")
     return single, split
 end
-local single, split = Check(3, 0)
+local single, split = Check(6, 0)
 assert(single > 0 and split > 0, "Short texts stay whole, long ones wrap")
-single, split = Check(3, 3)
+single, split = Check(6, 3)
 assert(single > 0 and split > 0)
-Check(6, 0)
-local elixir
+Check(8, 0)
+local tracking
 for _, r in ipairs(Rows()) do
-    if r.row.label.text:find("^%- New elixir reminder") then elixir = r.row end
+    if r.row.label.text:find("^Find Minerals") then tracking = r.row end
 end
-assert(elixir and elixir.rest.shown and elixir.rest.text:find("on the Reminders page%.$"), "The elixir note wraps under its button")
+assert(tracking and tracking.rest.shown and tracking.rest.text:find("Always Find Herbs%.$"), "The tracking row wraps under its button")
 mock.charWidth = 6
 print("PASS: a row's text wraps around its button")
