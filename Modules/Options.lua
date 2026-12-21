@@ -1007,7 +1007,9 @@ function ScarletUI:GetBagSettingsPage(database, defaults, order)
         args = {
             highlightCheapestItem = Toggle(database, "highlightCheapestItem", {
                 name = "Highlight Cheapest Item",
-                desc = "Outline the item in your bags worth least to a vendor.",
+                desc = function()
+                    return ("Outline the item in your bags worth least to a vendor when %d or fewer bag slots are free."):format(self.CHEAPEST_MAX_FREE_SLOTS)
+                end,
                 width = 1.5,
                 order = 0,
             }, function() self:UpdateCheapestItem() end),
