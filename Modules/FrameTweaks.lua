@@ -199,15 +199,25 @@ function ScarletUI:SetupAutoShotClip()
     Update()
 end
 
--- Hunter dead zone (Forever): the target is out of melee range but inside Auto
--- Shot's 8 yd minimum. Auto Shot (spell 75, 8-35 yd) reads out of range there
--- and past 35 yd alike; the trade interact distance (index 2: 11 yd on Classic,
--- 8 on Retail) tells the two apart. Melee range is the main-hand swing check,
--- or Raptor Strike's range without a melee weapon. The ranged swing timer gets
--- a red tint and a label, on our own frame so the bar's out-of-range dimming
--- (on its StatusBar) doesn't fade it. Polled only while the target is hostile.
+-- Hunter range zones (Forever): the ranged swing timer shows where the hostile
+-- target stands. Melee range is the main-hand swing check, or Raptor Strike's range
+-- without a melee weapon. Ranged range is Auto Shot's (spell 75, 8-35 yd, the same
+-- check Blizzard's gamepad hostile bar uses). The dead zone is neither, yet close:
+-- Auto Shot reads out of range there and past 35 yd alike, so the follow interact
+-- distance (index 4, 28 yd on every client) tells the two apart. Index 2 (trade),
+-- used before, is Classic's 11 yd but only 8 yd on Retail's table, which Forever
+-- uses (it loads Blizzard_UnitPopup/Mainline); 8 yd from the target's centre
+-- leaves little or none of the dead zone, which ends 8 yd past the target's edge.
+-- Inside 28 yd, Auto Shot and melee both out of range can only be the dead zone. A tint and label go on our own frame so the
+-- bar's out-of-range dimming (on its StatusBar) doesn't fade them. Polled only
+-- while the target is hostile.
 local DEAD_ZONE_POLL = 0.1
-local AUTO_SHOT, RAPTOR_STRIKE, TRADE_DISTANCE = 75, 2973, 2
+local AUTO_SHOT, RAPTOR_STRIKE, NEAR_DISTANCE = 75, 2973, 4
+local ZONES = {
+    MELEE = { "Melee", 0.2, 0.4, 1 },
+    DEAD = { "Dead zone", 1, 0.1, 0.1 },
+    RANGED = { "Ranged", 0.1, 0.9, 0.1 },
+}
 -- Retail blocked CheckInteractDistance in combat (10.2.0), then allowed enemy
 -- units again (2023-12-11 hotfix). Should Forever still block it, the first
 -- ADDON_ACTION_BLOCKED for it stops in-combat calls, so polling can't spam them.
@@ -222,19 +232,22 @@ local function HostileTarget()
     return Known(UnitCanAttack("player", "target")) and not Known(UnitIsDeadOrGhost("target"))
 end
 
-function ScarletUI.TargetInDeadZone()
-    if not HostileTarget() then return false end
+-- "MELEE", "DEAD" or "RANGED" for a living hostile target; nil otherwise or past 35 yd.
+-- Unknown readings (nil, secret) never count as in or out of range.
+function ScarletUI.TargetRangeZone()
+    if not HostileTarget() then return nil end
     local melee = C_SwingTimer and C_SwingTimer.IsTargetWithinSwingRange
         and Known(C_SwingTimer.IsTargetWithinSwingRange(0)) -- main hand
     if melee == nil then
         local name = C_Spell.GetSpellName(RAPTOR_STRIKE) -- the rank the player knows
         melee = name and Known(C_Spell.IsSpellInRange(name, "target"))
     end
+    if melee == true then return "MELEE" end
     local shot = Known(C_Spell.IsSpellInRange(AUTO_SHOT, "target"))
-    -- Unknown readings (nil, secret) never count as out of range.
-    if melee ~= false or shot ~= false then return false end
-    if distanceBlocked and InCombatLockdown() then return false end
-    return Known(CheckInteractDistance("target", TRADE_DISTANCE)) == true
+    if shot == true then return "RANGED" end
+    if melee ~= false or shot ~= false then return nil end
+    if distanceBlocked and InCombatLockdown() then return nil end
+    if Known(CheckInteractDistance("target", NEAR_DISTANCE)) == true then return "DEAD" end
 end
 
 function ScarletUI:SetupHunterDeadZone()
@@ -248,13 +261,18 @@ function ScarletUI:SetupHunterDeadZone()
     overlay:Hide()
     local tint = overlay:CreateTexture(nil, "ARTWORK")
     tint:SetAllPoints()
-    tint:SetColorTexture(1, 0.1, 0.1, 0.55)
     local label = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     label:SetPoint("CENTER")
-    label:SetText("Dead zone")
 
     local poll, waited = CreateFrame("Frame"), 0
-    local function Check() overlay:SetShown(ScarletUI.TargetInDeadZone()) end
+    local function Check()
+        local zone = ZONES[ScarletUI.TargetRangeZone()]
+        if zone then
+            label:SetText(zone[1])
+            tint:SetColorTexture(zone[2], zone[3], zone[4], 0.55)
+        end
+        overlay:SetShown(zone ~= nil)
+    end
     local function OnUpdate(_, elapsed)
         waited = waited + elapsed
         if waited < DEAD_ZONE_POLL then return end
@@ -268,6 +286,7 @@ function ScarletUI:SetupHunterDeadZone()
     end
     self.UpdateHunterDeadZone = Update
     poll:RegisterEvent("PLAYER_TARGET_CHANGED")
+    poll:RegisterEvent("PLAYER_ENTERING_WORLD") -- a target kept through a /reload or login
     poll:RegisterUnitEvent("UNIT_FACTION", "target")
     poll:RegisterEvent("ADDON_ACTION_BLOCKED")
     poll:SetScript("OnEvent", function(_, event, addon, func)
