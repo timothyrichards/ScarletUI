@@ -365,8 +365,8 @@ local COMMANDS = {
     { "/sui help", "List these commands.", menu = true },
     { "/sui chars", "Toggle the character viewer." },
     { "/sui xp", "Toggle XP per hour.", menu = true },
-    { "/sui move", "Open Blizzard Edit Mode.", function(self) return self.editMode end, menu = true },
-    { "/sui loot", "Move the loot roll frames; again to lock.", function() return GroupLootContainer end, menu = true },
+    { "/sui move", "Open Blizzard Edit Mode, where Scarlet UI's frames move too.", function(self) return self.editMode end, menu = true },
+    { "/sui loot", "Move the loot roll frames.", function() return GroupLootContainer end, menu = true },
     { "/sealslots, /slots", "Seal Slots: test spins one, sound toggles sounds.", function() return SLASH_SCARLETUISEALSLOTS1 end, menu = true },
 }
 

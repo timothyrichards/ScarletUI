@@ -10,6 +10,7 @@
 -- Every client but Retail, whose stats (mastery, versatility) are not these.
 local PADDING, ICON_SIZE, GAP, ROW_HEIGHT = 12, 28, 8, 16
 local SPLIT_STEP = 130 -- default vertical spacing of the separate panels
+local BOX_WIDTH, BOX_HEIGHT = 160, 124 -- a hidden panel's Edit Mode box: one role of four stats
 local INTERVAL = 0.5 -- seconds between refreshes
 local IsSecret = issecretvalue or function() return false end
 
@@ -128,10 +129,65 @@ function ScarletUI:SetupStatDisplay()
     local sections, last, widths, feed = {}, {}, {}, nil
     local function Combined() return self.db.global.statDisplay.layout ~= "SPLIT" end
 
-    for _, key in ipairs(ORDER) do
+    -- Where a panel's position is kept: the shared panel's, or a role's own.
+    local function Kept(frame)
+        local settings = self.db.global.statDisplay
+        if frame == panel then return settings, "position" end
+        return settings.positions, frame.role
+    end
+    local function Spot(frame)
+        local store, field = Kept(frame)
+        if store[field] then return unpack(store[field], 1, 4) end
+        return "CENTER", "CENTER", 320, frame.defaultY
+    end
+    local function Place(frame)
+        local point, relativePoint, x, y = Spot(frame)
+        frame:ClearAllPoints()
+        frame:SetPoint(point, UIParent, relativePoint, x, y)
+    end
+    -- `from` is what was dragged: the panel itself, or its Edit Mode box.
+    local function SavePosition(frame, from)
+        local store, field = Kept(frame)
+        local point, _, relativePoint, x, y = from:GetPoint()
+        store[field] = { point, relativePoint, x, y }
+        Place(frame)
+    end
+    local function ResetPosition(frame)
+        local store, field = Kept(frame)
+        store[field] = nil
+        Place(frame)
+    end
+    self.statDisplayBoxes = {}
+    local function AddBox(frame, label, Shown)
+        table.insert(self.statDisplayBoxes, {
+            label = label,
+            Shown = Shown,
+            Spot = function() return Spot(frame) end,
+            Size = function()
+                if frame:IsShown() then return frame:GetSize() end
+                return BOX_WIDTH, BOX_HEIGHT
+            end,
+            Save = function(from) SavePosition(frame, from) end,
+            Reset = function() ResetPosition(frame) end,
+        })
+    end
+    panel.defaultY = 0
+    AddBox(panel, "Stat display", Combined)
+    -- Separate panels: a box per role in use, or for all three while none is.
+    local function RoleBoxShown(key)
+        if Combined() then return false end
+        for _, role in ipairs(ORDER) do
+            if self:IsStatRoleShown(role) then return self:IsStatRoleShown(key) end
+        end
+        return true
+    end
+
+    for index, key in ipairs(ORDER) do
         local set = SETS[key]
         local section = CreateFrame("Frame", "ScarletUIStatDisplay" .. set.name, UIParent)
         sections[key] = section
+        section.role, section.defaultY = key, (2 - index) * SPLIT_STEP
+        AddBox(section, set.name .. " stats", function() return RoleBoxShown(key) end)
         section.border = CreateFrame("Frame", nil, section, "DialogBorderDarkTemplate")
         section.rows = {}
         section:SetMovable(true)
@@ -145,25 +201,17 @@ function ScarletUI:SetupStatDisplay()
         section.title:SetPoint("LEFT", handle, "RIGHT", GAP, 0)
         section.title:SetText(set.name)
 
-        -- What a drag moves, and where its position is kept: the shared panel or this role's own.
-        local function Moved()
-            local settings = self.db.global.statDisplay
-            if Combined() then return panel, settings, "position" end
-            return section, settings.positions, key
-        end
+        -- What a drag moves: the shared panel or this role's own.
+        local function Moved() return Combined() and panel or section end
         handle:RegisterForDrag("LeftButton")
         handle:SetScript("OnDragStart", function() Moved():StartMoving() end)
         handle:SetScript("OnDragStop", function()
-            local frame, store, field = Moved()
+            local frame = Moved()
             frame:StopMovingOrSizing()
-            local point, _, relativePoint, x, y = frame:GetPoint()
-            store[field] = { point, relativePoint, x, y }
+            SavePosition(frame, frame)
         end)
         handle:SetScript("OnClick", function()
-            if not IsControlKeyDown() then return end
-            local _, store, field = Moved()
-            store[field] = nil
-            self:PlaceStatDisplay()
+            if IsControlKeyDown() then ResetPosition(Moved()) end
         end)
         handle:SetScript("OnEnter", function()
             GameTooltip:SetOwner(handle, "ANCHOR_TOP")
@@ -173,28 +221,19 @@ function ScarletUI:SetupStatDisplay()
         end)
     end
 
-    local function Place(frame, position, y)
-        frame:ClearAllPoints()
-        if position then
-            frame:SetPoint(position[1], UIParent, position[2], position[3], position[4])
-        else
-            frame:SetPoint("CENTER", UIParent, "CENTER", 320, y)
-        end
-    end
-
     -- Applies the layout and saved positions, then refreshes. Not part of the
     -- refresh itself, which would pull a panel back mid-drag.
     function self:PlaceStatDisplay()
-        local settings = self.db.global.statDisplay
         local combined = Combined()
-        Place(panel, settings.position, 0)
-        for index, key in ipairs(ORDER) do
+        Place(panel)
+        for _, key in ipairs(ORDER) do
             local section = sections[key]
             section:SetParent(combined and panel or UIParent)
             section.border:SetShown(not combined)
-            if not combined then Place(section, settings.positions[key], (2 - index) * SPLIT_STEP) end
+            if not combined then Place(section) end
         end
         self:UpdateStatDisplay()
+        if self.editModeOpen then self:UpdateEditModeBoxes() end -- the layout and roles pick the boxes
     end
 
     -- Fills a role's rows and sizes its section; returns the size and the feed text.

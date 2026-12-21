@@ -16,10 +16,13 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
-    { version = "1.64.0", lines = {
+    { version = "1.65.0", lines = {
         "Craft Profit: a bar over the Level route says your next step, with a button that does it.",
         "Craft Profit: Level route and Profits are tabs, and Cheap and Fast show their costs side by side.",
         "Craft Profit now lives only in the profession window, as its tab; /cp is gone.",
+    } },
+    { version = "1.64.0", page = "generalSettings.moveFrames", lines = {
+        "Edit Mode now moves Scarlet UI's loot rolls, reminders, fishing panel and stat display: drag their red boxes, right-click one to put it back.",
     } },
     { version = "1.63.1", page = "generalSettings.itemLevel", lines = {
         "No enchant now waits until you're high enough level to enchant that slot.",
