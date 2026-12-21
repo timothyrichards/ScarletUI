@@ -90,6 +90,7 @@ ScarletUI = {
     db = db,
     GetWoWVersion = function() return "FOREVER" end,
     HasPriceSource = function() return true end,
+    CanMakeShoppingList = function() return false end,
     BuyPrice = function(_, id) return AH[id] end,
     VendorPrice = function() end,
     AuctionPrice = function(_, id) return AH[id], 0 end,

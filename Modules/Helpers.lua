@@ -183,6 +183,24 @@ function ScarletUI:VendorPrice(itemID)
     return itemID and auctionator and auctionator.GetVendorPriceByItemID(PRICE_CALLER, itemID) or nil
 end
 
+-- Whether Auctionator's shopping lists (account-wide) can be written to.
+function ScarletUI:CanMakeShoppingList()
+    local auctionator = AuctionatorAPI()
+    return auctionator and auctionator.CreateShoppingList and auctionator.ConvertToSearchString and true or false
+end
+
+-- Makes Auctionator shopping list `name`, replacing one of that name, from
+-- items { name, quantity, maxPrice (copper per unit, or nil) }, each an exact search.
+function ScarletUI:MakeShoppingList(name, items)
+    local auctionator = AuctionatorAPI()
+    local searches = {}
+    for i, item in ipairs(items) do
+        searches[i] = auctionator.ConvertToSearchString(PRICE_CALLER, { searchString = item.name, isExact = true,
+            quantity = item.quantity, maxPrice = item.maxPrice })
+    end
+    auctionator.CreateShoppingList(PRICE_CALLER, name, searches)
+end
+
 -- What buying one costs: a merchant's price first, as Auctionator does, else the auction price.
 function ScarletUI:BuyPrice(itemID)
     return self:VendorPrice(itemID) or (self:AuctionPrice(itemID))

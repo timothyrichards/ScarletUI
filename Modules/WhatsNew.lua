@@ -17,6 +17,8 @@
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
     { version = "1.57.0", lines = {
+        "Craft Profit: with Auctionator loaded, a new list button beside Next action turns the Level route's shopping list into an Auctionator shopping list named \"Scarlet UI: <profession>\". Each item to buy is an exact search with how many to buy and the route's price as the most to pay.",
+        "Auctionator's lists are shared by all your characters, so another one can do the buying. Click it again to replace the list.",
         "Craft Profit: click a recipe step in the Level route to open your profession window at that recipe, ready to craft. Its tooltip says when it can't open: not learned yet, or in combat.",
         "When the next step is a craft and the profession window is closed, Next action now opens it at that recipe. The next click crafts.",
     } },
