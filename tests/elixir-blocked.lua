@@ -6,7 +6,7 @@ local mock = dofile("tests/mock.lua")
 
 local NOT_READY = "Item is not ready yet."
 local AGILITY, SAGES, LESSER_SAGES, TITANS, WISDOM = 9187, 13447, 250101, 13510, 13511
-local MIGHT, FORT, MOUNT = 25291, 10938, 23214 -- other buffs
+local MIGHT, GREATER_MIGHT, DEVOTION, FORT, MOUNT = 25291, 25916, 10293, 10938, 23214 -- other buffs
 -- { name, subclass, required level, use spell name (the item's unless given) };
 -- a use spell has the item's ID.
 local ITEMS = {
@@ -123,22 +123,51 @@ local function Run(client, messageFirst)
     Check(icon, SAGES, "back after its blocker ended")
 
     -- Several buffs up: which one blocks isn't known, so any that ends brings it
-    -- back, and the next refusal rules that one out.
+    -- back, and the next refusal leaves that one out.
     mock.wait(5)
-    Auras(MOUNT, FORT)
+    Auras(MOUNT, DEVOTION)
     Bags(SAGES)
     Refuse(SAGES)
     Check(icon, nil, "blocked with several buffs up")
-    Auras(FORT, MIGHT)
+    Auras(DEVOTION)
+    Check(icon, SAGES, "back when any of them ends")
     mock.wait(5)
     Refuse(SAGES)
-    Auras(FORT)
-    Check(icon, nil, "a buff that was not there at both refusals is not the blocker")
+    Check(icon, nil, "blocked by the one left")
+    Auras(DEVOTION, MIGHT)
+    Check(icon, nil, "blocked by it beside any other buff")
     Auras(MIGHT, MOUNT)
     Check(icon, SAGES, "back once the one left ends")
 
+    -- Two different blockers at different times, an unrelated buff up at both:
+    -- that buff alone never blocks, and each blocker still does.
+    mock.wait(5)
+    Bags(WISDOM)
+    Auras(MIGHT, DEVOTION)
+    Refuse(WISDOM)
+    Check(flask, nil, "blocked by the first blocker")
+    Auras(DEVOTION)
+    Check(flask, WISDOM, "back once the first blocker ends")
+    Auras(GREATER_MIGHT, DEVOTION)
+    mock.wait(5)
+    Refuse(WISDOM)
+    Check(flask, nil, "blocked by the second blocker")
+    Auras(DEVOTION)
+    Check(flask, WISDOM, "back once the second blocker ends, the unrelated buff still up")
+    Auras(MIGHT, DEVOTION)
+    Check(flask, nil, "the first blocker is still known")
+    -- Drunk beside the unrelated buff: ruled out of both, so each blocks alone.
+    Auras(WISDOM, DEVOTION)
+    Auras(GREATER_MIGHT)
+    Check(flask, nil, "the second blocker blocks without the unrelated buff")
+    Auras(MIGHT)
+    Check(flask, nil, "so does the first")
+    Auras(DEVOTION)
+    Check(flask, WISDOM, "the unrelated buff does not")
+
     -- Drinking it beside a buff rules that buff out.
     mock.wait(5)
+    Bags(SAGES)
     Auras(MIGHT)
     Refuse(SAGES)
     Check(icon, nil, "blocked by Might")

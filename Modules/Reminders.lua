@@ -1071,10 +1071,11 @@ local refused = {}
 
 -- What blocks an elixir: the game gives no data for it, so it is learned from
 -- its refusal ("A more powerful spell is already active"). [elixir's use spell]
--- = the set of buffs (spell IDs) that were up at the refusal, one of them the
--- blocker. The elixir is blocked while all of them are up, so it comes back when
--- the blocker ends. Another buff ending brings it back too early; the next
--- refusal, or drinking it, then narrows the set down. Kept for the session.
+-- = a list of sets, each the buffs (spell IDs) that were up at one refusal, one
+-- of them the blocker. The elixir is blocked while all of any one set are up, so
+-- it comes back when the blocker ends. Another buff ending brings it back too
+-- early; the next refusal then adds the smaller set. Sets are never combined:
+-- the blocker can be a different buff each time. Kept for the session.
 local blockers = {}
 -- The last spell that failed, when, and when the game last gave that message.
 -- The two events come in either order, on Forever not always at once.
@@ -1086,43 +1087,58 @@ local function Refused()
     return failedAt and bouncedAt and math.abs(failedAt - bouncedAt) <= REFUSAL_WINDOW
 end
 
+-- Whether every buff of `set` is in `other`.
+local function Within(set, other)
+    for spellID in pairs(set) do
+        if not other[spellID] then return false end
+    end
+    return true
+end
+
 -- After either event: learns from the refusal once both are in; true when it
 -- did. Buffs that can't be read teach nothing: a blocker missing from the set
 -- would keep the elixir back after it ended.
 local function LearnBlockers()
     if not Refused() then return end
     if InCombatLockdown() or UnitAffectingCombat("player") or not C_UnitAuras.GetAuraDataByIndex then return end
-    local present, narrowed = {}, {}
+    local present = {}
     for index = 1, 255 do
         local aura = C_UnitAuras.GetAuraDataByIndex("player", index, "HELPFUL")
         if IsSecret(aura) then return end
         if not aura then break end
         if IsSecret(aura.spellId) then return end
         present[aura.spellId] = true
-        if blockers[failedSpell] and blockers[failedSpell][aura.spellId] then narrowed[aura.spellId] = true end
     end
-    -- None of the old ones is up: something else blocks it this time.
-    local set = next(narrowed) and narrowed or present
-    if not next(set) then return end
-    blockers[failedSpell] = set
+    if not next(present) then return end
+    local sets = blockers[failedSpell] or {}
+    blockers[failedSpell] = sets
+    for index = #sets, 1, -1 do
+        if Within(sets[index], present) then return true end -- known already
+        if Within(present, sets[index]) then table.remove(sets, index) end -- the new one says more
+    end
+    sets[#sets + 1] = present
     return true
 end
 
 -- Whether a stronger buff blocks the elixir; `aura` is its own buff, if up.
 -- Buffs up beside its own don't block it. A secret answer counts as still up.
 local function Blocked(elixir, aura)
-    local set = blockers[elixir.spell]
-    if not set then return false end
-    local own = aura and not IsSecret(aura.spellId) and aura.spellId == elixir.spell and not set[elixir.spell]
-    local blocked = true
-    for spellID in pairs(set) do
-        local other = C_UnitAuras.GetPlayerAuraBySpellID(spellID)
-        local up = IsSecret(other) or other ~= nil
-        if own and up then set[spellID] = nil end
-        blocked = blocked and up
+    local sets, blocked = blockers[elixir.spell], false
+    if not sets then return false end
+    local ownUp = aura and not IsSecret(aura.spellId) and aura.spellId == elixir.spell
+    for index = #sets, 1, -1 do
+        local set, all = sets[index], true
+        local beside = ownUp and not set[elixir.spell]
+        for spellID in pairs(set) do
+            local other = C_UnitAuras.GetPlayerAuraBySpellID(spellID)
+            local up = IsSecret(other) or other ~= nil
+            if beside and up then set[spellID] = nil end
+            all = all and up
+        end
+        if not next(set) then table.remove(sets, index) end
+        blocked = blocked or all and not beside
     end
-    if not next(set) then blockers[elixir.spell] = nil end
-    return blocked and not own
+    return blocked
 end
 
 -- On TBC and later a flask counts as a battle and a guardian elixir, so a
