@@ -319,8 +319,9 @@ when the coordinator tells your session to. One session then does the whole batc
 1. Read what merged since the last release: `git log <latest v* tag>..master`.
 2. If players would notice any of it, add notes for the new version, covering the whole
    batch, to the top of `NOTES` in `Modules/WhatsNew.lua` (the What's new window after
-   an update, `/sui whatsnew`) and commit them. One note per change, all with the same
-   version: one short line written for players, not a commit message. Mark each as:
+   an update, `/sui whatsnew`) and commit them. They all have the new version: one news
+   note per feature, however many changes in the batch touched it, and one note per fix.
+   Each is one short line written for players, not a commit message. Mark each as:
    - News, for something players can now do:
      `{ version = "1.62.0", news = "Moonwells on the map", text = "Pins for Tailoring's Mooncloth." }`.
      `news` names the feature and is its card's title; `text` says in one line (60
