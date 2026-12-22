@@ -16,7 +16,8 @@ for _, name in ipairs(TOUCHED) do
 end
 
 local version = { "FOREVER", 16001 }
-ScarletUI = { db = { global = { enchantText = true } } }
+ScarletUI = { db = { global = { enchantText = true } }, Timed = function(_, _, fn) return fn end }
+dofile("Modules/Helpers.lua") -- ScarletUI.Pause, ScarletUI:Spread
 ScarletUI.GetWoWVersion = function() return version[1], version[2] end
 
 -- Items by ID: equip location, class, subclass.

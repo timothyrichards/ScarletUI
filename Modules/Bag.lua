@@ -1105,6 +1105,7 @@ function ScarletUI:SetupBags()
 
         self.bagFrame:SetScript("OnShow", function()
             PlaySound(117)
+            ScarletUI:BagItemLevel() -- its refreshes skip a closed window
         end)
 
         self.bagFrame:SetScript("OnHide", function()
@@ -1689,6 +1690,7 @@ function ScarletUI:SetupBank()
 
         self.bankFrame:SetScript("OnShow", function()
             PlaySound(117)
+            ScarletUI:BagItemLevel()
         end)
 
         self.bankFrame:SetScript("OnHide", function()

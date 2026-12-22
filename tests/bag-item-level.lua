@@ -7,8 +7,9 @@ C_Container = {
 }
 C_Item = {
     GetItemInfo = function(link) return "Item", nil, 1, link, nil, "Armor" end,
-    GetItemLink = function(location) return contents[location.bag][location.slot] end,
-    GetCurrentItemLevel = function(location) return contents[location.bag][location.slot] end,
+    -- Both error on an empty location, as the client's may.
+    GetItemLink = function(location) return assert(contents[location.bag][location.slot], "GetItemLink of an empty slot") end,
+    GetCurrentItemLevel = function(location) return assert(contents[location.bag][location.slot], "GetCurrentItemLevel of an empty slot") end,
 }
 ItemLocation = { CreateFromBagAndSlot = function(_, bag, slot)
     return { bag = bag, slot = slot, IsValid = function() return contents[bag][slot] ~= nil end }
@@ -16,7 +17,8 @@ end }
 ITEM_QUALITY_COLORS = { [1] = { r = 1, g = 1, b = 1 } }
 NUM_CONTAINER_FRAMES, BANK_CONTAINER, BACKPACK_CONTAINER, NUM_BAG_SLOTS = 1, -1, 0, 0
 C_Timer = { After = function(_, callback) callback() end }
-CharacterFrame = { HookScript = noop }
+local function shown() return true end
+CharacterFrame = { HookScript = noop, IsShown = shown }
 EventRegistry = { RegisterCallback = noop }
 hooksecurefunc = noop
 C_Container.GetContainerItemInfo = noop
@@ -66,7 +68,7 @@ for _, modern in ipairs({ false, true }) do
     }
     -- Legacy Blizzard bag buttons are numbered in reverse slot order.
     ContainerFrame1Item1, ContainerFrame1Item2 = second, first
-    ContainerFrameCombinedBags = { EnumerateValidItems = function() return ipairs({ first, second }) end }
+    ContainerFrameCombinedBags = { IsShown = shown, EnumerateValidItems = function() return ipairs({ first, second }) end }
     BankFrameItem1 = bank
     BankFrame = { IsShown = function() return true end, GetChildren = function() return bank end }
     ScarletUI = { retail = modern, db = { global = { itemLevelBag = true } }, events = {}, Timed = function(_, _, fn) return fn end }
@@ -95,6 +97,52 @@ for _, modern in ipairs({ false, true }) do
 end
 print("PASS: native Classic and modern bag/bank item levels, events, empty slots, and toggle")
 
+-- An item that leaves its slot during any Pause of the spread refresh (sold, moved, unequipped)
+-- is never asked about: no error, the other labels still come, and the next refresh clears its own.
+do
+    local bagButton, other = button(0, 1), button(0, 2)
+    ContainerFrameCombinedBags = { IsShown = shown, EnumerateValidItems = function() return ipairs({ bagButton, other }) end }
+    CharacterHeadSlot = button()
+    GetInventorySlotInfo = function(name) return name == "HeadSlot" and 1 or 2 end
+    GetInventoryItemLink = function(_, slot) return contents.worn[slot] end
+    ItemLocation.CreateFromEquipmentSlot = function(_, slot)
+        return { bag = "worn", slot = slot, IsValid = function() return contents.worn[slot] ~= nil end,
+            IsEquipmentSlot = shown, GetEquipmentSlot = function() return slot end }
+    end
+    ScarletUI.db.global.itemLevelCharacter = true
+    ScarletUI.GetWoWVersion = function() return "RETAIL", 110000 end
+    ScarletUI.UpdateCheapestItem = noop
+    local Pause, link = ScarletUI.Pause, 1000
+    geterrorhandler = function() return error end -- what Spread reports fails the test
+    for _, case in ipairs({ { bag = 0, event = "BAG_UPDATE", button = bagButton },
+        { bag = "worn", event = "PLAYER_EQUIPMENT_CHANGED", button = CharacterHeadSlot } }) do
+        local emptied, at = 0, 0
+        repeat
+            at, link = at + 1, link + 2 -- new items, so nothing about them is known yet
+            contents.worn = {}
+            contents[case.bag][1], contents[0][2] = link, link + 1
+            local pauses = 0
+            ScarletUI.Pause = function()
+                pauses = pauses + 1
+                if pauses == at then contents[case.bag][1] = nil end
+            end
+            ScarletUI.events[case.event]()
+            if pauses >= at then emptied = emptied + 1 end
+            if case.bag == 0 then
+                assert(other.itemLevel.text == link + 1 and other.itemLevel.shown, "An emptied slot cost the next label")
+            end
+            contents[case.bag][1] = nil
+            ScarletUI.events[case.event]()
+            assert(not (case.button.itemLevel and case.button.itemLevel.shown), "An emptied slot kept its label")
+        until pauses < at
+        assert(emptied > 3, case.event .. ": only " .. emptied .. " pauses tried")
+    end
+    ScarletUI.Pause = Pause
+    geterrorhandler = nil
+    CharacterHeadSlot, GetInventorySlotInfo, GetInventoryItemLink, ItemLocation.CreateFromEquipmentSlot = nil, nil, nil, nil
+end
+print("PASS: a slot emptied during any pause of the refresh is never asked for its item")
+
 -- The cheapest stack by sell price x count is outlined; unsellable items, consumables,
 -- spell and crafting reagents, quest items, tools, and equipment set items are ignored.
 -- Items are { sell price, class, subclass, is crafting reagent }.
@@ -119,7 +167,7 @@ end
 local pricey, cheap, custom = button(0, 1), button(0, 2), button(0, 2)
 -- Unopened Blizzard frames enumerate empty entries up to their bag size.
 local enumerated = { pricey, nil, cheap }
-ContainerFrameCombinedBags = { EnumerateValidItems = function()
+ContainerFrameCombinedBags = { IsShown = shown, EnumerateValidItems = function()
     return function(_, i) if i < 3 then return i + 1, enumerated[i + 1] end end, nil, 0
 end }
 ContainerFrame1Item1, ContainerFrame1Item2 = cheap, pricey
@@ -130,6 +178,7 @@ local printed = {}
 ScarletUI.Print = function(_, text) printed[#printed + 1] = text end
 LibStub = function() return { NotifyChange = noop } end
 C_Item.GetItemInfoInstant = function(name) if name == "Linen Cloth" then return 2589 end end
+dofile("Modules/ItemLevel.lua") -- ScarletUI.GearSets
 dofile("Modules/CheapestItem.lua")
 -- No C_EquipmentSet yet: Era and TBC have no Equipment Manager.
 ScarletUI:UpdateCheapestItem()
@@ -142,6 +191,7 @@ dofile("Modules/ItemLevel.lua")
 ScarletUI:SetupItemLevels()
 local loaded = items[2]
 items[2] = nil
+dofile("Modules/CheapestItem.lua") -- a new session: a loaded item stays loaded, so its facts are kept
 ScarletUI:UpdateCheapestItem()
 assert(not pricey.cheapestGlow and not cheap.cheapestGlow.shown, "Highlighted while an item's info was loading")
 items[2] = loaded
@@ -149,6 +199,7 @@ ScarletUI.events.GET_ITEM_INFO_RECEIVED("GET_ITEM_INFO_RECEIVED", 2, true)
 assert(cheap.cheapestGlow.shown and not pricey.cheapestGlow, "Loaded item info did not update the highlight")
 -- An item that can't load is skipped instead of holding the highlight off.
 items[2] = nil
+dofile("Modules/CheapestItem.lua")
 ScarletUI:UpdateCheapestItem()
 ScarletUI.events.GET_ITEM_INFO_RECEIVED("GET_ITEM_INFO_RECEIVED", 2, false)
 assert(pricey.cheapestGlow.shown and not cheap.cheapestGlow.shown, "Unloadable item held the highlight off")
@@ -201,6 +252,7 @@ assert(#tooltipLines == 1 and tooltipLines[1]:find("Alt+Click", 1, true) and not
 -- Set item lists are keyed by equipment slot and can have holes.
 C_EquipmentSet = {
     GetEquipmentSetIDs = function() return { 0 } end,
+    GetEquipmentSetInfo = function() return "Set" end,
     GetItemIDs = function(setID) assert(setID == 0); return { [1] = 50, [16] = 9 } end,
 }
 for id, kind in pairs({ [3] = "Unsellable item", [4] = "Consumable", [5] = "Quest item", [6] = "Quest starter",
@@ -290,10 +342,10 @@ for _, modern in ipairs({ true, false }) do
     C_Container.GetContainerNumSlots = function() return #stacks end
     local junk, gear = button(0, 1), button(0, 2)
     if modern then
-        ContainerFrameCombinedBags, ContainerFrame1 = { EnumerateValidItems = function() return ipairs({ junk, gear }) end }, nil
+        ContainerFrameCombinedBags, ContainerFrame1 = { IsShown = shown, EnumerateValidItems = function() return ipairs({ junk, gear }) end }, nil
     else
         ContainerFrameCombinedBags = nil
-        ContainerFrame1 = { GetID = function() return 0 end, GetName = function() return "ContainerFrame1" end }
+        ContainerFrame1 = { IsShown = shown, GetID = function() return 0 end, GetName = function() return "ContainerFrame1" end }
         ContainerFrame1Item1, ContainerFrame1Item2 = gear, junk
     end
     ScarletUI = { db = { global = { highlightCheapestItem = false, cheapestItemExclusions = {} } } }
