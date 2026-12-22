@@ -14,6 +14,11 @@ local function noop() end
 local EXAMPLE = "https://www.wowhead.com/forever/talent-calc/warlock/vgakgd25500323135201351-00050002-03_t0/0Cbbb1DH0FjGbbKaqRaStMHN2bbb"
 local NO_ORDER_LINK = "https://www.wowhead.com/forever/talent-calc/warlock/vgakgd25500323135201351-00050002-03_t0"
 
+-- 0/34/17, a feral druid: the calculator letters the tree's 20th talent z.
+local DRUID = "https://www.wowhead.com/forever/talent-calc/druid/vgakgd-50232002123112125011-05533000001_t0/1ACDjHKpQnmrSmmTzw2BEDCm1E"
+-- The same link with x for z: the 21st talent of a tree that has 20.
+local DRUID_BROKEN = DRUID:gsub("Tzw", "Txw")
+
 local version = "FOREVER"
 ScarletUI = {
     GetWoWVersion = function() return version end,
@@ -85,6 +90,43 @@ for _, bad in ipairs({ "!!!", "0Z", "0C", "0cccccc", "3C", "0Cbbb1DH0FjGbbKaqRaS
     local result = assert(Parse(NO_ORDER_LINK .. "/" .. bad))
     assert(result.order == nil and result.orderBroken, "kept order " .. bad)
     Same(result.trees[1], build.trees[1], "tree 1 with bad order " .. bad)
+end
+
+-- 4a. The druid link's whole order, as tree.talent.rank from the build's
+-- digits. Same steps as the calculator's own readOrderHash gives for it.
+do
+    local druid = assert(Parse(DRUID))
+    Same(druid.trees[1], {}, "druid tree 1")
+    Same(druid.trees[2], { 5, 0, 2, 3, 2, 0, 0, 2, 1, 2, 3, 1, 1, 2, 1, 2, 5, 0, 1, 1 }, "druid tree 2")
+    Same(druid.trees[3], { 0, 5, 5, 3, 3, 0, 0, 0, 0, 0, 1 }, "druid tree 3")
+    assert(druid.order and not druid.orderBroken, "druid order dropped")
+    -- Runs of points: tree, talent, ranks from and to.
+    local want, steps = {}, {}
+    for _, run in ipairs({
+        { 2, 1, 1, 5 }, { 2, 3, 1, 2 }, { 2, 4, 1, 3 }, { 2, 9, 1, 1 }, { 2, 8, 1, 2 }, { 2, 10, 1, 2 },
+        { 2, 13, 1, 1 }, { 2, 14, 1, 2 }, { 2, 12, 1, 1 }, { 2, 11, 1, 1 }, { 2, 15, 1, 1 }, { 2, 16, 1, 2 },
+        { 2, 11, 2, 3 }, { 2, 17, 1, 5 }, { 2, 20, 1, 1 }, { 2, 19, 1, 1 },
+        { 3, 2, 1, 5 }, { 3, 5, 1, 3 }, { 3, 4, 1, 3 }, { 3, 3, 1, 5 }, { 3, 11, 1, 1 }, { 2, 5, 1, 2 },
+    }) do
+        for rank = run[3], run[4] do want[#want + 1] = run[1] .. "." .. run[2] .. "." .. rank end
+    end
+    local sums = { {}, {}, {} }
+    for i, s in ipairs(druid.order) do
+        steps[i] = table.concat(s, ".")
+        sums[s[1]][s[2]] = (sums[s[1]][s[2]] or 0) + 1
+    end
+    assert(#steps == 51 and table.concat(steps, " ") == table.concat(want, " "), "druid order: " .. table.concat(steps, " "))
+    for t = 1, 3 do Same(sums[t], druid.trees[t], "druid steps per talent in tree " .. t) end
+    local broken = assert(Parse(DRUID_BROKEN))
+    assert(broken.order == nil and broken.orderBroken, "kept a broken druid order")
+    Same(broken.trees[2], druid.trees[2], "broken druid link's tree 2")
+    -- Every place in a tree, in the calculator's sequence, one rank and full.
+    for places, rank in pairs({ ["abcdefghjkmnpqrstvwzxyilou468-~!"] = 1, ["ABCDEFGHJKMNPQRSTVWZXYILOU579_^."] = 2 }) do
+        for i = 1, #places do
+            local one = Parse("wowhead.com/forever/talent-calc/druid/" .. ("0"):rep(i - 1) .. rank .. "/0" .. places:sub(i, i))
+            assert(one.order and #one.order == rank and one.order[1][2] == i, "place " .. i .. " of " .. places)
+        end
+    end
 end
 
 -- 4b. Plain text, matched by name. Hand-made trees; the names are the game's,
@@ -234,7 +276,7 @@ assert(message:find("Affliction: link has 18 talents, the game shows 17", 1, tru
 -- 6. The client's talent trees: three node groups whose headers are listed in
 -- another order than they're drawn, nodes listed shuffled, four to a row,
 -- some a few units off their row's posY as in the game.
-local SIZES = { 17, 19, 16 }
+local SIZES = { 17, 20, 16 }
 local LEFT = { 0, 4000, 8000 } -- tree t's x offset
 local GROUP = { 11, 22, 33 }
 local ranks, purchasable, unspent, noCurrency = {}, {}, 0, false
@@ -632,6 +674,20 @@ edit:SetText(NO_ORDER_LINK .. "/0Z")
 Save()
 assert(db.char.talentBuilds[2] == NO_ORDER_LINK .. "/0Z" and status.text:find("couldn't be read"), status.text)
 assert(popup.shown, "a broken order keeps the popup open with its warning")
+-- The druid link, on a druid: broken warns, whole saves with its order.
+local warlock = UnitClass
+UnitClass = function() return "Druid", "DRUID" end
+edit:SetText(DRUID_BROKEN)
+Save()
+assert(popup.shown and status.text:find("couldn't be read"), "broken druid link: " .. status.text)
+assert(ScarletUI.talentBuildNote.shown, "a broken order shows the no-order note")
+edit:SetText(DRUID)
+Save()
+assert(status.text == "Saved for Secondary." and not popup.shown, "druid link: " .. status.text)
+assert(Row(1) == "1. Talent201 now  5/5" or Row(1) == "1. Talent201 5/5", Row(1))
+assert(Row(2) == "2. Talent203 2/2" and not ScarletUI.talentBuildNote.shown, Row(2))
+UnitClass = warlock
+button.scripts.OnClick(button)
 
 -- Clear removes this tab's build only.
 clear = nil
