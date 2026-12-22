@@ -4,9 +4,10 @@
 -- db.char.talentBuilds[spec group]. The talents the
 -- build wants that aren't learned to its rank yet get a thin, dim border of
 -- our own over Blizzard's button; the next one to learn (one per unspent
--- point) gets a bright pulsing border with a glow. The next three steps get
--- a numbered dot (1 to 3, as in the list beside the window), a talent its
--- lowest number; no other text on the buttons.
+-- point) gets a bright pulsing border with a glow. The list beside the window
+-- has a row per run of points in one talent, in the build's order. The first
+-- row's talent, where the next point goes, gets a dot with a plus, which stays
+-- until the build moves on to another talent; no other text on the buttons.
 --
 -- The plain text is matched by talent name: each line is checked against the
 -- names the game gives this character's talents (in the client's language, so
@@ -57,7 +58,10 @@
 local LETTERS = "abcdefghjkmnpqrstvwxyz"
 local LETTER_INDEX = {}
 for i = 1, #LETTERS do LETTER_INDEX[LETTERS:sub(i, i)] = i end
-local ROW_HEIGHT = 20 -- a step in the list beside the window
+local ROW_HEIGHT = 28 -- a row in the list beside the window
+local ROW_PAD = 4 -- how far a row's highlight runs past its icon and count
+-- "1 -> 5" in a row. A texture: the game's font has no arrow character.
+local ARROW = " |TInterface\\ChatFrame\\ChatFrameExpandArrow:12:12|t "
 local BAR_WIDTH = 22 -- room UIPanelScrollFrameTemplate's bar takes on the right
 local ROW_SLACK = 300 -- half the 600 between rows, in node position units
 
@@ -349,11 +353,9 @@ local function ReadBuild(saved, trees, configID)
 end
 
 local GOLD, DIM, GREEN, WHITE = { 1, 0.82, 0 }, { 0.8, 0.65, 0.1, 0.3 }, { 0.2, 1, 0.2 }, { 1, 1, 1 }
+local GREY = { 0.6, 0.6, 0.6 }
 local DARK = { 0.08, 0.06, 0.02 }
-local BADGES = 3 -- steps numbered on the buttons
--- The step dots: step 1 gold with a dark rim and digit, 2 and 3 smaller,
--- dark with a gold rim and digit. Diameter, rim, fill, digit.
-local BADGE_STYLE = { { 17, DARK, GOLD, DARK }, { 14, GOLD, DARK, GOLD } }
+local BADGE_SIZE = 17 -- the dot where the next point goes: gold, dark rim and plus
 local CIRCLE = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 -- One edge per side, just outside the button, `size` pixels thick: anchor
 -- points, the x offset in sizes, and the call that sets the thickness.
@@ -516,12 +518,16 @@ function ScarletUI:SetupTalentBuild()
             o.glow:SetBlendMode("ADD")
             o.glow:SetVertexColor(1, 0.82, 0, 0.7)
             o.glow:SetPoint("CENTER")
-            -- The step dot, on the border at the top-right corner: a rim
-            -- circle, a fill circle inside it, a digit.
+            -- The dot, on the border at the top-right corner: a rim circle, a
+            -- fill circle inside it, a plus.
             local badge = CreateFrame("Frame", nil, o)
+            badge:SetSize(BADGE_SIZE, BADGE_SIZE)
             badge:SetPoint("CENTER", o, "TOPRIGHT", 2, 2)
-            for _, key in ipairs({ "rim", "fill" }) do
-                local circle = badge:CreateTexture(nil, "ARTWORK", nil, key == "rim" and 1 or 2)
+            for i, key in ipairs({ "rim", "fill" }) do
+                local circle = badge:CreateTexture(nil, "ARTWORK", nil, i)
+                local size = BADGE_SIZE - (i - 1) * 3
+                circle:SetSize(size, size)
+                circle:SetColorTexture(unpack(i == 1 and DARK or GOLD))
                 circle:SetPoint("CENTER")
                 local mask = badge:CreateMaskTexture()
                 mask:SetTexture(CIRCLE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
@@ -529,9 +535,11 @@ function ScarletUI:SetupTalentBuild()
                 circle:AddMaskTexture(mask)
                 badge[key] = circle
             end
-            badge.digit = badge:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-            badge.digit:SetPoint("CENTER", 0.5, 0)
-            badge.digit:SetShadowOffset(0, 0)
+            badge.plus = badge:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            badge.plus:SetPoint("CENTER", 0.5, 0)
+            badge.plus:SetShadowOffset(0, 0)
+            badge.plus:SetText("+")
+            badge.plus:SetTextColor(unpack(DARK))
             o.badge = badge
             -- The pulse fades the border and glow, not the dot, which stays readable.
             o.pulse = o:CreateAnimationGroup()
@@ -560,20 +568,6 @@ function ScarletUI:SetupTalentBuild()
             end
             for _, edge in ipairs(o.edges) do edge:SetColorTexture(unpack(color)) end
         end
-        local function Badge(o, number)
-            local badge = o.badge
-            if not number then return badge:Hide() end
-            local size, rim, fill, digit = unpack(BADGE_STYLE[number == 1 and 1 or 2])
-            badge:SetSize(size, size)
-            badge:SetFrameLevel(o:GetFrameLevel() + 1)
-            badge.rim:SetSize(size, size)
-            badge.rim:SetColorTexture(unpack(rim))
-            badge.fill:SetSize(size - 3, size - 3)
-            badge.fill:SetColorTexture(unpack(fill))
-            badge.digit:SetText(tostring(number))
-            badge.digit:SetTextColor(unpack(digit))
-            badge:Show()
-        end
 
         -- The upcoming steps, beside the window.
         -- ponytail: can go off-screen when the window sits at the right edge;
@@ -590,11 +584,11 @@ function ScarletUI:SetupTalentBuild()
         note:SetPoint("TOPLEFT", 12, -28)
         note:SetWidth(206)
         note:SetJustifyH("LEFT")
-        -- Every remaining step, in a scroll frame of our own: the panel grows
+        -- Everything left to take, in a scroll frame of our own: the panel grows
         -- with the list up to the talent window's height, then the list
         -- scrolls (the template's wheel and bar, the bar only when needed).
         local list = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate")
-        list:SetPoint("TOPLEFT", 12, -28)
+        list:SetPoint("TOPLEFT", 12 - ROW_PAD, -28)
         list.scrollBarHideable = true -- the template hides its bar with nothing to scroll
         local content = CreateFrame("Frame", nil, list)
         list:SetScrollChild(content)
@@ -603,16 +597,25 @@ function ScarletUI:SetupTalentBuild()
             local row = rows[i]
             if row then return row end
             row = CreateFrame("Frame", nil, content)
-            row:SetHeight(ROW_HEIGHT - 2)
+            row:SetHeight(ROW_HEIGHT - 1)
             row:SetPoint("TOPLEFT", 0, -(i - 1) * ROW_HEIGHT)
             row:SetPoint("TOPRIGHT", 0, -(i - 1) * ROW_HEIGHT)
             row.icon = row:CreateTexture(nil, "ARTWORK")
             row.icon:SetSize(16, 16)
-            row.icon:SetPoint("LEFT")
+            row.icon:SetPoint("LEFT", ROW_PAD, 0)
             row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            row.count = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            row.count:SetPoint("RIGHT", -ROW_PAD, 0)
             row.text:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
-            row.text:SetPoint("RIGHT")
+            row.text:SetPoint("RIGHT", row.count, "LEFT", -6, 0)
             row.text:SetJustifyH("LEFT")
+            row.text:SetWordWrap(false)
+            if i == 1 then -- the next talent to take: a gold bar fading out to the right
+                row.bar = row:CreateTexture(nil, "BACKGROUND")
+                row.bar:SetAllPoints()
+                row.bar:SetColorTexture(1, 1, 1)
+                row.bar:SetGradient("HORIZONTAL", CreateColor(1, 0.82, 0, 0.5), CreateColor(1, 0.82, 0, 0))
+            end
             rows[i] = row
             return row
         end
@@ -621,16 +624,16 @@ function ScarletUI:SetupTalentBuild()
 
         -- Sizes the panel for `count` rows. It sits 60 below the window's top
         -- until its bottom would pass the window's; then it moves up, and at
-        -- the window's full height it scrolls. key: tab, build and steps left;
+        -- the window's full height it scrolls. key: tab, build and points left;
         -- a new one (a talent learned, another tab or build) or a panel shown
-        -- again starts at the top, where the next step is; otherwise the
+        -- again starts at the top, where the next talent is; otherwise the
         -- player's scroll stays.
         local lastKey
         local function ShowRows(count, key)
             local window = math.max(PlayerSpellsFrame:GetHeight() or 0, 120)
             local height = math.min(40 + count * ROW_HEIGHT, window)
             local scrolls = 40 + count * ROW_HEIGHT > window
-            local width = scrolls and 206 - BAR_WIDTH or 206
+            local width = 206 + 2 * ROW_PAD - (scrolls and BAR_WIDTH + ROW_PAD or 0)
             list:SetSize(width, height - 40)
             content:SetSize(width, count * ROW_HEIGHT)
             list:EnableMouseWheel(scrolls)
@@ -731,32 +734,45 @@ function ScarletUI:SetupTalentBuild()
             local function CanSpend(info) return info.canPurchaseRank and (points == nil or points > 0) end
 
             -- soon: the nodes of the next steps not taken, one per unspent
-            -- point and at least one; a talent counts once. numbers: the
-            -- first BADGES steps, a talent its lowest.
-            local soon, numbers = {}, {}
+            -- point and at least one; a talent counts once. runs: the steps
+            -- not taken, those one after another in the same talent joined,
+            -- a row each. current: the first row's node, where the next point goes.
+            local soon, current = {}, nil
             if build.order then
-                local pending = 0 -- steps not taken so far
+                local pending, runs = 0, {} -- pending: steps not taken so far
                 for _, step in ipairs(build.order) do
                     local info = Node(step[1], step[2])
                     if info.currentRank < step[3] then
                         pending = pending + 1
-                        local isNext = pending <= math.max(points or 0, 1)
-                        if isNext then soon[info] = true end
-                        if pending <= BADGES then numbers[info] = numbers[info] or pending end
-                        local row = Row(pending)
-                        local name, icon = Spell(configID, info)
-                        local text = ("%d. %s %d/%d"):format(pending, name, step[3], build.trees[step[1]][step[2]])
-                        if CanSpend(info) and (points == nil or pending <= points) then text = text .. "  - now" end
-                        row.icon:SetTexture(icon)
-                        row.text:SetText(text)
-                        row.text:SetTextColor(unpack(isNext and GOLD or WHITE))
-                        row:Show()
+                        local run = runs[#runs]
+                        if not run or run.info ~= info then
+                            run = { info = info, first = pending, from = step[3] - 1, target = build.trees[step[1]][step[2]] }
+                            runs[#runs + 1] = run
+                        end
+                        run.to = step[3]
                     end
+                end
+                current = runs[1] and runs[1].info
+                for i, run in ipairs(runs) do
+                    local info = run.info
+                    local isNext = run.first <= math.max(points or 0, 1)
+                    if isNext then soon[info] = true end
+                    local row = Row(i)
+                    local name, icon = Spell(configID, info)
+                    -- From no rank: the rank it reaches of the build's; else the ranks it goes from and to.
+                    local count = run.from == 0 and run.to .. "/" .. run.target or run.from .. ARROW .. run.to
+                    if CanSpend(info) and (points == nil or run.first <= points) then count = "now  " .. count end
+                    row.icon:SetTexture(icon)
+                    row.text:SetText(("%d. %s"):format(i, name))
+                    row.text:SetTextColor(unpack(isNext and GOLD or WHITE))
+                    row.count:SetText(count)
+                    row.count:SetTextColor(unpack(isNext and GOLD or GREY))
+                    row:Show()
                 end
                 if pending == 0 then
                     ShowNote("Build complete.", unpack(GREEN))
                 else
-                    ShowRows(pending, tab .. ":" .. saved .. ":" .. pending)
+                    ShowRows(#runs, tab .. ":" .. saved .. ":" .. pending)
                 end
             else
                 ShowNote(NO_ORDER)
@@ -781,7 +797,8 @@ function ScarletUI:SetupTalentBuild()
                         end
                         o.glow:SetSize(talentButton:GetWidth() * 1.75, talentButton:GetHeight() * 1.75)
                         o.glow:SetShown(isNext)
-                        Badge(o, numbers[info])
+                        o.badge:SetFrameLevel(o:GetFrameLevel() + 1)
+                        o.badge:SetShown(info == current)
                         if not isNext then
                             o.pulse:Stop()
                         elseif not o.pulse:IsPlaying() then
