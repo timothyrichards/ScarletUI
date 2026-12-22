@@ -22,11 +22,11 @@ local AH = { [4339] = 10000 }
 local OUTPUT = { [LEGGINGS] = 9999, [TWIN] = 9999, [PANTS] = 9998, [VEST] = 9997 }
 
 -- recipes: id -> learned, as the profession window lists them; spells: what IsPlayerSpell knows.
+local book -- Load's profession window
 local function Load(db, recipes, spells)
     mock.reset()
-    UISpecialFrames, SlashCmdList = {}, {}
     Enum = {}
-    EventUtil = { ContinueOnAddOnLoaded = function() end }
+    book = mock.professionsBook()
     SecondsToTime = function(s) return s .. " sec" end
     GameTooltip_Hide = function() end
     GameTooltip = mock.Frame("GameTooltip")
@@ -86,10 +86,8 @@ local function Load(db, recipes, spells)
     local CP = ScarletUI.CraftProfit
     CP.BUDGET, CP.THRESHOLDS = math.huge, THRESHOLDS
     ScarletUI:SetupCraftProfit()
-    ScarletUICraftProfit:Show()
-    for _, f in ipairs(mock.frames) do
-        if f.kind == "Frame" and f.parent == ScarletUICraftProfit and f.rows then return f, CP end
-    end
+    book.Open()
+    return book.List(), CP
 end
 
 -- The route's rows as the player sees them, top to bottom: "Learn X" / "X" / rank names.
@@ -145,11 +143,12 @@ local db = Db(Trainer())
 local recipes = { [LEGGINGS] = true, [TWIN] = false, [PANTS] = false }
 local list = Load(db, recipes, { [LEGGINGS] = true })
 mock.fire("TRADE_SKILL_SHOW")
+book.Open()
 mock.wait(1)
 Check(list, "at the window", true)
 
 -- 2. After a /reload: the saved scan (twin saved as unlearned) and the trainer record come back;
--- the route is drawn from them before the profession window opens again.
+-- the route is drawn from them before a profession's window is read again.
 local saved = db.char.craftProfit.professions.Tailoring
 assert(saved and #saved.recipes == 3, "the scan wasn't saved")
 list = Load(db, recipes, { [LEGGINGS] = true })
@@ -164,6 +163,7 @@ assert(db.global.craftProfit.learn["Black Mageweave Leggings"].cost == 3600)
 db = Db(Trainer())
 list = Load(db, { [LEGGINGS] = false, [PANTS] = false, [VEST] = true }, {})
 mock.fire("TRADE_SKILL_SHOW")
+book.Open()
 mock.wait(1)
 for _, r in ipairs(db.char.craftProfit.professions.Tailoring.recipes) do
     if r.id == LEGGINGS then assert(r.learned == false) end

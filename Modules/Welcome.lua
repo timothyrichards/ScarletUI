@@ -86,7 +86,7 @@ local LINKS = {
         pages = { "bagModuleSettings" },
         desc = function(self)
             return (self.SetupBags and "One bag frame, one bank frame, item levels" or "Item levels on gear")
-                .. ", and the cheapest item outlined."
+                .. ", and the cheapest item outlined when bags are nearly full."
         end,
     },
     {

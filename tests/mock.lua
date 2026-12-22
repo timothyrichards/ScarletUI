@@ -65,6 +65,13 @@
 --                      returns its interface, and every mock.API entry it lacks
 --                      is set to nil. Define your fakes first, then call this,
 --                      then load the addon files (they read the API on load).
+--   mock.professionsBook()  fakes Forever's profession window (ProfessionsFrame,
+--                      EventRegistry, EventUtil, ...) for Craft Profit's tab on
+--                      it: call it before ScarletUI:SetupCraftProfit(). Returns
+--                      { frame, Open(), Close(), List() }: Open shows the window
+--                      and clicks the Craft Profit tab. As in the client,
+--                      TRADE_SKILL_SHOW puts the window's own page back, so
+--                      Open again after it
 --   mock.reset()       puts every global back as this file left it (fakes and
 --                      loaded addon code go) and clears frames, timers, combat
 --                      and the clock, so a test can load the addon again for
@@ -921,6 +928,57 @@ end
 -- The globals as this file left them, for mock.reset().
 local snapshot = {}
 for key, value in pairs(_G) do snapshot[key] = value end
+
+-- The profession window (Blizzard_Professions on Forever), as far as Craft Profit's page uses it.
+function mock.professionsBook()
+    local callbacks = {}
+    mock.templates.LargeSideTabButtonTemplate = function(f)
+        f.Icon, f.SelectedTexture = mock.Frame("Texture", nil, f), mock.Frame("Texture", nil, f)
+        f.SelectedTexture:Hide()
+        f.SetCustomOnMouseUpHandler = function(self, handler) self.mouseUp = handler end
+    end
+    EventRegistry = { RegisterCallback = function(_, event, fn) callbacks[event] = fn end }
+    EventUtil = { ContinueOnAddOnLoaded = function(_, fn) fn() end } -- already loaded
+    RunNextFrame = function(fn) fn() end
+    local tooltip = mock.Frame("GameTooltip")
+    GetAppropriateTooltip = function() return tooltip end
+    local frame = mock.Frame("Frame", "ProfessionsFrame", UIParent)
+    ProfessionsFrame = frame
+    frame:SetSize(668, 594)
+    frame:Hide()
+    frame.PortraitContainer = mock.Frame("Frame", nil, frame)
+    frame.PortraitContainer:SetFrameLevel(400)
+    frame.CraftingPage = mock.Frame("Frame", nil, frame)
+    frame.CraftingPage.RankBar = mock.Frame("StatusBar", nil, frame.CraftingPage)
+    frame.CraftingPage.RankBar.Border = mock.Frame("Texture", nil, frame.CraftingPage.RankBar)
+    frame.ProfessionsOverviewTab = mock.Frame("Frame", nil, frame, "LargeSideTabButtonTemplate")
+    frame.rightProfessionTabs = { mock.Frame("Frame", nil, frame, "LargeSideTabButtonTemplate") }
+    frame.rightProfessionTabs[1].SelectedTexture:Show()
+    local book = { frame = frame }
+    function book.List()
+        for _, f in ipairs(mock.frames) do
+            if f.parent == ScarletUICraftProfitPage and f.rows then return f end
+        end
+    end
+    function book.Open()
+        if not frame:IsShown() then
+            frame:Show()
+            callbacks["ProfessionsFrame.Show"]()
+        end
+        if ScarletUICraftProfitPage:IsShown() then return end
+        for _, f in ipairs(mock.frames) do
+            if f.tooltipText == "Craft Profit" then f:mouseUp("LeftButton", true) end
+        end
+        -- The client runs a shown frame's children's OnShow too; frames here don't.
+        local list = book.List()
+        list.scripts.OnShow(list)
+    end
+    function book.Close()
+        frame:Hide()
+        callbacks["ProfessionsFrame.Hide"]()
+    end
+    return book
+end
 
 function mock.reset()
     for key in pairs(_G) do

@@ -15,12 +15,13 @@ local COUNT = 400
 local clock, open
 local probe
 
+local book -- Load's profession window
 local function Load(source)
     mock.reset()
     clock, open = 0, "Blacksmithing"
     probe = {}
-    UISpecialFrames, SlashCmdList, Enum = {}, {}, {}
-    EventUtil = { ContinueOnAddOnLoaded = function() end }
+    Enum = {}
+    book = mock.professionsBook()
     SecondsToTime = function(s) return s .. " sec" end
     GameTooltip_Hide = function() end
     GameTooltip = mock.Frame("GameTooltip")
@@ -111,7 +112,7 @@ assert(Sum(cost.frames) > 10, "the harness should cost a rescan over 10 ms, got 
 Same(before, probe.db.char.craftProfit, "craftProfit")
 
 -- A real change (a skill-up) refreshes once, when the scan ends, not before.
-ScarletUICraftProfit:Show()
+book.Open()
 mock.wait(1)
 local Base = C_TradeSkillUI.GetBaseProfessionInfo
 C_TradeSkillUI.GetBaseProfessionInfo = function()
@@ -159,6 +160,7 @@ assert(#mock.errors == 0, mock.errors[1])
 C_TradeSkillUI.GetRecipeInfo = nil
 Load(NEW)
 mock.fire("TRADE_SKILL_SHOW")
+book.Open()
 local later3 = FirstStep()
 C_TradeSkillUI.IsTradeSkillLinked = function() return true end
 for _, fn in ipairs(later3) do fn() end
@@ -170,6 +172,7 @@ assert(#mock.errors == 0, mock.errors[1])
 C_TradeSkillUI.GetRecipeInfo = nil
 Load(NEW)
 mock.fire("TRADE_SKILL_SHOW")
+book.Open()
 local later2 = FirstStep()
 open = "Mining"
 for _, fn in ipairs(later2) do fn() end
