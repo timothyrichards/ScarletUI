@@ -335,26 +335,26 @@ when the coordinator tells your session to. One session then does the whole batc
 1. Read what merged since the last release: `git log <latest v* tag>..master`.
 2. If players would notice any of it, add notes for the new version, covering the whole
    batch, to the top of `NOTES` in `Modules/WhatsNew.lua` (the What's new window after
-   an update, `/sui whatsnew`) and commit them. They all have the new version: one news
-   note per feature, however many changes in the batch touched it, and one note per fix.
-   Each is one short line written for players, not a commit message. Mark each as:
-   - News, for something players can now do:
-     `{ version = "1.62.0", news = "Moonwells on the map", text = "Pins for Tailoring's Mooncloth." }`.
-     `news` names the feature and is its card's title; `text` says in one line (60
-     characters at most) what players can do with it. For a feature that already has a
-     card, use its exact name again, keep its other fields (`page`, `shown`, a button)
-     and delete the older note it replaces: only the newest shows, so write `text` for
-     the whole feature as it is now. If only some clients have the feature, add `shown`
-     (see the comment above `NOTES`).
-   - Fix, for a fix or a small change:
-     `{ version = "1.61.1", fix = "Moonwell pins no longer overlap." }`. Fixes fold into
-     one line, and an update with only fixes doesn't open the window.
+   an update, `/sui whatsnew`) and commit them. They all have the new version: one
+   feature note per new feature, however many changes in the batch touched it, and one
+   note per fix. Each is a short line written for players (150 characters at most), not a
+   commit message. Mark each as:
+   - Feature, only for something players couldn't do at all in the last release:
+     `{ version = "1.62.0", feature = "Moonwells: the world map shows pins for the moonwells that work for Tailoring's Mooncloth." }`.
+     The text names the feature, then says plainly what players can now do and where to
+     find it: the window, button or key, or the settings page by name ("in the Reminders
+     settings"). If only some clients have it, add `shown` or its settings `page` (see the
+     comment above `NOTES`). Leave older notes alone.
+   - Fix, for a bug fix, a small change, or an improvement to a feature that was already
+     there: `{ version = "1.61.1", fix = "Moonwell pins no longer overlap." }`. If it is
+     about a setting, name the setting in the text and add its settings `page`, which shows
+     a button that opens it.
 
-   When unsure, mark it a fix. A note about a setting also gets its settings `page`,
-   which shows a button that opens it; name the setting in a fix's text but don't tell
-   players to type /sui. `release.py` runs `tests/whats-new.lua` with the other tests
-   and refuses to release if a note has no mark, or both. It only warns when the new
-   version has no note.
+   When unsure, mark it a fix. The window lists the features added since the version the
+   player last saw; fixes only show in the folded list under them, and an update with only
+   fixes doesn't open the window. Don't tell players to type /sui. `release.py` runs
+   `tests/whats-new.lua` with the other tests and refuses to release if a note has no
+   mark, or both. It only warns when the new version has no note.
 3. Run the release tool once, with the biggest part any change in the batch needs:
    PATCH for fixes, MINOR for new features or options, MAJOR for breaking changes such
    as a saved-variable reset.

@@ -61,7 +61,7 @@ for toc in tocs:
 
 print("%s -> %s (%s)" % (latest, tag, part))
 # A release a player would notice gets a What's new note. tests/whats-new.lua, run below, refuses one
-# not marked news or fix.
+# not marked feature or fix.
 with open("Modules/WhatsNew.lua", encoding="utf-8") as f:
     if 'version = "%s"' % new not in f.read():
         print("warning: Modules/WhatsNew.lua has no note for %s, so What's new won't mention it" % new)
