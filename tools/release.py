@@ -1,6 +1,6 @@
 # Releases master: bumps the version from the latest v* tag, writes it to every
 # TOC, commits, and makes an annotated tag. Never pushes. Run in the main
-# checkout on master after a merge:
+# checkout on master, once per batch of merges (see Releasing in AGENTS.md):
 #   python tools/release.py patch|minor|major [--dry-run]
 import glob, os, re, subprocess, sys
 

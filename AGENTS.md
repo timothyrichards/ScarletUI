@@ -221,12 +221,14 @@ It exits non-zero and names the failing files if any test fails. It needs Python
 folder; in a worktree, copy `Libs` from the main checkout.
 The tests use WoW API mocks; they do not prove in-game rendering or protected API
 behavior. After changes, verify every TOC entry exists and run `git diff --check`.
-No session can run the game, so never claim an in-game check. End your final
-message with an "Owner checks" paragraph: what the owner should look at in game
-for this change (the window or command to open, what they should see, and a
-`/run` probe where one helps). QA can't see that message, so map each testable
-acceptance criterion to the test that covers it in the body of your last commit
-message, one line per criterion: `criterion -> tests/x.lua: assertion name`.
+No session can run the game, so never claim an in-game check. List what the owner
+should check in game once, in the `try` line of your report block: short steps,
+one action each (the window or command to open, what they should see, a `/run`
+probe where one helps). Only if your final message has no report block, end it
+with those steps as an "Owner checks" paragraph instead.
+QA can't see your final message, so map each testable acceptance criterion to the
+test that covers it in the body of your last commit message, one line per
+criterion: `criterion -> tests/x.lua: assertion name`.
 No separate build or lint tool is configured. `tools/` is not packaged.
 
 Tests never shell out (no `io.popen` or `os.execute`, so no git): compare against
@@ -286,6 +288,59 @@ changes. This Windows checkout can report unrelated executable-bit differences;
 use `git -c core.fileMode=false` for task status/staging instead of changing the
 repository configuration or staging unrelated files.
 
-## Versioning
+## Merging
 
-Semver in every TOC (`## Version: MAJOR.MINOR.PATCH`, identical across all five; `tests/toc-version.lua` checks). Branches never change the TOC versions. After a merge, on `master` in the main checkout, run `python tools/release.py patch|minor|major` (`--dry-run` first to preview): PATCH for fixes, MINOR for new features or options, MAJOR for breaking changes (e.g. a saved-variable reset). It refuses a dirty tree or another branch, runs the tests, bumps the latest `v*` tag, rewrites all five TOCs, commits, and makes the annotated tag CurseForge packages as a Release. Changes that touch only tooling or docs need no release. Never push. A release players would notice first gets an entry in `NOTES` in `Modules/WhatsNew.lua` (the What's new window after an update, `/sui whatsnew`); `release.py` warns when the new version has none.
+When your work is done and committed, merge your branch into `master` yourself.
+Don't ask the owner first: in this repo this overrides any general "ask before
+merging" rule. If Argus holds the merge, wait for its go-ahead.
+
+1. Update your branch from `master` and resolve any conflicts.
+2. Run the tests again only if step 1 brought in changes or no QA run passed on
+   your branch. A failure that also happens on `master` without your change doesn't
+   block the merge; mention it in your report.
+3. Merge into `master`. Never push.
+4. Say in your report what players would notice, or that they would notice nothing.
+   Merging doesn't release: no version bump, tag or What's New entry.
+
+The main checkout often has uncommitted work from other chats. Never stash, reset
+or overwrite it. If the merge would touch a file that has uncommitted changes
+there, stop and ask.
+
+Ask the owner only if the merge needs a real decision: a conflict whose right
+resolution is unclear, or a test your change broke that you can't fix.
+
+## Releasing
+
+Releases go out in batches. The Argus coordinator decides when a batch is ready and
+raises a card for it; publishing needs the owner's yes on that card. Release only
+when the coordinator tells your session to. One session then does the whole batch, on
+`master` in the main checkout:
+
+1. Read what merged since the last release: `git log <latest v* tag>..master`.
+2. If players would notice any of it, add one entry for the new version, covering the
+   whole batch, to `NOTES` in `Modules/WhatsNew.lua` (the What's new window after an
+   update, `/sui whatsnew`) and commit it: a few short lines written for players, not
+   commit messages. An entry about a setting gets its settings `page` (or a per-line
+   `page`, see the comment above `NOTES`), which shows a button that opens it; name
+   the setting in the text but don't tell players to type /sui. Without an entry
+   there is no What's new window; `release.py` warns about that but doesn't stop.
+3. Run the release tool once, with the biggest part any change in the batch needs:
+   PATCH for fixes, MINOR for new features or options, MAJOR for breaking changes such
+   as a saved-variable reset.
+
+   ```sh
+   python tools/release.py patch|minor|major --dry-run   # preview
+   python tools/release.py patch|minor|major
+   ```
+
+The version is `## Version: MAJOR.MINOR.PATCH`, identical in all five TOCs
+(`tests/toc-version.lua` checks) and shown in the settings window's title bar. Only
+`release.py` changes it. The script refuses a dirty tree or a branch other than
+`master`, runs the tests, bumps the latest `v*` tag, rewrites the TOCs, commits them,
+and creates an annotated tag (CurseForge packages a pushed annotated tag as a
+Release, anything else as an Alpha). It never pushes; never push tags yourself either.
+
+If it refuses because the main checkout has uncommitted changes from other chats,
+don't stash, commit or discard them: report that the release is still pending. Do the
+same if its tests fail. A batch of only tooling
+or docs needs no release.
