@@ -100,8 +100,6 @@ local function Login(saved)
         self:SetupWelcome()
         self:SetupWhatsNew()
     end
-    -- Forever's swing timers and a hunter's dead zone are set up.
-    ScarletUI.UpdateSwingOnlyBars, ScarletUI.hunterDeadZoneOverlay = noop, {}
     ScarletUIDB = saved
     ScarletUI:PrepareCVarSettings()
     ScarletUI.db = { sv = ScarletUIDB, global = Fill(ScarletUIDB.global, ScarletUI.defaults.global),
@@ -161,34 +159,20 @@ Login(ScarletUIDB)
 assert(not Shown(), "Nothing new on the next login")
 print("PASS: a fresh install gets no What's new and records the version")
 
--- 2. An install from before the window: on the release adding it, the window
--- leads with what Scarlet UI does unasked, then the cards. Once.
+-- 2. An install from before the window: on the release adding it, the cards.
+-- Once.
 Login({ global = { CVarModule = { onboarding = "done", enabled = true } } })
 assert(Shown(), "Existing installs see it on the update")
 local text = Texts()
-assert(text:find("Things Scarlet UI does that you may not know about", 1, true))
-assert(text:find("SUI Bandage macro", 1, true))
-assert(text:find("Swing timer bars are hidden", 1, true) and text:find("Dead zone", 1, true))
-assert(text:find("Space casts Fishing and hooks the bobber, applying a lure first", 1, true) and text:find("copied to your other characters", 1, true))
-assert(not text:find("Looking for Group", 1, true), "No row without its settings page on this client")
--- Each row's button opens the settings page that turns it off.
-local button
-for _, f in ipairs(mock.frames) do
-    if f.template == "UIPanelButtonTemplate" and f.text == "Gathering Tracking" then button = f end
+-- Only cards and the fold: none of the old list of what it does unasked.
+assert(#Cards() == 1 and Cards()[1].title == "SUI Bandage macro" and Cards()[1].y == 0, "The cards come first, with no heading")
+assert(text:find("One thing you can use now.", 1, true) and Fold(), "The intro counts them")
+for _, old in ipairs({ "may not know", "What you can use now", "Swing timer bars", "Find Minerals", "casts Fishing", "copied to your other" }) do
+    assert(not text:find(old, 1, true), "Gone: " .. old)
 end
-assert(button, "The button names the page it opens")
-button.scripts.OnClick(button)
-assert(ScarletUISettings and ScarletUISettings.shown)
-assert(text:find("Swing timer bars", 1, true) < text:find("SUI Bandage macro", 1, true), "Those come first")
 assert(ScarletUI.db.global.whatsNewSeen == "1.33.0")
 Login(ScarletUIDB)
 assert(not Shown(), "Not again for the same version")
--- The lure clause follows Auto Apply Lures.
-ScarletUI.db.global.fishingModule.autoLure = false
-ScarletUI:ShowWhatsNew()
-assert(Texts():find("Space casts Fishing and hooks the bobber. Turn off", 1, true))
-ScarletUI.db.global.fishingModule.autoLure = true
-Window():Hide()
 -- Restore Defaults is not an update: the version seen survives it.
 ScarletUI.db.ResetDB = function(db) db.global = Fill({}, ScarletUI.defaults.global) end
 ScarletUI.Setup = noop
@@ -197,7 +181,7 @@ assert(ScarletUI.db.global.whatsNewSeen == "1.33.0", "Kept across a reset")
 mock.fire("PLAYER_ENTERING_WORLD")
 mock.wait(2)
 assert(not Shown(), "No window after a reset")
-print("PASS: shown once after a version change, leading with what Scarlet UI does unasked")
+print("PASS: shown once after a version change, with only the cards and the fixes")
 
 -- 3. A release with no note shows nothing, but still counts as seen.
 version = "1.33.1"
@@ -205,13 +189,13 @@ Login(ScarletUIDB)
 assert(not Shown() and ScarletUI.db.global.whatsNewSeen == "1.33.1")
 print("PASS: a version with no note shows nothing")
 
--- 4. A later update from a seen version: only the newer entries, no surprises.
+-- 4. A later update from a seen version: only the newer entries.
 version = "1.33.0"
 ScarletUI.db.global.whatsNewSeen = "1.32.0"
 Login(ScarletUIDB)
 assert(Shown())
 text = Texts()
-assert(text:find("SUI Bandage macro", 1, true) and not text:find("may not know about", 1, true))
+assert(text:find("SUI Bandage macro", 1, true) and not Fold(), "Not the older fix")
 print("PASS: later updates list only what is new")
 
 -- 5. Combat: it waits for combat to end.
@@ -243,7 +227,7 @@ assert(ScarletUI.db.global.whatsNewSeen == "1.32.0")
 ScarletUI:SlashCommand("whatsnew")
 assert(Shown() and OptOut().checked, "/sui whatsnew opens it anyway, the box ticked")
 text = Texts()
-assert(text:find("may not know about", 1, true) and text:find("SUI Bandage macro", 1, true))
+assert(text:find("SUI Bandage macro", 1, true) and Fold(), "with every note")
 -- Turned back on, the missed update shows at the next login.
 ScarletUI.db.global.whatsNew = true
 Login(ScarletUIDB)
@@ -287,6 +271,19 @@ print("PASS: notes about a setting have a button that opens it")
 -- under the other with no overlap or gap, and the body holds them all.
 Window():Hide()
 ScarletUI.Options = Options
+-- Fixes with a page, short and long; the last one listed is a row too.
+do
+    local list = ScarletUI.whatsNewNotes
+    for i = #list, 1, -1 do list[i] = nil end
+    for i, fix in ipairs({
+        "Short one.",
+        "Find Minerals and Find Herbs turn on at login, swapping every few seconds if you have both. Untick Always Find Minerals or Always Find Herbs.",
+        "Game settings like raid frames and mouseover casting are copied to your other characters.",
+        "Highlight Cheapest Item skips reusable items such as sleeping bags.",
+        "Extra action bars shown on one character show on all. Turn off Share Across Characters.",
+        "Bar Anchor: pick which end of the reminder bar stays put as icons change.",
+    }) do list[i] = { version = "1.32.0", fix = fix, page = "remindersSettings" } end
+end
 -- The visible link rows, top first, each with its offset in the body.
 local function Rows()
     local rows = {}
@@ -313,7 +310,7 @@ for i, r in ipairs(Rows()) do
     assert(not r.row.rest.shown, "Everything fits beside the button")
     whole[i] = r.row.label.text
 end
-assert(#whole >= 5, "Rows for the surprises and the notes with a page")
+assert(#whole == 6, "A row for each fix with a page")
 local function Check(width, spacing)
     mock.charWidth = width
     for _, f in ipairs(mock.frames) do
@@ -364,7 +361,7 @@ assert(single > 0 and split > 0)
 Check(8, 0)
 local tracking
 for _, r in ipairs(Rows()) do
-    if r.row.label.text:find("^Find Minerals") then tracking = r.row end
+    if r.row.label.text:find("^%- Find Minerals") then tracking = r.row end
 end
 assert(tracking and tracking.rest.shown and tracking.rest.text:find("Always Find Herbs%.$"), "The tracking row wraps under its button")
 mock.charWidth = 6
@@ -414,7 +411,17 @@ ScarletUI:SlashCommand("whatsnew")
 assert(Shown() and Fold().label.text == "2 smaller changes and fixes", "By hand it opens")
 Unfold()
 assert(Texts():find("First fix.", 1, true) and Texts():find("Second fix.", 1, true), "with the fixes")
-print("PASS: an update with only fixes opens nothing by itself")
+assert(Texts():find("Maps", 1, true))
+-- With no card to show, or nothing at all, it still opens and says so.
+local list = ScarletUI.whatsNewNotes
+list[3] = nil
+ScarletUI:ShowWhatsNew()
+assert(Shown() and #Cards() == 0 and Fold() and Texts():find("Smaller changes and fixes only.", 1, true), "Only fixes: it opens")
+list[1], list[2] = nil, nil
+Window():Hide()
+ScarletUI:SlashCommand("whatsnew")
+assert(Shown() and not Fold() and Texts():find("Nothing new to show.", 1, true), "Nothing: it opens")
+print("PASS: an update with only fixes opens nothing by itself, and by hand it opens with little or nothing to show")
 
 -- 11. Several versions on one feature are one card, saying what the newest
 -- says; a lone fix reads as one; news alone has no fold.

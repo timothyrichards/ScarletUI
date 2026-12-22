@@ -394,7 +394,7 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                     }),
                     showWhatsNew = {
                         name = "What's New",
-                        desc = "Recent changes and tips (/sui whatsnew).",
+                        desc = "Recent changes (/sui whatsnew).",
                         type = "execute",
                         width = 1,
                         order = 4,
