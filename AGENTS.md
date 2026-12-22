@@ -223,13 +223,16 @@ registered in its tables. Blizzard's frames therefore don't snap to our boxes.
 
 ## Development and checks
 
-Run every test, each in a fresh Lua 5.1 state:
+While coding, run only the related test files, by name. Run the full suite once
+before merging. Each file gets a fresh Lua 5.1 state:
 
 ```sh
-python tools/run-tests.py
+python tools/run-tests.py cvars welcome   # tests/cvars.lua and tests/welcome.lua
+python tools/run-tests.py                 # every test
 ```
 
-It exits non-zero and names the failing files if any test fails. It needs Python's
+It exits non-zero and names the failing files if any test fails, and runs nothing
+if a name matches no test file. It needs Python's
 `lupa` package (there is no standalone Lua on the dev PC) and the gitignored `Libs/`
 folder; in a worktree, copy `Libs` from the main checkout.
 The tests use WoW API mocks; they do not prove in-game rendering or protected API
