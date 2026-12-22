@@ -67,8 +67,8 @@ local function GearSets(itemID)
     local map, begun = {}, setChanges
     for _, setID in ipairs(ids) do
         ScarletUI.Pause()
+        -- No Pause between these: the set may be deleted during one.
         local name = C_EquipmentSet.GetEquipmentSetInfo(setID)
-        ScarletUI.Pause()
         for _, id in pairs(name and C_EquipmentSet.GetItemIDs(setID) or {}) do
             local names = map[id] or {}
             map[id] = names
@@ -134,7 +134,8 @@ local function ItemFacts(link, location)
     ScarletUI.Pause()
     local level
     if location then
-        level = C_Item.GetCurrentItemLevel(location)
+        -- The slot may have been emptied during a Pause, and the call may error on an empty one.
+        if location:IsValid() then level = C_Item.GetCurrentItemLevel(location) end
     else
         level = GetItemLevel(link)
     end
@@ -150,8 +151,8 @@ end
 -- The link and location of the item at a location; nothing for an empty slot.
 local function ItemAt(location)
     ScarletUI.Pause()
+    -- No Pause between these: the slot may be emptied during one, and GetItemLink may error on it.
     if not (location and location:IsValid()) then return end
-    ScarletUI.Pause()
     return C_Item.GetItemLink(location), location
 end
 

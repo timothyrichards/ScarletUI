@@ -68,7 +68,7 @@ ItemLocation = {
         local id = bags[bag] and bags[bag][slot]
         return { id = id, IsValid = function() return id ~= nil end }
     end,
-    CreateFromEquipmentSlot = function(_, slot) return { id = equipped[slot] } end,
+    CreateFromEquipmentSlot = function(_, slot) return { id = equipped[slot], IsValid = function() return equipped[slot] ~= nil end } end,
 }
 GetInventorySlotInfo = function(name) return slotIDs[name] end
 GetInventoryItemLink = function(_, slot) Cost(0.005) return equipped[slot] and Link(equipped[slot]) end

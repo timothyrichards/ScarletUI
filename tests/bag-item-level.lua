@@ -7,8 +7,9 @@ C_Container = {
 }
 C_Item = {
     GetItemInfo = function(link) return "Item", nil, 1, link, nil, "Armor" end,
-    GetItemLink = function(location) return contents[location.bag][location.slot] end,
-    GetCurrentItemLevel = function(location) return contents[location.bag][location.slot] end,
+    -- Both error on an empty location, as the client's may.
+    GetItemLink = function(location) return assert(contents[location.bag][location.slot], "GetItemLink of an empty slot") end,
+    GetCurrentItemLevel = function(location) return assert(contents[location.bag][location.slot], "GetCurrentItemLevel of an empty slot") end,
 }
 ItemLocation = { CreateFromBagAndSlot = function(_, bag, slot)
     return { bag = bag, slot = slot, IsValid = function() return contents[bag][slot] ~= nil end }
@@ -95,6 +96,52 @@ for _, modern in ipairs({ false, true }) do
     assert(second.itemLevel.shown and bank.itemLevel.shown)
 end
 print("PASS: native Classic and modern bag/bank item levels, events, empty slots, and toggle")
+
+-- An item that leaves its slot during any Pause of the spread refresh (sold, moved, unequipped)
+-- is never asked about: no error, the other labels still come, and the next refresh clears its own.
+do
+    local bagButton, other = button(0, 1), button(0, 2)
+    ContainerFrameCombinedBags = { IsShown = shown, EnumerateValidItems = function() return ipairs({ bagButton, other }) end }
+    CharacterHeadSlot = button()
+    GetInventorySlotInfo = function(name) return name == "HeadSlot" and 1 or 2 end
+    GetInventoryItemLink = function(_, slot) return contents.worn[slot] end
+    ItemLocation.CreateFromEquipmentSlot = function(_, slot)
+        return { bag = "worn", slot = slot, IsValid = function() return contents.worn[slot] ~= nil end,
+            IsEquipmentSlot = shown, GetEquipmentSlot = function() return slot end }
+    end
+    ScarletUI.db.global.itemLevelCharacter = true
+    ScarletUI.GetWoWVersion = function() return "RETAIL", 110000 end
+    ScarletUI.UpdateCheapestItem = noop
+    local Pause, link = ScarletUI.Pause, 1000
+    geterrorhandler = function() return error end -- what Spread reports fails the test
+    for _, case in ipairs({ { bag = 0, event = "BAG_UPDATE", button = bagButton },
+        { bag = "worn", event = "PLAYER_EQUIPMENT_CHANGED", button = CharacterHeadSlot } }) do
+        local emptied, at = 0, 0
+        repeat
+            at, link = at + 1, link + 2 -- new items, so nothing about them is known yet
+            contents.worn = {}
+            contents[case.bag][1], contents[0][2] = link, link + 1
+            local pauses = 0
+            ScarletUI.Pause = function()
+                pauses = pauses + 1
+                if pauses == at then contents[case.bag][1] = nil end
+            end
+            ScarletUI.events[case.event]()
+            if pauses >= at then emptied = emptied + 1 end
+            if case.bag == 0 then
+                assert(other.itemLevel.text == link + 1 and other.itemLevel.shown, "An emptied slot cost the next label")
+            end
+            contents[case.bag][1] = nil
+            ScarletUI.events[case.event]()
+            assert(not (case.button.itemLevel and case.button.itemLevel.shown), "An emptied slot kept its label")
+        until pauses < at
+        assert(emptied > 3, case.event .. ": only " .. emptied .. " pauses tried")
+    end
+    ScarletUI.Pause = Pause
+    geterrorhandler = nil
+    CharacterHeadSlot, GetInventorySlotInfo, GetInventoryItemLink, ItemLocation.CreateFromEquipmentSlot = nil, nil, nil, nil
+end
+print("PASS: a slot emptied during any pause of the refresh is never asked for its item")
 
 -- The cheapest stack by sell price x count is outlined; unsellable items, consumables,
 -- spell and crafting reagents, quest items, tools, and equipment set items are ignored.
