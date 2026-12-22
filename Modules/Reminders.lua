@@ -22,8 +22,9 @@
 --
 -- Flasks and elixirs, every client: an icon each for the next one in the bags
 -- whose buff is missing, never a second flask while one is up. On TBC and
--- later, where a flask replaces elixirs, the bar never asks for both. Buffs are
--- read out of combat only.
+-- later, where a flask replaces elixirs, the bar never asks for both. One the
+-- game refused because a stronger buff is up is left out until that buff ends
+-- (see LearnBlockers). Buffs are read out of combat only.
 --
 -- Food, weapon enhancements, flasks and elixirs also show again out of combat
 -- while their buff is up but low (see LowLeft), with the time left on the icon.
@@ -1033,12 +1034,14 @@ local function Stronger(a, b)
     return a.id < b.id
 end
 
--- The item IDs to drink among `elixirs` (all flasks or all elixirs: { id,
--- buff, flask, level, ilvl, active, low, refused }), next first: of those giving
--- the same buff only the strongest counts, and none whose buff is up and not
--- low. Only one flask is active at a time (a second replaces it), so none while
--- one is up (`flaskUp`: one not in the list), and only the low one while that
--- is low. Not refused first, then missing before low, then the strongest.
+-- The item IDs to drink among `elixirs` (all flasks or all elixirs: { id, buff,
+-- flask, level, ilvl, active, low, refused, blocked }), next first: of those
+-- giving the same buff only the strongest counts (a stronger buff that blocks
+-- it blocks the weaker ones too), and none that is blocked or whose buff is up
+-- and not low. Only one flask is active at a time (a second replaces it), so
+-- none while one is up (`flaskUp`: one not in the list), and only the low one
+-- while that is low. Not refused first, then missing before low, then the
+-- strongest.
 -- ponytail: elixirs that overwrite each other (battle and guardian on later
 -- clients) can take turns being shown; remember what was drunk if that matters.
 local function MissingElixirs(elixirs, flaskUp)
@@ -1051,7 +1054,7 @@ local function MissingElixirs(elixirs, flaskUp)
     end
     local list = {}
     for _, item in pairs(strongest) do
-        if not (item.active or item.flask and (flaskUp or lowFlask and not item.low)) then list[#list + 1] = item end
+        if not (item.active or item.blocked or item.flask and (flaskUp or lowFlask and not item.low)) then list[#list + 1] = item end
     end
     table.sort(list, function(a, b)
         if a.refused ~= b.refused then return not a.refused end
@@ -1062,9 +1065,65 @@ local function MissingElixirs(elixirs, flaskUp)
     return list
 end
 
--- Elixirs the game refused (a stronger buff is up), by item ID. Shared by the
--- flask and elixir icons.
+-- Elixirs whose use failed for any other reason, by item ID. Shared by the
+-- flask and elixir icons, as is the rest here.
 local refused = {}
+
+-- What blocks an elixir: the game gives no data for it, so it is learned from
+-- its refusal ("A more powerful spell is already active"). [elixir's use spell]
+-- = the set of buffs (spell IDs) that were up at the refusal, one of them the
+-- blocker. The elixir is blocked while all of them are up, so it comes back when
+-- the blocker ends. Another buff ending brings it back too early; the next
+-- refusal, or drinking it, then narrows the set down. Kept for the session.
+local blockers = {}
+-- The last spell that failed, when, and when the game last gave that message.
+-- The two events come in either order, on Forever not always at once.
+local failedSpell, failedAt, bouncedAt
+local REFUSAL_WINDOW = 0.5
+
+-- Whether the message was about the last spell that failed.
+local function Refused()
+    return failedAt and bouncedAt and math.abs(failedAt - bouncedAt) <= REFUSAL_WINDOW
+end
+
+-- After either event: learns from the refusal once both are in; true when it
+-- did. Buffs that can't be read teach nothing: a blocker missing from the set
+-- would keep the elixir back after it ended.
+local function LearnBlockers()
+    if not Refused() then return end
+    if InCombatLockdown() or UnitAffectingCombat("player") or not C_UnitAuras.GetAuraDataByIndex then return end
+    local present, narrowed = {}, {}
+    for index = 1, 255 do
+        local aura = C_UnitAuras.GetAuraDataByIndex("player", index, "HELPFUL")
+        if IsSecret(aura) then return end
+        if not aura then break end
+        if IsSecret(aura.spellId) then return end
+        present[aura.spellId] = true
+        if blockers[failedSpell] and blockers[failedSpell][aura.spellId] then narrowed[aura.spellId] = true end
+    end
+    -- None of the old ones is up: something else blocks it this time.
+    local set = next(narrowed) and narrowed or present
+    if not next(set) then return end
+    blockers[failedSpell] = set
+    return true
+end
+
+-- Whether a stronger buff blocks the elixir; `aura` is its own buff, if up.
+-- Buffs up beside its own don't block it. A secret answer counts as still up.
+local function Blocked(elixir, aura)
+    local set = blockers[elixir.spell]
+    if not set then return false end
+    local own = aura and not IsSecret(aura.spellId) and aura.spellId == elixir.spell and not set[elixir.spell]
+    local blocked = true
+    for spellID in pairs(set) do
+        local other = C_UnitAuras.GetPlayerAuraBySpellID(spellID)
+        local up = IsSecret(other) or other ~= nil
+        if own and up then set[spellID] = nil end
+        blocked = blocked and up
+    end
+    if not next(set) then blockers[elixir.spell] = nil end
+    return blocked and not own
+end
 
 -- On TBC and later a flask counts as a battle and a guardian elixir, so a
 -- flask and elixirs replace each other; on Era and Forever they stack.
@@ -1105,6 +1164,7 @@ local function Drinkable(flask, loading, low, Recheck)
         list[#list + 1] = {
             id = itemID, buff = info.buff, flask = info.flask, level = info.level, ilvl = info.ilvl,
             active = active and not left, low = left, refused = refused[itemID] or false,
+            blocked = Blocked(info, aura),
         }
         inBags[itemID] = true
         up[info.flask] = up[info.flask] or active
@@ -1129,8 +1189,8 @@ local function Drinkable(flask, loading, low, Recheck)
 end
 
 -- The flask or elixir icon: the next one in the bags whose buff is missing;
--- drinking it shows the one after. Elixirs the game refused go to the back of
--- the line until their buff is seen.
+-- drinking it shows the one after. Elixirs a stronger buff blocks are left out;
+-- those that failed otherwise go to the back of the line until their buff is seen.
 local function CreateDrinkReminder(flask)
     local kind = flask and "Flask" or "Elixir"
     -- Items whose data was loading at this icon's last look, by item ID, and
@@ -1159,17 +1219,31 @@ local function CreateDrinkReminder(flask)
         Pick = function(settings, itemID)
             settings.item = settings.item ~= itemID and itemID or nil
         end,
-        events = { "PLAYER_LEVEL_UP", "GET_ITEM_INFO_RECEIVED" },
+        events = { "PLAYER_LEVEL_UP", "GET_ITEM_INFO_RECEIVED", "UI_ERROR_MESSAGE" },
         unitEvents = { "UNIT_AURA", "UNIT_SPELLCAST_FAILED" },
-        OnEvent = function(event, arg, _, spellID)
+        OnEvent = function(event, arg, message, spellID)
             -- Only an item that was loading at the last look.
             if event == "GET_ITEM_INFO_RECEIVED" then return IsSecret(arg) or not loading[arg] end
-            if event ~= "UNIT_SPELLCAST_FAILED" then return end
-            -- The player's own casts are not secret; checked all the same.
-            if IsSecret(spellID) then return true end
-            local any = false
+            if event == "UI_ERROR_MESSAGE" then
+                if IsSecret(message) or not message or message ~= SPELL_FAILED_AURA_BOUNCED then return true end
+                bouncedAt = GetTime()
+                if not Refused() then return true end
+            elseif event == "UNIT_SPELLCAST_FAILED" then
+                -- The player's own casts are not secret; checked all the same.
+                if IsSecret(spellID) then failedAt = nil return true end
+                -- A message that already went with another spell is not about this one.
+                if spellID ~= failedSpell and Refused() then bouncedAt = nil end
+                failedSpell, failedAt = spellID, GetTime()
+            else
+                return
+            end
+            local any, learned = false, false
             for itemID, info in pairs(elixirInfo) do
-                if info and info.spell == spellID then refused[itemID], any = true, true end
+                if info and info.spell == failedSpell then
+                    if not any then any, learned = true, LearnBlockers() end
+                    -- A blocked one keeps its place in line for when the buff ends.
+                    refused[itemID] = not learned or nil
+                end
             end
             return not any
         end,
