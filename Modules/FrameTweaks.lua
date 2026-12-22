@@ -199,25 +199,33 @@ function ScarletUI:SetupAutoShotClip()
     Update()
 end
 
--- Hunter range zones (Forever): the ranged swing timer shows where the hostile
--- target stands. Melee range is the main-hand swing check, or Raptor Strike's range
--- without a melee weapon. Ranged range is Auto Shot's (spell 75, 8-35 yd, the same
--- check Blizzard's gamepad hostile bar uses). Auto Shot reads out of range in the
--- dead zone and past 35 yd alike; the follow distance (index 4, 28 yd) tells them
--- apart. Not trade (index 2): Forever uses Retail's 8 yd, short of the dead zone.
--- The tint and label are our own frame, so the bar's out-of-range dimming (on its
--- StatusBar) doesn't fade them. Polled only while the target is hostile.
+-- Hunter range zones (Forever): a strip and a label on the ranged swing timer show
+-- where the hostile target stands. Ranged is Auto Shot's range (spell 75, 8-35 yd, the
+-- same check Blizzard's gamepad hostile bar uses), and nothing outranks it. Auto Shot
+-- reads out of range up close and past 35 yd alike; the follow distance (index 4,
+-- 28 yd) tells them apart. Not trade (index 2): Forever uses Retail's 8 yd, short of
+-- the dead zone.
+-- Melee is Wing Clip's range, or a 5 yd item's before Wing Clip is learned (level 12);
+-- neither needs a melee weapon. Two checks that look right are not:
+-- * Raptor Strike is a next-swing attack, and those read in range at any distance on
+--   Forever (measured by the JustAC and Tweaks Forever addons, November-December 2026).
+-- * C_SwingTimer.IsTargetWithinSwingRange(0) is the main hand's range by Blizzard's
+--   documentation, but addons get nil from it at every distance (same sources).
+-- Polled only while the target is hostile.
 local DEAD_ZONE_POLL = 0.1
-local AUTO_SHOT, RAPTOR_STRIKE, NEAR_DISTANCE = 75, 2973, 4
+local AUTO_SHOT, WING_CLIP, NEAR_DISTANCE = 75, 2974, 4
+-- Voodoo Charm: usable within 5 yd. It needn't be owned, only its data loaded. The ID is
+-- LibRangeCheck's; JustAC measured it on Forever against melee swings and Wing Clip.
+local MELEE_ITEM = 8149
 local ZONES = {
     MELEE = { "Melee", 0.2, 0.4, 1 },
     DEAD = { "Dead zone", 1, 0.1, 0.1 },
     RANGED = { "Ranged", 0.1, 0.9, 0.1 },
 }
--- Retail blocked CheckInteractDistance in combat (10.2.0), then allowed enemy
--- units again (2023-12-11 hotfix). Should Forever still block it, the first
--- ADDON_ACTION_BLOCKED for it stops in-combat calls, so polling can't spam them.
-local distanceBlocked = false
+-- Retail blocked these two calls in combat (10.2.0), then allowed enemy units again
+-- (2023-12-11 hotfix). Should Forever still block one, its first ADDON_ACTION_BLOCKED
+-- stops that call in combat, so polling can't spam them.
+local blocked = { CheckInteractDistance = false, IsItemInRange = false }
 
 local function Known(value)
     if IsSecret(value) then return nil end
@@ -228,23 +236,33 @@ local function HostileTarget()
     return Known(UnitCanAttack("player", "target")) and not Known(UnitIsDeadOrGhost("target"))
 end
 
+-- Whether the target is in melee range; nil when nothing can tell.
+local function WithinMelee()
+    local name = C_Spell.GetSpellName(WING_CLIP) -- by name: the rank the player knows, nil if none
+    local melee = name and Known(C_Spell.IsSpellInRange(name, "target"))
+    if melee ~= nil or blocked.IsItemInRange and InCombatLockdown() then return melee end
+    return Known(C_Item.IsItemInRange(MELEE_ITEM, "target"))
+end
+
 -- "MELEE", "DEAD" or "RANGED" for a living hostile target; nil otherwise or past 35 yd.
 -- Unknown readings (nil, secret) never count as in or out of range.
 function ScarletUI.TargetRangeZone()
     if not HostileTarget() then return nil end
-    local melee = C_SwingTimer and C_SwingTimer.IsTargetWithinSwingRange
-        and Known(C_SwingTimer.IsTargetWithinSwingRange(0)) -- main hand
-    if melee == nil then
-        local name = C_Spell.GetSpellName(RAPTOR_STRIKE) -- the rank the player knows
-        melee = name and Known(C_Spell.IsSpellInRange(name, "target"))
-    end
-    if melee == true then return "MELEE" end
     local shot = Known(C_Spell.IsSpellInRange(AUTO_SHOT, "target"))
     if shot == true then return "RANGED" end
+    local melee = WithinMelee()
+    if melee == true then return "MELEE" end
     if melee ~= false or shot ~= false then return nil end
-    if distanceBlocked and InCombatLockdown() then return nil end
+    if blocked.CheckInteractDistance and InCombatLockdown() then return nil end
     if Known(CheckInteractDistance("target", NEAR_DISTANCE)) == true then return "DEAD" end
 end
+
+-- The strip runs along the ranged bar's top edge and the label sits off its right end,
+-- so neither covers the bar. The label isn't above the strip because another swing bar
+-- is there: Blizzard stacks the cast bar and the melee swing bars over this one 4 apart
+-- (the container's spacing 10 and their bottomPadding -6), our Edit Mode profile 3.2 in
+-- the bar's own scale. The strip fits both gaps.
+local STRIP_HEIGHT, STACK_GAP = 3, 4
 
 function ScarletUI:SetupHunterDeadZone()
     local timer = SwingTimerRangedFrame
@@ -252,20 +270,22 @@ function ScarletUI:SetupHunterDeadZone()
     if self.hunterDeadZoneOverlay or not bar or select(2, UnitClass("player")) ~= "HUNTER" then return end
     local overlay = CreateFrame("Frame", nil, timer)
     self.hunterDeadZoneOverlay = overlay
-    overlay:SetAllPoints(bar)
-    overlay:SetFrameLevel(bar:GetFrameLevel() + 5)
+    overlay:SetPoint("BOTTOMLEFT", timer, "TOPLEFT")
+    overlay:SetPoint("BOTTOMRIGHT", timer, "TOPRIGHT")
     overlay:Hide()
-    local tint = overlay:CreateTexture(nil, "ARTWORK")
-    tint:SetAllPoints()
+    local strip = overlay:CreateTexture(nil, "ARTWORK")
+    strip:SetAllPoints()
     local label = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    label:SetPoint("CENTER")
+    label:SetPoint("LEFT", timer, "RIGHT", 6, 0)
+    if C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(MELEE_ITEM) end
 
     local poll, waited = CreateFrame("Frame"), 0
     local function Check()
         local zone = ZONES[ScarletUI.TargetRangeZone()]
         if zone then
             label:SetText(zone[1])
-            tint:SetColorTexture(zone[2], zone[3], zone[4], 0.55)
+            strip:SetColorTexture(zone[2], zone[3], zone[4])
+            overlay:SetHeight(math.min(STRIP_HEIGHT, STACK_GAP / timer:GetScale()))
         end
         overlay:SetShown(zone ~= nil)
     end
@@ -287,8 +307,9 @@ function ScarletUI:SetupHunterDeadZone()
     poll:RegisterEvent("ADDON_ACTION_BLOCKED")
     poll:SetScript("OnEvent", function(_, event, addon, func)
         if event ~= "ADDON_ACTION_BLOCKED" then return Update() end
-        if addon == "ScarletUI" and type(func) == "string" and func:find("CheckInteractDistance", 1, true) then
-            distanceBlocked = true
+        if addon ~= "ScarletUI" or type(func) ~= "string" then return end
+        for name in pairs(blocked) do
+            if func:find(name, 1, true) then blocked[name] = true end
         end
     end)
     Update()
