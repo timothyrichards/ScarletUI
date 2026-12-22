@@ -1,111 +1,127 @@
 -- What's new (/sui whatsnew). After an update, the first login or /reload shows
--- what changed since the version this account last saw (db.global.whatsNewSeen,
--- no AceDB default), newest first, once per account: a moment after the
--- loading screen, and out of combat. Only versions in NOTES count, so a
--- release without an entry shows nothing. A fresh install gets the welcome
--- window instead and only records the version; an older install still
--- answering the CVar popup waits for a later login. db.global.whatsNew turns
--- the automatic window off; /sui whatsnew and the button in /sui open it
--- anyway, with every entry. Plain frames only, built like the welcome window.
+-- what a player can use now that they couldn't at the version this account last
+-- saw (db.global.whatsNewSeen, no AceDB default): a card per feature, and one
+-- line that opens to list the fixes and small changes. Once per account: a
+-- moment after the loading screen, and out of combat. An update with only fixes
+-- (or no note) opens nothing. A fresh install gets the welcome window instead
+-- and only records the version; an older install still answering the CVar popup
+-- waits for a later login. db.global.whatsNew turns the automatic window off;
+-- /sui whatsnew and the button in /sui open it anyway, with every note. Plain
+-- frames only, built like the welcome window.
 
--- One entry per release a player would notice, newest first: a few short
--- lines written for players. tools/release.py warns when the version it
--- releases has none. An entry about a setting names its settings page
--- (`page`, an option group path, as in SURPRISES) and gets a button that opens
--- it, beside its first line; a line about another setting can be
--- `{ "text", page = path }` instead. Where this client lacks the page the line
--- shows without a button, so the text names the setting, not /sui.
+-- A class's feature is gated on the client, not on what its setup made: the
+-- window shows once per account, whichever class logs in first.
+local function BeforeCataclysm(self) return select(2, self:GetWoWVersion()) < 40000 end
+
+-- One note per change a player would notice, newest first: a short line written
+-- for players. tools/release.py warns when the version it releases has none.
+-- Each note is marked one of two ways (tests/whats-new.lua fails on any other):
+--   fix = "text"       a fix or a small change; goes in the folded list
+--   news = "feature"   something players can do now; the feature is the card's
+--                      title, and `text` says in one line what it does. An
+--                      update to a feature that has a card reuses its exact
+--                      name and replaces its older note: only the newest shows,
+--                      so that line describes the whole feature as it is now,
+--                      not just the change.
+-- A version with both has a note for each. `page` (an option group path, as in
+-- SURPRISES) adds a button that opens that settings page. Where this client
+-- lacks the page a fix shows without a button, so its text names the setting,
+-- and a card doesn't show. News may also have `shown(self, db)`, for a feature
+-- only some clients have, and `button(self, db)`, the label of a button that
+-- runs `click(self, db)` in place of the page's (nil or false: the page's).
+-- `top` puts a big feature's card above newer ones.
 local NOTES = {
-    { version = "1.66.0", page = "generalSettings.interface.talents", lines = {
-        "Talent Build: points in the same talent share one row, which counts down as you spend them.",
-        "Talent Build: one gold + marks the talent that takes your next point, in place of the numbers.",
-    } },
-    { version = "1.65.0", lines = {
-        "Craft Profit: a bar over the Level route says your next step, with a button that does it.",
-        "Craft Profit: Level route and Profits are tabs, and Cheap and Fast show their costs side by side.",
-        "Craft Profit now lives only in the profession window, as its tab; /cp is gone.",
-    } },
-    { version = "1.64.0", page = "generalSettings.moveFrames", lines = {
-        "Edit Mode now moves Scarlet UI's loot rolls, reminders, fishing panel and stat display: drag their red boxes, right-click one to put it back.",
-    } },
-    { version = "1.63.1", page = "generalSettings.itemLevel", lines = {
-        "No enchant now waits until you're high enough level to enchant that slot.",
-        { "The cheapest item is outlined only when 4 or fewer bag slots are free.", page = "bagModuleSettings.highlightSettings" },
-        { "Only While Swinging is now one switch for all three swing timer bars.", page = "generalSettings.interface.combat" },
-        "Minimap button menu: the entry under the mouse keeps its text.",
-    } },
-    { version = "1.63.0", lines = { "Right-click the minimap button for a menu of Scarlet UI's windows: characters, settings, Edit Mode and more." } },
-    { version = "1.62.0", page = "remindersSettings", lines = { "Hide in Towns and Inns: reminder icons stay hidden in cities and inns, except around a ready check." } },
-    { version = "1.61.0", page = "generalSettings.interface.leveling", lines = { "Moonwells for Mooncloth now show as pins on the world map." } },
-    { version = "1.60.5", lines = { "Craft Profit: the Level route no longer tells you to learn a recipe you already know." } },
-    { version = "1.60.4", lines = { "Smoother frames on bag changes, bank opening and buff reminders with full bags." } },
-    { version = "1.60.3", lines = { "Craft Profit: the Level route's shopping list no longer overbuys; what you bought gets used." } },
-    { version = "1.60.2", lines = { "Shorter What's new notes and welcome window, quicker to read." } },
-    { version = "1.60.1", lines = { "The reminder bar now shows Flask first, then Weapon, Food and Elixir." } },
-    { version = "1.60.0", page = "generalSettings.interface.talents", lines = { "Talent Build: the list beside the talent window shows every step left and scrolls." } },
-    { version = "1.59.0", lines = { "Craft Profit: the Level route can be Cheap (lowest cost) or Fast (fewest crafts)." } },
-    { version = "1.58.0", lines = { "Craft Profit: click a Level route step, or Next action, to open that recipe." } },
-    { version = "1.57.1", lines = { "Craft Profit: the Level route skips recipes whose materials nobody sells." } },
-    { version = "1.57.0", lines = { "Craft Profit: send the Level route's shopping list to Auctionator in one click." } },
-    { version = "1.56.0", lines = { "Craft Profit: the Level route uses the materials already in your bags and bank." } },
-    { version = "1.55.2", lines = { "Craft Profit: Next action now crafts your next step when you have the materials." } },
-    { version = "1.55.1", lines = { "Booty Bay Broker support removed; prices come from Auctionator. New professions join Craft Profit instantly." } },
-    { version = "1.55.0", page = "generalSettings.interface.combat", lines = { "Hunter Dead Zone now shows your target's range: Melee, Dead zone or Ranged." } },
-    { version = "1.54.2", lines = { "Talents: the Respec cost label is gone, since the game rarely shares that price." } },
-    { version = "1.54.1", lines = { "Craft Profit: at a rank cap, the Level route starts with training the next rank." } },
-    { version = "1.54.0", lines = { "Craft Profit: the Level route now plans past your rank's skill cap." } },
-    { version = "1.53.1", lines = { "Craft Profit: a profession you unlearn leaves the list right away." } },
-    { version = "1.53.0", lines = { "Craft Profit: a Next action button learns, buys or crafts your next Level route step." } },
-    { version = "1.52.0", page = "generalSettings.shortcuts", lines = { "New option Y/N for Yes/No Dialogs: answer game popups with the Y and N keys." } },
-    { version = "1.51.0", lines = { "Craft Profit (Forever): the Level route includes trainer recipes you haven't learned yet." } },
-    { version = "1.50.5", page = "remindersSettings", lines = { "Low Buff Minutes: short buffs now count as low at a quarter left, not half." } },
-    { version = "1.50.4", lines = { "Raid frames no longer stutter when people join or leave the group." } },
-    { version = "1.50.3", lines = { "Craftsman's Writ tooltips show the new reputation values: 175, 225 or 300." } },
-    { version = "1.50.2", lines = { "Swapping gear or equipping a gear set no longer stutters the game." } },
-    { version = "1.50.1", lines = { "Supply crate and writ tooltips no longer flicker while prices load." } },
-    { version = "1.50.0", lines = { "Craft Profit (Forever): the Level route knows exactly when recipes turn yellow and grey." } },
-    { version = "1.49.4", lines = { "Hovering supply crates and Craftsman's Writs no longer stutters the game." } },
-    { version = "1.49.3", lines = { "Settings search: one Open button per group; click a setting's name to jump there." } },
-    { version = "1.49.2", page = "generalSettings.itemLevel", lines = { "Forever: character and inspect windows now show necklace enchants, or No enchant in red." } },
-    { version = "1.49.1", lines = { "Craft Profit reads a profession's recipes without stuttering." } },
-    { version = "1.49.0", lines = { "Settings: search shows each setting's page; new change dots, Defaults buttons and Reload Now bar." } },
-    { version = "1.48.0", page = "remindersSettings", lines = { "Low Buff Minutes: food, flask, elixir and weapon icons return when a buff runs low." } },
-    { version = "1.47.4", lines = { "Raid frames no longer hitch when you leave combat." } },
-    { version = "1.47.3", lines = { "Craft Profit opens without a hitch and stops redrawing while items load." } },
-    { version = "1.47.1", lines = { "Craft Profit's Level route and scans no longer cause brief hitches." } },
-    { version = "1.46.2", lines = { "Craft Profit: the Count auction sales box is gone; crafts count as vendor sales." } },
-    { version = "1.46.1", lines = { "Craft Profit: Level route notes are short lines; hover one for detail." } },
-    { version = "1.46.0", page = "generalSettings.addonList", lines = { "CPU by AddOn: a panel beside the AddOn List ranks your add-ons by CPU use." } },
-    { version = "1.45.0", lines = { "Craft Profit: a new Level route plans the cheapest way to level a profession." } },
-    { version = "1.44.1", lines = { "Craft Profit: Value uses your usual price and marks price spikes in orange." } },
-    { version = "1.44.0", lines = { "Craft Profit: a new Return column, and click a column name to sort." } },
-    { version = "1.43.3", lines = { "Craft Profit: the profession you pick in its dropdown now stays picked." } },
-    { version = "1.43.2", lines = { "Craft Profit: a roomier, centred header." } },
-    { version = "1.43.0", lines = { "Settings regrouped under three headers, each feature's options under its own switch. Nothing was reset." } },
-    { version = "1.42.3", lines = { "Shorter tooltips and option descriptions." } },
-    { version = "1.42.2", lines = { "Gear sets: at the bank, each set gets To Bags and To Bank buttons." } },
-    { version = "1.41.0", page = "remindersSettings", lines = { "Flasks get their own reminder icon beside Elixirs, each with its own switch." } },
-    { version = "1.40.1", page = "remindersSettings", lines = { "Bar Anchor: pick which end of the reminder bar stays put as icons change." } },
-    { version = "1.40.0", page = "generalSettings.interface.talents", lines = { "Talent Build now also takes builds pasted as text from Wowhead's Forever calculator." } },
-    { version = "1.39.3", lines = { "Talent Build: Save now closes the popup once your build is saved." } },
-    { version = "1.39.2", lines = { "Raid frames (Forever): party frames no longer go missing after joining a party in combat." } },
-    { version = "1.39.1", lines = { "Talent Build: the dark background no longer pokes out past the gold border." } },
-    { version = "1.39.0", page = "remindersSettings", lines = { "Warlocks: reminder icons create a Healthstone or Soulstone when you have none." } },
-    { version = "1.38.2", page = "generalSettings.interface.talents", lines = { "Talent Build: a quieter talent window, with your next talent glowing gold." } },
-    { version = "1.38.1", lines = { "Talent Build: Warlock links from Wowhead's Forever calculator now work." } },
-    { version = "1.38.0", page = "generalSettings.interface.talents", lines = { "Talent Build Guide: paste a Wowhead Forever build and the talent window highlights it." } },
-    { version = "1.37.2", page = "generalSettings.interface.leveling", lines = { "Rested XP Reminder: at login, a small window lists every character with rested XP." } },
-    { version = "1.36.0", page = "remindersSettings", lines = { "Mages: reminder icons conjure food and water when you run low." } },
-    { version = "1.35.8", page = "bankCacheSettings", lines = { "Offline characters' rested XP now counts the Well Rested legacy talent." } },
-    { version = "1.35.7", lines = { "Fixed an error when inspecting some players." } },
-    { version = "1.35.6", page = "chatModuleSettings", lines = { "Fixed missing channel messages in dungeons and raids; new chat tabs ask for a reload." } },
-    { version = "1.35.5", page = "bagModuleSettings.highlightSettings", lines = { "Highlight Cheapest Item skips reusable items such as sleeping bags." } },
-    { version = "1.35.4", lines = { "Better LFG: an All option ticks or clears every excluded class." } },
-    { version = "1.35.2", page = "bagModuleSettings.highlightSettings", lines = { "Highlight Cheapest Item skips reagents such as runes, candles and Soul Shards." } },
-    { version = "1.35.0", page = "remindersSettings", lines = { "New elixir reminder: drink the elixirs and flasks in your bags with one click." } },
-    { version = "1.34.1", lines = { "Notes here about a setting now have a button that opens it." } },
-    { version = "1.33.0", page = "remindersSettings", lines = { "New SUI Bandage macro: uses your best bandage on yourself." } },
-    { version = "1.32.0", page = "generalSettings.shortcuts", lines = { "This window: see what changed after each update." } },
+    { version = "1.66.0", fix = "Talent Build: points in the same talent share one row, which counts down as you spend them.", page = "generalSettings.interface.talents" },
+    { version = "1.66.0", fix = "Talent Build: one gold + marks the talent that takes your next point, in place of the numbers.", page = "generalSettings.interface.talents" },
+    { version = "1.65.0", news = "Level a profession", text = "A tab on your profession window plans each step.", page = "auctionSettings", top = true, shown = function(self) return self.craftProfitSupported end },
+    { version = "1.65.0", fix = "Craft Profit: a bar over the Level route says your next step, with a button that does it." },
+    { version = "1.65.0", fix = "Craft Profit: Level route and Profits are tabs, and Cheap and Fast show their costs side by side." },
+    { version = "1.65.0", fix = "Craft Profit now lives only in the profession window, as its tab; /cp is gone." },
+    { version = "1.64.0", news = "Move frames in Edit Mode", text = "Drag the red boxes to place Scarlet UI's own frames.", page = "generalSettings.moveFrames", shown = function(self) return self.editModeCallbacks end },
+    { version = "1.63.1", fix = "No enchant now waits until you're high enough level to enchant that slot.", page = "generalSettings.itemLevel" },
+    { version = "1.63.1", fix = "The cheapest item is outlined only when 4 or fewer bag slots are free.", page = "bagModuleSettings.highlightSettings" },
+    { version = "1.63.1", fix = "Only While Swinging is now one switch for all three swing timer bars.", page = "generalSettings.interface.combat" },
+    { version = "1.63.1", fix = "Minimap button menu: the entry under the mouse keeps its text." },
+    { version = "1.63.0", news = "Minimap button menu", text = "Right-click it to open any of Scarlet UI's windows.", page = "generalSettings.minimap" },
+    { version = "1.62.0", news = "No reminders in town", text = "Icons hide in cities and inns, except at ready checks.", page = "remindersSettings" },
+    { version = "1.61.0", news = "Moonwells on the map", text = "Pins for Tailoring's Mooncloth.", page = "generalSettings.interface.leveling", shown = function(self) return self.moonwellProvider end },
+    { version = "1.60.5", fix = "Craft Profit: the Level route no longer tells you to learn a recipe you already know." },
+    { version = "1.60.4", fix = "Smoother frames on bag changes, bank opening and buff reminders with full bags." },
+    { version = "1.60.3", fix = "Craft Profit: the Level route's shopping list no longer overbuys; what you bought gets used." },
+    { version = "1.60.2", fix = "Shorter What's new notes and welcome window, quicker to read." },
+    { version = "1.60.1", fix = "The reminder bar now shows Flask first, then Weapon, Food and Elixir." },
+    { version = "1.60.0", fix = "Talent Build: the list beside the talent window shows every step left and scrolls.", page = "generalSettings.interface.talents" },
+    { version = "1.59.0", fix = "Craft Profit: the Level route can be Cheap (lowest cost) or Fast (fewest crafts)." },
+    { version = "1.58.0", fix = "Craft Profit: click a Level route step to open that recipe." },
+    { version = "1.57.1", fix = "Craft Profit: the Level route skips recipes whose materials nobody sells." },
+    { version = "1.57.0", fix = "Craft Profit: send the Level route's shopping list to Auctionator in one click." },
+    { version = "1.56.0", fix = "Craft Profit: the Level route uses the materials already in your bags and bank." },
+    { version = "1.55.1", fix = "Booty Bay Broker support removed; prices come from Auctionator. New professions join Craft Profit instantly." },
+    { version = "1.55.0", news = "Hunters: target range", text = "Melee, Dead zone or Ranged, on your ranged swing timer.", page = "generalSettings.interface.combat", shown = function() return SwingTimerRangedFrame end },
+    { version = "1.54.2", fix = "Talents: the Respec cost label is gone, since the game rarely shares that price." },
+    { version = "1.54.1", fix = "Craft Profit: at a rank cap, the Level route starts with training the next rank." },
+    { version = "1.54.0", fix = "Craft Profit: the Level route now plans past your rank's skill cap." },
+    { version = "1.53.1", fix = "Craft Profit: a profession you unlearn leaves the list right away." },
+    {
+        version = "1.52.0", news = "Answer pop-ups with Y and N", page = "generalSettings.shortcuts",
+        text = function(_, db) return db.dialogKeys and "Y presses the first button, N the second." or "Off until you turn it on." end,
+        shown = function(self) return self.dialogKeysWatcher end,
+        button = function(_, db) return not db.dialogKeys and "Turn on" end,
+        click = function(self, db)
+            db.dialogKeys = true
+            self:ApplyDialogKeys()
+            LibStub("AceConfigRegistry-3.0"):NotifyChange("ScarletUI")
+        end,
+    },
+    { version = "1.51.0", fix = "Craft Profit (Forever): the Level route includes trainer recipes you haven't learned yet." },
+    { version = "1.50.5", fix = "Low Buff Minutes: short buffs now count as low at a quarter left, not half.", page = "remindersSettings" },
+    { version = "1.50.4", fix = "Raid frames no longer stutter when people join or leave the group." },
+    { version = "1.50.3", fix = "Craftsman's Writ tooltips show the new reputation values: 175, 225 or 300." },
+    { version = "1.50.2", fix = "Swapping gear or equipping a gear set no longer stutters the game." },
+    { version = "1.50.1", fix = "Supply crate and writ tooltips no longer flicker while prices load." },
+    { version = "1.50.0", fix = "Craft Profit (Forever): the Level route knows exactly when recipes turn yellow and grey." },
+    { version = "1.49.4", fix = "Hovering supply crates and Craftsman's Writs no longer stutters the game." },
+    { version = "1.49.3", fix = "Settings search: one Open button per group; click a setting's name to jump there." },
+    { version = "1.49.2", fix = "Forever: character and inspect windows now show necklace enchants, or No enchant in red.", page = "generalSettings.itemLevel" },
+    { version = "1.49.1", fix = "Craft Profit reads a profession's recipes without stuttering." },
+    { version = "1.49.0", fix = "Settings: search shows each setting's page; new change dots, Defaults buttons and Reload Now bar." },
+    {
+        version = "1.48.0", news = "Buffs running low", page = "remindersSettings",
+        text = function(self) return "Food, flask and " .. (self.weaponReminderFrame and "weapon" or "elixir") .. " icons return before they end." end,
+    },
+    { version = "1.47.4", fix = "Raid frames no longer hitch when you leave combat." },
+    { version = "1.47.3", fix = "Craft Profit opens without a hitch and stops redrawing while items load." },
+    { version = "1.47.1", fix = "Craft Profit's Level route and scans no longer cause brief hitches." },
+    { version = "1.46.2", fix = "Craft Profit: the Count auction sales box is gone; crafts count as vendor sales." },
+    { version = "1.46.1", fix = "Craft Profit: Level route notes are short lines; hover one for detail." },
+    { version = "1.46.0", news = "CPU use by add-on", text = "Beside the AddOn List.", page = "generalSettings.addonList" },
+    { version = "1.44.1", fix = "Craft Profit: Value uses your usual price and marks price spikes in orange." },
+    { version = "1.44.0", fix = "Craft Profit: a new Return column, and click a column name to sort." },
+    { version = "1.43.3", fix = "Craft Profit: the profession you pick in its dropdown now stays picked." },
+    { version = "1.43.2", fix = "Craft Profit: a roomier, centred header." },
+    { version = "1.43.0", fix = "Settings regrouped under three headers, each feature's options under its own switch. Nothing was reset." },
+    { version = "1.42.3", fix = "Shorter tooltips and option descriptions." },
+    { version = "1.42.2", news = "Gear sets at the bank", text = "Move a whole set with To Bags and To Bank.", shown = function(self) return self.gearSetBankEvents end },
+    { version = "1.41.0", news = "Elixirs and flasks", text = "Click an icon to drink the ones in your bags.", page = "remindersSettings" },
+    { version = "1.40.1", fix = "Bar Anchor: pick which end of the reminder bar stays put as icons change.", page = "remindersSettings" },
+    { version = "1.40.0", news = "Follow a talent build", text = "Paste a Wowhead Forever build; the talent window shows it.", page = "generalSettings.interface.talents" },
+    { version = "1.39.3", fix = "Talent Build: Save now closes the popup once your build is saved." },
+    { version = "1.39.2", fix = "Raid frames (Forever): party frames no longer go missing after joining a party in combat." },
+    { version = "1.39.1", fix = "Talent Build: the dark background no longer pokes out past the gold border." },
+    { version = "1.39.0", news = "Warlocks: missing stones", text = "Icons create a Healthstone or Soulstone when you have none.", page = "remindersSettings", shown = BeforeCataclysm },
+    { version = "1.38.2", fix = "Talent Build: a quieter talent window, with your next talent glowing gold.", page = "generalSettings.interface.talents" },
+    { version = "1.38.1", fix = "Talent Build: Warlock links from Wowhead's Forever calculator now work." },
+    { version = "1.37.2", news = "Rested XP at login", text = "A small window lists every character with rested XP.", page = "generalSettings.interface.leveling" },
+    { version = "1.36.0", news = "Mages: food and water", text = "Icons conjure more when you run low.", page = "remindersSettings", shown = BeforeCataclysm },
+    { version = "1.35.8", fix = "Offline characters' rested XP now counts the Well Rested legacy talent.", page = "bankCacheSettings" },
+    { version = "1.35.7", fix = "Fixed an error when inspecting some players." },
+    { version = "1.35.6", fix = "Fixed missing channel messages in dungeons and raids; new chat tabs ask for a reload.", page = "chatModuleSettings" },
+    { version = "1.35.5", fix = "Highlight Cheapest Item skips reusable items such as sleeping bags.", page = "bagModuleSettings.highlightSettings" },
+    { version = "1.35.4", fix = "Better LFG: an All option ticks or clears every excluded class." },
+    { version = "1.35.2", fix = "Highlight Cheapest Item skips reagents such as runes, candles and Soul Shards.", page = "bagModuleSettings.highlightSettings" },
+    { version = "1.34.1", fix = "Notes here about a setting now have a button that opens it." },
+    { version = "1.33.0", news = "SUI Bandage macro", text = "Uses your best bandage on yourself.", page = "remindersSettings" },
+    { version = "1.32.0", fix = "This window: see what changed after each update.", page = "generalSettings.shortcuts" },
 }
 
 -- Shown above the notes the first time an account sees the window (every
@@ -178,11 +194,16 @@ local SURPRISES = {
     },
 }
 
+ScarletUI.whatsNewNotes = NOTES -- for tests/whats-new.lua
+
 local ICON = "Interface\\Icons\\INV_Misc_Note_01"
-local WIDTH, MAX_BODY = 520, 400
+local WIDTH, MAX_BODY = 520, 412
+local WIDE, NARROW = WIDTH - 40, WIDTH - 60 -- the body, without and with the scroll bar beside it
+local CARD_HEIGHT, CARD_GAP, CARD_BUTTON = 58, 6, 118
 local BUTTON_HEIGHT, TEXT_TOP = 22, 4 -- a link row's button, and its text's offset
 local frame, intro, scroll, body, optOut
-local pools = { header = {}, line = {}, link = {} }
+local pools = { header = {}, line = {}, link = {}, card = {}, fold = {} }
+local shown, unfolded -- what the window shows, and whether its fixes are listed
 local waitForCombat
 
 -- "1.2.10" -> 1, 2, 10; nil when it isn't one.
@@ -207,20 +228,29 @@ local function Value(v, db)
     return v
 end
 
--- What to show: the surprises (all, or none) and the NOTES entries newer than
--- `seen` up to `current` (every entry when `all`).
+-- What to show: the surprises (all, or none), and of the notes newer than
+-- `seen` up to `current` (every note when `all`) a card per feature, its newest
+-- note, and the fixes.
 local function Content(seen, current, all)
-    local db, surprises, notes = ScarletUI.db.global, {}, {}
+    local db, surprises, cards, fixes, carded = ScarletUI.db.global, {}, {}, {}, {}
     if all or seen == nil then
         for _, row in ipairs(SURPRISES) do
             local name = row.on(ScarletUI, db) and ScarletUI:SettingsLinkName(row.page)
             if name then surprises[#surprises + 1] = { text = Value(row.text, db), page = row.page, button = name } end
         end
     end
-    for _, entry in ipairs(NOTES) do
-        if all or (Newer(entry.version, seen) and not Newer(entry.version, current)) then notes[#notes + 1] = entry end
+    for _, note in ipairs(NOTES) do
+        if all or (Newer(note.version, seen) and not Newer(note.version, current)) then
+            if note.fix then
+                fixes[#fixes + 1] = note
+            elseif note.news and not carded[note.news] and (not note.shown or note.shown(ScarletUI, db))
+                and (not note.page or ScarletUI:SettingsLinkName(note.page)) then
+                carded[note.news] = true
+                table.insert(cards, note.top and 1 or #cards + 1, note)
+            end
+        end
     end
-    return surprises, notes
+    return { surprises = surprises, cards = cards, fixes = fixes }
 end
 
 local function Text(parent, font, width)
@@ -246,6 +276,42 @@ local MAKE = {
             ScarletUI:OpenSettingsPage(row.page)
         end)
         return row
+    end,
+    card = function()
+        local card = CreateFrame("Frame", nil, body, "BackdropTemplate")
+        card:SetBackdrop({
+            bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+            edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 },
+        })
+        card:SetBackdropColor(0, 0, 0, 0.27)
+        card:SetBackdropBorderColor(0.6, 0.5, 0.3)
+        card.title = Text(card, "GameFontNormalLarge", 1)
+        card.title:SetPoint("TOPLEFT", 11, -9)
+        card.desc = Text(card, "GameFontHighlight", 1)
+        card.desc:SetPoint("TOPLEFT", card.title, "BOTTOMLEFT", 0, -6)
+        card.button = CreateFrame("Button", nil, card, "UIPanelButtonTemplate")
+        card.button:SetSize(CARD_BUTTON, BUTTON_HEIGHT)
+        card.button:SetPoint("RIGHT", -9, 0)
+        return card
+    end,
+    fold = function()
+        local fold = CreateFrame("Button", nil, body)
+        fold:SetSize(NARROW, 20)
+        fold.arrow = fold:CreateTexture(nil, "ARTWORK")
+        fold.arrow:SetTexture("Interface\\ChatFrame\\ChatFrameExpandArrow")
+        fold.arrow:SetSize(14, 14)
+        fold.arrow:SetPoint("LEFT", 8, 0)
+        fold.label = Text(fold, "GameFontHighlight", NARROW - 26)
+        fold.label:SetPoint("LEFT", 26, 0)
+        local function Shade(value)
+            fold.arrow:SetVertexColor(value, value, value)
+            fold.label:SetTextColor(value, value, value)
+        end
+        fold.arrow:SetDesaturated(true)
+        Shade(0.6)
+        fold:SetScript("OnEnter", function() Shade(1) end)
+        fold:SetScript("OnLeave", function() Shade(0.6) end)
+        return fold
     end,
 }
 
@@ -308,43 +374,101 @@ local function Link(y, x, text, page, button)
     return height
 end
 
-local function Render(surprises, notes, auto)
-    used = { header = 0, line = 0, link = 0 }
-    intro:SetText(auto and "Scarlet UI was updated. Here's what's new."
-        or "What's new in Scarlet UI, and what it does that you may not know about.")
+-- A feature's card at `y`, `width` wide; returns its height.
+local Render
+local function Card(y, width, note)
+    local db, card = ScarletUI.db.global, Next("card", y)
+    local label = note.button and note.button(ScarletUI, db)
+    local page = not label and note.page
+    local button = label or page and ScarletUI:SettingsLinkName(page)
+    local textWidth = width - 22 - (button and CARD_BUTTON + 8 or 0)
+    card.title:SetWidth(textWidth)
+    card.title:SetText(note.news)
+    card.desc:SetWidth(textWidth)
+    card.desc:SetText(Value(note.text, db))
+    card.button:SetShown(button and true or false)
+    card.button:SetText(button or "")
+    card.button:SetScript("OnClick", function()
+        PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+        if page then
+            ScarletUI:OpenSettingsPage(page)
+        else
+            note.click(ScarletUI, db)
+            Render() -- the card may say something else now
+        end
+    end)
+    local height = math.max(CARD_HEIGHT, 24 + card.title:GetStringHeight() + card.desc:GetStringHeight())
+    card:SetSize(width, height)
+    return height
+end
+
+-- Lays everything out with cards `width` wide; returns the height.
+local function Layout(width)
+    used = { header = 0, line = 0, link = 0, card = 0, fold = 0 }
     local y = 0
-    if #surprises > 0 then
+    if #shown.surprises > 0 then
         Next("header", y):SetText("Things Scarlet UI does that you may not know about")
         y = y + 22
-        for _, s in ipairs(surprises) do
+        for _, s in ipairs(shown.surprises) do
             y = y + Link(y, nil, s.text, s.page, s.button)
         end
         y = y + 8
+        if #shown.cards > 0 then
+            Next("header", y):SetText("What you can use now")
+            y = y + 22
+        end
     end
-    for _, entry in ipairs(notes) do
-        Next("header", y):SetText("Version " .. entry.version)
+    for _, note in ipairs(shown.cards) do y = y + Card(y, width, note) + CARD_GAP end
+    local count = #shown.fixes
+    if count > 0 then
+        local fold, foldTop = Next("fold", y), y
+        fold.label:SetText(count == 1 and "1 smaller change or fix" or count .. " smaller changes and fixes")
+        fold.arrow:SetRotation(unfolded and -math.pi / 2 or 0) -- right, or down
+        fold:SetScript("OnClick", function()
+            PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+            unfolded = not unfolded
+            Render()
+            -- The list opens below the view: bring its line to the top, once the
+            -- range is known. Closing it only keeps the view inside the range.
+            local top = unfolded and foldTop or scroll:GetVerticalScroll() or 0
+            C_Timer.After(0, function()
+                scroll:SetVerticalScroll(math.max(0, math.min(top, scroll:GetVerticalScrollRange() or 0)))
+            end)
+        end)
         y = y + 22
-        for i, text in ipairs(entry.lines) do
-            local page = type(text) == "table" and text.page or i == 1 and entry.page
-            text = "- " .. (type(text) == "table" and text[1] or text)
-            local name = page and ScarletUI:SettingsLinkName(page)
+        for _, note in ipairs(unfolded and shown.fixes or {}) do
+            local text, name = "- " .. note.fix, note.page and ScarletUI:SettingsLinkName(note.page)
             if name then
-                y = y + Link(y, 12, text, page, name) - 4
+                y = y + Link(y, 12, text, note.page, name) - 4
             else
                 local line = Next("line", y, 12)
                 line:SetText(text)
                 y = y + line:GetStringHeight() + 6
             end
         end
-        y = y + 8
+    end
+    return y
+end
+
+local COUNTS = { "One thing", "Two things", "Three things", "Four things", "Five things", "Six things",
+    "Seven things", "Eight things", "Nine things", "Ten things" }
+
+function Render()
+    local count = #shown.cards
+    intro:SetText(#shown.surprises == 0 and count > 0 and (COUNTS[count] or count .. " things") .. " you can use now."
+        or "What's new in Scarlet UI, and what it does that you may not know about.")
+    local width = WIDE
+    local y = Layout(width)
+    if y > MAX_BODY then
+        width = NARROW
+        y = Layout(width)
     end
     for kind, pool in pairs(pools) do
         for i = used[kind] + 1, #pool do pool[i]:Hide() end
     end
-    body:SetHeight(math.max(y, 1))
-    local view = math.min(math.max(y, 40), MAX_BODY)
-    frame:SetHeight(70 + view + 50)
-    scroll:SetVerticalScroll(0)
+    scroll:SetPoint("BOTTOMRIGHT", width - WIDTH + 20, 50)
+    body:SetSize(width, math.max(y, 1))
+    frame:SetHeight(70 + math.min(math.max(y, 40), MAX_BODY) + 50)
     optOut:SetChecked(not ScarletUI.db.global.whatsNew)
 end
 
@@ -373,8 +497,6 @@ local function Build()
 
     scroll, body = ScarletUI.CreateScroller(frame)
     scroll:SetPoint("TOPLEFT", 20, -70)
-    scroll:SetPoint("BOTTOMRIGHT", -40, 50) -- room for the scroll bar
-    body:SetWidth(WIDTH - 60)
 
     optOut = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
     optOut:SetSize(26, 26)
@@ -399,9 +521,11 @@ local function Build()
     frame:SetScript("OnHide", function() PlaySound(SOUNDKIT.IG_CHARACTER_INFO_CLOSE) end)
 end
 
-local function Open(surprises, notes, auto)
+local function Open(content)
     if not frame then Build() end
-    Render(surprises, notes, auto)
+    shown, unfolded = content, false
+    Render()
+    scroll:SetVerticalScroll(0)
     frame:Show()
     frame:Raise()
 end
@@ -429,8 +553,8 @@ function ScarletUI:CheckWhatsNew()
         return
     end
     db.whatsNewSeen = current
-    local surprises, notes = Content(seen, current)
-    if #notes > 0 then Open(surprises, notes, true) end
+    local content = Content(seen, current)
+    if #content.cards > 0 then Open(content) end
 end
 
 function ScarletUI:SetupWhatsNew()
