@@ -21,6 +21,11 @@ ScarletUI.CraftProfit = CraftProfit
 -- says what runs next, for the slow handler timer (/sui perf).
 CraftProfit.BUDGET = 3 -- milliseconds per frame
 local function Pause(label) return ScarletUI.Pause(nil, label) end
+-- One client call with a Pause before it, so no two slow ones share a slice.
+local function Ask(label, fn, ...)
+    Pause(label)
+    return fn(...)
+end
 
 -- Pricing rules with no WoW API calls, so the tests can run them.
 CraftProfit.AH_CUT = 0.95
@@ -715,7 +720,7 @@ end
 local function ItemName(id)
     local name = ItemInfo(id)
     if name then return name end
-    if C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
+    if C_Item.RequestLoadItemDataByID then Ask("item info", C_Item.RequestLoadItemDataByID, id) end
     return missingItems[id] and "Unknown item" or RETRIEVING_ITEM_INFO or "Loading..."
 end
 
@@ -790,9 +795,8 @@ end
 local function LiveProfessions()
     local live, rows = { known = {}, under = {}, collapsed = {}, crafts = {} }, 0
     if GetProfessions and GetProfessionInfo then
-        for _, index in pairs({ GetProfessions() }) do
-            Pause("profession list")
-            local name, _, skill, max, _, _, line = GetProfessionInfo(index)
+        for _, index in pairs({ Ask("profession list", GetProfessions) }) do
+            local name, _, skill, max, _, _, line = Ask("profession list", GetProfessionInfo, index)
             if name then
                 live.known[name], rows = true, rows + 1
                 if not NO_RECIPES[line] then
@@ -803,9 +807,8 @@ local function LiveProfessions()
     end
     if GetNumSkillLines and GetSkillLineInfo then
         local header, crafts = nil, CraftNames()
-        for i = 1, GetNumSkillLines() do
-            Pause("profession list")
-            local name, isHeader, expanded, skill, _, _, max = GetSkillLineInfo(i)
+        for i = 1, Ask("profession list", GetNumSkillLines) do
+            local name, isHeader, expanded, skill, _, _, max = Ask("profession list", GetSkillLineInfo, i)
             if isHeader then
                 header = name
                 if name and not expanded then live.collapsed[name], live.anyCollapsed = true, true end
@@ -848,7 +851,7 @@ end
 local synced -- false once the lists or the saved professions may have changed since
 local function SyncProfessions()
     local live = LiveProfessions()
-    if not live then return false end
+    if not live or synced then return false end -- synced: an event did while this one paused, from newer lists
     synced = true
     local cache, changed = Cache(), false
     for name, prof in pairs(cache.professions) do
@@ -1674,7 +1677,6 @@ end
 
 local function Key()
     local cache, settings = Cache(), Settings()
-    if not synced then SyncProfessions() end -- also when the tab opens: SKILL_LINES_CHANGED may have come before this list existed
     if not cache.professions[cache.selected] then cache.selected = ProfessionNames()[1] end
     local name = cache.selected
     local prof = cache.professions[name]
@@ -1916,12 +1918,23 @@ local function Step(list, job, ...)
 end
 Continue = Step
 
+local syncing -- the profession lists are being read, over more than this frame
 -- Brings a list up to date: nothing when it is drawn (or being built) from the
 -- same key, else a build that starts now and runs on in later frames if needed.
 -- A build under way is replaced when the player picked something else. When only
 -- crafting or the bags moved on it finishes and shows first, and one more follows:
 -- crafts coming faster than a build takes would never let one end.
-local function RefreshList(list)
+local function RefreshList(list, tried)
+    -- Also when the tab opens: SKILL_LINES_CHANGED may have come before this list existed.
+    if not synced and not tried then
+        if syncing then return end
+        syncing = true
+        ScarletUI:Spread("Craft Profit list", SyncProfessions, function()
+            syncing = nil
+            if list:IsVisible() then RefreshList(list, true) end
+        end)
+        return
+    end
     local key, rest, picks = Key()
     LightChoices(list)
     if key == (list.job and list.jobKey or list.drawnKey) then
@@ -2323,6 +2336,7 @@ local function Scan()
     -- true then, as this scan is stale (their own events start another). A new skill
     -- (a craft meanwhile) doesn't end it, or steady crafting would never let one
     -- finish: it reads on at that skill, and the next scan reads every recipe again.
+    -- The check has no Pause of its own: it only holds for the frame it is made in.
     local moved
     local function Stale(label)
         if not Pause(label) then return false end
@@ -2569,28 +2583,28 @@ end
 -- Without run, text says why nothing can be done here, or with waiting what the
 -- auction house was asked.
 local function TrainerAction(route, profName)
-    if not (IsTradeskillTrainer and IsTradeskillTrainer()) then return nil end
+    if not (IsTradeskillTrainer and Ask("trainer services", IsTradeskillTrainer)) then return nil end
     if not (BuyTrainerService and GetNumTrainerServices and GetTrainerServiceInfo and GetTrainerServiceCost and GetMoney) then
         return { text = "This client doesn't let add-ons learn from a trainer" }
     end
     local services = {}
-    for i = 1, GetNumTrainerServices() do
-        Pause("trainer services")
-        local name, kind = GetTrainerServiceInfo(i)
-        local prof = GetTrainerServiceSkillReq and GetTrainerServiceSkillReq(i)
+    for i = 1, Ask("trainer services", GetNumTrainerServices) do
+        local name, kind = Ask("trainer services", GetTrainerServiceInfo, i)
+        local prof = GetTrainerServiceSkillReq and Ask("trainer services", GetTrainerServiceSkillReq, i)
         if name and (not prof or prof == profName) then services[name] = { index = i, kind = kind } end
     end
     local reason
     local rank = route.atCap and services[profName] -- at the cap the next rank comes first
     if rank and rank.kind == "available" then
-        local cost, money = Readable(GetTrainerServiceCost(rank.index)), Readable(GetMoney())
+        local cost = Readable(Ask("trainer fees", GetTrainerServiceCost, rank.index))
+        local money = Readable(Ask("trainer fees", GetMoney))
         if cost and money and cost <= money then
             return { text = ("Train the next %s rank for %s"):format(profName, CraftProfit.Money(cost)),
                 verb = "Train", subject = route.ranks[1], run = function() BuyTrainerService(rank.index) end }
         end
         reason = ("You need %s to train the next %s rank"):format(CraftProfit.Money(cost), profName)
     elseif rank and rank.kind == "unavailable" then
-        local level = GetTrainerServiceLevelReq and Readable(GetTrainerServiceLevelReq(rank.index))
+        local level = GetTrainerServiceLevelReq and Readable(Ask("trainer services", GetTrainerServiceLevelReq, rank.index))
         reason = level and ("The next %s rank needs level %d"):format(profName, level)
             or ("You can't train the next %s rank yet"):format(profName)
     end
@@ -2600,8 +2614,8 @@ local function TrainerAction(route, profName)
         local recipe, service = input.recipe, services[input.recipe.name]
         local why
         if service and service.kind == "available" and not Known(recipe) then
-            local cost = Readable(GetTrainerServiceCost(service.index))
-            local money = Readable(GetMoney())
+            local cost = Readable(Ask("trainer fees", GetTrainerServiceCost, service.index))
+            local money = Readable(Ask("trainer fees", GetMoney))
             if cost and money and cost <= money then
                 return { text = ("Learn %s for %s"):format(recipe.name, CraftProfit.Money(cost)),
                     verb = "Learn", subject = input, run = function() BuyTrainerService(service.index) end }
@@ -2633,9 +2647,8 @@ end
 -- The cheapest commodity listing that isn't the player's: unit price and how many.
 local function CheapestCommodity(id)
     local A = C_AuctionHouse
-    for i = 1, Readable(A.GetNumCommoditySearchResults(id)) or 0 do
-        Pause("auction results")
-        local r = A.GetCommoditySearchResultInfo(id, i)
+    for i = 1, Readable(Ask("auction results", A.GetNumCommoditySearchResults, id)) or 0 do
+        local r = Ask("auction results", A.GetCommoditySearchResultInfo, id, i)
         local quantity = r and Readable(r.quantity)
         local free = quantity and quantity - (Readable(r.numOwnerItems) or 0)
         if free and free > 0 and Readable(r.unitPrice) then return r.unitPrice, free end
@@ -2646,9 +2659,8 @@ end
 -- ponytail: takes buyoutAmount as the listing's whole price (what PlaceBid needs).
 local function CheapestItem(key, need)
     local A, best = C_AuctionHouse, nil
-    for i = 1, Readable(A.GetNumItemSearchResults(key)) or 0 do
-        Pause("auction results")
-        local r = A.GetItemSearchResultInfo(key, i)
+    for i = 1, Readable(Ask("auction results", A.GetNumItemSearchResults, key)) or 0 do
+        local r = Ask("auction results", A.GetItemSearchResultInfo, key, i)
         local quantity, buyout = r and Readable(r.quantity), r and Readable(r.buyoutAmount)
         if quantity and buyout and quantity > 0 and quantity <= need and not r.containsOwnerItem
             and (not best or buyout / quantity < best.buyout / best.quantity) then
@@ -2689,7 +2701,7 @@ local function AuctionStep(route)
     if ah.buying then return Wait(("Buying %d %s..."):format(ah.buying.n, name)) end
     if ah.id ~= id or not ah.kind then
         if ah.id == id then return Wait(("Searching for %s..."):format(name)) end
-        if A.IsThrottledMessageSystemReady and not A.IsThrottledMessageSystemReady() then
+        if A.IsThrottledMessageSystemReady and not Ask("auction results", A.IsThrottledMessageSystemReady) then
             return { text = "The auction house is busy: try again in a moment" }
         end
         return { text = ("Search the auction house for %s (you need %d)"):format(name, need),
@@ -2754,8 +2766,8 @@ local function AuctionAction(route)
 end
 
 local function CraftAction(route, profName)
-    if not OwnWindow() then return nil end
-    local open = T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
+    if not Ask("profession window", OwnWindow) then return nil end
+    local open = T.GetBaseProfessionInfo and Ask("profession window", T.GetBaseProfessionInfo)
     if not (open and open.professionName == profName) then return nil end
     if not (T.CraftRecipe and T.GetRecipeInfo) then return { text = "This client doesn't let add-ons craft" } end
     local step = route.steps[1]
@@ -2764,7 +2776,7 @@ local function CraftAction(route, profName)
     -- the count is GetCraftableCount's, as Blizzard's recipe list shows it ("[113]").
     -- A client without it falls back to the bags.
     local function Craftable(recipe)
-        if T.GetCraftableCount then return Readable(T.GetCraftableCount(recipe.id)) or 0 end
+        if T.GetCraftableCount then return Readable(Ask("craftable count", T.GetCraftableCount, recipe.id)) or 0 end
         local n
         for _, reagent in ipairs(recipe.reagents) do
             n = math.min(n or math.huge, math.floor(InBags(reagent.id) / reagent.count))
@@ -2772,7 +2784,7 @@ local function CraftAction(route, profName)
         return n or 0
     end
     local function Try(recipe, want, subject)
-        local info = T.GetRecipeInfo(recipe.id)
+        local info = Ask("recipe details", T.GetRecipeInfo, recipe.id)
         local can = info and info.learned and Craftable(recipe) or 0
         local n = math.min(want, can)
         if n > 0 then
@@ -2785,7 +2797,7 @@ local function CraftAction(route, profName)
     -- The step's materials may need crafting first (the shopping list's "Craft ... first").
     for _, craft in ipairs(route.crafts) do action = action or Try(craft.recipe, craft.count, craft) end
     if action then return action end
-    local info = T.GetRecipeInfo(recipe.id)
+    local info = Ask("recipe details", T.GetRecipeInfo, recipe.id)
     if not (info and info.learned) then return { text = recipe.name .. " isn't learned yet" } end
     for _, reagent in ipairs(recipe.reagents) do
         if InBags(reagent.id) < reagent.count then
