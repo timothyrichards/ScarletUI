@@ -31,6 +31,17 @@ local function BeforeCataclysm(self) return select(2, self:GetWoWVersion()) < 40
 -- runs `click(self, db)` in place of the page's (nil or false: the page's).
 -- `top` puts a big feature's card above newer ones.
 local NOTES = {
+    { version = "1.66.0", fix = "Talent Build: points in the same talent share one row, which counts down as you spend them.", page = "generalSettings.interface.talents" },
+    { version = "1.66.0", fix = "Talent Build: one gold + marks the talent that takes your next point, in place of the numbers.", page = "generalSettings.interface.talents" },
+    { version = "1.65.0", news = "Level a profession", text = "A tab on your profession window plans each step.", page = "auctionSettings", top = true, shown = function(self) return self.craftProfitSupported end },
+    { version = "1.65.0", fix = "Craft Profit: a bar over the Level route says your next step, with a button that does it." },
+    { version = "1.65.0", fix = "Craft Profit: Level route and Profits are tabs, and Cheap and Fast show their costs side by side." },
+    { version = "1.65.0", fix = "Craft Profit now lives only in the profession window, as its tab; /cp is gone." },
+    { version = "1.64.0", news = "Move frames in Edit Mode", text = "Drag the red boxes to place Scarlet UI's own frames.", page = "generalSettings.moveFrames", shown = function(self) return self.editModeCallbacks end },
+    { version = "1.63.1", fix = "No enchant now waits until you're high enough level to enchant that slot.", page = "generalSettings.itemLevel" },
+    { version = "1.63.1", fix = "The cheapest item is outlined only when 4 or fewer bag slots are free.", page = "bagModuleSettings.highlightSettings" },
+    { version = "1.63.1", fix = "Only While Swinging is now one switch for all three swing timer bars.", page = "generalSettings.interface.combat" },
+    { version = "1.63.1", fix = "Minimap button menu: the entry under the mouse keeps its text." },
     { version = "1.63.0", news = "Minimap button menu", text = "Right-click it to open any of Scarlet UI's windows.", page = "generalSettings.minimap" },
     { version = "1.62.0", news = "No reminders in town", text = "Icons hide in cities and inns, except at ready checks.", page = "remindersSettings" },
     { version = "1.61.0", news = "Moonwells on the map", text = "Pins for Tailoring's Mooncloth.", page = "generalSettings.interface.leveling", shown = function(self) return self.moonwellProvider end },
@@ -41,18 +52,16 @@ local NOTES = {
     { version = "1.60.1", fix = "The reminder bar now shows Flask first, then Weapon, Food and Elixir." },
     { version = "1.60.0", fix = "Talent Build: the list beside the talent window shows every step left and scrolls.", page = "generalSettings.interface.talents" },
     { version = "1.59.0", fix = "Craft Profit: the Level route can be Cheap (lowest cost) or Fast (fewest crafts)." },
-    { version = "1.58.0", fix = "Craft Profit: click a Level route step, or Next action, to open that recipe." },
+    { version = "1.58.0", fix = "Craft Profit: click a Level route step to open that recipe." },
     { version = "1.57.1", fix = "Craft Profit: the Level route skips recipes whose materials nobody sells." },
     { version = "1.57.0", fix = "Craft Profit: send the Level route's shopping list to Auctionator in one click." },
     { version = "1.56.0", fix = "Craft Profit: the Level route uses the materials already in your bags and bank." },
-    { version = "1.55.2", fix = "Craft Profit: Next action now crafts your next step when you have the materials." },
     { version = "1.55.1", fix = "Booty Bay Broker support removed; prices come from Auctionator. New professions join Craft Profit instantly." },
     { version = "1.55.0", news = "Hunters: target range", text = "Melee, Dead zone or Ranged, on your ranged swing timer.", page = "generalSettings.interface.combat", shown = function() return SwingTimerRangedFrame end },
     { version = "1.54.2", fix = "Talents: the Respec cost label is gone, since the game rarely shares that price." },
     { version = "1.54.1", fix = "Craft Profit: at a rank cap, the Level route starts with training the next rank." },
     { version = "1.54.0", fix = "Craft Profit: the Level route now plans past your rank's skill cap." },
     { version = "1.53.1", fix = "Craft Profit: a profession you unlearn leaves the list right away." },
-    { version = "1.53.0", fix = "Craft Profit: a Next action button learns, buys or crafts your next Level route step." },
     {
         version = "1.52.0", news = "Answer pop-ups with Y and N", page = "generalSettings.shortcuts",
         text = function(_, db) return db.dialogKeys and "Y presses the first button, N the second." or "Off until you turn it on." end,
@@ -86,12 +95,6 @@ local NOTES = {
     { version = "1.46.2", fix = "Craft Profit: the Count auction sales box is gone; crafts count as vendor sales." },
     { version = "1.46.1", fix = "Craft Profit: Level route notes are short lines; hover one for detail." },
     { version = "1.46.0", news = "CPU use by add-on", text = "Beside the AddOn List.", page = "generalSettings.addonList" },
-    {
-        version = "1.45.0", news = "Level a profession", text = "Craft Profit plans the route, step by step.", page = "auctionSettings", top = true,
-        shown = function(self) return self.craftProfitSupported end,
-        button = function(self) return self:CanOpenCraftRoute() and "Open" end, -- else its settings page, which says what it needs
-        click = function(self) self:OpenCraftRoute() end,
-    },
     { version = "1.44.1", fix = "Craft Profit: Value uses your usual price and marks price spikes in orange." },
     { version = "1.44.0", fix = "Craft Profit: a new Return column, and click a column name to sort." },
     { version = "1.43.3", fix = "Craft Profit: the profession you pick in its dropdown now stays picked." },
@@ -130,8 +133,7 @@ local SURPRISES = {
     {
         page = "generalSettings.interface.combat",
         on = function(self, db)
-            return self.UpdateSwingOnlyBars and (db.swingMainHandOnlyWhileSwinging
-                or db.swingOffHandOnlyWhileSwinging or db.swingRangedOnlyWhileSwinging)
+            return self.UpdateSwingOnlyBars and db.swingOnlyWhileSwinging
         end,
         text = "Swing timer bars are hidden between swings. Untick Only While Swinging.",
     },
@@ -188,7 +190,7 @@ local SURPRISES = {
     {
         page = "bagModuleSettings.highlightSettings",
         on = function(_, db) return db.highlightCheapestItem end,
-        text = "Your bags' least valuable item is outlined, to sell first. Untick Highlight Cheapest Item.",
+        text = "When your bags are nearly full, their least valuable item is outlined, to sell first. Untick Highlight Cheapest Item.",
     },
 }
 

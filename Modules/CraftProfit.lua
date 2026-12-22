@@ -1,14 +1,14 @@
 -- Craft Profit: lists the recipes that make a profit, or break even while
 -- still giving a skill-up, from Auctionator prices. Forever only. It shows as
--- a side tab on the profession window and as a pop-up window (/cp). Recipe
--- data only exists while a profession window is open, so each scan is cached
--- per character in db.char.craftProfit.
+-- a side tab on the profession window, and nowhere else. Recipe data only
+-- exists while a profession window is open, so each scan is cached per
+-- character in db.char.craftProfit.
 -- Its Level route mode plans the cheapest way to a target skill: which recipes
 -- to craft over which skill ranges, including recipes not learned yet (their
 -- price from a trainer or merchant seen, else the recipe item's auction price;
 -- on Forever, trainer recipes not seen yet count with an estimated skill and fee),
 -- and a shopping list less what the character holds. What is made counts at
--- what a vendor pays.
+-- what a vendor pays. A bar over it says the next step, with a button that does it.
 
 local CraftProfit = {}
 ScarletUI.CraftProfit = CraftProfit
@@ -606,14 +606,16 @@ local COLORS = {
     trivial = { 0.5, 0.5, 0.5 },
 }
 local T, DIFFICULTY -- set in SetupCraftProfit
-local window, requestSync, Refresh, Changed
+local watcher -- hears the events, from SetupCraftProfit on
+local requestSync, Refresh, Changed
 local auctionHouseOpen -- between AUCTION_HOUSE_SHOW and AUCTION_HOUSE_CLOSED
 local trainerOpen, tradeOpen -- between TRAINER_SHOW and TRAINER_CLOSED, TRADE_SKILL_SHOW and TRADE_SKILL_CLOSE
-local UpdateNext, NextAction -- the Next action button (see Next action below)
-local InMail -- auction house purchases still in the mailbox (see Next action below)
+local fighting -- between PLAYER_REGEN_DISABLED, which comes before the lockdown, and PLAYER_REGEN_ENABLED
+local UpdateNext, NextAction -- the Next step bar (see Next step below)
+local InMail -- auction house purchases still in the mailbox (see Next step below)
 local hovered -- the list row under the mouse
 local scanned -- the open profession the last scan read; nil after TRADE_SKILL_SHOW
-local lists = {} -- the pop-up window's list and the profession page's list
+local pageList -- the profession window page's list, once Blizzard_Professions has loaded
 
 -- Read through ScarletUI.db each time: a settings reset replaces the tables.
 local function Settings() return ScarletUI.db.global.craftProfit end
@@ -868,7 +870,7 @@ local function Known(recipe)
     return recipe.learned ~= false or (IsPlayerSpell and IsPlayerSpell(recipe.id)) or false
 end
 
--- Whether a route step row's click (or Next action) can open a recipe now: nil
+-- Whether a route step row's click (or the Next step button) can open a recipe now: nil
 -- when it can, else why not, for the tooltip. Blizzard's tracker opens recipes the same way.
 local function StepOpenBlock(recipe)
     if not Known(recipe) then return "Not learned yet, so it can't open" end
@@ -1243,7 +1245,7 @@ local function BuildRoute(name, prof, target)
     -- there: a rank row at each cap it passes, its fee counted when a trainer showed it.
     local caps, breaks = CraftProfit.RankCaps(prof.max or 0, target), {}
     for _, c in ipairs(caps) do breaks[c] = true end
-    -- Both routes are planned, so the footer can show what the other one costs and saves.
+    -- Both routes are planned, so each choice can show what it costs and saves.
     local fast = Cache().routeFast and true or false
     local routes = {}
     for _, f in ipairs({ false, true }) do
@@ -1338,7 +1340,7 @@ local function Target(name, prof)
     return math.min(math.max(target, skill + 1), math.max(cap, CraftProfit.MAX_SKILL))
 end
 
--- A route's name, cost and skill-up crafts for the footer: the chosen one's name gold, the other's grey.
+-- A route's name, cost and skill-up crafts for its choice box: the chosen one's name gold, the other's grey.
 -- (Money's own colour codes end in |r, so a colour can't wrap the whole text.)
 local function RouteTotals(label, route, chosen)
     return ("%s%s|r %s, %d crafts"):format(chosen and "|cffffd100" or "|cff999999", label,
@@ -1416,6 +1418,10 @@ local function Row(list, i)
     row:SetPoint("TOPLEFT", 0, -(i - 1) * ROW_H)
     row:SetPoint("RIGHT")
     row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    row.next = row:CreateTexture(nil, "BACKGROUND") -- lit on the Next step bar's row (UpdateNext)
+    row.next:SetAllPoints()
+    row.next:SetColorTexture(0.54, 0.43, 0.1, 0.6)
+    row.next:Hide()
     row.icon = row:CreateTexture(nil, "ARTWORK")
     row.icon:SetSize(16, 16)
     row.icon:SetPoint("LEFT", 2, 0)
@@ -1464,9 +1470,13 @@ local function Row(list, i)
 end
 
 local WHITE = { 1, 1, 1 }
+-- How far down the page the route's Next step bar starts, under the header strip's crease,
+-- and the profit list's first row (its column headers sit 7 under the crease and 7 above the row's icon).
+local BAR_TOP, PROFIT_TOP = 54, 68
 
 local function DrawProfitRow(row, entry)
     local recipe = entry.recipe
+    row.next:Hide()
     row.name:SetPoint("RIGHT", row, "RIGHT", COLUMNS[1] - 70, 0)
     row.icon:SetTexture(recipe.icon)
     row.name:SetText(recipe.name .. ((recipe.skillUps or 0) > 1 and (" (+%d)"):format(recipe.skillUps) or ""))
@@ -1527,25 +1537,52 @@ local function Key()
     return table.concat(parts, " ")
 end
 
+-- A rounded box with a thin border: the tabs, the Next step bar and the route choices.
+local BACKDROP = { bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+    edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } }
+local function Box(kind, parent)
+    local box = CreateFrame(kind, nil, parent, "BackdropTemplate")
+    box:SetBackdrop(BACKDROP)
+    return box
+end
+
+-- Gold while selected, dark otherwise.
+local function Light(box, on)
+    if on then
+        box:SetBackdropColor(0.23, 0.18, 0.07)
+        box:SetBackdropBorderColor(0.79, 0.64, 0.29)
+    else
+        box:SetBackdropColor(0.08, 0.07, 0.05)
+        box:SetBackdropBorderColor(0.36, 0.31, 0.22)
+    end
+end
+
 -- The whole build: runs in a coroutine (Pause in its loops), so a slow one spreads over frames.
 local function Draw(list)
     productMemo = {}
     local cache = Cache()
     list.dropdown:GenerateMenu()
     local routeMode = Settings().route
-    list.mode:SetText(routeMode and "Profits" or "Level route")
+    for i, tab in ipairs(list.tabs) do
+        local on = (i == 1) == (routeMode or false)
+        Light(tab.box, on)
+        tab.label:SetFontObject(on and "GameFontHighlight" or "GameFontNormal")
+    end
     list.showAll:SetShown(not routeMode)
     list.showAll:SetChecked(Settings().showAll)
     list.showAllLabel:SetShown(not routeMode)
     list.target:SetShown(routeMode)
     list.targetLabel:SetShown(routeMode)
-    list.speed:SetShown(routeMode)
-    list.speed:SetText(cache.routeFast and "Fast" or "Cheap")
+    for _, choice in ipairs(list.choices) do
+        local on = choice.fast == (cache.routeFast or false)
+        choice:SetShown(routeMode)
+        Light(choice, on)
+        choice.dot:SetTexCoord(on and 0.25 or 0, on and 0.5 or 0.25, 0, 1)
+    end
+    list.bar:SetShown(routeMode)
     list.footer:SetShown(routeMode)
-    list.next:SetShown(routeMode)
     list.export:SetShown(routeMode and ScarletUI:CanMakeShoppingList())
-    list.footer:SetPoint("BOTTOMRIGHT", list.export:IsShown() and -160 or -130, 6)
-    list.scroll:SetPoint("BOTTOMRIGHT", -30, routeMode and 44 or 10)
+    list.scroll:SetPoint("TOPLEFT", 10, -(routeMode and BAR_TOP + 116 or PROFIT_TOP))
     -- The route has no sorting; the profit list's sort stays saved for switching back.
     local headers = routeMode and { "Step", "", "Skill", "Crafts", "Cost" } or { "Recipe", "Cost", "Value", "Profit", "Return" }
     for i, header in ipairs(list.headers) do
@@ -1568,15 +1605,14 @@ local function Draw(list)
     list.route = route
     if route then
         if not list.target:HasFocus() then list.target:SetText(Target(cache.selected, prof)) end
-        list.total:SetText(("%s   %s   |cff999999Spend now|r %s"):format(
-            RouteTotals("Cheap", route.cheapRoute, not route.fast), RouteTotals("Fast", route.fastRoute, route.fast),
-            CraftProfit.Money(route.spend + route.recipesCost)))
-        list.parts:SetText(("|cff999999Materials|r %s   |cff999999Recipes|r %s   |cff999999%s|r %s"):format(
-            CraftProfit.Money(route.materials), CraftProfit.Money(route.recipesCost),
-            "Sold to vendor", CraftProfit.Money(-route.sales)))
+        list.total:SetText("|cff999999Spend now|r " .. CraftProfit.Money(route.spend + route.recipesCost)
+            .. (route.sales >= 0.5 and "|cff999999, then vendors pay back|r " .. CraftProfit.Money(route.sales) or ""))
     else
         list.total:SetText("")
-        list.parts:SetText("")
+    end
+    for _, choice in ipairs(list.choices) do
+        choice.text:SetText(route and RouteTotals(choice.name, choice.fast and route.fastRoute or route.cheapRoute,
+            choice.fast == route.fast) or choice.name)
     end
 
     for i, entry in ipairs(entries) do
@@ -1634,16 +1670,18 @@ local function RefreshList(list)
         list.status:SetText("")
         list.empty:SetText("Open a profession window to scan its recipes.")
     end
-    if key == (list.job and list.jobKey or list.drawnKey) then return end
+    if key == (list.job and list.jobKey or list.drawnKey) then
+        -- Where the player is may have changed while the list was hidden.
+        if not list.job then UpdateNext(list) end
+        return
+    end
     local job = coroutine.create(Draw)
     list.job, list.jobKey, list.drawnKey = job, key, nil
     Step(list, job, list) -- the first resume hands Draw its list
 end
 
 function Refresh()
-    for _, list in ipairs(lists) do
-        if list:IsVisible() then RefreshList(list) end
-    end
+    if pageList and pageList:IsVisible() then RefreshList(pageList) end
 end
 
 -- The route's shopping list as Auctionator shopping list "Scarlet UI: <profession>",
@@ -1682,13 +1720,13 @@ local function ExportShoppingList(list)
     end
 end
 
-local function CreateList(parent, strata)
+local function CreateList(parent)
     local list = CreateFrame("Frame", nil, parent)
-    if strata then list:SetFrameStrata(strata) end
+    list:SetFrameStrata("HIGH")
     list.rows = {}
 
     local dropdown = CreateFrame("DropdownButton", nil, list, "WowStyle1DropdownTemplate")
-    dropdown:SetPoint("TOPLEFT", 12, -6)
+    dropdown:SetPoint("TOPLEFT", 48, -7) -- clears the portrait (62px at book -5..57 x)
     dropdown:SetWidth(160)
     dropdown:SetDefaultText("No professions scanned")
     dropdown:SetupMenu(function(_, root)
@@ -1707,30 +1745,81 @@ local function CreateList(parent, strata)
     list.status = list:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     list.status:SetPoint("LEFT", dropdown, "RIGHT", 10, 0)
 
-    -- Switches between the profit list and the level route.
-    list.mode = CreateFrame("Button", nil, list, "UIPanelButtonTemplate")
-    list.mode:SetSize(90, 22)
-    list.mode:SetPoint("TOPRIGHT", -10, -3)
-    list.mode:SetScript("OnClick", function()
-        Settings().route = not Settings().route or nil
-        Refresh()
-    end)
+    -- The Level route and Profits tabs, right to left. Each stands on the line its bottom is
+    -- at: the box reaches past it and the tab clips it, so it has no bottom edge.
+    list.tabs = {}
+    for i = 2, 1, -1 do
+        local tab = CreateFrame("Button", nil, list)
+        tab:SetSize(i == 1 and 94 or 78, 30)
+        tab:SetClipsChildren(true)
+        tab.box = Box("Frame", tab)
+        tab.box:SetPoint("TOPLEFT")
+        tab.box:SetPoint("BOTTOMRIGHT", 0, -10)
+        tab.label = tab.box:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        tab.label:SetPoint("CENTER", tab)
+        tab.label:SetText(i == 1 and "Level route" or "Profits")
+        tab:SetScript("OnClick", function()
+            Settings().route = i == 1 or nil
+            Refresh()
+        end)
+        list.tabs[i] = tab
+    end
+    list.tabs[2]:SetPoint("TOPRIGHT", -10, -13)
+    list.tabs[1]:SetPoint("RIGHT", list.tabs[2], "LEFT", -2, 0)
+    list.status:SetWidth(220) -- up to the tabs, level with the dropdown
+    list.status:SetJustifyH("LEFT")
+    list.status:SetWordWrap(false)
 
     list.showAll = CreateFrame("CheckButton", nil, list, "UICheckButtonTemplate")
     list.showAll:SetSize(24, 24)
-    list.showAll:SetPoint("RIGHT", list.mode, "LEFT", -6, 0)
+    list.showAll:SetPoint("BOTTOMLEFT", 10, 5)
     list.showAll:SetScript("OnClick", function(self)
         Settings().showAll = self:GetChecked()
         Refresh()
     end)
     list.showAllLabel = list:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    list.showAllLabel:SetPoint("RIGHT", list.showAll, "LEFT", -2, 0)
+    list.showAllLabel:SetPoint("LEFT", list.showAll, "RIGHT", 2, 0)
     list.showAllLabel:SetText("Show all")
+
+    -- The route's next step in words, and the button that does it (see Next step). Only the
+    -- button's click acts: events and builds just update the words, the button and its tooltip.
+    list.bar = Box("Frame", list)
+    list.bar:SetHeight(50)
+    Light(list.bar, true)
+    list.next = CreateFrame("Button", nil, list.bar, "UIPanelButtonTemplate")
+    list.next:SetSize(92, 24)
+    list.next:SetPoint("RIGHT", -10, 0)
+    if list.next.SetMotionScriptsWhileDisabled then list.next:SetMotionScriptsWhileDisabled(true) end
+    list.next:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        UpdateNext(list)
+    end)
+    list.next:SetScript("OnLeave", GameTooltip_Hide)
+    list.next:SetScript("OnClick", function(self)
+        if InCombatLockdown() then return end
+        local action = NextAction(list)
+        -- Only what the bar named: if things changed since, show the new action instead.
+        if action.run and self.action and action.text == self.action.text then action.run() end
+        UpdateNext(list)
+    end)
+    local nextLabel = list.bar:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    nextLabel:SetPoint("TOPLEFT", 12, -8)
+    nextLabel:SetText("NEXT")
+    -- Beside it: what to do first, or what the click does when the step takes several.
+    list.hint = list.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    list.hint:SetPoint("TOPLEFT", nextLabel, "TOPRIGHT", 8, 0)
+    list.hint:SetPoint("TOPRIGHT", -112, -8) -- clear of the button
+    list.hint:SetJustifyH("LEFT")
+    list.hint:SetWordWrap(false)
+    list.say = list.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+    list.say:SetPoint("BOTTOMLEFT", 12, 9)
+    list.say:SetPoint("BOTTOMRIGHT", -112, 9)
+    list.say:SetJustifyH("LEFT")
+    list.say:SetWordWrap(false)
 
     -- The route's target skill, from one above the current skill; past the rank's cap it plans the next ranks.
     list.target = CreateFrame("EditBox", nil, list, "InputBoxTemplate")
     list.target:SetSize(32, 20)
-    list.target:SetPoint("RIGHT", list.mode, "LEFT", -10, 0)
     list.target:SetAutoFocus(false)
     list.target:SetNumeric(true)
     list.target:SetMaxLetters(3)
@@ -1749,24 +1838,17 @@ local function CreateList(parent, strata)
     list.target:SetScript("OnEditFocusLost", SetTarget)
     list.targetLabel = list:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     list.targetLabel:SetPoint("RIGHT", list.target, "LEFT", -8, 0)
-    list.targetLabel:SetText("Target")
+    list.targetLabel:SetText("up to skill")
 
     -- Cheap (lowest spend per point) or Fast (fewest crafts) route, saved per character.
-    list.speed = CreateFrame("Button", nil, list, "UIPanelButtonTemplate")
-    list.speed:SetSize(54, 22)
-    list.speed:SetPoint("RIGHT", list.targetLabel, "LEFT", -8, 0)
-    local function SpeedTooltip(self)
+    list.choices = {}
+    local function ChoiceTooltip(self)
         local route = list.route
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-        GameTooltip:AddLine(Cache().routeFast and "Fast route" or "Cheap route")
-        GameTooltip:AddLine("Cheap: the lowest expected spend per point; a profitable recipe counts as free.", 1, 1, 1, true)
-        GameTooltip:AddLine("Fast: the fewest crafts; orange and yellow recipes first, green only where "
-            .. "nothing better is available.", 1, 1, 1, true)
+        GameTooltip:AddLine(self.name .. " route")
+        GameTooltip:AddLine(self.fast and "The fewest crafts; orange and yellow recipes first, green only where nothing better is available."
+            or "The lowest expected spend per point; a profitable recipe counts as free.", 1, 1, 1, true)
         if route then
-            for _, which in ipairs({ { "Cheap", route.cheapRoute }, { "Fast", route.fastRoute } }) do
-                GameTooltip:AddDoubleLine(which[1], ("%d crafts, %s"):format(which[2].skillCrafts,
-                    CraftProfit.Money(which[2].total)), 1, 0.82, 0, 1, 1, 1)
-            end
             local saved = route.cheapRoute.skillCrafts - route.fastRoute.skillCrafts
             local extra = route.fastRoute.total - route.cheapRoute.total
             -- Each step's crafts round up, so Fast can end a craft or so above Cheap.
@@ -1775,21 +1857,34 @@ local function CreateList(parent, strata)
             GameTooltip:AddLine(("%s and %s %s %s."):format(crafts, saved == 0 and "Fast costs" or "costs",
                 CraftProfit.Money(math.abs(extra)), extra < 0 and "less" or "more"), 0.6, 0.6, 0.6, true)
         end
-        GameTooltip:AddLine("Click to switch.", 0.3, 1, 0.3)
         GameTooltip:Show()
     end
-    list.speed:SetScript("OnEnter", SpeedTooltip)
-    list.speed:SetScript("OnLeave", GameTooltip_Hide)
-    list.speed:SetScript("OnClick", function(self)
-        Cache().routeFast = not Cache().routeFast or nil
-        Refresh()
-        if GameTooltip:IsOwned(self) then SpeedTooltip(self) end
-    end)
+    for i, name in ipairs({ "Cheap", "Fast" }) do
+        local choice = Box("Button", list)
+        choice.name, choice.fast = name, i == 2
+        choice:SetSize(190, 26)
+        choice.dot = choice:CreateTexture(nil, "ARTWORK")
+        choice.dot:SetTexture("Interface\\Buttons\\UI-RadioButton")
+        choice.dot:SetSize(14, 14)
+        choice.dot:SetPoint("LEFT", 7, 0)
+        choice.text = choice:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        choice.text:SetPoint("LEFT", choice.dot, "RIGHT", 4, 0)
+        choice.text:SetPoint("RIGHT", -6, 0)
+        choice.text:SetJustifyH("LEFT")
+        choice.text:SetWordWrap(false)
+        choice:SetScript("OnEnter", ChoiceTooltip)
+        choice:SetScript("OnLeave", GameTooltip_Hide)
+        choice:SetScript("OnClick", function(self)
+            Cache().routeFast = self.fast or nil
+            Refresh()
+        end)
+        list.choices[i] = choice
+    end
+    list.choices[2]:SetPoint("LEFT", list.choices[1], "RIGHT", 8, 0)
 
     local scroll = CreateFrame("ScrollFrame", nil, list, "UIPanelScrollFrameTemplate")
     list.scroll = scroll
-    scroll:SetPoint("TOPLEFT", 10, -52)
-    scroll:SetPoint("BOTTOMRIGHT", -30, 10)
+    scroll:SetPoint("BOTTOMRIGHT", -30, 34) -- its top: Draw
     list.content = CreateFrame("Frame", nil, scroll)
     list.content:SetSize(1, 1)
     scroll:SetScrollChild(list.content)
@@ -1799,35 +1894,30 @@ local function CreateList(parent, strata)
     list.empty:SetPoint("TOPLEFT", 10, -20)
     list.empty:SetPoint("TOPRIGHT", -10, -20)
 
-    -- Route totals, under the scroll in route mode.
+    -- What the route costs, under the scroll in route mode; its tooltip has the other sums.
     list.footer = CreateFrame("Frame", nil, list)
-    list.footer:SetPoint("BOTTOMLEFT", 14, 6)
-    list.footer:SetPoint("BOTTOMRIGHT", -130, 6)
-    list.footer:SetHeight(34)
+    list.footer:SetPoint("BOTTOMLEFT", 14, 8)
+    list.footer:SetPoint("BOTTOMRIGHT", -42, 8)
+    list.footer:SetHeight(20)
+    list.footer:SetScript("OnEnter", function(self)
+        local route = list.route
+        if not route then return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
+        GameTooltip:AddLine("This route's cost")
+        for _, sum in ipairs({ { "Materials", route.materials }, { "Recipes", route.recipesCost },
+            { "Sold to vendor", -route.sales }, { "In all", route.total } }) do
+            GameTooltip:AddDoubleLine(sum[1], CraftProfit.Money(sum[2]), 1, 0.82, 0, 1, 1, 1)
+        end
+        GameTooltip:AddLine(("Spend now is the shopping list, %s, plus the recipes and ranks to learn."):format(
+            CraftProfit.Money(route.spend)), 0.6, 0.6, 0.6, true)
+        GameTooltip:Show()
+    end)
+    list.footer:SetScript("OnLeave", GameTooltip_Hide)
 
-    -- Does the next thing in the route for wherever the player is (see Next action).
-    -- Only its click acts: events and builds just update its tooltip and state.
-    list.next = CreateFrame("Button", nil, list, "UIPanelButtonTemplate")
-    list.next:SetSize(110, 22)
-    list.next:SetPoint("BOTTOMRIGHT", -10, 12)
-    list.next:SetText("Next action")
-    if list.next.SetMotionScriptsWhileDisabled then list.next:SetMotionScriptsWhileDisabled(true) end
-    list.next:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        UpdateNext(list)
-    end)
-    list.next:SetScript("OnLeave", GameTooltip_Hide)
-    list.next:SetScript("OnClick", function(self)
-        if InCombatLockdown() then return end
-        local action = NextAction(list)
-        -- Only what the tooltip named: if things changed since, show the new action instead.
-        if action.run and self.action and action.text == self.action.text then action.run() end
-        UpdateNext(list)
-    end)
     -- Shown in route mode while Auctionator is loaded (Draw).
     list.export = CreateFrame("Button", nil, list)
     list.export:SetSize(22, 22)
-    list.export:SetPoint("RIGHT", list.next, "LEFT", -6, 0)
+    list.export:SetPoint("BOTTOMRIGHT", -12, 7)
     list.export:SetNormalTexture("Interface\\Icons\\INV_Misc_Note_01")
     list.export:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
     list.export:SetScript("OnEnter", function(self)
@@ -1839,16 +1929,12 @@ local function CreateList(parent, strata)
     list.export:SetScript("OnLeave", GameTooltip_Hide)
     list.export:SetScript("OnClick", function() ExportShoppingList(list) end)
     list.total = list.footer:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    list.total:SetPoint("TOPLEFT")
-    list.total:SetPoint("TOPRIGHT")
+    list.total:SetPoint("LEFT")
+    list.total:SetPoint("RIGHT")
     list.total:SetJustifyH("LEFT")
-    list.parts = list.footer:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    list.parts:SetPoint("BOTTOMLEFT", 0, 2)
-    list.parts:SetPoint("BOTTOMRIGHT", 0, 2)
-    list.parts:SetJustifyH("LEFT")
+    list.total:SetWordWrap(false)
 
-    -- Header labels are font strings (the profession page re-anchors them); a button over
-    -- each sorts by it, with the client's sort arrow beside it, away from the column's edge.
+    -- Header labels are font strings; a button over each sorts by it, with the client's sort arrow beside it, away from the column's edge.
     list.headers = {}
     for i, text in ipairs({ "Recipe", "Cost", "Value", "Profit", "Return" }) do
         local header = list:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -1857,10 +1943,10 @@ local function CreateList(parent, strata)
         header.arrow:SetTexture("Interface\\Buttons\\UI-SortArrow")
         header.arrow:SetSize(9, 8)
         if i == 1 then
-            header:SetPoint("BOTTOMLEFT", scroll, "TOPLEFT", 22, 4)
+            header:SetPoint("BOTTOMLEFT", scroll, "TOPLEFT", 22, 6)
             header.arrow:SetPoint("LEFT", header, "RIGHT", 3, 0)
         else
-            header:SetPoint("BOTTOMRIGHT", scroll, "TOPRIGHT", COLUMNS[i - 1], 4)
+            header:SetPoint("BOTTOMRIGHT", scroll, "TOPRIGHT", COLUMNS[i - 1], 6)
             header.arrow:SetPoint("RIGHT", header, "LEFT", -3, 0)
         end
         local button = CreateFrame("Button", nil, list)
@@ -1882,12 +1968,18 @@ local function CreateList(parent, strata)
         list.headers[i] = header
     end
 
+    -- The route's own rows of controls, from the top down: the bar, the choices with the target, the steps.
+    list.bar:SetPoint("TOPLEFT", 10, -BAR_TOP)
+    list.bar:SetPoint("TOPRIGHT", -10, -BAR_TOP)
+    list.choices[1]:SetPoint("TOPLEFT", 10, -(BAR_TOP + 62))
+    list.target:SetPoint("TOPRIGHT", -12, -(BAR_TOP + 65))
+
     list:SetScript("OnShow", ScarletUI:Timed("Craft Profit list", function(self)
         -- The price sources scan at the auction house, with no event to say so.
         if auctionHouseOpen then Changed() end
         RefreshList(self)
     end))
-    lists[#lists + 1] = list
+    pageList = list
     return list
 end
 
@@ -2089,14 +2181,15 @@ local function RecordMerchant()
     Changed()
 end
 
--- Next action ------------------------------------------------------------
--- The route's Next action button: one click does one thing for wherever the
--- player is. At a trainer it learns the next recipe the route needs; at the
+-- Next step --------------------------------------------------------------
+-- The bar over the route: the next step in words, what to do first when it can't
+-- be done from here, and a button named for what its click does. One click does
+-- one thing for wherever the player is. At a trainer it learns the next recipe the route needs; at the
 -- auction house it searches for the next shopping-list item still needed, then
 -- buys from the cheapest listing (never more than needed, never above the
 -- route's price; a commodity takes a click to get the price and one to
 -- confirm); at the profession window it crafts the next route step. Otherwise
--- it is disabled and says where to go. NextAction only reads; the action runs
+-- it is disabled and the bar says where to go. NextAction only reads; the action runs
 -- from the button's OnClick alone, never in combat. Each API is checked before
 -- use: a client without one gets that action disabled with a reason.
 
@@ -2143,8 +2236,11 @@ local function InBags(id)
     return (C_Item.GetItemCount or GetItemCount)(id) or 0
 end
 
--- An action is { text, run }: text names exactly what run does. Without run,
--- text says why nothing can be done here.
+-- An action is { text, run, verb, say, subject }: text names exactly what run
+-- does, verb is the button's label, say the step in the bar's words where text
+-- isn't (one click of several), and subject what its list row shows (see Subject).
+-- Without run, text says why nothing can be done here, or with waiting what the
+-- auction house was asked.
 local function TrainerAction(route, profName)
     if not (IsTradeskillTrainer and IsTradeskillTrainer()) then return nil end
     if not (BuyTrainerService and GetNumTrainerServices and GetTrainerServiceInfo and GetTrainerServiceCost and GetMoney) then
@@ -2162,7 +2258,7 @@ local function TrainerAction(route, profName)
         local cost, money = Readable(GetTrainerServiceCost(rank.index)), Readable(GetMoney())
         if cost and money and cost <= money then
             return { text = ("Train the next %s rank for %s"):format(profName, CraftProfit.Money(cost)),
-                run = function() BuyTrainerService(rank.index) end }
+                verb = "Train", subject = route.ranks[1], run = function() BuyTrainerService(rank.index) end }
         end
         reason = ("You need %s to train the next %s rank"):format(CraftProfit.Money(cost), profName)
     elseif rank and rank.kind == "unavailable" then
@@ -2180,7 +2276,7 @@ local function TrainerAction(route, profName)
             local money = Readable(GetMoney())
             if cost and money and cost <= money then
                 return { text = ("Learn %s for %s"):format(recipe.name, CraftProfit.Money(cost)),
-                    run = function() BuyTrainerService(service.index) end }
+                    verb = "Learn", subject = input, run = function() BuyTrainerService(service.index) end }
             end
             why = ("You need %s to learn %s"):format(CraftProfit.Money(cost), recipe.name)
         elseif service and service.kind == "unavailable" then
@@ -2189,8 +2285,9 @@ local function TrainerAction(route, profName)
         if input == first then reason = reason or why end
         listed = listed or service ~= nil
     end
+    -- elsewhere: not the trainer the route means, so the bar still says to go to that one.
     return { text = reason or (listed and "Nothing to learn here for the current step")
-        or "This trainer teaches nothing the route needs" }
+        or "This trainer teaches nothing the route needs", elsewhere = not (reason or listed) }
 end
 
 -- The auction house step under way: id (the item searched), kind ("commodity"
@@ -2231,40 +2328,42 @@ local function CheapestItem(key, need)
     return best
 end
 
-local auctionItem -- the item AuctionStep's action is about
+local auctionItem, auctionSubject -- the item AuctionStep's action is about, and its list row
 local function AuctionStep(route)
-    auctionItem = nil
+    auctionItem, auctionSubject = nil, nil
     local A = C_AuctionHouse
     if not (A and A.SendSearchQuery and A.MakeItemKey) then
         return { text = "This client's auction house can't be searched by add-ons" }
     end
     -- First a recipe item the route learns from, not held yet, then the shopping list.
-    local id, need, price
+    local id, need, price, subject, what
     for _, input in ipairs(route.learn) do
         local learn = input.learnInfo
         if learn.source == "AH" and learn.itemID and not Known(input.recipe)
             and Owned(learn.itemID) == 0 then
-            id, need, price = learn.itemID, 1, learn.cost
+            id, need, price, subject, what = learn.itemID, 1, learn.cost, input, ItemName(learn.itemID)
             break
         end
     end
     for _, entry in ipairs(id and {} or route.buys) do
         if entry.buy > 0 and PriceSource(entry.id) ~= "vendor" and StillNeeded(entry) > 0 then
-            id, need, price = entry.id, StillNeeded(entry), entry.price
+            id, need, price, subject = entry.id, StillNeeded(entry), entry.price, entry
+            what = need .. " " .. ItemName(id)
             break
         end
     end
     if not (id and price) then return nil end -- the route buys only what it has a price for
-    auctionItem = id
-    local name = ItemName(id)
-    if ah.buying then return { text = ("Buying %d %s..."):format(ah.buying.n, name) } end
+    auctionItem, auctionSubject = id, subject
+    local name, say = ItemName(id), ("Buy %s at the auction house"):format(what)
+    local function Wait(text) return { text = text, waiting = true, verb = "Buy", say = say, subject = subject } end
+    if ah.buying then return Wait(("Buying %d %s..."):format(ah.buying.n, name)) end
     if ah.id ~= id or not ah.kind then
-        if ah.id == id then return { text = ("Searching for %s..."):format(name) } end
+        if ah.id == id then return Wait(("Searching for %s..."):format(name)) end
         if A.IsThrottledMessageSystemReady and not A.IsThrottledMessageSystemReady() then
             return { text = "The auction house is busy: try again in a moment" }
         end
         return { text = ("Search the auction house for %s (you need %d)"):format(name, need),
-            run = function() Search(id) end }
+            verb = "Search", say = say, subject = subject, run = function() Search(id) end }
     end
     local function TooDear(unit)
         return { text = ("The cheapest %s is %s each, above the route's %s: not buying"):format(name,
@@ -2281,19 +2380,19 @@ local function AuctionStep(route)
         if unit > price then return TooDear(unit) end
         local n = math.min(need, free)
         if ah.start == n then
-            if not ah.quote then return { text = ("Getting the price of %d %s..."):format(n, name) } end
+            if not ah.quote then return Wait(("Getting the price of %d %s..."):format(n, name)) end
             local total = ah.quote.total
             if total > math.floor(price * n + 0.5) then
                 return { text = ("%d %s now cost %s, above the route's %s: not buying"):format(n, name,
                     CraftProfit.Money(total), CraftProfit.Money(price * n)) }
             end
-            return { text = ("Confirm: buy %d %s for %s"):format(n, name, CraftProfit.Money(total)), run = function()
+            return { text = ("Confirm: buy %d %s for %s"):format(n, name, CraftProfit.Money(total)), verb = "Buy", subject = subject, run = function()
                 ah.buying = { n = n, total = total }
                 A.ConfirmCommoditiesPurchase(id, n)
             end }
         end
         return { text = ("Get the price of %d %s (cheapest %s each)"):format(n, name, CraftProfit.Money(unit)),
-            run = function()
+            verb = "Get price", say = say, subject = subject, run = function()
                 ah.start, ah.quote, ah.asked = n, nil, true
                 A.StartCommoditiesPurchase(id, n)
             end }
@@ -2305,20 +2404,21 @@ local function AuctionStep(route)
     local best = CheapestItem(ah.key, need)
     if not best then return { text = ("No listing of %s holds %d or fewer"):format(name, need) } end
     if best.buyout / best.quantity > price then return TooDear(best.buyout / best.quantity) end
-    return { text = ("Buy %d %s for %s"):format(best.quantity, name, CraftProfit.Money(best.buyout)), run = function()
+    return { text = ("Buy %d %s for %s"):format(best.quantity, name, CraftProfit.Money(best.buyout)), verb = "Buy", subject = subject, run = function()
         ah.buying = { n = best.quantity, total = best.buyout, auctionID = best.auctionID }
         A.PlaceBid(best.auctionID, best.buyout)
     end }
 end
 
--- A reason is only ever about the route's first step: one about a later step's item is left out.
+-- A reason is only ever about the route's first step: one about a later step's item is left
+-- out, kept as why for when it turns out to be the item to buy next.
 local function AuctionAction(route)
     local action = AuctionStep(route)
     local step = route.steps[1]
-    if action and not action.run and auctionItem and step then
+    if action and not action.run and not action.waiting and auctionItem and step then
         local first = step.recipe.learnInfo and step.recipe.learnInfo.itemID == auctionItem
         for _, reagent in ipairs(step.recipe.recipe.reagents) do first = first or reagent.id == auctionItem end
-        if not first then action.text = nil end
+        if not first then action.text, action.why = nil, action.text end
     end
     return action
 end
@@ -2341,18 +2441,19 @@ local function CraftAction(route, profName)
         end
         return n or 0
     end
-    local function Try(recipe, want)
+    local function Try(recipe, want, subject)
         local info = T.GetRecipeInfo(recipe.id)
         local can = info and info.learned and Craftable(recipe) or 0
         local n = math.min(want, can)
         if n > 0 then
-            return { text = ("Craft %dx %s"):format(n, recipe.name), run = function() T.CraftRecipe(recipe.id, n) end }
+            return { text = ("Craft %dx %s"):format(n, recipe.name), verb = "Craft", subject = subject,
+                run = function() T.CraftRecipe(recipe.id, n) end }
         end
     end
     local recipe = step.recipe.recipe
-    local action = Try(recipe, step.crafts)
+    local action = Try(recipe, step.crafts, step)
     -- The step's materials may need crafting first (the shopping list's "Craft ... first").
-    for _, craft in ipairs(route.crafts) do action = action or Try(craft.recipe, craft.count) end
+    for _, craft in ipairs(route.crafts) do action = action or Try(craft.recipe, craft.count, craft) end
     if action then return action end
     local info = T.GetRecipeInfo(recipe.id)
     if not (info and info.learned) then return { text = recipe.name .. " isn't learned yet" } end
@@ -2364,102 +2465,170 @@ local function CraftAction(route, profName)
     return { text = "You can't craft " .. recipe.name .. " right now" }
 end
 
--- Where to go next when nothing can be done here; second, the recipe to craft
--- when the way there is opening the profession window.
+-- The route's next step when nothing can be done here, as an action without run,
+-- plus: first, what to do before it can be done; place, where that is ("trainer",
+-- "auction", or "craft" with this profession's window open); recipe, the one to craft when the way there is opening
+-- the profession window.
 local function Guidance(route, profName, crafting)
-    if route.atCap then return ("Go to your %s trainer: train the next rank"):format(profName) end
     local step = route.steps[1]
+    local function At(text, verb, first, subject, place)
+        return { text = text, verb = verb, first = first, subject = subject, place = place }
+    end
+    local trainer, auction = "Go to your " .. profName .. " trainer first", "Go to the auction house first"
+    local merchant, mail = "Go to a merchant who sells it and buy it there", "Go to a mailbox first"
+    if route.atCap then
+        return At(("Train the next %s rank at your trainer"):format(profName), "Train", trainer, route.ranks[1], "trainer")
+    end
     if not step then
-        return route.stuckAt and "Nothing left to do on this route"
-            or "Nothing to do: you are at the route's target"
+        return At(route.stuckAt and "Nothing left to do on this route"
+            or "Nothing to do: you are at the route's target", "Done")
     end
     local recipe = step.recipe.recipe
     if not Known(recipe) then
-        local learn = step.recipe.learnInfo
-        if learn.source == "trainer" then return ("Go to your %s trainer: learn %s"):format(profName, recipe.name) end
+        local learn, input = step.recipe.learnInfo, step.recipe
+        if learn.source == "trainer" then
+            return At(("Learn %s at your trainer"):format(recipe.name), "Learn", trainer, input, "trainer")
+        end
         local item = learn.itemID and ItemName(learn.itemID) or recipe.name
-        if learn.itemID and Held(learn.itemID) > 0 then return ("Use %s to learn %s"):format(item, recipe.name) end
-        if learn.itemID and InMail(learn.itemID) > 0 then return "Collect your auction house purchases from the mailbox" end
-        if learn.source == "vendor" then return "Buy " .. item .. " from a merchant" end
-        return "Go to the auction house: buy " .. item
+        if learn.itemID and Held(learn.itemID) > 0 then
+            return At(("Use %s to learn %s"):format(item, recipe.name), "Learn",
+                InBags(learn.itemID) > 0 and "Right-click it in your bags" or "Take it out of your bank first", input)
+        end
+        if learn.itemID and InMail(learn.itemID) > 0 then
+            return At("Collect your auction house purchases from the mailbox", "Collect", mail, input)
+        end
+        if learn.source == "vendor" then return At("Buy " .. item .. " from a merchant", "Buy", merchant, input) end
+        return At(("Buy %s at the auction house"):format(item), "Buy", auction, input, "auction")
     end
     local short
     for _, reagent in ipairs(recipe.reagents) do
         if InBags(reagent.id) < reagent.count then short = reagent break end
     end
+    local open = ("Open %s first"):format(profName)
     if not short then
         -- At this profession's window the button crafts, so the step is blocked by something else (a tool, a forge).
-        if crafting then return ("Craft %s from the %s window"):format(recipe.name, profName) end
-        return ("Open %s: craft %s"):format(profName, recipe.name), recipe
+        if crafting then return At(("Craft %s from the %s window"):format(recipe.name, profName), "Craft", nil, step) end
+        local go = At("Craft " .. recipe.name, "Craft", open, step)
+        go.recipe = recipe
+        return go
     end
-    if InMail(short.id) > 0 then return "Collect your auction house purchases from the mailbox" end
-    if Held(short.id) >= short.count then return ("Take %s out of your bank"):format(ItemName(short.id)) end
+    local shortBuy -- its shopping-list row
+    for _, buy in ipairs(route.buys) do if buy.id == short.id then shortBuy = buy end end
+    if InMail(short.id) > 0 then
+        return At("Collect your auction house purchases from the mailbox", "Collect", mail, shortBuy)
+    end
+    if Held(short.id) >= short.count then
+        return At(("Take %s out of your bank"):format(ItemName(short.id)), "Take", "Go to your bank first", shortBuy)
+    end
     for _, buy in ipairs(route.buys) do
         local need = StillNeeded(buy)
         if need > 0 then
             if PriceSource(buy.id) == "vendor" then
-                return ("Go to a merchant: you need %d %s"):format(need, ItemName(buy.id))
+                return At(("Buy %d %s from a merchant"):format(need, ItemName(buy.id)), "Buy", merchant, buy)
             end
-            return ("Go to the auction house: you need %d %s"):format(need, ItemName(buy.id))
+            return At(("Buy %d %s at the auction house"):format(need, ItemName(buy.id)), "Buy", auction, buy, "auction")
         end
     end
     local craft = route.crafts[1]
-    if craft then return ("Open %s: craft %dx %s first"):format(profName, craft.count, craft.recipe.name), craft.recipe end
-    return ("Get %d %s"):format(short.count, ItemName(short.id))
+    if craft then
+        local go = At(("Craft %dx %s"):format(craft.count, craft.recipe.name), "Craft", open, craft, crafting and "craft")
+        go.recipe = craft.recipe
+        return go
+    end
+    return At(("Get %d %s"):format(short.count, ItemName(short.id)), "Get", nil, shortBuy)
 end
 
 -- The action the button's next click does, or (no run) what to do instead;
--- note is why nothing can be done where the player is.
+-- note is why nothing can be done where the player is, and hint the bar's small
+-- line: that and what to do first.
 function NextAction(list)
     local route, name = list.route, Cache().selected
-    if not route then return { text = "Open a profession window so the route can read it" } end
-    if InCombatLockdown() then return { text = "Leave combat first" } end
+    local prof = Cache().professions[name]
+    if not (route and prof) then return { text = "Open a profession window so the route can read it", verb = "Open" } end
+    if not prof.time then -- learned, not scanned yet
+        return { text = ("Open %s so the route can read its recipes"):format(name), verb = "Open" }
+    end
+    if fighting or InCombatLockdown() then
+        local go = Guidance(route, name, tradeOpen)
+        return { text = "Leave combat first", say = go.text, verb = go.verb, subject = go.subject }
+    end
     -- In route order: crafting serves the first step, so it comes before learning or buying for
-    -- later ones; the first action that can run wins, else the first reason (about the first step).
+    -- later ones; the first action that can run (or waits for the auction house's answer, so
+    -- the bar stays on its step meanwhile) wins, else the first reason (about the first step).
     local craft = tradeOpen and not route.atCap and CraftAction(route, name) or nil
     local actions = {}
     actions[#actions + 1] = craft
-    actions[#actions + 1] = trainerOpen and TrainerAction(route, name) or nil
-    actions[#actions + 1] = auctionHouseOpen and AuctionAction(route) or nil
+    local trainer = trainerOpen and TrainerAction(route, name) or nil
+    actions[#actions + 1] = trainer
+    local auction = auctionHouseOpen and AuctionAction(route) or nil
+    actions[#actions + 1] = auction
     for _, action in ipairs(actions) do
-        if action.run then return action end
+        if action.run or action.waiting then return action end
     end
-    local text, recipe = Guidance(route, name, craft ~= nil)
-    local note = actions[1] and actions[1].text
+    local go = Guidance(route, name, craft ~= nil)
+    -- In the step's own place that place's reason says it all; elsewhere the first one, then where to go.
+    local there = true
+    if go.place == "auction" and auctionHouseOpen then
+        go.note = auction and (auction.text or auctionSubject == go.subject and auction.why)
+            or "Buy it in the auction house window"
+    elseif go.place == "trainer" and trainer and not trainer.elsewhere then
+        go.note = trainer.text
+    else
+        there = go.place == "craft"
+        go.note = actions[1] and actions[1].text
+    end
     -- The profession window isn't open on it: the click opens it at the recipe, and the next one crafts.
-    if recipe then
-        local blocked = StepOpenBlock(recipe)
+    if go.recipe then
+        local recipe, blocked = go.recipe, StepOpenBlock(go.recipe)
         if not blocked then
-            return { text = ("Open %s at %s"):format(name, recipe.name), run = function() OpenStepRecipe(recipe) end }
+            return { text = ("Open %s at %s"):format(name, recipe.name), say = go.text, verb = "Open", subject = go.subject,
+                run = function() OpenStepRecipe(recipe) end }
         end
-        note = note or blocked
+        go.note = go.note or blocked
     end
-    return { text = text, note = note }
+    local first = not there and go.first or nil
+    go.hint = go.note and first and go.note .. ". " .. first or go.note or first
+    return go
 end
 
--- Sets the button's state from NextAction, and its tooltip while it has one.
+-- What a route row shows, as an action's subject names it.
+local function Subject(entry)
+    return entry.step or entry.input or entry.rank or entry.buy or entry.craft
+end
+
+-- Sets the bar's words, its button and the lit row from NextAction, and the
+-- button's tooltip while it has one.
 function UpdateNext(list)
     local button = list.next
     if not button:IsVisible() then return end
     local action = NextAction(list)
     button.action = action
     button:SetEnabled(action.run ~= nil)
+    button:SetText(action.verb)
+    list.say:SetFontObject("GameFontHighlightLarge")
+    list.say:SetText(action.say or action.text)
+    if list.say:IsTruncated() then list.say:SetFontObject("GameFontHighlight") end -- a long name
+    list.hint:SetText(action.hint or action.say and action.text or "")
+    list.hint:SetTextColor(unpack((action.run or action.waiting) and GREY or OLD))
+    for _, row in ipairs(list.rows) do
+        row.next:SetShown(action.subject ~= nil and row.entry ~= nil and Subject(row.entry) == action.subject)
+    end
     if not GameTooltip:IsOwned(button) then return end
     GameTooltip:ClearLines()
-    GameTooltip:AddLine("Next action")
+    GameTooltip:AddLine("Next step")
     GameTooltip:AddLine("Does the next thing in the list for wherever you are: learns at your trainer, "
         .. "buys at the auction house, crafts at the profession window. One click, one action.", 1, 1, 1, true)
     if action.run then
         GameTooltip:AddLine("Click: " .. action.text, 0.3, 1, 0.3, true)
     else
-        if action.note then GameTooltip:AddLine(action.note, OLD[1], OLD[2], OLD[3], true) end
+        if action.hint then GameTooltip:AddLine(action.hint, OLD[1], OLD[2], OLD[3], true) end
         GameTooltip:AddLine("Next: " .. action.text, 1, 0.82, 0, true)
     end
     GameTooltip:Show()
 end
 
 local function UpdateNextButtons()
-    for _, list in ipairs(lists) do UpdateNext(list) end
+    if pageList then UpdateNext(pageList) end
 end
 
 -- The auction house's answers to our search and purchase (only state: never an action).
@@ -2576,20 +2745,11 @@ local function AttachProfessionPage()
         Paint(cover)
     end
 
-    local list = CreateList(page, "HIGH")
+    local list = CreateList(page)
     -- Header strip: the title bar's shadow ends at book y -25, the crease's ridge starts at -68
-    -- and its shadow ends at -75. The dropdown, Show all and the mode button sit centred at -47.
+    -- and its shadow ends at -75. The dropdown sits centred at -47, the tabs stand on the crease.
     list:SetPoint("TOPLEFT", 8, -4)
     list:SetPoint("BOTTOMRIGHT", -8, 4)
-    -- Clear the portrait (62px at book -5..57 x); the status text follows the dropdown.
-    list.dropdown:SetPoint("TOPLEFT", 48, -7)
-    list.mode:SetPoint("TOPRIGHT", -10, -8)
-    -- Column headers 7 under the crease and 7 above the first row's icon.
-    list.scroll:SetPoint("TOPLEFT", 10, -68)
-    for _, header in ipairs(list.headers) do
-        local point, anchor, relativePoint, x = header:GetPoint()
-        header:SetPoint(point, anchor, relativePoint, x, 6)
-    end
 
     local function MakeTab()
         local tab = CreateFrame("Frame", nil, book, "LargeSideTabButtonTemplate")
@@ -2699,27 +2859,9 @@ end
 
 -- Setup ------------------------------------------------------------------
 
--- Applies the Craft Profit switch: off closes the window and removes the tab.
+-- Applies the Craft Profit switch: off removes the tab.
 function ScarletUI:UpdateCraftProfit()
-    if not window then return end
-    if not Settings().enabled then window:Hide() end
     if requestSync then requestSync() end
-end
-
-function ScarletUI:ToggleCraftProfit()
-    if window and Settings().enabled then
-        window:SetShown(not window:IsShown())
-    end
-end
-
--- The What's new card's Open button: the window, on its Level route.
-function ScarletUI:CanOpenCraftRoute() return window ~= nil and Settings().enabled end
-function ScarletUI:OpenCraftRoute()
-    if not self:CanOpenCraftRoute() then return end
-    Settings().route = true
-    window:Show()
-    window:Raise()
-    Refresh()
 end
 
 function ScarletUI:SetupCraftProfit()
@@ -2731,7 +2873,7 @@ function ScarletUI:SetupCraftProfit()
     -- An old save's list of items once priced, no longer used.
     if self.db.factionrealm then self.db.factionrealm.craftProfitPriced = nil end
     -- Runs again when a price source loads later (Modules/Tooltips.lua).
-    if window or not (self:HasPriceSource() and C_TradeSkillUI) then
+    if watcher or not (self:HasPriceSource() and C_TradeSkillUI) then
         return
     end
     T = C_TradeSkillUI
@@ -2739,27 +2881,7 @@ function ScarletUI:SetupCraftProfit()
     local E = Enum.TradeskillRelativeDifficulty or { Optimal = 0, Medium = 1, Easy = 2, Trivial = 3 }
     DIFFICULTY = { [E.Optimal] = "optimal", [E.Medium] = "medium", [E.Easy] = "easy", [E.Trivial] = "trivial" }
 
-    window = CreateFrame("Frame", "ScarletUICraftProfit", UIParent, "BasicFrameTemplateWithInset")
-    window:SetSize(600, 440) -- room for the recipe names beside five columns, and the route's Cheap / Fast switch and target box
-    window:SetPoint("CENTER")
-    window:SetFrameStrata("HIGH")
-    window:SetClampedToScreen(true)
-    window:SetMovable(true)
-    window:EnableMouse(true)
-    window:RegisterForDrag("LeftButton")
-    window:SetScript("OnDragStart", window.StartMoving)
-    window:SetScript("OnDragStop", window.StopMovingOrSizing)
-    window:Hide()
-    tinsert(UISpecialFrames, "ScarletUICraftProfit")
-    -- The template's X calls HideUIPanel, which refuses addon code in combat.
-    if window.CloseButton then window.CloseButton:SetScript("OnClick", function() window:Hide() end) end
-    local title = window:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    title:SetPoint("TOP", 0, -5)
-    title:SetText("Craft Profit")
-    local list = CreateList(window)
-    list:SetPoint("TOPLEFT", 0, -22)
-    list:SetPoint("BOTTOMRIGHT")
-
+    watcher = CreateFrame("Frame")
     EventUtil.ContinueOnAddOnLoaded("Blizzard_Professions", AttachProfessionPage)
 
     Refresh = self:Timed("Craft Profit refresh", Refresh)
@@ -2789,15 +2911,15 @@ function ScarletUI:SetupCraftProfit()
         "TRAINER_SHOW", "TRAINER_UPDATE", "MERCHANT_SHOW", "MERCHANT_UPDATE", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
         "BAG_UPDATE_DELAYED", "TRADE_SKILL_CLOSE", "TRAINER_CLOSED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
         "PLAYER_MONEY", "SKILL_LINES_CHANGED" }) do
-        window:RegisterEvent(event)
+        watcher:RegisterEvent(event)
     end
     if C_AuctionHouse then -- the events come with the API; one this client lacks is left out
         local valid = C_EventUtils and C_EventUtils.IsEventValid
         for event in pairs(AH_EVENTS) do
-            if not valid or valid(event) then pcall(window.RegisterEvent, window, event) end
+            if not valid or valid(event) then pcall(watcher.RegisterEvent, watcher, event) end
         end
     end
-    window:SetScript("OnEvent", function(_, event, itemID, success, ...)
+    watcher:SetScript("OnEvent", function(_, event, itemID, success, ...)
         if AH_EVENTS[event] then
             AH_EVENTS[event](itemID, success, ...)
             UpdateNextButtons()
@@ -2805,6 +2927,7 @@ function ScarletUI:SetupCraftProfit()
             trainerOpen = nil
             UpdateNextButtons()
         elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_MONEY" then
+            if event ~= "PLAYER_MONEY" then fighting = event == "PLAYER_REGEN_DISABLED" end
             UpdateNextButtons()
             -- A step row's tooltip says whether a click opens its recipe, which combat changes.
             if event ~= "PLAYER_MONEY" and hovered and hovered:IsVisible() then ShowTooltip(hovered) end
@@ -2849,7 +2972,4 @@ function ScarletUI:SetupCraftProfit()
             Queue(QueuedScan)
         end
     end)
-
-    SLASH_SCARLETUICRAFTPROFIT1, SLASH_SCARLETUICRAFTPROFIT2 = "/craftprofit", "/cp"
-    SlashCmdList.SCARLETUICRAFTPROFIT = function() self:ToggleCraftProfit() end
 end

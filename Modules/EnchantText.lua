@@ -1,5 +1,6 @@
 -- Enchant text beside the equipment slots of the character and inspect windows:
--- the enchant in green, or "No enchant" in red on a slot that could hold one.
+-- the enchant in green, or "No enchant" in red on a slot that could hold one
+-- at the wearer's level.
 local GetItemInfoInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
 
 local EnchantText = {}
@@ -26,60 +27,87 @@ EnchantText.WEAPON_FONT_SIZE = 8
 EnchantText.WEAPON_GAP = 5
 
 -- Slots each expansion can enchant (by Enchanting or by arcanums, inscriptions,
--- armor kits, spellthread and scopes). Hand-kept, not copied from ElvUI's list (it
--- wasn't installed to compare against): trinkets, shirt, tabard and belt never
--- count, and neck only on Forever, which added necklace enchants. `rings` is true where
--- anyone can enchant them, "enchanter" where only an enchanter can (only checked for
--- the player, since inspect can't see professions).
-local CLASSIC_ARMOR = { Head = true, Shoulder = true, Back = true, Chest = true, Wrist = true, Hands = true, Legs = true, Feet = true }
-local FOREVER_ARMOR = { Neck = true }
-for slot in pairs(CLASSIC_ARMOR) do
-    FOREVER_ARMOR[slot] = true
+-- armor kits, spellthread and scopes), each with the earliest level its wearer can
+-- have an enchant there: what the enchant, its item or its quest asks of the wearer
+-- or the enchanted item, never the crafter's skill. The game has no call for either,
+-- so this is hand-kept: trinkets, shirt, tabard and belt never count, and neck only
+-- on Forever, which added necklace enchants. `rings` is the ring level; with
+-- `enchanterRings` only an enchanter can have them (only checked for the player,
+-- since inspect can't see professions).
+-- Source: Blizzard's client tables (SpellItemEnchantment, SpellLevels, ItemSparse;
+-- builds 1.15.9.71313, 1.60.1.71542, 2.5.6.71321, 5.5.4.71317, 12.1.7.71586), where
+-- level 1 means no limit found. Not from those tables: Classic and TBC heads and
+-- shoulders (their bound enchants' quests ask for 50, the Burning Steppes librams,
+-- and 55, the Argent Dawn mantles) and TBC and Mists rings (Master Enchanting is
+-- learned at 50). None of it checked in game; Season of Discovery's own enchants
+-- aren't counted. A level that couldn't be confirmed is the client's maximum.
+local function Armor(changes)
+    local levels = { Head = 50, Shoulder = 55, Back = 1, Chest = 1, Wrist = 1, Hands = 1, Legs = 1, Feet = 1 }
+    for slot, level in pairs(changes or {}) do
+        levels[slot] = level or nil -- false: this client can't enchant it
+    end
+    return levels
 end
-local VANILLA = { armor = CLASSIC_ARMOR, rings = false, shield = true, holdable = false, scope = true }
-local BURNING_CRUSADE = { armor = CLASSIC_ARMOR, rings = "enchanter", shield = true, holdable = false, scope = true }
+local SCOPE = 5 -- Crude Scope
+local BURNING_CRUSADE = { armor = Armor(), rings = 50, enchanterRings = true, weapon = 1, shield = 1, scope = SCOPE }
 EnchantText.RULES = {
-    VANILLA = VANILLA,
-    FOREVER = { armor = FOREVER_ARMOR, rings = false, shield = true, holdable = false, scope = true },
+    VANILLA = { armor = Armor(), weapon = 1, shield = 1, scope = SCOPE },
+    FOREVER = { armor = Armor({ Neck = 1 }), weapon = 1, shield = 1, scope = SCOPE },
     TBC = BURNING_CRUSADE,
     WOTLK = BURNING_CRUSADE,
-    CATA = { armor = CLASSIC_ARMOR, rings = "enchanter", shield = true, holdable = true, scope = true },
-    -- Mists dropped head enchants and the ranged slot.
-    MOP = {
-        armor = { Shoulder = true, Back = true, Chest = true, Wrist = true, Hands = true, Legs = true, Feet = true },
-        rings = "enchanter", shield = true, holdable = true, scope = false,
+    -- No client left to check: heads and shoulders unconfirmed.
+    CATA = {
+        armor = Armor({ Head = 85, Shoulder = 85 }),
+        rings = 50, enchanterRings = true, weapon = 1, shield = 1, holdable = 1, scope = SCOPE,
     },
-    -- Midnight: helm, shoulders, chest, legs, boots, rings and weapons.
+    -- Mists dropped head enchants and the ranged slot. Shoulders: Heavy Knothide Armor Kit.
+    MOP = {
+        armor = Armor({ Head = false, Shoulder = 60 }),
+        rings = 50, enchanterRings = true, weapon = 1, shield = 1, holdable = 1,
+    },
+    -- Midnight: helm, shoulders, chest, legs, boots, rings and weapons. Helm unconfirmed:
+    -- its enchants ask for level 70 and an item level of 120, which no table ties to a level.
     RETAIL = {
-        armor = { Head = true, Shoulder = true, Chest = true, Legs = true, Feet = true },
-        rings = true, shield = false, holdable = false, scope = false,
+        armor = Armor({ Head = 90, Shoulder = 1, Back = false, Wrist = false, Hands = false }),
+        rings = 1, weapon = 1,
     },
 }
 
 local WEAPON, FISHING_POLE = 2, 20
 local SCOPED = { [2] = true, [3] = true, [18] = true } -- bows, guns, crossbows
 
-function EnchantText.CanEnchant(rules, slot, classID, subClassID, equipLoc, hasEnchanting)
+-- The earliest level this item's wearer can have it enchanted, or nil if never.
+function EnchantText.EnchantLevel(rules, slot, classID, subClassID, equipLoc, hasEnchanting)
     if not rules then
-        return false
+        return nil
     elseif rules.armor[slot] then
-        return true
+        return rules.armor[slot]
     elseif slot == "Finger0" or slot == "Finger1" then
-        return rules.rings == true or (rules.rings == "enchanter" and hasEnchanting == true)
+        return (hasEnchanting or not rules.enchanterRings) and rules.rings or nil
     elseif slot == "MainHand" then
-        return classID == WEAPON and subClassID ~= FISHING_POLE
+        return classID == WEAPON and subClassID ~= FISHING_POLE and rules.weapon or nil
     elseif slot == "SecondaryHand" then
         if classID == WEAPON then
-            return true
+            return rules.weapon
         elseif equipLoc == "INVTYPE_SHIELD" then
             return rules.shield
         elseif equipLoc == "INVTYPE_HOLDABLE" then
             return rules.holdable
         end
     elseif slot == "Ranged" then
-        return rules.scope and classID == WEAPON and SCOPED[subClassID] == true
+        return classID == WEAPON and SCOPED[subClassID] and rules.scope or nil
     end
-    return false
+    return nil
+end
+
+-- The unit's level, or 0 if it isn't known (a secret, a unit out of reach, or -1 for
+-- one far above the player), so nothing is flagged.
+local function KnownLevel(unit)
+    local level = UnitLevel(unit)
+    if not level or (issecretvalue and issecretvalue(level)) then
+        return 0
+    end
+    return level
 end
 
 -- The permanent enchant ID, the second field of the item string, or nil.
@@ -306,7 +334,8 @@ function ScarletUI:UpdateEnchantTexts(prefix, unit, retries)
     local versionText, interfaceVersion = self:GetWoWVersion()
     local rules = EnchantText.RULES[versionText]
     local enabled = self.db.global.enchantText and unit
-    local hasEnchanting = enabled and unit == "player" and rules and rules.rings == "enchanter" and PlayerHasEnchanting()
+    local hasEnchanting = enabled and unit == "player" and rules and rules.enchanterRings and PlayerHasEnchanting()
+    local level = enabled and KnownLevel(unit)
     local rangedButton = interfaceVersion < 50000 and _G[prefix .. "RangedSlot"]
     local unread = false
 
@@ -323,7 +352,8 @@ function ScarletUI:UpdateEnchantTexts(prefix, unit, retries)
                     unread = unread or not text
                 elseif link then
                     local _, _, _, equipLoc, _, classID, subClassID = GetItemInfoInstant(link)
-                    if EnchantText.CanEnchant(rules, slot, classID, subClassID, equipLoc, hasEnchanting) then
+                    local needed = EnchantText.EnchantLevel(rules, slot, classID, subClassID, equipLoc, hasEnchanting)
+                    if needed and level >= needed then
                         text, color = EnchantText.NO_ENCHANT, RED
                     end
                 end

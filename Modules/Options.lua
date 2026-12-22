@@ -181,23 +181,12 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                                 type = "header",
                                 order = 1,
                             },
-                            swingMainHandOnlyWhileSwinging = Toggle(database, "swingMainHandOnlyWhileSwinging", {
-                                name = "Main Hand Only While Swinging",
-                                hidden = function() return not (self.UpdateSwingOnlyBars and SwingTimerMainHandFrame) end,
+                            swingOnlyWhileSwinging = Toggle(database, "swingOnlyWhileSwinging", {
+                                name = "Only While Swinging",
+                                desc = "Hide the main hand, off hand and ranged swing bars between swings.",
+                                hidden = function() return not self.UpdateSwingOnlyBars end,
                                 width = 1.5,
                                 order = 2,
-                            }, function() self.UpdateSwingOnlyBars() end),
-                            swingOffHandOnlyWhileSwinging = Toggle(database, "swingOffHandOnlyWhileSwinging", {
-                                name = "Off Hand Only While Swinging",
-                                hidden = function() return not (self.UpdateSwingOnlyBars and SwingTimerOffHandFrame) end,
-                                width = 1.5,
-                                order = 3,
-                            }, function() self.UpdateSwingOnlyBars() end),
-                            swingRangedOnlyWhileSwinging = Toggle(database, "swingRangedOnlyWhileSwinging", {
-                                name = "Ranged Only While Swinging",
-                                hidden = function() return not (self.UpdateSwingOnlyBars and SwingTimerRangedFrame) end,
-                                width = 1.5,
-                                order = 4,
                             }, function() self.UpdateSwingOnlyBars() end),
                             autoShotClip = Toggle(database, "autoShotClip", {
                                 name = "Auto Shot and Wand Clipping Window",
@@ -252,7 +241,7 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                     }, function() self:InspectFrameItemLevel() end),
                     enchantText = Toggle(database, "enchantText", {
                         name = "Enchants",
-                        desc = "Show each item's enchant beside its slot, and No enchant in red where one is missing.",
+                        desc = "Show each item's enchant beside its slot, and No enchant in red where one is missing and the level is high enough for one.",
                         width = 1,
                         order = 3,
                     }, function()
@@ -452,13 +441,21 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                 order = 5,
                 args = {
                     moveLootRolls = {
-                        name = "Loot Roll Position",
-                        desc = "Drag the Need/Greed roll frames where you want them (/sui loot).",
+                        name = function() return self.editModeCallbacks and "Scarlet UI Frames" or "Loot Roll Position" end,
+                        desc = function()
+                            if not self.editModeCallbacks then
+                                return "Drag the Need/Greed roll frames where you want them (/sui loot)."
+                            end
+                            -- Retail has neither the fishing panel nor the stat display.
+                            return ("Drag the red boxes in Edit Mode: %s. Right-click a box to put it back."):format(
+                                self.fishingBoxes and "loot rolls, reminders, fishing panel and stat display" or "loot rolls and reminders")
+                        end,
                         type = "execute",
                         hidden = function() return not GroupLootContainer end,
                         width = 1.5,
                         order = 0,
                         arg = { button = "Move" },
+                        disabled = function() return self:InCombat() end,
                         func = function() self:ToggleLootRollMover() end,
                     },
                 },
@@ -598,7 +595,7 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
             },
             reminderLowMinutes = {
                 name = "Low Buff Minutes",
-                desc = "Out of combat, show food, weapon, flask and elixir buffs again with their time left once it drops under this many minutes (or a quarter of the buff's length, if that is less); 0 turns it off.",
+                desc = "Remind you again when a buff has less than this many minutes left (0 is off).",
                 type = "range",
                 min = 0,
                 max = 30,
@@ -869,7 +866,7 @@ function ScarletUI:GetAuctionSettingsPage(database, order)
         args = {
             craftProfit = {
                 name = "Craft Profit",
-                desc = PriceDesc(self, "Add a tab to the profession window listing profitable recipes (/cp)."),
+                desc = PriceDesc(self, "Add a tab to the profession window listing profitable recipes."),
                 type = "toggle",
                 hidden = function() return not self.craftProfitSupported end,
                 width = 1.5,
@@ -1013,7 +1010,9 @@ function ScarletUI:GetBagSettingsPage(database, defaults, order)
         args = {
             highlightCheapestItem = Toggle(database, "highlightCheapestItem", {
                 name = "Highlight Cheapest Item",
-                desc = "Outline the item in your bags worth least to a vendor.",
+                desc = function()
+                    return ("Outline the item in your bags worth least to a vendor when %d or fewer bag slots are free."):format(self.CHEAPEST_MAX_FREE_SLOTS)
+                end,
                 width = 1.5,
                 order = 0,
             }, function() self:UpdateCheapestItem() end),

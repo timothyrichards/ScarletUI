@@ -41,16 +41,20 @@ local ENTRIES = {
 local function Row(entry)
     local row = CreateFrame("Button", nil, menu)
     row:SetSize(WIDTH - 2 * EDGE, ROW)
-    local hover = row:CreateTexture(nil, "HIGHLIGHT")
-    hover:SetAllPoints()
-    hover:SetColorTexture(1, 1, 1)
-    hover:SetGradient("HORIZONTAL", CreateColor(0.54, 0.39, 0.13, 1), CreateColor(0.23, 0.16, 0.05, 1))
+    -- Not on HIGHLIGHT: that layer draws over the texts, and this bar is opaque.
+    row.hover = row:CreateTexture(nil, "BACKGROUND")
+    row.hover:Hide()
+    row.hover:SetAllPoints()
+    row.hover:SetColorTexture(1, 1, 1)
+    row.hover:SetGradient("HORIZONTAL", CreateColor(0.54, 0.39, 0.13, 1), CreateColor(0.23, 0.16, 0.05, 1))
     row.label = row:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     row.label:SetPoint("LEFT", 8, 0)
     row.label:SetText(entry.text)
     row.note = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     row.note:SetPoint("RIGHT", -8, 0)
-    row.note:SetTextColor(0.6, 0.6, 0.6)
+    row.note:SetTextColor(0.7, 0.7, 0.7) -- readable on the hover bar too
+    row:SetScript("OnEnter", function() row.hover:Show() end)
+    row:SetScript("OnLeave", function() row.hover:Hide() end)
     row:SetScript("OnClick", function()
         menu:Hide()
         entry.open()
@@ -67,6 +71,7 @@ local function Render(combat)
         if shown then
             local blocked = entry.blocked and combat
             row:SetEnabled(not blocked)
+            if blocked then row.hover:Hide() end -- a disabled row may get no OnLeave
             local shade = blocked and 0.5 or 1
             row.label:SetTextColor(shade, shade, shade)
             row.note:SetText(blocked and "in combat" or entry.note and entry.note() or "")
@@ -102,6 +107,7 @@ local function Build()
     end)
     menu:SetScript("OnHide", function(self)
         for _, event in ipairs(EVENTS) do self:UnregisterEvent(event) end
+        for _, row in ipairs(rows) do row.hover:Hide() end
     end)
     menu:SetScript("OnEvent", function(self, event, button)
         if event ~= "GLOBAL_MOUSE_DOWN" then

@@ -795,7 +795,7 @@ assert(ScarletUI.db.global.crateFillCosts and ScarletUI.db.global.writInfo)
 -- Craft Profit pricing rules; setup builds nothing without Auctionator.
 dofile("Modules/CraftProfit.lua")
 ScarletUI:SetupCraftProfit()
-assert(SLASH_SCARLETUICRAFTPROFIT1 == nil)
+assert(ScarletUICraftProfitPage == nil)
 ScarletUI.craftProfitSupported = nil
 do
     local CP = ScarletUI.CraftProfit
@@ -851,7 +851,7 @@ do
     Loaded("SomeOtherAddon")
     assert(postCalls[3] == nil and not ScarletUI:HasPriceSource())
     assert(ScarletUI:AuctionPrice(1) == nil and ScarletUI:BuyPrice(3) == nil and ScarletUI:AuctionPrice(nil) == nil)
-    assert(SLASH_SCARLETUICRAFTPROFIT1 == nil and auctionPage.disabled())
+    assert(ScarletUICraftProfitPage == nil and auctionPage.disabled())
     -- A hook that is already in place (a source seen earlier) adds nothing either.
     ScarletUI.itemPricesHooked = nil
     Auctionator = auctionator

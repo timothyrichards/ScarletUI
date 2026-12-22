@@ -90,7 +90,7 @@ local function Login(saved)
     end
     -- What the modules not loaded here set up on Forever.
     ScarletUI.moonwellProvider, ScarletUI.dialogKeysWatcher, ScarletUI.craftProfitSupported = {}, {}, true
-    ScarletUI.ApplyDialogKeys, ScarletUI.CanOpenCraftRoute = noop, function() return true end
+    ScarletUI.ApplyDialogKeys = noop
     SwingTimerRangedFrame, ScarletUI.weaponReminderFrame = {}, {}
     printed = {}
     ScarletUI.Print = function(_, msg) printed[#printed + 1] = msg end
@@ -371,8 +371,7 @@ mock.charWidth = 6
 print("PASS: a row's text wraps around its button")
 
 -- 9. A card's own button: Turn on switches the option on and the card then
--- links to its settings; Open opens the Level route, or the settings page
--- while Craft Profit can't open.
+-- links to its settings. A big feature's card leads, linking to its settings.
 Window():Hide()
 local function Update(seen)
     ScarletUI.db.global.whatsNewSeen = seen
@@ -385,9 +384,8 @@ local ROUTE, YES_NO = "Level a profession", "Answer pop-ups with Y and N"
 notes = nil
 Update("1.33.0")
 ScarletUI:ShowWhatsNew()
-local applied, opened = 0, 0
+local applied = 0
 ScarletUI.ApplyDialogKeys = function() applied = applied + 1 end
-ScarletUI.OpenCraftRoute = function() opened = opened + 1 end
 local on = CardOf(YES_NO)
 assert(on and on.button.text == "Turn on", "The Y and N card turns the option on")
 on.button.scripts.OnClick(on.button)
@@ -395,17 +393,12 @@ assert(ScarletUI.db.global.dialogKeys == true and applied == 1)
 on = CardOf(YES_NO)
 assert(on.button.text == "Scarlet UI" and on.text == "Y presses the first button, N the second.", "The card follows the switch")
 local route = CardOf(ROUTE)
-assert(route and route.button.text == "Open" and Cards()[1].title == ROUTE, "The Level route's card is first and opens it")
-route.button.scripts.OnClick(route.button)
-assert(opened == 1)
-ScarletUI.CanOpenCraftRoute = function() return false end
-ScarletUI:ShowWhatsNew()
-assert(CardOf(ROUTE).button.text == "Craft Profit")
+assert(route and route.button.text == "Craft Profit" and Cards()[1].title == ROUTE, "The Level route's card is first and links to its settings")
 -- A feature this client lacks has no card.
 ScarletUI.craftProfitSupported = nil
 ScarletUI:ShowWhatsNew()
 assert(not CardOf(ROUTE))
-print("PASS: a card's button turns on or opens the feature")
+print("PASS: a card's button turns the feature on or opens its settings")
 
 -- 10. An update with only fixes opens nothing at login and counts as seen; by
 -- hand the window shows them.
@@ -569,7 +562,8 @@ local OLD = { VANILLA = true, TBC = true, FOREVER = true }
 local FOREVER = { FOREVER = true }
 local ONLY = { ["Level a profession"] = FOREVER, ["Hunters: target range"] = FOREVER, ["Follow a talent build"] = FOREVER,
     ["Warlocks: missing stones"] = OLD, ["Mages: food and water"] = OLD }
-local LABELS = { ["Hunters: target range"] = "Timers", ["CPU use by add-on"] = "AddOn List", ["Buffs running low"] = "Reminders" }
+local LABELS = { ["Hunters: target range"] = "Timers", ["CPU use by add-on"] = "AddOn List", ["Level a profession"] = "Craft Profit",
+    ["Move frames in Edit Mode"] = "Move Frames", ["Buffs running low"] = "Reminders" }
 for _, client in ipairs(mock.CLIENTS) do
     addon.Load(client)
     ScarletUI:ShowWhatsNew()
