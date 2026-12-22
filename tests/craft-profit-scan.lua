@@ -141,7 +141,9 @@ assert(cost.fired["Craft Profit scan"] > 3 and cost.longest < 5,
 assert(probe.db.char.craftProfit.professions.Blacksmithing.skill == 201)
 
 -- Runs the queued scan's first step only: the 0.3 s queue, not the frames after it.
+-- A scan waits for a list build under way, so the opened page's ends first.
 local function FirstStep()
+    mock.wait(0.1)
     local After = C_Timer.After
     local later = {}
     C_Timer.After = function(delay, fn)
@@ -175,6 +177,32 @@ C_TradeSkillUI.IsTradeSkillLinked = function() return true end
 for _, fn in ipairs(later3) do fn() end
 mock.wait(1)
 assert(next(probe.db.char.craftProfit.professions) == nil, "a scan of a linked window saved")
+assert(#mock.errors == 0, mock.errors[1])
+
+-- A skill-up mid-scan (steady crafting) doesn't stop it: it saves the new skill, and as
+-- the recipes before it were read at the old one, the next list update reads them all again.
+C_TradeSkillUI.GetRecipeInfo = nil
+Load(NEW)
+mock.fire("TRADE_SKILL_SHOW")
+book.Open()
+local later4 = FirstStep()
+local Info, OldBase, reads = C_TradeSkillUI.GetRecipeInfo, C_TradeSkillUI.GetBaseProfessionInfo, 0
+C_TradeSkillUI.GetRecipeInfo = function(id) reads = reads + 1 return Info(id) end
+C_TradeSkillUI.GetBaseProfessionInfo = function()
+    local info = OldBase()
+    info.skillLevel = 201
+    return info
+end
+for _, fn in ipairs(later4) do fn() end
+mock.wait(1)
+assert(probe.db.char.craftProfit.professions.Blacksmithing.skill == 201, "a scan with a skill-up in it saved nothing")
+assert(reads > 0 and reads < COUNT, reads .. " recipes read after the skill-up: not the same scan")
+for _, expected in ipairs({ COUNT, 0 }) do
+    reads = 0
+    mock.fire("TRADE_SKILL_LIST_UPDATE")
+    mock.wait(1)
+    assert(reads == expected, reads .. " recipes read, not " .. expected)
+end
 assert(#mock.errors == 0, mock.errors[1])
 
 -- Switching profession mid-scan stops the old scan without saving it under either name.

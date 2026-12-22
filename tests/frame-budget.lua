@@ -224,9 +224,9 @@ local function CraftProfit(book)
     local bad, reads, seen = {}, 0, {}
     local function Slow(kind, id)
         local key = kind .. " " .. tostring(id)
-        if seen[key] then return end
+        -- Read before: the usual cost (mock.COST replaces only the fakes this one took over).
+        mock.charge(not seen[key] and SLOW or kind == "recipe" and mock.COST["C_TradeSkillUI.GetRecipeInfo"] or 0.006)
         seen[key] = true
-        mock.charge(SLOW)
     end
     local T, realT = C_TradeSkillUI, {}
     for key, value in pairs(T) do realT[key] = value end
@@ -339,6 +339,26 @@ local function CraftProfit(book)
         mock.fire("TRADE_SKILL_LIST_UPDATE")
         mock.fire("SKILL_LINES_CHANGED")
     end)
+    -- A run of crafts, each while the last one's build is still under way, at 64 frames
+    -- a second (timers fire on whole frames; 1/64 adds up exactly): the scan each asks
+    -- for doesn't share a frame with that build.
+    local After, crossed = C_Timer.After, 0
+    C_Timer.After = function(delay, fn)
+        local clock = GetTime()
+        After(math.max(math.ceil((clock + delay) * 64), math.floor(clock * 64) + 1) / 64 - clock, fn)
+    end
+    Run("run of crafts", 30, function()
+        for i = 1, 6 do
+            if list.job then crossed = crossed + 1 end
+            skill, held = 201 + i, i % 2 + 4
+            mock.fire("BAG_UPDATE_DELAYED")
+            mock.fire("TRADE_SKILL_LIST_UPDATE")
+            mock.fire("SKILL_LINES_CHANGED")
+            mock.wait(0.8)
+        end
+    end)
+    C_Timer.After = After
+    assert(crossed >= 3, "only " .. crossed .. " crafts came during a build")
     saved.route, saved.showAll = false, true
     Run("profit list", 30, function() mock.fire("AUCTION_HOUSE_CLOSED") end)
     assert(#Shown() > BIG / 2, "the profit list is on screen")

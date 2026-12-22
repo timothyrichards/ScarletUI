@@ -1216,9 +1216,10 @@ end
 local function Plural(n, word) return n .. " " .. word .. (n == 1 and "" or "s") end
 
 -- What the last route build counted as had, by item (see Unchanged), and the
--- plan it made: { name, target, fast, changes, plan, note } (see Rerouted).
+-- plan it made: { name, target, fast, changes, crafts, plan, note } (see Rerouted).
 local counted, lastPlan = {}, nil
 local otherChanges = 0 -- Changed() calls so far that weren't a craft's skill-up
+local crafts = 0 -- crafts seen in the open profession window (UNIT_SPELLCAST_SUCCEEDED, a skill-up)
 
 -- The recipes of a plan (see BuildRoute) still to craft from skill on, in order.
 local function PlanFrom(plan, skill)
@@ -1230,20 +1231,23 @@ local function PlanFrom(plan, skill)
 end
 
 -- Whether crafting changed the route itself: its recipes are no longer what was
--- left of the last plan's, and nothing but skill and materials moved since. Stays
--- true while that plan stands, as the trainer visit's note does.
-local function Rerouted(name, skill, target, fast, plan)
+-- left of the last plan's, and nothing but skill and materials moved since, with a
+-- craft among it (materials also come from loot, mail, the bank and trades). Stays
+-- true while that plan stands, as the trainer visit's note does. seen: `crafts` as
+-- the build started; one that came since is the next build's.
+local function Rerouted(name, skill, target, fast, plan, seen)
     local last = lastPlan
     local same = last and last.name == name and last.target == target and last.fast == fast
         and last.changes == otherChanges
-    local note = same and tradeOpen and (last.plan == plan and last.note or PlanFrom(last.plan, skill) ~= PlanFrom(plan, skill)) or false
-    lastPlan = { name = name, target = target, fast = fast, changes = otherChanges, plan = plan, note = note }
+    local note = same and tradeOpen and (last.plan == plan and last.note
+        or last.crafts ~= seen and PlanFrom(last.plan, skill) ~= PlanFrom(plan, skill)) or false
+    lastPlan = { name = name, target = target, fast = fast, changes = otherChanges, crafts = seen, plan = plan, note = note }
     return note
 end
 
 -- The route and the notes on what it left out, in plain words.
 local function BuildRoute(name, prof, target)
-    local skill, skip, bounds = prof.skill or 0, CharStore("skip"), CharStore("bounds")
+    local skill, skip, bounds, seen = prof.skill or 0, CharStore("skip"), CharStore("bounds"), crafts
     unnamed, counted = {}, {}
     local held, fees = counted, {}
     local function Had(id) -- read once a build
@@ -1368,7 +1372,7 @@ local function BuildRoute(name, prof, target)
     for _, step in ipairs(route.steps) do plan[#plan + 1] = ("%d:%d-%d"):format(step.recipe.recipe.id, step.from, step.to) end
     plan = table.concat(plan, ",")
     CharStore("routePlan")[name] = plan
-    local rerouted = Rerouted(name, skill, target, fast, plan)
+    local rerouted = Rerouted(name, skill, target, fast, plan, seen)
     -- Whether the visit changed the plan is decided once, at the first build
     -- after it; the note lasts while the plan stays as the visit left it, so a
     -- later change (materials bought, a scan, the target) never blames the trainer.
@@ -1660,7 +1664,8 @@ end
 -- What a list's rows are built from, besides the prices and data that bump
 -- `version` when they change (Changed): a list already drawn from the same key
 -- is left as it is. It includes the time in 5-minute steps, for price ages.
--- Also returns the key without the bags' part.
+-- Also returns the key without the bags' part, and what of it a build under way
+-- can't outlive: the player's picks and changes that aren't a craft's (see RefreshList).
 local version = 0
 function Changed(byCraft)
     version = version + 1
@@ -1674,17 +1679,17 @@ local function Key()
     local name = cache.selected
     local prof = cache.professions[name]
     local parts = { tostring(name), version, math.floor(time() / 300) }
+    local view
     if settings.route then
-        -- The route counts what bags and bank hold.
-        parts[#parts + 1] = ("route %s %s"):format(prof and Target(name, prof) or "-", cache.routeFast and "fast" or "cheap")
-        local rest = table.concat(parts, " ")
-        return rest .. " " .. bagVersion, rest
+        view = ("route %s %s"):format(prof and Target(name, prof) or "-", cache.routeFast and "fast" or "cheap")
     else
         local key, ascending = SortKey()
-        parts[#parts + 1] = ("profit %s %s %s"):format(tostring(settings.showAll), key, tostring(ascending))
+        view = ("profit %s %s %s"):format(tostring(settings.showAll), key, tostring(ascending))
     end
-    local key = table.concat(parts, " ")
-    return key, key
+    parts[#parts + 1] = view
+    local rest = table.concat(parts, " ")
+    -- The route counts what bags and bank hold.
+    return settings.route and rest .. " " .. bagVersion or rest, rest, ("%s %d %s"):format(tostring(name), otherChanges, view)
 end
 
 -- A rounded box with a thin border: the tabs, the Next step bar and the route choices.
@@ -1870,18 +1875,23 @@ local function Draw(list)
     list.drawnRest, list.counted, list.unnamed = list.jobRest, counted, unnamed
 end
 
+local scanJob, scanAgain -- see StartScan
+local queued = false -- events are waiting in SetupCraftProfit's queue; it refreshes when it runs
+
 -- Runs a list's build for this frame's BUDGET; it carries on next frame
 -- through Continue (Step, timed as "Craft Profit list" in SetupCraftProfit).
+-- list.busy holds while it does and for the frame it ends in: a scan waits for it (RunScan).
 local Continue
 local function Step(list, job, ...)
     if list.job ~= job then return end -- a newer build replaced it
     if not list:IsVisible() then
-        list.job = nil -- not finished: drawnKey is nil, so showing it builds again
+        list.job, list.busy = nil, nil -- not finished: drawnKey is nil, so showing it builds again
         return
     end
+    list.busy = true
     local ok, more = ScarletUI:RunSlice(job, CraftProfit.BUDGET, ...)
     if not ok then
-        list.job = nil
+        list.job, list.busy = nil, nil
         error(more, 0)
     end
     if more then
@@ -1889,6 +1899,14 @@ local function Step(list, job, ...)
         return
     end
     list.job, list.drawnKey = nil, list.jobKey
+    local again = list.again
+    list.again = nil
+    C_Timer.After(0, function()
+        if not list.job then list.busy = nil end
+        -- Crafts went on while it ran: one more build for what is true now. A scan under
+        -- way or events still coming in bring their own, once the skill and bags agree.
+        if again and not scanJob and not queued then Refresh() end
+    end)
     -- A row's tooltip follows the redraw, such as an item name that just loaded; in a frame of its own.
     if hovered then
         C_Timer.After(0, function()
@@ -1900,8 +1918,11 @@ Continue = Step
 
 -- Brings a list up to date: nothing when it is drawn (or being built) from the
 -- same key, else a build that starts now and runs on in later frames if needed.
+-- A build under way is replaced when the player picked something else. When only
+-- crafting or the bags moved on it finishes and shows first, and one more follows:
+-- crafts coming faster than a build takes would never let one end.
 local function RefreshList(list)
-    local key, rest = Key()
+    local key, rest, picks = Key()
     LightChoices(list)
     if key == (list.job and list.jobKey or list.drawnKey) then
         if list.job then
@@ -1912,9 +1933,13 @@ local function RefreshList(list)
         end
         return
     end
+    if list.job and list.jobPicks == picks then
+        list.again = true
+        return
+    end
     if not list.drawnRest then DrawStatus(list) end -- nothing on screen to keep in step with
     local job = coroutine.create(Draw)
-    list.job, list.jobKey, list.jobRest, list.drawnKey = job, key, rest, nil
+    list.job, list.jobKey, list.jobRest, list.jobPicks, list.drawnKey, list.again = job, key, rest, picks, nil, nil
     Step(list, job, list) -- the first resume hands Draw its list
 end
 
@@ -2294,12 +2319,22 @@ local function Scan()
     local name, skill, max, window = OpenProfession()
     if not name then return end
     local level = skill or 0
-    -- Pauses. After it did, the window may show another profession, someone else's, or
-    -- a new skill: true then, as this scan is stale (their own events start another).
+    -- Pauses. After it did, the window may show another profession or someone else's:
+    -- true then, as this scan is stale (their own events start another). A new skill
+    -- (a craft meanwhile) doesn't end it, or steady crafting would never let one
+    -- finish: it reads on at that skill, and the next scan reads every recipe again.
+    local moved
     local function Stale(label)
-        return Pause(label) and (select(4, OpenProfession()) ~= window or not OwnWindow())
+        if not Pause(label) then return false end
+        local open, newSkill, newMax, newWindow = OpenProfession()
+        if open ~= name or not OwnWindow() then return true end
+        if newWindow ~= window then
+            skill, max, window, level, moved = newSkill, newMax, newWindow, newSkill or 0, true
+        end
+        return false
     end
     if Stale("recipe list") then return end
+    moved = nil -- nothing read yet
     local ids, from, last = T.GetAllRecipeIDs(), window .. " " .. recipeChanges, lastScans[name]
     if last and last.from == from and last.saved == Cache().professions[name] and Same(last.ids, ids) then
         last.saved.time = time()
@@ -2358,21 +2393,24 @@ local function Scan()
     if live and not live.known[name] and not live.anyCollapsed then new.unlisted = true end
     if not Same(new, old) then -- new first: Same pauses while it walks that one, and only this scan has it
         scanVersion = scanVersion + 1
-        -- A craft's skill-up alone: the same window, a higher skill (see Rerouted).
-        Changed(old and name == scanned and (old.skill or 0) < level and old.max == max)
+        -- A craft's skill-up alone: the same window, a higher skill (see Rerouted). At
+        -- the same skill, recipes the last scan read around a skill-up settle: a craft's too.
+        local before, after = old and old.skill or 0, new.skill or 0
+        local up = old and name == scanned and before < after and old.max == new.max
+        if up then crafts = crafts + 1 end
+        Changed(up or last and last.moved and old and name == scanned and before == after and old.max == new.max)
     end
     new.time = time()
     cache.professions[name] = new
     synced = false -- the lists may name this one another way
-    lastScans[name] = { ids = ids, saved = new, missing = missing,
-        from = (missing == 0 or last and last.missing == missing) and from or nil }
+    lastScans[name] = { ids = ids, saved = new, missing = missing, moved = moved,
+        from = not moved and (missing == 0 or last and last.missing == missing) and from or nil }
     Follow(name)
 end
 
--- The scan under way, if any. TRADE_SKILL_CLOSE drops it. One asked for meanwhile
--- runs after it (scanAgain) rather than starting over: it is short unless
+-- The scan under way, if any (scanJob). TRADE_SKILL_CLOSE drops it. One asked for
+-- meanwhile runs after it (scanAgain) rather than starting over: it is short unless
 -- something changed.
-local scanJob, scanAgain
 local ScanStep -- RunScan, timed as "Craft Profit scan" in SetupCraftProfit
 
 local function StartScan()
@@ -2380,14 +2418,24 @@ local function StartScan()
         scanAgain = true
         return
     end
+    -- A newly opened profession's scan picks it: no use finishing the other one's list first.
+    local open = OpenProfession()
+    if pageList and pageList.job and open and open ~= scanned and open ~= Cache().selected then
+        pageList.job, pageList.busy, pageList.again = nil, nil, nil
+    end
     scanJob = coroutine.create(Scan)
     ScanStep(scanJob)
 end
 
 -- Runs the scan for this frame's BUDGET; it carries on next frame. When it ends the
--- list refreshes in the frame after, so its build doesn't share the scan's frame.
+-- list refreshes in the frame after, so its build doesn't share the scan's frame. For
+-- the same reason a scan waits while a build runs, which always ends.
 local function RunScan(job)
     if scanJob ~= job then return end
+    if pageList and pageList.busy then
+        C_Timer.After(0, function() ScanStep(job) end)
+        return
+    end
     local ok, more = ScarletUI:RunSlice(job, CraftProfit.BUDGET)
     if ok and more then
         C_Timer.After(0, function() ScanStep(job) end)
@@ -2396,7 +2444,10 @@ local function RunScan(job)
     local again = scanAgain
     scanJob, scanAgain = nil, nil
     C_Timer.After(0, function()
-        if again then StartScan() elseif not scanJob then Refresh() end
+        -- Refreshes also with another scan to run, which waits for that build: scans
+        -- asked for back to back would never let the list follow.
+        if not scanJob then Refresh() end
+        if again then StartScan() end
     end)
     if not ok then error(more, 0) end
 end
@@ -3190,7 +3241,7 @@ function ScarletUI:SetupCraftProfit()
     -- SKILL_LINES_CHANGED) give one refresh, after the reads they asked for. A
     -- refresh with nothing changed redraws nothing.
     local QUIET, MAX_WAIT = 0.3, 1
-    local tasks, queued, due, latest = {}, false, 0, 0
+    local tasks, due, latest = {}, 0, 0
     local function RunQueue()
         local wait = due - GetTime()
         if wait > 0.001 then
@@ -3228,8 +3279,13 @@ function ScarletUI:SetupCraftProfit()
             if not valid or valid(event) then pcall(watcher.RegisterEvent, watcher, event) end
         end
     end
+    watcher:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
     watcher:SetScript("OnEvent", function(_, event, itemID, success, ...)
-        if AH_EVENTS[event] then
+        if event == "UNIT_SPELLCAST_SUCCEEDED" then
+            -- A craft is the cast of its recipe's spell, whose ID is the recipe's.
+            local spell = tradeOpen and Readable(...)
+            if spell and schematics[spell] then crafts = crafts + 1 end
+        elseif AH_EVENTS[event] then
             AH_EVENTS[event](itemID, success, ...)
             UpdateNextButtons()
         elseif event == "TRAINER_CLOSED" then
@@ -3270,6 +3326,7 @@ function ScarletUI:SetupCraftProfit()
             Queue()
         elseif event == "TRADE_SKILL_CLOSE" then
             tradeOpen = nil
+            if lastPlan then lastPlan.crafts = crafts end -- what changes the route while it is closed isn't a craft
             UpdateNextButtons()
             -- The recipes are gone with the window: a scan still under way stops unsaved.
             if scanJob then

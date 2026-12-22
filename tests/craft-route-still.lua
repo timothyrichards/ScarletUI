@@ -7,21 +7,25 @@
 -- many frames, and may only ever show two things: what it showed before the craft
 -- and what it shows after it. So no row moves, empties or changes twice, the
 -- scroll stays, and one craft gives one build. A finished step drops off in that
--- one change, and so does a route that has to change, with its note.
+-- one change, and so does a route that has to change, with its note; materials that
+-- came some other way give no such note. Crafts that come faster than a build takes
+-- don't hold the page up: it follows them, a build at a time.
 local mock = dofile("tests/mock.lua")
 
 local SKILL, HELD, NAMES -- what the player has now, as the client would answer
 local PRICE = {}
 local book, list, builds, Snap
+local FRAME = 0 -- seconds a frame takes: 0 lets a whole build run between two events
 
-local function Load(held)
+local function Load(held, recipes)
     mock.reset()
+    FRAME = 0
     SKILL, HELD, NAMES, PRICE, builds = 200, held or { [1001] = 12 }, {}, {}, 0
     Snap = function() end
     -- Recipes 1 to 6 are the route: each a little dearer than the last and grey 15
-    -- later. The other 60 cost far more: they only make the build long.
+    -- later. The others (60, or as many as recipes says) cost far more: they only make the build long.
     local RECIPES = {}
-    for id = 1, 66 do
+    for id = 1, recipes or 66 do
         local item = 1000 + id
         RECIPES[id] = { name = "Sword " .. id, learned = true, numSkillUps = 1, icon = id, item = item,
             relativeDifficulty = 0, maxTrivialLevel = id <= 6 and 200 + id * 15 or 300 }
@@ -41,7 +45,7 @@ local function Load(held)
     end
     -- Every frame ends in a reading of the page.
     local After = C_Timer.After
-    C_Timer.After = function(delay, fn) After(delay, function() fn() Snap() end) end
+    C_Timer.After = function(delay, fn) After(math.max(delay, FRAME), function() fn() Snap() end) end
     C_Item = {
         GetItemInfo = function(id)
             if type(id) ~= "number" or not NAMES[id] then return nil end
@@ -136,6 +140,7 @@ end
 
 -- One craft of recipe 1's or another item, as the client tells of it. `order` puts the bags or the skill first.
 local function Craft(item, up, order)
+    Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", item - 1000)
     local function Bags()
         HELD[item], HELD[item + 1000] = HELD[item] - 1, (HELD[item + 1000] or 0) + 1
         Fire("BAG_UPDATE_DELAYED")
@@ -240,6 +245,84 @@ do
     local pages = Still("a changed route", function() Craft(1007, false, "bags first") mock.wait(5) end)
     Check(Names(pages[1])[1] == "Sword 7" and not pages[1]:find(NOTE, 1, true), "a changed route: before", pages[1])
     Check(Names(pages[#pages])[1] == "Sword 1" and pages[#pages]:find(NOTE, 1, true), "a changed route: after, with its note", pages[#pages])
+end
+
+-- Materials that come with the profession window closed, or open but from no craft, change
+-- the route without that note: nothing was crafted.
+for _, closed in ipairs({ true, false }) do
+    Load({ [1007] = 1 })
+    if closed then
+        Craft(1007, false, "bags first") -- the last craft before it closes, its events still coming in
+        HELD[1007] = 1
+        book.Close()
+        mock.fire("TRADE_SKILL_CLOSE")
+        mock.wait(2)
+    end
+    HELD[1008] = 5
+    mock.fire("BAG_UPDATE_DELAYED")
+    mock.wait(2)
+    if closed then
+        book.Open()
+        mock.fire("TRADE_SKILL_SHOW")
+        book.Open()
+        mock.wait(5)
+    end
+    local what = "looted materials, the window " .. (closed and "closed" or "open")
+    local page = table.concat(Page(), "\n")
+    Check(table.concat(Names(page), ","):find("Sword 8", 1, true), what .. ": the route uses them", page)
+    Check(not page:find(NOTE, 1, true), what .. ": no note, nothing was crafted", page)
+    -- A craft from there on still gets it.
+    HELD[1007], HELD[1008] = 1, 0
+    Craft(1007, false, "bags first")
+    mock.wait(5)
+    Check(table.concat(Page(), "\n"):find(NOTE, 1, true), what .. ": then a craft changes the route, with its note")
+end
+
+-- A build that takes longer than the time between crafts: the page follows the run all
+-- the same, one finished build after another, and ends up where a fresh one would.
+for _, run in ipairs({ { 150, 4, true }, { 150, 4, false }, { 400, 2, true } }) do
+    local recipes, least, up = unpack(run)
+    local GAP, CRAFTS = 1.5, 8
+    Load({ [1001] = 12 }, recipes)
+    FRAME = 1 / 60
+    local what = ("a build slower than crafting, %d recipes, %s skill-ups"):format(recipes, up and "with" or "without")
+    local clock = GetTime()
+    HELD[1002] = 1
+    mock.fire("BAG_UPDATE_DELAYED")
+    local pages = Watch(function() mock.wait(0.35) while list.job do mock.wait(FRAME) end end)
+    clock = GetTime() - clock
+    Check(clock > GAP + 0.35, ("%s: this build takes only %.1f s"):format(what, clock))
+    local before, during = builds, nil
+    pages = Watch(function()
+        for _ = 1, CRAFTS do
+            Craft(1001, up, "bags first")
+            mock.wait(GAP - 0.35)
+        end
+        during = builds
+        Snap()
+    end)
+    Check(#pages - 1 >= least, ("%s: %d updates in %d crafts"):format(what, #pages - 1, CRAFTS))
+    Check(during - before <= CRAFTS, ("%s: %d builds for %d crafts"):format(what, during - before, CRAFTS))
+    local last = -1
+    for i, page in ipairs(pages) do
+        local at = tonumber(page:match("^0 / 1 / Sword 1 / true /  / (%d+)%-"))
+        Check(at and at >= last, what .. ": update " .. i - 1 .. " goes back, or its first row is another", page)
+        last = at or last
+    end
+    mock.wait(20)
+    Check(not list.job, what .. ": it settles")
+    local settled = table.concat(Page(), "\n")
+    Check(settled:find("Craft 4x Sword 1", 1, true) and settled:find(up and "208-" or "200-", 1, true),
+        what .. ": it ends on what the player has", settled)
+    -- What the player picks doesn't wait for a build under way.
+    HELD[1001] = 3
+    mock.fire("BAG_UPDATE_DELAYED")
+    while not list.job do mock.wait(FRAME) end
+    local job, seen = list.job, builds
+    list.choices[2].scripts.OnClick(list.choices[2])
+    Check(list.job and list.job ~= job and builds == seen + 1, what .. ": picking Fast starts over at once")
+    pages = Watch(function() mock.wait(20) end)
+    Check(#pages == 2 and #mock.errors == 0, ("%s: picking Fast changed the page %d times"):format(what, #pages - 1))
 end
 
 -- A build under way when more events come: the old page stays until the newest is complete.
