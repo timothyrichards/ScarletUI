@@ -119,6 +119,7 @@ local function Load(source, budget)
             return false
         end,
     }
+    mock.helpers()
     assert(loadstring(source, "CraftProfit.lua"))()
     if budget then ScarletUI.CraftProfit.BUDGET = budget end
     ScarletUI:SetupCraftProfit()

@@ -10,6 +10,7 @@
 -- Also: the list shrinks as skill rises; bought stock keeps the plan; after a
 -- route change, held material goes first; held Earthroot gets a recipe learned.
 ScarletUI = {}
+dofile("Modules/Helpers.lua")
 dofile("Modules/CraftProfit.lua")
 local CP = ScarletUI.CraftProfit
 

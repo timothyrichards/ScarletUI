@@ -87,6 +87,7 @@ ScarletUI = {
     IndexPriceItemNames = function() end,
     Print = function() end,
 }
+mock.helpers()
 dofile("Modules/CraftProfit.lua")
 ScarletUI:SetupCraftProfit()
 book.Open()

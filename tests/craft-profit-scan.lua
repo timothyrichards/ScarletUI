@@ -69,6 +69,7 @@ local function Load(source)
         PriceItemID = function() end,
         IndexPriceItemNames = function() end,
     }
+    mock.helpers()
     assert(loadstring(source, "CraftProfit.lua"))()
     ScarletUI:SetupCraftProfit()
     probe.db = db
@@ -105,7 +106,15 @@ Load(NEW)
 local cost = Scan("TRADE_SKILL_SHOW")
 assert(cost.fired["Craft Profit scan"] > 3, cost.fired["Craft Profit scan"])
 assert(cost.longest < 5, "a first-scan frame took " .. cost.longest .. " ms")
+-- Nothing changed: no recipe is read again, though the list updates.
+local realInfo, reads = C_TradeSkillUI.GetRecipeInfo, 0
+C_TradeSkillUI.GetRecipeInfo = function(id) reads = reads + 1 return realInfo(id) end
+Scan("TRADE_SKILL_LIST_UPDATE")
+assert(reads == 0, reads .. " recipes read again though nothing changed")
+-- A recipe may have changed: all of them are, over several frames.
+mock.fire("SPELLS_CHANGED")
 cost = Scan("TRADE_SKILL_LIST_UPDATE")
+assert(reads == COUNT, reads)
 assert(cost.fired["Craft Profit scan"] > 3, cost.fired["Craft Profit scan"])
 assert(cost.longest < 5, "a rescan frame took " .. cost.longest .. " ms")
 assert(Sum(cost.frames) > 10, "the harness should cost a rescan over 10 ms, got " .. Sum(cost.frames))

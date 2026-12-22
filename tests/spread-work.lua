@@ -7,6 +7,7 @@
 -- from v1.46.2 on purpose (tests/craft-route-replay.lua covers it).
 local mock = dofile("tests/mock.lua")
 ScarletUI = {}
+mock.helpers()
 dofile("Modules/CraftProfit.lua")
 local CP = ScarletUI.CraftProfit
 

@@ -45,6 +45,7 @@ ScarletUI = {
     BuyPrice = function() return 1 end,
     AuctionPrice = function() return 10 end,
 }
+mock.helpers()
 dofile("Modules/CraftProfit.lua")
 ScarletUI:SetupCraftProfit()
 for _, f in ipairs(mock.frames) do

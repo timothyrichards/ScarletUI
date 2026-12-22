@@ -7,6 +7,7 @@
 -- route view prices a recipe item from its auction price with its age.
 local mock = dofile("tests/mock.lua")
 ScarletUI = {}
+mock.helpers()
 dofile("Modules/CraftProfit.lua")
 local CP = ScarletUI.CraftProfit
 
@@ -253,6 +254,7 @@ ScarletUI = {
     PriceItemID = function(_, name) for id, n in pairs(NAMES) do if n == name then return id end end end,
     IndexPriceItemNames = function() end,
 }
+mock.helpers()
 dofile("Modules/CraftProfit.lua")
 CP = ScarletUI.CraftProfit
 -- Builds finish in the frame they start, however busy the machine: this test reads rows
@@ -546,7 +548,8 @@ assert(seen[3] == "Open this profession's window so the route can read it", seen
 assert(seen[7] == "The game lists no unlearned recipes: known ones only", seen[7])
 
 -- A rescan reads each recipe's schematic once a session: the next list update
--- gives the same recipes in the same order without asking for it again.
+-- (SPELLS_CHANGED: a recipe may have changed, so it does read them) gives the
+-- same recipes in the same order without asking for it again.
 local schematicCalls, Schematic = 0, C_TradeSkillUI.GetRecipeSchematic
 C_TradeSkillUI.GetRecipeSchematic = function(...)
     schematicCalls = schematicCalls + 1
@@ -555,6 +558,10 @@ end
 mock.fire("TRADE_SKILL_LIST_UPDATE")
 mock.wait(1)
 local before = profs.Blacksmithing.recipes
+mock.fire("TRADE_SKILL_LIST_UPDATE")
+mock.wait(1)
+assert(profs.Blacksmithing.recipes == before, "a list update with nothing changed read the recipes again")
+mock.fire("SPELLS_CHANGED")
 mock.fire("TRADE_SKILL_LIST_UPDATE")
 mock.wait(1)
 local after = profs.Blacksmithing.recipes
@@ -734,6 +741,7 @@ assert(db.char.craftProfit.routePlan.Blacksmithing ~= planBefore, "held bars cha
 assert(not NoteTexts()[VISIT], "a later change in held stock isn't the trainer's")
 C_Item.GetItemCount = OldCount
 mock.fire("BAG_UPDATE_DELAYED")
+mock.wait(1) -- the scan it asks for, before the edits below
 db.global.craftProfit.learn["Gold Mace"] = nil
 Redraw()
 

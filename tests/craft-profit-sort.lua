@@ -13,6 +13,7 @@ ScarletUI = {
     db = { global = { craftProfit = { enabled = true, showAll = true } }, char = { craftProfit = { professions = {} } },
         factionrealm = {} },
 }
+mock.helpers()
 dofile("Modules/CraftProfit.lua")
 local CP = ScarletUI.CraftProfit
 
