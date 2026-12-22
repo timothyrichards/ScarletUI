@@ -412,12 +412,8 @@ local function DrawLootRoll(sample)
     Picture("OVERLAY", 1, "Interface\\Buttons\\UI-Panel-MinimizeButton-Up", 32, 32, "TOPRIGHT", -1, -2)
 end
 
-local function LootRollShowing()
-    for _, frame in pairs(GroupLootContainer.rollFrames or {}) do
-        if frame:IsShown() then return true end
-    end
-    return false
-end
+-- By the filled slots, not IsShown: Blizzard fills one and updates before it shows the roll.
+local function LootRollShowing() return next(GroupLootContainer.rollFrames or {}) ~= nil end
 
 local function AnchorLootRolls(anchor)
     local container = GroupLootContainer

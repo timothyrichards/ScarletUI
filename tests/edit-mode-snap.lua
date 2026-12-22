@@ -154,11 +154,23 @@ local roll, reminders, fishing, stats = S.lootRollBoxes[1], S.remindersBoxes[1],
 assert(roll.sample.width == 277 and roll.sample.height == 67 and roll.frame.width == 256 and roll.art.width == 277 + 4, "Retail's loot roll, wider than its spot")
 
 -- A real roll takes the sample's place.
-local real = CreateFrame("Frame")
-GroupLootContainer.rollFrames[1] = real
+-- In Blizzard's order: GroupLootContainer_AddFrame fills the slot and updates before it
+-- shows the frame, _ReplaceFrame too; _RemoveFrame hides it and empties the slot first.
+local rolls = GroupLootContainer.rollFrames
+local real, second = CreateFrame("Frame"), CreateFrame("Frame")
+real:Hide()
+second:Hide()
+rolls[1] = real
 GroupLootContainer_Update(GroupLootContainer)
+real:Show()
 assert(not Shown(roll.sample) and Shown(roll.frame), "not twice: a real roll shows")
 real:Hide()
+rolls[1] = second
+GroupLootContainer_Update(GroupLootContainer)
+second:Show()
+assert(not Shown(roll.sample), "nor when another takes its slot")
+second:Hide()
+rolls[1] = nil
 GroupLootContainer_Update(GroupLootContainer)
 assert(Shown(roll.sample), "and the sample comes back after it")
 
