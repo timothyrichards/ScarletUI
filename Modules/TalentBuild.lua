@@ -42,11 +42,13 @@
 --   <order>    the learning order, one point per step: a digit 0-2
 --              switches tree; a lowercase letter is one rank of talent N in
 --              that tree, an uppercase one the rest of its ranks up to the
---              build's. N counts like the build's digits, lettered
---              abcdefghjkmnpqrstvwxyz (no i, l, o or u). Checked against a
---              51-point warlock link; the letters past t (talent 17 and up)
---              are a guess. An order that doesn't add up to the build exactly
---              is dropped and the build shows without it.
+--              build's. N counts like the build's digits, by its place in
+--              RANK_CHARS (FULL_CHARS for the uppercase ones): z comes before
+--              x and y, and past the letters come digits and signs. Both are
+--              the calculator script's own (ORDER_HASH_POSITIONS in Wowhead's
+--              TalentCalcClassic.js, read 2026-12-21). An order that doesn't
+--              add up to the build exactly is dropped and the build shows
+--              without it.
 -- The digits map to the client's own talent nodes by position: each tree is a
 -- node group the window draws a header for, ordered left to right by its
 -- nodes' posX, its nodes row by row, then by posX. Blizzard's window places
@@ -55,9 +57,8 @@
 -- sit a few units off (a Forever warlock talent is at 3320, its row at 3330).
 -- Checked against all 27 Forever trees. A link with more digits than a tree
 -- has nodes, or a rank past a node's maximum, is refused.
-local LETTERS = "abcdefghjkmnpqrstvwxyz"
-local LETTER_INDEX = {}
-for i = 1, #LETTERS do LETTER_INDEX[LETTERS:sub(i, i)] = i end
+local RANK_CHARS = "abcdefghjkmnpqrstvwzxyilou468-~!"
+local FULL_CHARS = "ABCDEFGHJKMNPQRSTVWZXYILOU579_^."
 local ROW_HEIGHT = 28 -- a row in the list beside the window
 local ROW_PAD = 4 -- how far a row's highlight runs past its icon and count
 -- "1 -> 5" in a row. A texture: the game's font has no arrow character.
@@ -78,15 +79,14 @@ local UNREADABLE = "Your talents can't be read right now. Try again in a moment.
 local function ParseOrder(text, trees)
     local order, taken, tree = {}, { {}, {}, {} }, 1
     for c in text:gmatch(".") do
-        local digit = tonumber(c)
-        local index = LETTER_INDEX[c:lower()]
-        if digit then
-            if digit > 2 then return end
-            tree = digit + 1
+        local one = RANK_CHARS:find(c, 1, true)
+        local index = one or FULL_CHARS:find(c, 1, true)
+        if c:find("[0-2]") then
+            tree = tonumber(c) + 1
         elseif index then
             local target = trees[tree][index] or 0
             local have = taken[tree][index] or 0
-            local to = c:match("%l") and have + 1 or target
+            local to = one and have + 1 or target
             if have >= target or to > target then return end
             for rank = have + 1, to do order[#order + 1] = { tree, index, rank } end
             taken[tree][index] = to
