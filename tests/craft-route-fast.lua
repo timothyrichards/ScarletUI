@@ -9,6 +9,7 @@
 -- Auctionator export follow the chosen route.
 local mock = dofile("tests/mock.lua")
 ScarletUI = {}
+mock.helpers()
 dofile("Modules/CraftProfit.lua")
 local CP = ScarletUI.CraftProfit
 
@@ -173,6 +174,7 @@ ScarletUI = {
     MakeShoppingList = function(_, name, items) exported = { name = name, items = items } end,
     Print = function() end,
 }
+mock.helpers()
 dofile("Modules/CraftProfit.lua")
 CP = ScarletUI.CraftProfit
 -- Builds finish in the frame they start, however busy the machine: this test reads rows

@@ -65,6 +65,9 @@
 --                      returns its interface, and every mock.API entry it lacks
 --                      is set to nil. Define your fakes first, then call this,
 --                      then load the addon files (they read the API on load).
+--   mock.helpers()     gives the ScarletUI a test made up what it lacks of the real
+--                      Modules/Helpers.lua (Pause and RunSlice, which Craft Profit
+--                      needs): call it after setting ScarletUI
 --   mock.professionsBook()  fakes Forever's profession window (ProfessionsFrame,
 --                      EventRegistry, EventUtil, ...) for Craft Profit's tab on
 --                      it: call it before ScarletUI:SetupCraftProfit(). Returns
@@ -929,6 +932,16 @@ end
 -- The globals as this file left them, for mock.reset().
 local snapshot = {}
 for key, value in pairs(_G) do snapshot[key] = value end
+
+function mock.helpers()
+    local fake = ScarletUI
+    ScarletUI = {}
+    dofile("Modules/Helpers.lua")
+    for key, value in pairs(ScarletUI) do
+        if fake[key] == nil then fake[key] = value end
+    end
+    ScarletUI = fake
+end
 
 -- The profession window (Blizzard_Professions on Forever), as far as Craft Profit's page uses it.
 function mock.professionsBook()

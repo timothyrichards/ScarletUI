@@ -9,10 +9,40 @@ local AceConfigRegistry = LibStub("AceConfigRegistry-3.0")
 -- measured with the client's debugprofilestop. Only our own functions are
 -- timed: Run, Timed and the event dispatcher below wrap nothing of Blizzard's
 -- or other add-ons'. Off (nil) it costs one check per call.
+-- For a job spread over frames the line also says where the slice's time went
+-- (ScarletUI:RunSlice in Modules/Helpers.lua notes it), and for every handler
+-- whether the PC itself was slow.
+
+-- How slow the PC is right now: a small fixed loop's time as a multiple of its
+-- best this session. debugprofilestop is real time, so a busy PC inflates every
+-- number the timer prints, and this loop with them.
+-- ponytail: timed right after the slow handler, so it misses a hitch that has
+-- passed, and on a PC busy all session the best is a busy one too.
+local best
+local function Slowdown()
+    local total = 0
+    for _ = 1, 5 do
+        local start, x = debugprofilestop(), 0
+        for i = 1, 1000 do x = x + i % 7 end
+        local ms = debugprofilestop() - start
+        total = total + ms
+        if ms > 0 and (not best or ms < best) then best = ms end
+    end
+    return best and total / 5 / best or 1
+end
+local BUSY = 1.5 -- this many times its best counts as busy
+
 local function Report(name, start, ...)
     local ms = debugprofilestop() - start
     if ScarletUI.slowLimit and ms >= ScarletUI.slowLimit then
-        ScarletUI:Print(("slow: %s took %.1f ms"):format(name, ms))
+        local line, slice = ("slow: %s took %.1f ms"):format(name, ms), ScarletUI.lastSlice
+        if slice and slice.start >= start then -- this handler ran it
+            line = line .. (". Longest stretch without a pause: %.1f ms, %s. Memory %+.0f KB%s"):format(slice.longest,
+                slice.where, slice.memory, slice.memory < 0 and " (Lua cleaned up)" or "")
+        end
+        local slowdown = Slowdown()
+        ScarletUI:Print(line .. (slowdown >= BUSY and (". The PC looks busy: a fixed test loop took %.1fx its usual time"):format(slowdown)
+            or ". The PC doesn't look busy"))
     end
     return ...
 end
@@ -43,6 +73,7 @@ function ScarletUI:TogglePerf(arg)
         self.slowLimit = 5
     end
     self.db.global.slowHandlerMs = self.slowLimit
+    if self.slowLimit then Slowdown() end -- its usual time, before anything is slow
     self:Print(self.slowLimit and ("Slow handler timer on: prints any Scarlet UI handler over %g ms. /sui perf again turns it off.")
         :format(self.slowLimit) or "Slow handler timer off.")
 end
@@ -88,6 +119,7 @@ function ScarletUI:OnInitialize()
     self.db = self.db or AceDB:New("ScarletUIDB", self.defaults, true)
     self.db:SetProfile("Default")
     self.slowLimit = self.db.global.slowHandlerMs
+    if self.slowLimit then Slowdown() end
 
     -- Migrate old CVarModule.CVars to new overrides format
     if self.db.global.CVarModule.CVars then

@@ -270,6 +270,9 @@ Debugging commands work but aren't listed there:
 - `/sui debug` toggles the debug frame.
 - `/sui perf` toggles the slow handler timer: prints any Scarlet UI handler over
   5 ms (`/sui perf 2`: over 2 ms).
+  For a job spread over frames (`ScarletUI:RunSlice`) the line also names the longest
+  stretch between two pauses and the memory it took, and for any handler whether the
+  PC itself looks busy. Give a new `Pause` a label: a few words for what runs next.
 - `/sui setcheck` prints the gear sets of the item under the mouse.
 - `/sui threatdebug` prints what the threat calls return for each nameplate.
 - `/sui raidframes` reports what the experimental raid frames turned off.

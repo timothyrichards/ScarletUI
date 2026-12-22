@@ -15,27 +15,16 @@ ScarletUI.CraftProfit = CraftProfit
 
 -- A list's rows and a profession scan are each built in a coroutine that runs
 -- BUDGET ms a frame and carries on in the next (see RefreshList and StartScan),
--- so a big profession never takes a whole frame. Pause() in a loop yields there
--- once the frame's time is up, and returns true after it did; outside a job it
--- does nothing.
+-- so a big profession never takes a whole frame. Pause(label) in a loop, and
+-- before each client call that may be slow, yields there once the frame's time
+-- is up, and returns true after it did; outside a job it does nothing. The label
+-- says what runs next, for the slow handler timer (/sui perf).
 CraftProfit.BUDGET = 3 -- milliseconds per frame
-local deadline -- while a job runs: the debugprofilestop() time to pause at
-local function Now() return debugprofilestop and debugprofilestop() or 0 end
-local function Pause()
-    if deadline and Now() >= deadline then
-        coroutine.yield()
-        return true
-    end
-end
-
--- Runs a job for this frame's BUDGET. Returns ok and, when ok, whether it has more
--- to do; else the error with its traceback.
-local function Resume(job, ...)
-    deadline = Now() + CraftProfit.BUDGET
-    local ok, err = coroutine.resume(job, ...)
-    deadline = nil
-    if not ok then return false, debug.traceback(job, err) end
-    return true, coroutine.status(job) ~= "dead"
+local function Pause(label) return ScarletUI.Pause(nil, label) end
+-- One client call with a Pause before it, so no two slow ones share a slice.
+local function Ask(label, fn, ...)
+    Pause(label)
+    return fn(...)
 end
 
 -- Pricing rules with no WoW API calls, so the tests can run them.
@@ -118,9 +107,10 @@ end
 -- The list's sort keys (entry fields) and whether a column's first click sorts lowest first.
 CraftProfit.ASCENDING_FIRST = { name = true, cost = true, value = false, profit = false, ret = false }
 
--- Sorts entries by entry[key]; entries without one go last either way, ties by name.
+-- Sorts entries by entry[key]; entries without one go last either way, ties by
+-- name, then recipe ID. A merge sort of our own: table.sort can't pause.
 function CraftProfit.Sort(entries, key, ascending)
-    table.sort(entries, function(a, b)
+    local function Before(a, b)
         local x, y = a[key], b[key]
         if x ~= y then
             if x == nil or y == nil then return y == nil end
@@ -129,7 +119,26 @@ function CraftProfit.Sort(entries, key, ascending)
         end
         if a.name ~= b.name then return a.name < b.name end
         return (a.recipe.id or 0) < (b.recipe.id or 0)
-    end)
+    end
+    local n, from, to, width = #entries, entries, {}, 1
+    while width < n do
+        for low = 1, n, 2 * width do
+            local middle, high = math.min(low + width, n + 1), math.min(low + 2 * width, n + 1)
+            local i, j = low, middle
+            for k = low, high - 1 do
+                if k % 32 == 0 then Pause("sorting") end
+                if i < middle and (j >= high or not Before(from[j], from[i])) then
+                    to[k], i = from[i], i + 1
+                else
+                    to[k], j = from[j], j + 1
+                end
+            end
+        end
+        from, to, width = to, from, 2 * width
+    end
+    if from ~= entries then
+        for i = 1, n do entries[i] = from[i] end
+    end
 end
 
 function CraftProfit.Money(copper)
@@ -224,6 +233,7 @@ end
 -- profession whose skill is nearest learnAt, the dearer on a tie; nil when none
 -- is recorded.
 function CraftProfit.NearestFee(records, profName, learnAt)
+    Pause("trainer fees") -- not in the loop: a visit may add records meanwhile
     local fee, gap
     for _, record in pairs(records) do
         if record.prof == profName and record.skill and record.cost then
@@ -344,6 +354,7 @@ end
 -- chance), the lowest spend breaking ties, and learns a recipe when it saves any
 -- expected crafts (the most crafts saved first, then the lower fee).
 local BIG = 1e12
+local NONE = {} -- for a recipe without limits: never written
 
 local function PerLevel(r, s, cost)
     if not r.learned and s < r.learnAt then return nil end
@@ -368,7 +379,7 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks, fast, free)
         if stock and next(stock) then
             local need = {}
             for _, step in ipairs(CraftProfit.Route(skill, target, recipes, stock, breaks, fast, {}).steps) do
-                for id, n in pairs(step.recipe.limits or {}) do need[id] = (need[id] or 0) + n * step.crafts end
+                for id, n in pairs(step.recipe.limits or NONE) do need[id] = (need[id] or 0) + n * step.crafts end
             end
             for id, held in pairs(stock) do free[id] = math.max(0, held - (need[id] or 0)) end
         end
@@ -377,7 +388,7 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks, fast, free)
     -- when some of it is past that and has no price.
     local function Overflow(r, used, crafts, have)
         local extra = 0
-        for id, n in pairs(r.limits or {}) do
+        for id, n in pairs(r.limits or NONE) do
             local over = (used[id] or 0) + n * crafts - (have[id] or 0)
             if over > 1e-9 then
                 local price = r.prices and r.prices[id]
@@ -390,9 +401,10 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks, fast, free)
     local function Plan(known)
         local pick, per, rate, stuckAt, used = {}, {}, {}, nil, {}
         for s = skill, target - 1 do
-            Pause()
+            Pause("route planning")
             local best, bestCost, bestChance, bestUps
-            for _, r in ipairs(recipes) do
+            for i, r in ipairs(recipes) do
+                if i % 64 == 0 then Pause("route planning") end
                 if r.learned or known[r] then
                     local spend, chance, ups = PerLevel(r, s)
                     local extra = spend and Overflow(r, used, 1 / (chance * ups), free)
@@ -405,7 +417,7 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks, fast, free)
                     end
                 end
             end
-            for id, n in pairs(best and best.limits or {}) do
+            for id, n in pairs(best and best.limits or NONE) do
                 used[id] = (used[id] or 0) + n / (bestChance * bestUps)
             end
             pick[s], per[s] = best, bestCost or BIG
@@ -423,7 +435,7 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks, fast, free)
     for _, r in ipairs(recipes) do limited = limited or (r.limits and next(r.limits) ~= nil) end
     local order, pick, per, chanceAt, rate, stuckAt = {}, {}, {}, {}, {}, nil
     local function Offer(r)
-        Pause()
+        Pause("route planning")
         for s = skill, target - 1 do
             local spend, chance, ups = PerLevel(r, s)
             local cur = pick[s]
@@ -444,13 +456,15 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks, fast, free)
             if r.learned then Offer(r) end
         end
     end
+    local mine, left = {}, {}
     while true do -- each pass learns one more recipe, so it ends
         local best, bestSaving
         for _, r in ipairs(recipes) do
             if not r.learned and not known[r] then
-                Pause()
+                Pause("route planning")
                 -- Cheap: copper saved past the fee. Fast: expected crafts saved, any.
-                local saving, mine, left = fast and 0 or -r.learnCost, {}, {}
+                local saving = fast and 0 or -r.learnCost
+                for id in pairs(mine) do mine[id] = nil end
                 for id, n in pairs(free) do left[id] = n - (used[id] or 0) end
                 for s = math.max(skill, r.learnAt), target - 1 do
                     local spend, chance, ups = PerLevel(r, s)
@@ -461,7 +475,7 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks, fast, free)
                         spend = extra and math.max(0, r.cost + extra * chance * ups - r.value) / (chance * ups)
                         if spend and spend < per[s] then
                             saving = saving + per[s] - spend
-                            for id, n in pairs(r.limits or {}) do mine[id] = (mine[id] or 0) + n / (chance * ups) end
+                            for id, n in pairs(r.limits or NONE) do mine[id] = (mine[id] or 0) + n / (chance * ups) end
                         end
                     end
                 end
@@ -490,7 +504,7 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks, fast, free)
         local before, kept = Total(), { pick, per, chanceAt, rate, stuckAt, used }
         for _, r in ipairs(recipes) do
             if known[r] then
-                Pause()
+                Pause("route planning")
                 known[r] = nil
                 if limited then
                     pick, per, rate, stuckAt, used = Plan(known)
@@ -516,6 +530,7 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks, fast, free)
     local route = { steps = {}, learn = {}, materials = 0, sales = 0, recipesCost = 0, stuckAt = stuckAt, skillCrafts = 0 }
     local step, used, spent = nil, {}, {}
     for s = skill, (stuckAt or target) - 1 do
+        Pause("route planning")
         local r = pick[s]
         local _, chance, ups = PerLevel(r, s)
         if not step or step.recipe ~= r or (breaks and breaks[s]) then
@@ -529,8 +544,8 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks, fast, free)
         end
         step.to, step.expected = s + 1, step.expected + 1 / (chance * ups)
         -- The steps' costs pay only for material past the whole stock.
-        step.extra = step.extra + (Overflow(r, spent, 1 / (chance * ups), stock or {}) or 0)
-        for id, n in pairs(r.limits or {}) do spent[id] = (spent[id] or 0) + n / (chance * ups) end
+        step.extra = step.extra + (Overflow(r, spent, 1 / (chance * ups), stock or NONE) or 0)
+        for id, n in pairs(r.limits or NONE) do spent[id] = (spent[id] or 0) + n / (chance * ups) end
     end
     for _, s in ipairs(route.steps) do
         s.crafts = math.ceil(s.expected - 1e-9)
@@ -581,10 +596,12 @@ function CraftProfit.Shopping(steps, buy, via, held)
         end
     end
     for _, step in ipairs(steps) do
+        Pause("shopping list")
         for _, reagent in ipairs(step.recipe.reagents) do Need(reagent.id, reagent.count * step.crafts, 0) end
     end
     local spend, list = 0, {}
     for _, entry in ipairs(buys) do
+        Pause("shopping list")
         if entry.buy > 0 then
             local price = buy(entry.id)
             entry.price, entry.cost = price, price and math.floor(price * entry.buy + 0.5)
@@ -611,8 +628,9 @@ local requestSync, Refresh, Changed
 local auctionHouseOpen -- between AUCTION_HOUSE_SHOW and AUCTION_HOUSE_CLOSED
 local trainerOpen, tradeOpen -- between TRAINER_SHOW and TRAINER_CLOSED, TRADE_SKILL_SHOW and TRADE_SKILL_CLOSE
 local fighting -- between PLAYER_REGEN_DISABLED, which comes before the lockdown, and PLAYER_REGEN_ENABLED
-local UpdateNext, NextAction -- the Next step bar (see Next step below)
+local UpdateNext, ShowNext, LightRow, NextAction -- the Next step bar (see Next step below)
 local InMail -- auction house purchases still in the mailbox (see Next step below)
+local nextRun = 0 -- bumped each time the bar's next step may have changed
 local hovered -- the list row under the mouse
 local scanned -- the open profession the last scan read; nil after TRADE_SKILL_SHOW
 local pageList -- the profession window page's list, once Blizzard_Professions has loaded
@@ -634,6 +652,16 @@ local function CharStore(key)
     return cache[key]
 end
 
+-- The reads below Pause before each client or price source call (the prices in
+-- Helpers.lua), so no two slow ones share a slice: inside a build or scan only,
+-- never in tooltips or events.
+local function VendorPrice(id)
+    return ScarletUI:VendorPrice(id)
+end
+local function AuctionPrice(id)
+    return ScarletUI:AuctionPrice(id)
+end
+
 local function Buy(id)
     return ScarletUI:BuyPrice(id)
 end
@@ -650,6 +678,7 @@ end
 
 -- C_Item.GetItemInfo, noting an item not loaded yet.
 local function ItemInfo(id)
+    Pause("item info")
     return Loaded(id, C_Item.GetItemInfo(id))
 end
 
@@ -665,7 +694,7 @@ end
 -- a row and its spike mark ask for the same item.
 local productMemo = {}
 local function ReadProductPrice(id)
-    local price, age = ScarletUI:AuctionPrice(id)
+    local price, age = AuctionPrice(id)
     if not price then return nil end
     local saved = ScarletUI.db.factionrealm
     saved.craftProfitPrices = saved.craftProfitPrices or {}
@@ -691,13 +720,13 @@ end
 local function ItemName(id)
     local name = ItemInfo(id)
     if name then return name end
-    if C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
+    if C_Item.RequestLoadItemDataByID then Ask("item info", C_Item.RequestLoadItemDataByID, id) end
     return missingItems[id] and "Unknown item" or RETRIEVING_ITEM_INFO or "Loading..."
 end
 
 -- The route also knows merchant prices it recorded itself (without Auctionator).
 local function RouteBuy(id)
-    return ScarletUI:VendorPrice(id) or Store("vendor")[id] or (ScarletUI:AuctionPrice(id))
+    return VendorPrice(id) or Store("vendor")[id] or (AuctionPrice(id))
 end
 
 local function AgeText(days)
@@ -711,6 +740,7 @@ local function IsOld(days)
 end
 
 local function Held(id)
+    Pause("item count")
     return (C_Item.GetItemCount or GetItemCount)(id, true) or 0
 end
 
@@ -724,8 +754,8 @@ end
 -- Where an item's buy price comes from, and whether it is old. The route only
 -- plans an unpriced material as far as the units held, so that one is "held".
 local function PriceSource(id)
-    if ScarletUI:VendorPrice(id) or Store("vendor")[id] then return "vendor", false end
-    local price, days = ScarletUI:AuctionPrice(id)
+    if VendorPrice(id) or Store("vendor")[id] then return "vendor", false end
+    local price, days = AuctionPrice(id)
     if price then return "AH " .. AgeText(days), IsOld(days) end
     return "held", false
 end
@@ -738,12 +768,16 @@ local NO_RECIPES = { [182] = true, [393] = true, [356] = true, [794] = true }
 -- Leatherworking, Tailoring, Cooking, First Aid, Mining, Jewelcrafting,
 -- Inscription, Poisons), in the client's language. Spells a client lacks give no name.
 local CRAFT_SPELLS = { 2259, 2018, 7411, 4036, 2108, 3908, 2550, 3273, 2575, 25229, 45357, 2842 }
+local craftNames -- once read in full
 local function CraftNames()
+    if craftNames then return craftNames end
     local names = {}
     for _, id in ipairs(CRAFT_SPELLS) do
+        Pause("profession list")
         local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
         if name then names[name] = true end
     end
+    if next(names) then craftNames = names end
     return names
 end
 
@@ -761,8 +795,8 @@ end
 local function LiveProfessions()
     local live, rows = { known = {}, under = {}, collapsed = {}, crafts = {} }, 0
     if GetProfessions and GetProfessionInfo then
-        for _, index in pairs({ GetProfessions() }) do
-            local name, _, skill, max, _, _, line = GetProfessionInfo(index)
+        for _, index in pairs({ Ask("profession list", GetProfessions) }) do
+            local name, _, skill, max, _, _, line = Ask("profession list", GetProfessionInfo, index)
             if name then
                 live.known[name], rows = true, rows + 1
                 if not NO_RECIPES[line] then
@@ -773,8 +807,8 @@ local function LiveProfessions()
     end
     if GetNumSkillLines and GetSkillLineInfo then
         local header, crafts = nil, CraftNames()
-        for i = 1, GetNumSkillLines() do
-            local name, isHeader, expanded, skill, _, _, max = GetSkillLineInfo(i)
+        for i = 1, Ask("profession list", GetNumSkillLines) do
+            local name, isHeader, expanded, skill, _, _, max = Ask("profession list", GetSkillLineInfo, i)
             if isHeader then
                 header = name
                 if name and not expanded then live.collapsed[name], live.anyCollapsed = true, true end
@@ -814,9 +848,11 @@ end
 -- saw its name missing from the lists (unlisted: the window spells it another
 -- way). Adds a newly learned one, unscanned (no time, no recipes) until its
 -- window opens; the pick stays. Returns whether anything changed.
+local synced -- false once the lists or the saved professions may have changed since
 local function SyncProfessions()
     local live = LiveProfessions()
-    if not live then return false end
+    if not live or synced then return false end -- synced: an event did while this one paused, from newer lists
+    synced = true
     local cache, changed = Cache(), false
     for name, prof in pairs(cache.professions) do
         if live.known[name] then
@@ -867,7 +903,9 @@ end
 
 -- Learned: at the last scan, or since (a recipe learned from an item or trainer).
 local function Known(recipe)
-    return recipe.learned ~= false or (IsPlayerSpell and IsPlayerSpell(recipe.id)) or false
+    if recipe.learned ~= false then return true end
+    Pause("known recipes")
+    return (IsPlayerSpell and IsPlayerSpell(recipe.id)) or false
 end
 
 -- Whether a route step row's click (or the Next step button) can open a recipe now: nil
@@ -1030,14 +1068,21 @@ local function Entries()
     local prof = Cache().professions[Cache().selected]
     local entries = {}
     if not prof then return nil, entries end
+    -- Many recipes share a reagent: each one's price is read once a build.
+    local prices = {}
+    local function Price(id)
+        if prices[id] == nil then prices[id] = Buy(id) or false end
+        return prices[id] or nil
+    end
     for _, recipe in ipairs(prof.recipes) do
-        Pause()
+        Pause("recipe profits")
         if recipe.learned ~= false then -- unlearned recipes are only for the level route
-            local cost, value, profit = CraftProfit.Evaluate(recipe, Buy, Sell)
+            local cost, value, profit = CraftProfit.Evaluate(recipe, Price, Sell)
             local skillUp = recipe.difficulty ~= nil and recipe.difficulty ~= "trivial"
             if Settings().showAll or CraftProfit.Keep(profit, cost, skillUp) then
                 entries[#entries + 1] = { recipe = recipe, name = recipe.name, cost = cost, value = value,
-                    profit = profit, ret = CraftProfit.Return(profit, cost) }
+                    profit = profit, ret = CraftProfit.Return(profit, cost),
+                    spike = recipe.output and select(4, ProductPrice(recipe.output)) }
             end
         end
     end
@@ -1053,19 +1098,29 @@ local learnAtByItem = {}
 local scanVersion = 0 -- bumped by a scan that reads something new
 local indexedAt -- the scanVersion the price item names were last indexed for
 local unnamed = {} -- recipes whose recipe item the last route build couldn't find by name
+-- The client is asked for a name again only after an item loaded or the bags
+-- changed; the price-name index (a table of ours) every time.
+local itemLoads, bagVersion = 0, 0
+local asked = {} -- recipe name = the itemLoads and bagVersion its item wasn't found at
 
-local function RecipeItem(name)
+local function RecipeItem(name, indexOnly)
     local id = Store("recipeItems")[name]
+    if id then return id end
+    local now = itemLoads .. " " .. bagVersion
+    indexOnly = indexOnly or asked[name] == now
     for _, prefix in ipairs(RECIPE_PREFIXES) do
-        id = id or ScarletUI:PriceItemID(prefix .. ": " .. name)
+        if not indexOnly then Pause("item lookup by name") end
+        id = ScarletUI:PriceItemID(prefix .. ": " .. name, indexOnly)
+        if id then return id end
     end
-    if not id then unnamed[name] = true end
-    return id
+    if not indexOnly then asked[name] = now end
+    unnamed[name] = true
 end
 
 -- The skill a recipe item asks for: its "Requires <profession> (225)" line.
 local function ItemLearnAt(itemID, profName)
     if learnAtByItem[itemID] == nil then
+        Pause("recipe item tooltip")
         local data = C_TooltipInfo and C_TooltipInfo.GetItemByID and C_TooltipInfo.GetItemByID(itemID)
         if not (data and data.lines) then -- not loaded yet: its arrival rebuilds
             if not missingItems[itemID] then awaited[itemID] = true end
@@ -1091,7 +1146,13 @@ end
 -- otherwise, or a visit listed this trainer's every recipe (Unavailable ticked). Its skill and fee are estimates (estimated): the skill where it turns
 -- yellow, and the fee of the recorded trainer recipe nearest in skill, or 0 with
 -- feeUnknown. A trainer visit's record replaces both.
-local function LearnInfo(profName, recipe)
+local function TaughtByTrainer(id)
+    Pause("recipe source")
+    return CraftProfit.SourceIsTrainer(T.GetRecipeSourceText and T.GetRecipeSourceText(id))
+end
+
+-- fees: this build's NearestFee answers by skill, filled here.
+local function LearnInfo(profName, recipe, fees)
     local record = Store("learn")[recipe.name]
     local info = { itemID = RecipeItem(recipe.name) }
     if record then
@@ -1100,8 +1161,10 @@ local function LearnInfo(profName, recipe)
     end
     local packed = CraftProfit.THRESHOLDS and CraftProfit.THRESHOLDS[recipe.id]
     if packed and not record and not info.itemID and not Store("trainerUnavailable")[profName]
-        and CraftProfit.SourceIsTrainer(T.GetRecipeSourceText and T.GetRecipeSourceText(recipe.id)) ~= false then
-        local fee = CraftProfit.NearestFee(Store("learn"), profName, math.floor(packed / 1000))
+        and TaughtByTrainer(recipe.id) ~= false then
+        local at = math.floor(packed / 1000)
+        if fees[at] == nil then fees[at] = CraftProfit.NearestFee(Store("learn"), profName, at) or false end
+        local fee = fees[at] or nil
         info.source, info.learnAt, info.estimated = "trainer", math.floor(packed / 1000), true
         info.cost, info.feeUnknown = fee or 0, not fee
         return info
@@ -1109,11 +1172,11 @@ local function LearnInfo(profName, recipe)
     if info.itemID then
         info.learnAt = info.learnAt or ItemLearnAt(info.itemID, profName)
         if not record then
-            local vendor = Store("vendor")[info.itemID] or ScarletUI:VendorPrice(info.itemID)
+            local vendor = Store("vendor")[info.itemID] or VendorPrice(info.itemID)
             if vendor then
                 info.cost, info.source = vendor, "vendor"
             else
-                info.cost, info.days = ScarletUI:AuctionPrice(info.itemID)
+                info.cost, info.days = AuctionPrice(info.itemID)
                 info.source = "AH"
                 info.old = IsOld(info.days)
             end
@@ -1127,6 +1190,7 @@ end
 -- recorded trainer recipe that needs more than the current skill.
 local function TrainerSeen(profName, skill)
     if Store("trainerUnavailable")[profName] then return true end
+    Pause("trainer fees")
     for _, record in pairs(Store("learn")) do
         if record.prof == profName and (record.skill or 0) > skill then return true end
     end
@@ -1154,22 +1218,59 @@ end
 
 local function Plural(n, word) return n .. " " .. word .. (n == 1 and "" or "s") end
 
+-- What the last route build counted as had, by item (see Unchanged), and the
+-- plan it made: { name, target, fast, changes, crafts, plan, note } (see Rerouted).
+local counted, lastPlan = {}, nil
+local otherChanges = 0 -- Changed() calls so far that weren't a craft's skill-up
+local crafts = 0 -- crafts seen in the open profession window (UNIT_SPELLCAST_SUCCEEDED, a skill-up)
+
+-- The recipes of a plan (see BuildRoute) still to craft from skill on, in order.
+local function PlanFrom(plan, skill)
+    local rest = {}
+    for id, to in plan:gmatch("(%-?%d+):%d+%-(%d+)") do
+        if tonumber(to) > skill and rest[#rest] ~= id then rest[#rest + 1] = id end
+    end
+    return table.concat(rest, ",")
+end
+
+-- Whether crafting changed the route itself: its recipes are no longer what was
+-- left of the last plan's, and nothing but skill and materials moved since, with a
+-- craft among it (materials also come from loot, mail, the bank and trades). Stays
+-- true while that plan stands, as the trainer visit's note does. seen: `crafts` as
+-- the build started; one that came since is the next build's.
+local function Rerouted(name, skill, target, fast, plan, seen)
+    local last = lastPlan
+    local same = last and last.name == name and last.target == target and last.fast == fast
+        and last.changes == otherChanges
+    local note = same and tradeOpen and (last.plan == plan and last.note
+        or last.crafts ~= seen and PlanFrom(last.plan, skill) ~= PlanFrom(plan, skill)) or false
+    lastPlan = { name = name, target = target, fast = fast, changes = otherChanges, crafts = seen, plan = plan, note = note }
+    return note
+end
+
 -- The route and the notes on what it left out, in plain words.
 local function BuildRoute(name, prof, target)
-    local skill, skip, bounds = prof.skill or 0, CharStore("skip"), CharStore("bounds")
-    unnamed = {}
+    local skill, skip, bounds, seen = prof.skill or 0, CharStore("skip"), CharStore("bounds"), crafts
+    unnamed, counted = {}, {}
+    local held, fees = counted, {}
+    local function Had(id) -- read once a build
+        if not held[id] then held[id] = Owned(id) end
+        return held[id]
+    end
     if indexedAt ~= scanVersion then
         indexedAt = scanVersion
-        -- A pass that runs past this frame redraws the route when it ends, if
-        -- it named a recipe item the route looked for.
+        -- A pass that runs past this frame looks again when it ends, and redraws
+        -- the route if it named a recipe item the route looked for (see Unchanged).
+        ScarletUI.Pause(2, "price name index") -- its own budget a frame
         ScarletUI:IndexPriceItemNames(function()
-            for recipeName in pairs(unnamed) do
-                if RecipeItem(recipeName) then
-                    Changed()
-                    Refresh()
-                    return
-                end
+            local found = false
+            for recipeName in pairs(unnamed) do found = found or RecipeItem(recipeName, true) end
+            if found then
+                Changed()
+            elseif not (pageList and pageList.job) then -- a build under way asks the client itself
+                bagVersion = bagVersion + 1
             end
+            Refresh()
         end)
     end
     -- Known by name: a recipe the player knows under any of its IDs (the game can
@@ -1178,13 +1279,16 @@ local function BuildRoute(name, prof, target)
     -- unlearned twins are left out, so no Learn row or fee comes from them, whatever
     -- the trainer records say. Those records stay: they are account-wide, and an
     -- alt that hasn't learned the recipe still needs its fee and skill.
-    local byOutput, names, known = {}, {}, {}
+    local byOutput, names, known, knows = {}, {}, {}, {}
     for _, r in ipairs(prof.recipes) do
-        if Known(r) then known[r.name] = true end
+        Pause("known recipes")
+        knows[r] = Known(r)
+        if knows[r] then known[r.name] = true end
     end
     for _, r in ipairs(prof.recipes) do
+        Pause("known recipes")
         names[r.name] = true
-        if Known(r) and r.output then
+        if knows[r] and r.output then
             byOutput[r.output] = byOutput[r.output] or {}
             tinsert(byOutput[r.output], r)
         end
@@ -1202,8 +1306,8 @@ local function BuildRoute(name, prof, target)
     -- needs a craft's worth held.
     local inputs, unlearned, skipped, rescan, stock, estimated = {}, 0, 0, false, {}, 0
     for _, r in ipairs(prof.recipes) do
-        Pause()
-        local learned = Known(r)
+        Pause("route recipes")
+        local learned = knows[r]
         if not learned then unlearned = unlearned + 1 end
         local _, grey = CraftProfit.YellowGrey(r.id, nil, r.grey)
         if not learned and known[r.name] then
@@ -1214,12 +1318,12 @@ local function BuildRoute(name, prof, target)
             skipped = skipped + 1
         elseif grey > skill then
             -- Learned since the scan: no fee, but where it was learned still bounds its yellow estimate.
-            local seen = r.learned == false and LearnInfo(name, r) or {}
+            local seen = r.learned == false and LearnInfo(name, r, fees) or {}
             local learn = learned and {} or seen
             local unsold, limits, prices = false, nil, nil
             for _, reagent in ipairs(r.reagents) do
                 local id = reagent.id
-                local price, held = unitCost(id), Owned(id)
+                local price, held = unitCost(id), Had(id)
                 if held > 0 and (price or held >= reagent.count) then
                     limits, prices = limits or {}, prices or {}
                     limits[id], stock[id], prices[id] = (limits[id] or 0) + reagent.count, held, price
@@ -1262,7 +1366,7 @@ local function BuildRoute(name, prof, target)
     end
     local route = routes[fast and "fast" or "cheap"]
     route.fast, route.cheapRoute, route.fastRoute = fast, routes.cheap, routes.fast
-    route.buys, route.crafts, route.spend = CraftProfit.Shopping(route.steps, RouteBuy, via, Owned)
+    route.buys, route.crafts, route.spend = CraftProfit.Shopping(route.steps, RouteBuy, via, Had)
     route.atCap = route.ranks[1] ~= nil and route.ranks[1].at == skill
 
     -- The plan's recipes and ranges, kept so a trainer visit can tell whether its exact
@@ -1271,6 +1375,7 @@ local function BuildRoute(name, prof, target)
     for _, step in ipairs(route.steps) do plan[#plan + 1] = ("%d:%d-%d"):format(step.recipe.recipe.id, step.from, step.to) end
     plan = table.concat(plan, ",")
     CharStore("routePlan")[name] = plan
+    local rerouted = Rerouted(name, skill, target, fast, plan, seen)
     -- Whether the visit changed the plan is decided once, at the first build
     -- after it; the note lasts while the plan stays as the visit left it, so a
     -- later change (materials bought, a scan, the target) never blames the trainer.
@@ -1290,6 +1395,9 @@ local function BuildRoute(name, prof, target)
         Note("Route changed: your trainer showed exact skills for estimated (~) recipes",
             "Your trainer visit replaced the estimated skills and fees (~) of some recipes with exact ones, "
             .. "so the route now plans with different recipes.")
+    elseif rerouted then
+        Note("Route changed to fit your skill and materials now",
+            "With the skill and materials your last crafts left you, other recipes suit the rest of the route better.")
     end
     if rescan then Note("Open this profession's window so the route can read it") end
     if prof.greyOff then
@@ -1300,6 +1408,7 @@ local function BuildRoute(name, prof, target)
         Note("The game lists no unlearned recipes: known ones only",
             "The game lists no recipes you haven't learned here, so the route only uses the ones you know.")
         local seen = 0
+        Pause("trainer fees")
         for recipeName, record in pairs(Store("learn")) do
             if record.prof == name and not names[recipeName] then seen = seen + 1 end
         end
@@ -1393,8 +1502,8 @@ local function RouteEntries()
             cols = { nil, nil, CraftProfit.Money(route.spend) } })
     end
     for _, buy in ipairs(route.buys) do
-        Pause()
         local _, old = PriceSource(buy.id)
+        Pause("item icon")
         Add({ kind = "buy", buy = buy, icon = select(5, C_Item.GetItemInfoInstant(buy.id)), name = ItemName(buy.id),
             cols = { buy.held > 0 and "have " .. buy.held or nil, buy.buy > 0 and "buy " .. buy.buy or nil,
                 buy.buy > 0 and CraftProfit.Money(buy.cost) or nil },
@@ -1411,27 +1520,42 @@ local function RouteEntries()
     return prof, entries, route
 end
 
+-- The list's row i, made hidden. Its parts are made with a Pause between them; a
+-- build dropped halfway leaves the row in list.half, which the next one finishes.
 local function Row(list, i)
     if list.rows[i] then return list.rows[i] end
-    local row = CreateFrame("Button", nil, list.content)
+    local row = list.half
+    if not row then
+        Pause("row frames")
+        row = CreateFrame("Button", nil, list.content)
+        row:Hide()
+        row.cols = {}
+        list.half = row
+    end
+    local function Part(owner, key, method, layer, font)
+        if not owner[key] then
+            Pause("row frames")
+            owner[key] = row[method](row, nil, layer, font)
+        end
+        return owner[key]
+    end
     row:SetHeight(ROW_H)
     row:SetPoint("TOPLEFT", 0, -(i - 1) * ROW_H)
     row:SetPoint("RIGHT")
     row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-    row.next = row:CreateTexture(nil, "BACKGROUND") -- lit on the Next step bar's row (UpdateNext)
+    Part(row, "next", "CreateTexture", "BACKGROUND") -- lit on the Next step bar's row (ShowNext)
     row.next:SetAllPoints()
     row.next:SetColorTexture(0.54, 0.43, 0.1, 0.6)
     row.next:Hide()
-    row.icon = row:CreateTexture(nil, "ARTWORK")
+    Part(row, "icon", "CreateTexture", "ARTWORK")
     row.icon:SetSize(16, 16)
     row.icon:SetPoint("LEFT", 2, 0)
-    row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    Part(row, "name", "CreateFontString", "OVERLAY", "GameFontHighlightSmall")
     row.name:SetPoint("LEFT", 22, 0)
     row.name:SetJustifyH("LEFT")
     row.name:SetWordWrap(false)
-    row.cols = {}
     for c, right in ipairs(COLUMNS) do
-        row.cols[c] = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        Part(row.cols, c, "CreateFontString", "OVERLAY", "GameFontHighlightSmall")
         row.cols[c]:SetPoint("RIGHT", row, "RIGHT", right, 0)
     end
     row:SetScript("OnEnter", function(self)
@@ -1465,7 +1589,7 @@ local function Row(list, i)
             T.OpenRecipe(entry.recipe.id)
         end
     end)
-    list.rows[i] = row
+    list.rows[i], list.half = row, nil
     return row
 end
 
@@ -1474,67 +1598,100 @@ local WHITE = { 1, 1, 1 }
 -- and the profit list's first row (its column headers sit 7 under the crease and 7 above the row's icon).
 local BAR_TOP, PROFIT_TOP = 54, 68
 
+-- Each writes to a widget of ours only when it shows something else already, so a
+-- redraw touches just what changed.
+local function Text(fs, text)
+    if fs.was ~= text then
+        fs.was = text
+        fs:SetText(text)
+    end
+end
+local function Color(fs, r, g, b)
+    if fs.r ~= r or fs.g ~= g or fs.b ~= b then
+        fs.r, fs.g, fs.b = r, g, b
+        fs:SetTextColor(r, g, b)
+    end
+end
+local function Icon(row, icon)
+    if row.iconWas ~= (icon or false) then
+        row.iconWas = icon or false
+        row.icon:SetTexture(icon)
+    end
+end
+local function NameRight(row, x)
+    if row.nameRight ~= x then
+        row.nameRight = x
+        row.name:SetPoint("RIGHT", row, "RIGHT", x, 0)
+    end
+end
+
 local function DrawProfitRow(row, entry)
     local recipe = entry.recipe
     row.next:Hide()
-    row.name:SetPoint("RIGHT", row, "RIGHT", COLUMNS[1] - 70, 0)
-    row.icon:SetTexture(recipe.icon)
-    row.name:SetText(recipe.name .. ((recipe.skillUps or 0) > 1 and (" (+%d)"):format(recipe.skillUps) or ""))
-    row.name:SetTextColor(unpack(COLORS[recipe.difficulty] or WHITE))
-    row.cols[1]:SetText(CraftProfit.Money(entry.cost))
+    NameRight(row, COLUMNS[1] - 70)
+    Icon(row, recipe.icon)
+    Text(row.name, recipe.name .. ((recipe.skillUps or 0) > 1 and (" (+%d)"):format(recipe.skillUps) or ""))
+    Color(row.name, unpack(COLORS[recipe.difficulty] or WHITE))
+    Text(row.cols[1], CraftProfit.Money(entry.cost))
     -- Marked when today's price is a spike; the tooltip says why.
-    local spike = recipe.output and select(4, ProductPrice(recipe.output))
-    row.cols[2]:SetText((spike and "! " or "") .. CraftProfit.Money(entry.value))
-    row.cols[2]:SetTextColor(1, spike and 0.5 or 1, spike and 0 or 1)
-    row.cols[3]:SetText(CraftProfit.Money(entry.profit))
-    row.cols[4]:SetText(entry.ret and ("%d%%"):format(math.floor(entry.ret + 0.5)) or "-")
-    row.cols[1]:SetTextColor(1, 1, 1)
+    local spike = entry.spike
+    Text(row.cols[2], (spike and "! " or "") .. CraftProfit.Money(entry.value))
+    Color(row.cols[2], 1, spike and 0.5 or 1, spike and 0 or 1)
+    Text(row.cols[3], CraftProfit.Money(entry.profit))
+    Text(row.cols[4], entry.ret and ("%d%%"):format(math.floor(entry.ret + 0.5)) or "-")
+    Color(row.cols[1], 1, 1, 1)
     local r, g, b = 1, 0.3, 0.3
     if not entry.profit then
         r, g, b = 0.6, 0.6, 0.6
     elseif entry.profit >= 0 then
         r, g, b = 0.3, 1, 0.3
     end
-    row.cols[3]:SetTextColor(r, g, b)
-    if entry.ret then row.cols[4]:SetTextColor(r, g, b) else row.cols[4]:SetTextColor(0.6, 0.6, 0.6) end
+    Color(row.cols[3], r, g, b)
+    if entry.ret then Color(row.cols[4], r, g, b) else Color(row.cols[4], 0.6, 0.6, 0.6) end
 end
 
 local function DrawRouteRow(row, entry)
     -- Notes run the full width; other rows stop short of the Skill column (cols[2]).
-    row.name:SetPoint("RIGHT", row, "RIGHT", entry.kind == "note" and -6 or COLUMNS[2] - 65, 0)
-    row.icon:SetTexture(entry.icon)
-    row.name:SetText(entry.name)
-    row.name:SetTextColor(unpack(entry.color or WHITE))
+    NameRight(row, entry.kind == "note" and -6 or COLUMNS[2] - 65)
+    Icon(row, entry.icon)
+    Text(row.name, entry.name)
+    Color(row.name, unpack(entry.color or WHITE))
     -- The route's three columns take the right three; the first stays empty.
-    row.cols[1]:SetText("")
+    Text(row.cols[1], "")
     for c = 1, 3 do
-        row.cols[c + 1]:SetText(entry.cols and entry.cols[c] or "")
-        row.cols[c + 1]:SetTextColor(unpack(entry.colors and entry.colors[c] or WHITE))
+        Text(row.cols[c + 1], entry.cols and entry.cols[c] or "")
+        Color(row.cols[c + 1], unpack(entry.colors and entry.colors[c] or WHITE))
     end
 end
 
 -- What a list's rows are built from, besides the prices and data that bump
 -- `version` when they change (Changed): a list already drawn from the same key
 -- is left as it is. It includes the time in 5-minute steps, for price ages.
-local version, bagVersion = 0, 0
-function Changed() version = version + 1 end
+-- Also returns the key without the bags' part, and what of it a build under way
+-- can't outlive: the player's picks and changes that aren't a craft's (see RefreshList).
+local version = 0
+function Changed(byCraft)
+    version = version + 1
+    if not byCraft then otherChanges = otherChanges + 1 end
+end
 
 local function Key()
     local cache, settings = Cache(), Settings()
-    SyncProfessions() -- also when the tab opens: SKILL_LINES_CHANGED may have come before this list existed
     if not cache.professions[cache.selected] then cache.selected = ProfessionNames()[1] end
     local name = cache.selected
     local prof = cache.professions[name]
     local parts = { tostring(name), version, math.floor(time() / 300) }
+    local view
     if settings.route then
-        -- The route counts what bags and bank hold.
-        parts[#parts + 1] = ("route %d %s %s"):format(bagVersion, prof and Target(name, prof) or "-",
-            cache.routeFast and "fast" or "cheap")
+        view = ("route %s %s"):format(prof and Target(name, prof) or "-", cache.routeFast and "fast" or "cheap")
     else
         local key, ascending = SortKey()
-        parts[#parts + 1] = ("profit %s %s %s"):format(tostring(settings.showAll), key, tostring(ascending))
+        view = ("profit %s %s %s"):format(tostring(settings.showAll), key, tostring(ascending))
     end
-    return table.concat(parts, " ")
+    parts[#parts + 1] = view
+    local rest = table.concat(parts, " ")
+    -- The route counts what bags and bank hold.
+    return settings.route and rest .. " " .. bagVersion or rest, rest, ("%s %d %s"):format(tostring(name), otherChanges, view)
 end
 
 -- A rounded box with a thin border: the tabs, the Next step bar and the route choices.
@@ -1557,107 +1714,59 @@ local function Light(box, on)
     end
 end
 
--- The whole build: runs in a coroutine (Pause in its loops), so a slow one spreads over frames.
-local function Draw(list)
-    productMemo = {}
-    local cache = Cache()
-    list.dropdown:GenerateMenu()
-    local routeMode = Settings().route
+-- The controls that say what the player picked: lit at once, before the rows follow.
+local function LightChoices(list)
+    local routeMode = Settings().route or false
     for i, tab in ipairs(list.tabs) do
-        local on = (i == 1) == (routeMode or false)
-        Light(tab.box, on)
-        tab.label:SetFontObject(on and "GameFontHighlight" or "GameFontNormal")
+        local on = (i == 1) == routeMode
+        if tab.on ~= on then
+            tab.on = on
+            Light(tab.box, on)
+            tab.label:SetFontObject(on and "GameFontHighlight" or "GameFontNormal")
+        end
     end
+    for _, choice in ipairs(list.choices) do
+        local on = choice.fast == (Cache().routeFast or false)
+        if choice.on ~= on then
+            choice.on = on
+            Light(choice, on)
+            choice.dot:SetTexCoord(on and 0.25 or 0, on and 0.5 or 0.25, 0, 1)
+        end
+    end
+end
+
+-- The controls around the rows for this mode, headers included; nothing when they already are.
+local function DrawFrame(list, routeMode)
+    local key, ascending = SortKey()
+    local export = routeMode and ScarletUI:CanMakeShoppingList() or false
+    local frame = ("%s %s %s %s %s"):format(tostring(routeMode), tostring(Settings().showAll), key, tostring(ascending),
+        tostring(export))
+    if list.frameWas == frame then return end
+    list.frameWas = frame
     list.showAll:SetShown(not routeMode)
     list.showAll:SetChecked(Settings().showAll)
     list.showAllLabel:SetShown(not routeMode)
     list.target:SetShown(routeMode)
     list.targetLabel:SetShown(routeMode)
-    for _, choice in ipairs(list.choices) do
-        local on = choice.fast == (cache.routeFast or false)
-        choice:SetShown(routeMode)
-        Light(choice, on)
-        choice.dot:SetTexCoord(on and 0.25 or 0, on and 0.5 or 0.25, 0, 1)
-    end
+    for _, choice in ipairs(list.choices) do choice:SetShown(routeMode) end
     list.bar:SetShown(routeMode)
     list.footer:SetShown(routeMode)
-    list.export:SetShown(routeMode and ScarletUI:CanMakeShoppingList())
+    list.export:SetShown(export)
     list.scroll:SetPoint("TOPLEFT", 10, -(routeMode and BAR_TOP + 116 or PROFIT_TOP))
     -- The route has no sorting; the profit list's sort stays saved for switching back.
     local headers = routeMode and { "Step", "", "Skill", "Crafts", "Cost" } or { "Recipe", "Cost", "Value", "Profit", "Return" }
     for i, header in ipairs(list.headers) do
         header:SetText(headers[i])
         header.button:SetShown(not routeMode)
-    end
-    local key, ascending = SortKey()
-    for i, header in ipairs(list.headers) do
         header.arrow:SetShown(not routeMode and SORT_KEYS[i] == key)
         -- The texture points down: highest first.
         header.arrow:SetTexCoord(0, 0.5625, ascending and 1 or 0, ascending and 0 or 1)
     end
-
-    local prof, entries, route
-    if routeMode then
-        prof, entries, route = RouteEntries()
-    else
-        prof, entries = Entries()
-    end
-    list.route = route
-    if route then
-        if not list.target:HasFocus() then list.target:SetText(Target(cache.selected, prof)) end
-        list.total:SetText("|cff999999Spend now|r " .. CraftProfit.Money(route.spend + route.recipesCost)
-            .. (route.sales >= 0.5 and "|cff999999, then vendors pay back|r " .. CraftProfit.Money(route.sales) or ""))
-    else
-        list.total:SetText("")
-    end
-    for _, choice in ipairs(list.choices) do
-        choice.text:SetText(route and RouteTotals(choice.name, choice.fast and route.fastRoute or route.cheapRoute,
-            choice.fast == route.fast) or choice.name)
-    end
-
-    for i, entry in ipairs(entries) do
-        Pause()
-        local row = Row(list, i)
-        row.entry = entry
-        if entry.kind then DrawRouteRow(row, entry) else DrawProfitRow(row, entry) end
-        row:Show()
-    end
-    for i = #entries + 1, #list.rows do list.rows[i]:Hide() end
-    list.content:SetHeight(math.max(#entries * ROW_H, 1))
-    list.empty:SetShown(#entries == 0 and not (route and prof))
 end
 
--- Runs a list's build for this frame's BUDGET; it carries on next frame
--- through Continue (Step, timed as "Craft Profit list" in SetupCraftProfit).
-local Continue
-local function Step(list, job, ...)
-    if list.job ~= job then return end -- a newer build replaced it
-    if not list:IsVisible() then
-        list.job = nil -- left half drawn: drawnKey is nil, so showing it builds again
-        return
-    end
-    local ok, more = Resume(job, ...)
-    if not ok then
-        list.job = nil
-        error(more, 0)
-    end
-    if more then
-        C_Timer.After(0, function() Continue(list, job) end)
-        return
-    end
-    list.job, list.drawnKey = nil, list.jobKey
-    UpdateNext(list)
-    -- A row's tooltip follows the redraw, such as an item name that just loaded.
-    if hovered and hovered:IsVisible() then ShowTooltip(hovered) end
-end
-Continue = Step
-
--- Brings a list up to date: nothing when it is drawn (or being built) from the
--- same key, else a build that starts now and runs on in later frames if needed.
-local function RefreshList(list)
-    local key = Key()
+-- The status line and what an empty list says. The scan's age moves on by itself.
+local function DrawStatus(list)
     local prof = Cache().professions[Cache().selected]
-    -- The scan's age moves on by itself, so the status line is set every time.
     if prof and not prof.time then -- learned, not scanned yet
         list.status:SetText(("%d/%d   |cff999999not scanned|r"):format(prof.skill or 0, prof.max or 0))
         list.empty:SetText("Open this profession's window to scan its recipes.")
@@ -1670,13 +1779,180 @@ local function RefreshList(list)
         list.status:SetText("")
         list.empty:SetText("Open a profession window to scan its recipes.")
     end
-    if key == (list.job and list.jobKey or list.drawnKey) then
-        -- Where the player is may have changed while the list was hidden.
-        if not list.job then UpdateNext(list) end
+end
+
+-- The rows the scroll shows, first and last; a generous guess before it has a size.
+local function InView(list)
+    local top, height = list.scroll:GetVerticalScroll() or 0, list.scroll:GetHeight() or 0
+    local first = math.floor(top / ROW_H) + 1
+    return first, first + math.ceil((height > 0 and height or 600) / ROW_H)
+end
+
+-- Puts a finished build on screen. All that shows changes in this one frame: the
+-- controls, the totals, every row in view and the Next step bar; rows scrolled out
+-- of view follow in later frames if there are many. Each widget is written only
+-- when it changed, so what is the same stays as it is.
+local function Swap(list, prof, entries, route, action)
+    DrawFrame(list, Settings().route or false)
+    DrawStatus(list)
+    list.route = route
+    if route then
+        local target = tostring(Target(Cache().selected, prof))
+        if not list.target:HasFocus() and list.target:GetText() ~= target then list.target:SetText(target) end
+        Text(list.total, "|cff999999Spend now|r " .. CraftProfit.Money(route.spend + route.recipesCost)
+            .. (route.sales >= 0.5 and "|cff999999, then vendors pay back|r " .. CraftProfit.Money(route.sales) or ""))
+    else
+        Text(list.total, "")
+    end
+    for _, choice in ipairs(list.choices) do
+        Text(choice.text, route and RouteTotals(choice.name, choice.fast and route.fastRoute or route.cheapRoute,
+            choice.fast == route.fast) or choice.name)
+    end
+
+    local count, was = #entries, list.count or 0
+    local first, last = InView(list)
+    local function Place(i)
+        local row, entry = list.rows[i], entries[i]
+        if not entry then
+            row:Hide()
+            return
+        end
+        row.entry = entry
+        if entry.kind then DrawRouteRow(row, entry) else DrawProfitRow(row, entry) end
+        if not row:IsShown() then row:Show() end
+    end
+    list.count = math.max(count, was) -- until the rest is placed too
+    for i = first, math.min(last, list.count) do Place(i) end
+    if list.height ~= count then
+        list.height = count
+        list.content:SetHeight(math.max(count * ROW_H, 1))
+    end
+    list.empty:SetShown(count == 0 and not (route and prof))
+    if action then ShowNext(list, action) end
+    for i = 1, list.count do
+        if i < first or i > last then
+            Pause("rows out of view")
+            Place(i)
+        end
+    end
+    list.count = count
+    if action then LightRow(list) end -- it may have been out of view
+end
+
+-- Whether a route drawn for other bags still stands: they hold as many of
+-- everything it counted, and nothing new teaches a recipe it had no item for.
+local function Unchanged(list)
+    for id, n in pairs(list.counted) do
+        if Owned(id) ~= n then return false end
+    end
+    for name in pairs(list.unnamed) do
+        if RecipeItem(name) then return false end
+    end
+    return true
+end
+
+-- The whole build: runs in a coroutine (Pause in its loops), so a slow one spreads
+-- over frames. The list on screen stays as it is until Swap.
+local function Draw(list)
+    -- Only the bags changed since the list was drawn, and not in what it counts.
+    local same = list.drawnRest == list.jobRest and Settings().route and Unchanged(list)
+    local prof, entries, route
+    if not same then
+        productMemo = {}
+        Pause("profession menu")
+        list.dropdown:GenerateMenu()
+        if Settings().route then prof, entries, route = RouteEntries() else prof, entries = Entries() end
+        for i = #list.rows + 1, #entries do Row(list, i) end
+    end
+    -- The bar's next step, read again if something changed it while this waited for a frame of its own.
+    local action
+    repeat
+        local run = nextRun
+        if Settings().route then action = NextAction(list, route or same and list.route or nil) end
+        ScarletUI.Pause(CraftProfit.BUDGET, "drawing")
+    until run == nextRun
+    if same then return ShowNext(list, action) end
+    list.drawnRest = nil -- until every row is placed
+    Swap(list, prof, entries, route, action)
+    list.drawnRest, list.counted, list.unnamed = list.jobRest, counted, unnamed
+end
+
+local scanJob, scanAgain -- see StartScan
+local queued = false -- events are waiting in SetupCraftProfit's queue; it refreshes when it runs
+
+-- Runs a list's build for this frame's BUDGET; it carries on next frame
+-- through Continue (Step, timed as "Craft Profit list" in SetupCraftProfit).
+-- list.busy holds while it does and for the frame it ends in: a scan waits for it (RunScan).
+local Continue
+local function Step(list, job, ...)
+    if list.job ~= job then return end -- a newer build replaced it
+    if not list:IsVisible() then
+        list.job, list.busy = nil, nil -- not finished: drawnKey is nil, so showing it builds again
         return
     end
+    list.busy = true
+    local ok, more = ScarletUI:RunSlice(job, CraftProfit.BUDGET, ...)
+    if not ok then
+        list.job, list.busy = nil, nil
+        error(more, 0)
+    end
+    if more then
+        C_Timer.After(0, function() Continue(list, job) end)
+        return
+    end
+    list.job, list.drawnKey = nil, list.jobKey
+    local again = list.again
+    list.again = nil
+    C_Timer.After(0, function()
+        if not list.job then list.busy = nil end
+        -- Crafts went on while it ran: one more build for what is true now. A scan under
+        -- way or events still coming in bring their own, once the skill and bags agree.
+        if again and not scanJob and not queued then Refresh() end
+    end)
+    -- A row's tooltip follows the redraw, such as an item name that just loaded; in a frame of its own.
+    if hovered then
+        C_Timer.After(0, function()
+            if hovered and hovered:IsVisible() then ShowTooltip(hovered) end
+        end)
+    end
+end
+Continue = Step
+
+local syncing -- the profession lists are being read, over more than this frame
+-- Brings a list up to date: nothing when it is drawn (or being built) from the
+-- same key, else a build that starts now and runs on in later frames if needed.
+-- A build under way is replaced when the player picked something else. When only
+-- crafting or the bags moved on it finishes and shows first, and one more follows:
+-- crafts coming faster than a build takes would never let one end.
+local function RefreshList(list, tried)
+    -- Also when the tab opens: SKILL_LINES_CHANGED may have come before this list existed.
+    if not synced and not tried then
+        if syncing then return end
+        syncing = true
+        ScarletUI:Spread("Craft Profit list", SyncProfessions, function()
+            syncing = nil
+            if list:IsVisible() then RefreshList(list, true) end
+        end)
+        return
+    end
+    local key, rest, picks = Key()
+    LightChoices(list)
+    if key == (list.job and list.jobKey or list.drawnKey) then
+        if list.job then
+            nextRun = nextRun + 1 -- where the player is may have changed: the build looks again
+        else
+            DrawStatus(list)
+            UpdateNext(list)
+        end
+        return
+    end
+    if list.job and list.jobPicks == picks then
+        list.again = true
+        return
+    end
+    if not list.drawnRest then DrawStatus(list) end -- nothing on screen to keep in step with
     local job = coroutine.create(Draw)
-    list.job, list.jobKey, list.drawnKey = job, key, nil
+    list.job, list.jobKey, list.jobRest, list.jobPicks, list.drawnKey, list.again = job, key, rest, picks, nil, nil
     Step(list, job, list) -- the first resume hands Draw its list
 end
 
@@ -1797,7 +2073,7 @@ local function CreateList(parent)
     list.next:SetScript("OnLeave", GameTooltip_Hide)
     list.next:SetScript("OnClick", function(self)
         if InCombatLockdown() then return end
-        local action = NextAction(list)
+        local action = NextAction(list, list.route)
         -- Only what the bar named: if things changed since, show the new action instead.
         if action.run and self.action and action.text == self.action.text then action.run() end
         UpdateNext(list)
@@ -1977,6 +2253,7 @@ local function CreateList(parent)
     list:SetScript("OnShow", ScarletUI:Timed("Craft Profit list", function(self)
         -- The price sources scan at the auction house, with no event to say so.
         if auctionHouseOpen then Changed() end
+        synced = false -- the lists may have changed while it was hidden
         RefreshList(self)
     end))
     pageList = list
@@ -2010,8 +2287,9 @@ end
 
 -- Whether two scans read the same (plain tables of numbers, strings and booleans).
 local function Same(a, b)
-    if type(a) ~= "table" or type(b) ~= "table" then return a == b end
-    Pause()
+    if a == b then return true end
+    if type(a) ~= "table" or type(b) ~= "table" then return false end
+    Pause("comparing recipes")
     for k, v in pairs(a) do if not Same(v, b[k]) then return false end end
     for k in pairs(b) do if a[k] == nil then return false end end
     return true
@@ -2023,23 +2301,68 @@ local function OwnWindow()
         or (T.IsTradeSkillGuild and T.IsTradeSkillGuild()) or (T.IsNPCCrafting and T.IsNPCCrafting()))
 end
 
-local function Scan()
-    if not OwnWindow() then return end
+-- The open window's profession: its name, skill and rank cap, and all of it as
+-- one string that changes when a scan would read something else. nil with none open.
+local recipeChanges = 0 -- bumped by events that can change a recipe while the skill stays
+local function OpenProfession()
     local prof = T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
     if not prof or not prof.professionName or prof.professionName == "" then return end
     local child = T.GetChildProfessionInfo and T.GetChildProfessionInfo()
     local skill = (child and (child.skillLevel or 0) > 0) and child or prof
+    return prof.professionName, skill.skillLevel, skill.maxSkillLevel, ("%s %s %s %s"):format(prof.professionName,
+        tostring(skill.skillLevel), tostring(skill.maxSkillLevel), tostring(skill.skillModifier))
+end
 
-    local level = skill.skillLevel or 0
-    local recipes, learned, greyOff, bounds = {}, 0, 0, CharStore("bounds")
-    for _, id in pairs(T.GetAllRecipeIDs()) do -- pairs: Guidelime saw nil gaps on Forever
-        -- After a pause the window may show another profession, or someone else's: this scan is stale.
-        if Pause() then
-            local open = T.GetBaseProfessionInfo()
-            if not open or open.professionName ~= prof.professionName or not OwnWindow() then return end
+-- What each profession's last scan read: { from (OpenProfession's string and
+-- recipeChanges), ids, saved (the table it saved), missing }. A list update that
+-- finds the same reads no recipe: TRADE_SKILL_LIST_UPDATE also fires on every
+-- craft and bag change. missing counts recipes the client had no data for: then
+-- it reads again, until two scans in a row miss as many (it never has them).
+local lastScans = {}
+
+-- Follow the window only when it opens or switches profession: TRADE_SKILL_LIST_UPDATE
+-- also fires on crafts, skill-ups and bag changes, which must keep the player's pick.
+local function Follow(name)
+    if name ~= scanned then Cache().selected = name end
+    scanned = name
+end
+
+local function Scan()
+    if not OwnWindow() then return end
+    local name, skill, max, window = OpenProfession()
+    if not name then return end
+    local level = skill or 0
+    -- Pauses. After it did, the window may show another profession or someone else's:
+    -- true then, as this scan is stale (their own events start another). A new skill
+    -- (a craft meanwhile) doesn't end it, or steady crafting would never let one
+    -- finish: it reads on at that skill, and the next scan reads every recipe again.
+    -- The check has no Pause of its own: it only holds for the frame it is made in.
+    local moved
+    local function Stale(label)
+        if not Pause(label) then return false end
+        local open, newSkill, newMax, newWindow = OpenProfession()
+        if open ~= name or not OwnWindow() then return true end
+        if newWindow ~= window then
+            skill, max, window, level, moved = newSkill, newMax, newWindow, newSkill or 0, true
         end
+        return false
+    end
+    if Stale("recipe list") then return end
+    moved = nil -- nothing read yet
+    local ids, from, last = T.GetAllRecipeIDs(), window .. " " .. recipeChanges, lastScans[name]
+    if last and last.from == from and last.saved == Cache().professions[name] and Same(last.ids, ids) then
+        last.saved.time = time()
+        Follow(name)
+        return
+    end
+
+    local recipes, learned, greyOff, missing, bounds = {}, 0, 0, 0, CharStore("bounds")
+    for _, id in pairs(ids) do -- pairs: Guidelime saw nil gaps on Forever
+        if Stale("recipe details") then return end
         local info = T.GetRecipeInfo(id)
+        if Stale("recipe materials") then return end
         local schematic = info and not info.isDummyRecipe and not info.isRecraft and Schematic(id)
+        if not info or not info.name or schematic == nil then missing = missing + 1 end
         if schematic then
             local reagents = {}
             for i, reagent in ipairs(schematic.reagents) do reagents[i] = { id = reagent.id, count = reagent.count } end
@@ -2073,59 +2396,76 @@ local function Scan()
     end
     if learned == 0 then return end -- list not loaded yet
 
-    local cache, name = Cache(), prof.professionName
-    local new = { skill = skill.skillLevel, max = skill.maxSkillLevel, recipes = recipes,
-        greyOff = greyOff > 0 and greyOff or nil }
-    local old = cache.professions[name]
     -- The lists' name for the open profession: missing (with nothing collapsed) means the
     -- window spells it another way, so SyncProfessions keeps it; worked out anew each scan.
     local live = LiveProfessions()
+    local cache = Cache()
+    local old = cache.professions[name]
+    local new = { skill = skill, max = max, recipes = recipes,
+        greyOff = greyOff > 0 and greyOff or nil }
     new.time, new.header = old and old.time, live and live.under[name] or old and old.header
     if live and not live.known[name] and not live.anyCollapsed then new.unlisted = true end
-    -- TRADE_SKILL_LIST_UPDATE also fires on bag changes that change no recipe: then only the time moves.
-    if not Same(old, new) then
+    if not Same(new, old) then -- new first: Same pauses while it walks that one, and only this scan has it
         scanVersion = scanVersion + 1
-        Changed()
+        -- A craft's skill-up alone: the same window, a higher skill (see Rerouted). At
+        -- the same skill, recipes the last scan read around a skill-up settle: a craft's too.
+        local before, after = old and old.skill or 0, new.skill or 0
+        local up = old and name == scanned and before < after and old.max == new.max
+        if up then crafts = crafts + 1 end
+        Changed(up or last and last.moved and old and name == scanned and before == after and old.max == new.max)
     end
     new.time = time()
     cache.professions[name] = new
-    -- Follow the window only when it opens or switches profession: TRADE_SKILL_LIST_UPDATE
-    -- also fires on crafts, skill-ups and bag changes, which must keep the player's pick.
-    if name ~= scanned then
-        cache.selected = name
-        Changed()
-    end
-    scanned = name
+    synced = false -- the lists may name this one another way
+    lastScans[name] = { ids = ids, saved = new, missing = missing, moved = moved,
+        from = not moved and (missing == 0 or last and last.missing == missing) and from or nil }
+    Follow(name)
 end
 
--- The scan under way, if any. A new scan or TRADE_SKILL_CLOSE drops it.
-local scanJob
+-- The scan under way, if any (scanJob). TRADE_SKILL_CLOSE drops it. One asked for
+-- meanwhile runs after it (scanAgain) rather than starting over: it is short unless
+-- something changed.
 local ScanStep -- RunScan, timed as "Craft Profit scan" in SetupCraftProfit
 
--- Runs the scan for this frame's BUDGET; it carries on next frame. When it ends
--- there, the lists refresh in the frame after, so their build doesn't share the
--- scan's frame (a scan that ends in its first step leaves that to the event
--- queue, which refreshes after it).
-local function RunScan(job, first)
-    if scanJob ~= job then return end
-    local ok, more = Resume(job)
-    if not ok then
-        scanJob = nil
-        error(more, 0)
+local function StartScan()
+    if scanJob then
+        scanAgain = true
+        return
     end
-    if more then
+    -- A newly opened profession's scan picks it: no use finishing the other one's list first.
+    local open = OpenProfession()
+    if pageList and pageList.job and open and open ~= scanned and open ~= Cache().selected then
+        pageList.job, pageList.busy, pageList.again = nil, nil, nil
+    end
+    scanJob = coroutine.create(Scan)
+    ScanStep(scanJob)
+end
+
+-- Runs the scan for this frame's BUDGET; it carries on next frame. When it ends the
+-- list refreshes in the frame after, so its build doesn't share the scan's frame. For
+-- the same reason a scan waits while a build runs, which always ends.
+local function RunScan(job)
+    if scanJob ~= job then return end
+    if pageList and pageList.busy then
         C_Timer.After(0, function() ScanStep(job) end)
         return
     end
-    scanJob = nil
-    if not first then C_Timer.After(0, function() Refresh() end) end
+    local ok, more = ScarletUI:RunSlice(job, CraftProfit.BUDGET)
+    if ok and more then
+        C_Timer.After(0, function() ScanStep(job) end)
+        return
+    end
+    local again = scanAgain
+    scanJob, scanAgain = nil, nil
+    C_Timer.After(0, function()
+        -- Refreshes also with another scan to run, which waits for that build: scans
+        -- asked for back to back would never let the list follow.
+        if not scanJob then Refresh() end
+        if again then StartScan() end
+    end)
+    if not ok then error(more, 0) end
 end
 ScanStep = RunScan
-
-local function StartScan()
-    scanJob = coroutine.create(Scan)
-    RunScan(scanJob, true)
-end
 
 -- What trainers and merchants show: learning costs and the skill each recipe
 -- needs, merchant prices, and which item teaches which recipe. Read only: the
@@ -2233,6 +2573,7 @@ local function StillNeeded(buy)
 end
 
 local function InBags(id)
+    Pause("item count")
     return (C_Item.GetItemCount or GetItemCount)(id) or 0
 end
 
@@ -2242,27 +2583,28 @@ end
 -- Without run, text says why nothing can be done here, or with waiting what the
 -- auction house was asked.
 local function TrainerAction(route, profName)
-    if not (IsTradeskillTrainer and IsTradeskillTrainer()) then return nil end
+    if not (IsTradeskillTrainer and Ask("trainer services", IsTradeskillTrainer)) then return nil end
     if not (BuyTrainerService and GetNumTrainerServices and GetTrainerServiceInfo and GetTrainerServiceCost and GetMoney) then
         return { text = "This client doesn't let add-ons learn from a trainer" }
     end
     local services = {}
-    for i = 1, GetNumTrainerServices() do
-        local name, kind = GetTrainerServiceInfo(i)
-        local prof = GetTrainerServiceSkillReq and GetTrainerServiceSkillReq(i)
+    for i = 1, Ask("trainer services", GetNumTrainerServices) do
+        local name, kind = Ask("trainer services", GetTrainerServiceInfo, i)
+        local prof = GetTrainerServiceSkillReq and Ask("trainer services", GetTrainerServiceSkillReq, i)
         if name and (not prof or prof == profName) then services[name] = { index = i, kind = kind } end
     end
     local reason
     local rank = route.atCap and services[profName] -- at the cap the next rank comes first
     if rank and rank.kind == "available" then
-        local cost, money = Readable(GetTrainerServiceCost(rank.index)), Readable(GetMoney())
+        local cost = Readable(Ask("trainer fees", GetTrainerServiceCost, rank.index))
+        local money = Readable(Ask("trainer fees", GetMoney))
         if cost and money and cost <= money then
             return { text = ("Train the next %s rank for %s"):format(profName, CraftProfit.Money(cost)),
                 verb = "Train", subject = route.ranks[1], run = function() BuyTrainerService(rank.index) end }
         end
         reason = ("You need %s to train the next %s rank"):format(CraftProfit.Money(cost), profName)
     elseif rank and rank.kind == "unavailable" then
-        local level = GetTrainerServiceLevelReq and Readable(GetTrainerServiceLevelReq(rank.index))
+        local level = GetTrainerServiceLevelReq and Readable(Ask("trainer services", GetTrainerServiceLevelReq, rank.index))
         reason = level and ("The next %s rank needs level %d"):format(profName, level)
             or ("You can't train the next %s rank yet"):format(profName)
     end
@@ -2272,8 +2614,8 @@ local function TrainerAction(route, profName)
         local recipe, service = input.recipe, services[input.recipe.name]
         local why
         if service and service.kind == "available" and not Known(recipe) then
-            local cost = Readable(GetTrainerServiceCost(service.index))
-            local money = Readable(GetMoney())
+            local cost = Readable(Ask("trainer fees", GetTrainerServiceCost, service.index))
+            local money = Readable(Ask("trainer fees", GetMoney))
             if cost and money and cost <= money then
                 return { text = ("Learn %s for %s"):format(recipe.name, CraftProfit.Money(cost)),
                     verb = "Learn", subject = input, run = function() BuyTrainerService(service.index) end }
@@ -2305,8 +2647,8 @@ end
 -- The cheapest commodity listing that isn't the player's: unit price and how many.
 local function CheapestCommodity(id)
     local A = C_AuctionHouse
-    for i = 1, Readable(A.GetNumCommoditySearchResults(id)) or 0 do
-        local r = A.GetCommoditySearchResultInfo(id, i)
+    for i = 1, Readable(Ask("auction results", A.GetNumCommoditySearchResults, id)) or 0 do
+        local r = Ask("auction results", A.GetCommoditySearchResultInfo, id, i)
         local quantity = r and Readable(r.quantity)
         local free = quantity and quantity - (Readable(r.numOwnerItems) or 0)
         if free and free > 0 and Readable(r.unitPrice) then return r.unitPrice, free end
@@ -2317,8 +2659,8 @@ end
 -- ponytail: takes buyoutAmount as the listing's whole price (what PlaceBid needs).
 local function CheapestItem(key, need)
     local A, best = C_AuctionHouse, nil
-    for i = 1, Readable(A.GetNumItemSearchResults(key)) or 0 do
-        local r = A.GetItemSearchResultInfo(key, i)
+    for i = 1, Readable(Ask("auction results", A.GetNumItemSearchResults, key)) or 0 do
+        local r = Ask("auction results", A.GetItemSearchResultInfo, key, i)
         local quantity, buyout = r and Readable(r.quantity), r and Readable(r.buyoutAmount)
         if quantity and buyout and quantity > 0 and quantity <= need and not r.containsOwnerItem
             and (not best or buyout / quantity < best.buyout / best.quantity) then
@@ -2359,7 +2701,7 @@ local function AuctionStep(route)
     if ah.buying then return Wait(("Buying %d %s..."):format(ah.buying.n, name)) end
     if ah.id ~= id or not ah.kind then
         if ah.id == id then return Wait(("Searching for %s..."):format(name)) end
-        if A.IsThrottledMessageSystemReady and not A.IsThrottledMessageSystemReady() then
+        if A.IsThrottledMessageSystemReady and not Ask("auction results", A.IsThrottledMessageSystemReady) then
             return { text = "The auction house is busy: try again in a moment" }
         end
         return { text = ("Search the auction house for %s (you need %d)"):format(name, need),
@@ -2424,8 +2766,8 @@ local function AuctionAction(route)
 end
 
 local function CraftAction(route, profName)
-    if not OwnWindow() then return nil end
-    local open = T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
+    if not Ask("profession window", OwnWindow) then return nil end
+    local open = T.GetBaseProfessionInfo and Ask("profession window", T.GetBaseProfessionInfo)
     if not (open and open.professionName == profName) then return nil end
     if not (T.CraftRecipe and T.GetRecipeInfo) then return { text = "This client doesn't let add-ons craft" } end
     local step = route.steps[1]
@@ -2434,7 +2776,7 @@ local function CraftAction(route, profName)
     -- the count is GetCraftableCount's, as Blizzard's recipe list shows it ("[113]").
     -- A client without it falls back to the bags.
     local function Craftable(recipe)
-        if T.GetCraftableCount then return Readable(T.GetCraftableCount(recipe.id)) or 0 end
+        if T.GetCraftableCount then return Readable(Ask("craftable count", T.GetCraftableCount, recipe.id)) or 0 end
         local n
         for _, reagent in ipairs(recipe.reagents) do
             n = math.min(n or math.huge, math.floor(InBags(reagent.id) / reagent.count))
@@ -2442,7 +2784,7 @@ local function CraftAction(route, profName)
         return n or 0
     end
     local function Try(recipe, want, subject)
-        local info = T.GetRecipeInfo(recipe.id)
+        local info = Ask("recipe details", T.GetRecipeInfo, recipe.id)
         local can = info and info.learned and Craftable(recipe) or 0
         local n = math.min(want, can)
         if n > 0 then
@@ -2455,7 +2797,7 @@ local function CraftAction(route, profName)
     -- The step's materials may need crafting first (the shopping list's "Craft ... first").
     for _, craft in ipairs(route.crafts) do action = action or Try(craft.recipe, craft.count, craft) end
     if action then return action end
-    local info = T.GetRecipeInfo(recipe.id)
+    local info = Ask("recipe details", T.GetRecipeInfo, recipe.id)
     if not (info and info.learned) then return { text = recipe.name .. " isn't learned yet" } end
     for _, reagent in ipairs(recipe.reagents) do
         if InBags(reagent.id) < reagent.count then
@@ -2540,9 +2882,9 @@ end
 
 -- The action the button's next click does, or (no run) what to do instead;
 -- note is why nothing can be done where the player is, and hint the bar's small
--- line: that and what to do first.
-function NextAction(list)
-    local route, name = list.route, Cache().selected
+-- line: that and what to do first. route: the list's, or the one a build is about to show.
+function NextAction(list, route)
+    local name = Cache().selected
     local prof = Cache().professions[name]
     if not (route and prof) then return { text = "Open a profession window so the route can read it", verb = "Open" } end
     if not prof.time then -- learned, not scanned yet
@@ -2596,23 +2938,36 @@ local function Subject(entry)
     return entry.step or entry.input or entry.rank or entry.buy or entry.craft
 end
 
--- Sets the bar's words, its button and the lit row from NextAction, and the
+-- Lights the row of the step the bar shows, and only that one.
+function LightRow(list)
+    local lit
+    for i = 1, list.subject and list.count or 0 do
+        local entry = list.rows[i].entry
+        if entry and Subject(entry) == list.subject then lit = list.rows[i] break end
+    end
+    if list.lit and list.lit ~= lit then list.lit.next:Hide() end
+    if lit then lit.next:Show() end
+    list.lit = lit
+end
+
+-- Sets the bar's words, its button and the lit row to an action, and the
 -- button's tooltip while it has one.
-function UpdateNext(list)
+function ShowNext(list, action)
     local button = list.next
-    if not button:IsVisible() then return end
-    local action = NextAction(list)
     button.action = action
     button:SetEnabled(action.run ~= nil)
     button:SetText(action.verb)
-    list.say:SetFontObject("GameFontHighlightLarge")
-    list.say:SetText(action.say or action.text)
-    if list.say:IsTruncated() then list.say:SetFontObject("GameFontHighlight") end -- a long name
+    local say = action.say or action.text
+    if list.sayWas ~= say then
+        list.sayWas = say
+        list.say:SetFontObject("GameFontHighlightLarge")
+        list.say:SetText(say)
+        if list.say:IsTruncated() then list.say:SetFontObject("GameFontHighlight") end -- a long name
+    end
     list.hint:SetText(action.hint or action.say and action.text or "")
     list.hint:SetTextColor(unpack((action.run or action.waiting) and GREY or OLD))
-    for _, row in ipairs(list.rows) do
-        row.next:SetShown(action.subject ~= nil and row.entry ~= nil and Subject(row.entry) == action.subject)
-    end
+    list.subject = action.subject
+    LightRow(list)
     if not GameTooltip:IsOwned(button) then return end
     GameTooltip:ClearLines()
     GameTooltip:AddLine("Next step")
@@ -2625,6 +2980,12 @@ function UpdateNext(list)
         GameTooltip:AddLine("Next: " .. action.text, 1, 0.82, 0, true)
     end
     GameTooltip:Show()
+end
+
+-- Works out the next step for the route on screen and shows it.
+function UpdateNext(list)
+    nextRun = nextRun + 1
+    if list.next:IsVisible() then ShowNext(list, NextAction(list, list.route)) end
 end
 
 local function UpdateNextButtons()
@@ -2886,53 +3247,76 @@ function ScarletUI:SetupCraftProfit()
 
     Refresh = self:Timed("Craft Profit refresh", Refresh)
     Continue = self:Timed("Craft Profit list", Step)
-    -- Every event joins one queue: the events of one change (a craft fires several
-    -- TRADE_SKILL_LIST_UPDATEs and a BAG_UPDATE_DELAYED) give one refresh, after
-    -- the reads they asked for. A refresh with nothing changed redraws nothing.
-    local tasks, queued = {}, false
+    -- Every event joins one queue, which runs once they have been quiet for
+    -- QUIET seconds (or MAX_WAIT after the first): the events of one change (a craft
+    -- fires several TRADE_SKILL_LIST_UPDATEs, a BAG_UPDATE_DELAYED and
+    -- SKILL_LINES_CHANGED) give one refresh, after the reads they asked for. A
+    -- refresh with nothing changed redraws nothing.
+    local QUIET, MAX_WAIT = 0.3, 1
+    local tasks, due, latest = {}, 0, 0
+    local function RunQueue()
+        local wait = due - GetTime()
+        if wait > 0.001 then
+            C_Timer.After(wait, RunQueue)
+            return
+        end
+        queued = false
+        local run = tasks
+        tasks = {}
+        for fn in pairs(run) do fn() end
+        if not run[StartScan] and not scanJob then Refresh() end -- else the scan refreshes when it ends
+    end
     local function Queue(task)
         if task then tasks[task] = true end
-        if queued then return end
-        queued = true
-        C_Timer.After(0.3, function()
-            queued = false
-            local run = tasks
-            tasks = {}
-            for fn in pairs(run) do fn() end
-            if not scanJob then Refresh() end -- else the scan refreshes when it ends
-            UpdateNextButtons() -- bags, trainer lists and recipes change what the next click does
-        end)
+        local now = GetTime()
+        if not queued then
+            queued, latest = true, now + MAX_WAIT
+            C_Timer.After(QUIET, RunQueue)
+        end
+        due = math.min(now + QUIET, latest)
     end
-    local QueuedScan = self:Timed("Craft Profit scan", StartScan)
     ScanStep = self:Timed("Craft Profit scan", RunScan)
     local QueuedTrainer = self:Timed("Craft Profit trainer", RecordTrainer)
     local QueuedMerchant = self:Timed("Craft Profit merchant", RecordMerchant)
     for _, event in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "GET_ITEM_INFO_RECEIVED",
         "TRAINER_SHOW", "TRAINER_UPDATE", "MERCHANT_SHOW", "MERCHANT_UPDATE", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
         "BAG_UPDATE_DELAYED", "TRADE_SKILL_CLOSE", "TRAINER_CLOSED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
-        "PLAYER_MONEY", "SKILL_LINES_CHANGED" }) do
+        "PLAYER_MONEY", "SKILL_LINES_CHANGED", "SPELLS_CHANGED" }) do
         watcher:RegisterEvent(event)
     end
+    local valid = C_EventUtils and C_EventUtils.IsEventValid
+    if not valid or valid("NEW_RECIPE_LEARNED") then pcall(watcher.RegisterEvent, watcher, "NEW_RECIPE_LEARNED") end
     if C_AuctionHouse then -- the events come with the API; one this client lacks is left out
-        local valid = C_EventUtils and C_EventUtils.IsEventValid
         for event in pairs(AH_EVENTS) do
             if not valid or valid(event) then pcall(watcher.RegisterEvent, watcher, event) end
         end
     end
+    watcher:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
     watcher:SetScript("OnEvent", function(_, event, itemID, success, ...)
-        if AH_EVENTS[event] then
+        if event == "UNIT_SPELLCAST_SUCCEEDED" then
+            -- A craft is the cast of its recipe's spell, whose ID is the recipe's.
+            local spell = tradeOpen and Readable(...)
+            if spell and schematics[spell] then crafts = crafts + 1 end
+        elseif AH_EVENTS[event] then
             AH_EVENTS[event](itemID, success, ...)
             UpdateNextButtons()
         elseif event == "TRAINER_CLOSED" then
             trainerOpen = nil
             UpdateNextButtons()
-        elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_MONEY" then
-            if event ~= "PLAYER_MONEY" then fighting = event == "PLAYER_REGEN_DISABLED" end
+        elseif event == "PLAYER_MONEY" then
+            -- What can be learned at a trainer; elsewhere with the change's other events.
+            if trainerOpen then UpdateNextButtons() else Queue() end
+        elseif event == "SPELLS_CHANGED" or event == "NEW_RECIPE_LEARNED" then
+            recipeChanges = recipeChanges + 1
+            if tradeOpen then Queue(StartScan) end
+        elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
+            fighting = event == "PLAYER_REGEN_DISABLED"
             UpdateNextButtons()
             -- A step row's tooltip says whether a click opens its recipe, which combat changes.
-            if event ~= "PLAYER_MONEY" and hovered and hovered:IsVisible() then ShowTooltip(hovered) end
+            if hovered and hovered:IsVisible() then ShowTooltip(hovered) end
         elseif event == "GET_ITEM_INFO_RECEIVED" then
             -- Any item anyone loads fires this; only the ones a build waits for count.
+            itemLoads = itemLoads + 1
             if not itemID or (issecretvalue and issecretvalue(itemID)) then return end
             if not success then missingItems[itemID] = true end
             if awaited[itemID] then
@@ -2941,7 +3325,7 @@ function ScarletUI:SetupCraftProfit()
                 Queue()
             end
         elseif event == "TRAINER_SHOW" or event == "TRAINER_UPDATE" then
-            trainerOpen = true
+            trainerOpen, recipeChanges = true, recipeChanges + 1
             Queue(QueuedTrainer)
         elseif event == "MERCHANT_SHOW" or event == "MERCHANT_UPDATE" then
             Queue(QueuedMerchant)
@@ -2954,22 +3338,26 @@ function ScarletUI:SetupCraftProfit()
             Queue()
         elseif event == "TRADE_SKILL_CLOSE" then
             tradeOpen = nil
+            if lastPlan then lastPlan.crafts = crafts end -- what changes the route while it is closed isn't a craft
             UpdateNextButtons()
             -- The recipes are gone with the window: a scan still under way stops unsaved.
             if scanJob then
-                scanJob = nil
+                scanJob, scanAgain = nil, nil
                 Queue() -- the refresh it would have run
             end
         elseif event == "SKILL_LINES_CHANGED" then
             -- Fires on skill-ups too; only a learned or unlearned profession changes the lists.
+            synced, recipeChanges = false, recipeChanges + 1
             if SyncProfessions() then Queue() end
         elseif event == "BAG_UPDATE_DELAYED" then
             bagVersion = bagVersion + 1 -- only the route reads bags
             CheckMail()
-            Queue()
+            -- With the window open the route takes the bags and the skill from one moment: a
+            -- craft's materials counted at the skill before it would plan something else for a while.
+            Queue(tradeOpen and Settings().route and StartScan or nil)
         else
             if event == "TRADE_SKILL_SHOW" then scanned, tradeOpen = nil, true end -- opening picks the opened profession
-            Queue(QueuedScan)
+            Queue(StartScan)
         end
     end)
 end

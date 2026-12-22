@@ -98,6 +98,7 @@ ScarletUI = {
     Print = function(_, text) printed[#printed + 1] = text end,
 }
 db.factionrealm.craftProfitPriced = { [100] = true } -- an old save's list, cleared at setup
+mock.helpers()
 dofile("Modules/CraftProfit.lua")
 local Money = ScarletUI.CraftProfit.Money
 ScarletUI:SetupCraftProfit()

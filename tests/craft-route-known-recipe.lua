@@ -82,6 +82,7 @@ local function Load(db, recipes, spells)
         IndexPriceItemNames = function() end,
         Print = function() end,
     }
+    mock.helpers()
     dofile("Modules/CraftProfit.lua")
     local CP = ScarletUI.CraftProfit
     CP.BUDGET, CP.THRESHOLDS = math.huge, THRESHOLDS

@@ -3,6 +3,7 @@
 -- one scan's lowest listing can sit far above what the item sells for.
 ScarletUI = { db = {} }
 time = os.time
+dofile("Modules/Helpers.lua")
 dofile("Modules/CraftProfit.lua")
 local CP = ScarletUI.CraftProfit
 

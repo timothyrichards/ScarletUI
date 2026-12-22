@@ -171,8 +171,10 @@ end
 function ScarletUI:AuctionPrice(itemID)
     if not itemID then return nil end
     local auctionator = AuctionatorAPI()
+    ScarletUI.Pause(nil, "item price")
     local price = auctionator and auctionator.GetAuctionPriceByItemID(PRICE_CALLER, itemID)
     if price then
+        ScarletUI.Pause(nil, "item price age")
         return price, auctionator.GetAuctionAgeByItemID(PRICE_CALLER, itemID)
     end
 end
@@ -180,6 +182,7 @@ end
 -- A merchant's price for one, which Auctionator caches when you open a merchant, or nil.
 function ScarletUI:VendorPrice(itemID)
     local auctionator = AuctionatorAPI()
+    ScarletUI.Pause(nil, "merchant price")
     return itemID and auctionator and auctionator.GetVendorPriceByItemID(PRICE_CALLER, itemID) or nil
 end
 
@@ -217,19 +220,30 @@ end
 local itemIDByName, unnamed = {}, nil
 local INDEX_BUDGET = 2 -- milliseconds per frame
 local cursor, waiting = nil, {} -- the pass's next index into unnamed, and its onDone callbacks
+local collecting -- while the first pass still reads the database's keys: the last one read, or true before any
 
 -- Works through the pass for up to `budget` ms (nil: to the end). Returns true when it ends.
 function ScarletUI:IndexPriceItemNamesStep(budget)
     local GetName = C_Item and C_Item.GetItemNameByID or GetItemInfo
     local database = Auctionator and Auctionator.Database and Auctionator.Database.db
-    if not unnamed and type(database) == "table" then
-        unnamed = {}
-        for key in pairs(database) do
+    local stop = budget and debugprofilestop() + budget
+    if not unnamed and type(database) == "table" then unnamed, collecting = {}, true end
+    if collecting then
+        -- A key gone since the last frame (Auctionator dropped it) can't be carried on from: start over.
+        if collecting ~= true and database[collecting] == nil then wipe(unnamed) collecting = true end
+        local key, n = collecting ~= true and collecting or nil, 0
+        repeat
+            key = next(database, key)
             unnamed[#unnamed + 1] = tonumber(key) -- other keys (pets, item levels) are not plain IDs
-        end
+            n = n + 1
+            if key and stop and n % 100 == 0 and debugprofilestop() >= stop then
+                collecting, cursor = key, 0 -- a cursor: the pass is under way
+                return false
+            end
+        until not key
+        collecting, cursor = nil, nil
     end
     cursor = cursor or (unnamed and #unnamed or 0)
-    local stop = budget and debugprofilestop() + budget
     -- Downwards, so swapping the last ID into a found one's place only moves an ID already tried.
     while cursor > 0 do
         local found = GetName(unnamed[cursor])
@@ -239,7 +253,7 @@ function ScarletUI:IndexPriceItemNamesStep(budget)
             unnamed[#unnamed] = nil
         end
         cursor = cursor - 1
-        if stop and cursor % 200 == 0 and debugprofilestop() >= stop then return false end
+        if stop and debugprofilestop() >= stop then return false end -- one lookup may be slow the first time
     end
     cursor = nil
     return true
@@ -252,8 +266,21 @@ local function Finish()
     for _, fn in ipairs(done) do xpcall(fn, geterrorhandler()) end
 end
 
+-- The pass and the slices of RunSlice below don't share a frame: a pass skips
+-- the frame after one a slice ran in, so it waits for that work to end, and a
+-- slice starting in a frame the pass ran in does a single step.
+local sliceRan, passRan
+
 local function Continue()
+    passRan = nil
     if not cursor then return end -- a call with `now` finished the pass
+    if sliceRan then
+        sliceRan = nil
+        C_Timer.After(0, Continue)
+        return
+    end
+    passRan = true
+    C_Timer.After(0, function() if not cursor then passRan = nil end end)
     if not ScarletUI:IndexPriceItemNamesStep(INDEX_BUDGET) then
         C_Timer.After(0, Continue)
         return
@@ -280,8 +307,9 @@ function ScarletUI:IndexPriceItemNames(onDone, now)
 end
 
 -- An item's ID by its name from the index above, else from the client's cache.
-function ScarletUI:PriceItemID(name)
-    if not itemIDByName[name] then
+-- With indexOnly the client isn't asked.
+function ScarletUI:PriceItemID(name, indexOnly)
+    if not itemIDByName[name] and not indexOnly then
         local GetInfo = C_Item and C_Item.GetItemInfo or GetItemInfo
         local link = select(2, GetInfo(name))
         itemIDByName[name] = type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil
@@ -289,38 +317,84 @@ function ScarletUI:PriceItemID(name)
     return itemIDByName[name]
 end
 
--- Work spread over frames: Spread runs fn in a coroutine for SPREAD_MS this
--- frame (the first slice at once) and carries on in the next frames, each
--- slice timed under `name` (/sui perf). ScarletUI.Pause() in fn's loops yields
--- once the frame's time is up; ScarletUI.Pause(ms) also when a step expected
--- to take ms would run past it, unless nothing has run yet this slice (a
--- step longer than a slice gets one of its own). Outside a slice it does
--- nothing. onDone runs
--- when fn ends, after an error too (which goes to the error handler).
--- Used by the character snapshot (BankCache.lua) and the item level refresh
--- (ItemLevel.lua); Craft Profit keeps its own jobs.
+-- Work spread over frames, one slice a frame. RunSlice runs a coroutine for up
+-- to ms; Spread runs fn in one of its own for SPREAD_MS this frame (the first
+-- slice at once) and carries on in the next frames, each slice timed under
+-- `name` (/sui perf); onDone runs when fn ends, after an error too (which goes
+-- to the error handler). ScarletUI.Pause() in fn's loops yields once the
+-- frame's time is up, and returns true after it did; ScarletUI.Pause(ms) also
+-- when a step expected to take ms would run past it, unless nothing has run
+-- yet this slice (a step longer than a slice gets one of its own). Outside a
+-- slice it does nothing. Its label says in a few words what runs next.
+-- Used by the character snapshot (BankCache.lua), the item level refresh
+-- (ItemLevel.lua) and the raid frames; Craft Profit runs its own jobs, which
+-- newer ones replace, with RunSlice.
+-- While /sui perf is on, a slice also notes its longest stretch between two
+-- pauses, what ran in it (the label, else the source line of the pause that
+-- ended it), and how much memory it took, for the timer's line (ScarletUI.lua).
 ScarletUI.SPREAD_MS = 3
 local sliceStart, sliceEnd -- while a slice runs: when it started, and the debugprofilestop() time to pause at
+local watch -- while a slice runs with /sui perf on: { start, last, longest, where, label, memory }
 local function Now() return debugprofilestop and debugprofilestop() or 0 end
-function ScarletUI.Pause(ms)
+
+-- The line of code that called Pause: "before Name.lua:12".
+local function PauseLine()
+    for file, line in (debugstack and debugstack(3, 4, 0) or ""):gmatch('([%w_%-]+%.lua)"?%]?:(%d+)') do
+        if file ~= "Helpers.lua" then return "before " .. file .. ":" .. line end
+    end
+    return "unknown step"
+end
+
+-- Ends the stretch since the last pause.
+local function Stretch(now, ended)
+    if now - watch.last >= watch.longest then
+        watch.longest, watch.where = now - watch.last, watch.label or ended and "last step" or PauseLine()
+    end
+    watch.last = now
+end
+
+function ScarletUI.Pause(ms, label)
     if not sliceEnd then return end
-    local now = Now()
-    if now >= sliceEnd or ms and now > sliceStart and now + ms > sliceEnd then coroutine.yield() end
+    local now, yielded = Now(), nil
+    if watch then Stretch(now) end
+    if now >= sliceEnd or ms and now > sliceStart and now + ms > sliceEnd then
+        coroutine.yield()
+        yielded = true
+    end
+    if watch then watch.label = label end -- after a yield, the next slice's
+    return yielded
+end
+
+-- Runs a job (a coroutine, args for its first slice) until it pauses after ms or
+-- ends. Returns ok and, when ok, whether it has more to do; else the error with
+-- its traceback.
+function ScarletUI:RunSlice(job, ms, ...)
+    local outerStart, outerEnd, outerWatch = sliceStart, sliceEnd, watch
+    watch = self.slowLimit and { longest = 0, where = "first step", memory = collectgarbage("count") } or nil
+    sliceStart, sliceRan = Now(), true
+    sliceEnd = sliceStart + (passRan and 0 or ms)
+    if watch then watch.start, watch.last = sliceStart, sliceStart end
+    local ok, err = coroutine.resume(job, ...)
+    local more = ok and coroutine.status(job) ~= "dead"
+    if watch then
+        if not more then Stretch(Now(), true) end
+        watch.memory = collectgarbage("count") - watch.memory
+        self.lastSlice = watch
+    end
+    sliceStart, sliceEnd, watch = outerStart, outerEnd, outerWatch
+    if not ok then return false, debug.traceback(job, err) end
+    return true, more
 end
 
 function ScarletUI:Spread(name, fn, onDone)
     local job, Slice = coroutine.create(fn), nil
     Slice = self:Timed(name, function()
-        local outerStart, outerEnd = sliceStart, sliceEnd
-        sliceStart = Now()
-        sliceEnd = sliceStart + ScarletUI.SPREAD_MS
-        local ok, err = coroutine.resume(job)
-        sliceStart, sliceEnd = outerStart, outerEnd
-        if ok and coroutine.status(job) ~= "dead" then
+        local ok, more = ScarletUI:RunSlice(job, ScarletUI.SPREAD_MS)
+        if ok and more then
             C_Timer.After(0, Slice)
             return
         end
-        if not ok then geterrorhandler()(debug.traceback(job, err)) end
+        if not ok then geterrorhandler()(more) end
         if onDone then onDone() end
     end)
     Slice()

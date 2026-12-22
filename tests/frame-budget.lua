@@ -10,6 +10,9 @@
 -- and the addon's own Lua. No frame may go over BUDGET ms; first a handler
 -- slowed on purpose shows that one would be caught. A handler that errors
 -- fails too: it skipped its work.
+-- Craft Profit's scan and lists get a harder run of their own (CraftProfit
+-- below): a large profession whose every first read is slow, as in the owner's
+-- report of 2026-12-21 (slices of up to 442 ms, which the flat costs missed).
 -- The experimental raid frames are left out: they need Blizzard's compact unit
 -- frames and secure headers modelled, which tests/raid-frames.lua does, and
 -- its 40-player roster burst holds them to 5 ms on the same clock.
@@ -306,6 +309,173 @@ local function Load(client)
         mock.wait(1)
     end
     assert(#mock.errors == 0, client .. ": error while loading:\n" .. table.concat(mock.errors, "\n"))
+    return ScarletUICraftProfitPage and book
+end
+
+-- Craft Profit's scan, level route and profit list on another profession: BIG
+-- recipes the client has never been asked about, so the first read of each
+-- recipe, item, price and tooltip costs SLOW ms, and an Auctionator price
+-- database to look recipe items up in by name. No frame may go over the
+-- budget: one slow call fits a slice's last pause, two in a row don't. A list
+-- update with nothing changed must read no recipe and rebuild nothing. Leaves
+-- the profession and prices as Load made them; returns what is wrong, as lines.
+-- ponytail: SLOW is a guess, no session can measure the game. It is as slow as
+-- one call may be here: a slice is 3 ms of the 4.
+local BIG, SLOW = 800, 0.8
+local function CraftProfit(book)
+    local bad, reads, seen = {}, 0, {}
+    local function Slow(kind, id)
+        local key = kind .. " " .. tostring(id)
+        -- Read before: the usual cost (mock.COST replaces only the fakes this one took over).
+        mock.charge(not seen[key] and SLOW or kind == "recipe" and mock.COST["C_TradeSkillUI.GetRecipeInfo"] or 0.006)
+        seen[key] = true
+    end
+    local T, realT = C_TradeSkillUI, {}
+    for key, value in pairs(T) do realT[key] = value end
+    local realInfo, realCount, realGetName, realTip, realAuctionator = C_Item.GetItemInfo, C_Item.GetItemCount,
+        C_Item.GetItemNameByID, C_TooltipInfo.GetItemByID, Auctionator
+
+    local skill, held, FIRST = 200, 5, 10000 -- recipe IDs run from FIRST + 1
+    local realTime, realProfession, now = time, GetProfessionInfo, time()
+    time = function() return now end -- the lists refresh their price ages every five minutes
+    GetProfessionInfo = function() return "Engineering", 136243, skill, 300, 0, 0, 202 end
+    T.GetBaseProfessionInfo = function()
+        return { professionName = "Engineering", skillLevel = skill, maxSkillLevel = 300 }
+    end
+    T.GetAllRecipeIDs = function()
+        local ids = {}
+        for i = 1, BIG do ids[i] = FIRST + i end
+        return ids
+    end
+    T.GetRecipeInfo = function(id)
+        reads = reads + 1
+        Slow("recipe", id)
+        local learned = id % 3 ~= 0
+        return { recipeID = id, name = "Gadget " .. id, icon = id, learned = learned, numSkillUps = 1,
+            relativeDifficulty = learned and id % 4 or nil, maxTrivialLevel = 200 + id % 100 }
+    end
+    T.GetRecipeSchematic = function(id)
+        Slow("schematic", id)
+        local slots = {}
+        for i = 1, id % 4 + 1 do
+            slots[i] = { reagents = { { itemID = 20000 + (id * i) % 300 } }, quantityRequired = i,
+                reagentType = Enum.CraftingReagentType.Basic }
+        end
+        return { outputItemID = 30000 + id, reagentSlotSchematics = slots, quantityMin = 1, quantityMax = 1 }
+    end
+    T.GetRecipeSourceText = function(id)
+        Slow("source", id)
+        return id % 2 == 0 and "|cFFFFD200Trainer|r" or "|cFFFFD200Drop|r"
+    end
+    -- Half of the unlearned recipes have an item to learn them from (its ID 40000 up);
+    -- a name the client doesn't know costs a lookup too.
+    local function Schematic(id) return "Schematic: Gadget " .. id - 30000 end
+    C_Item.GetItemInfo = function(id)
+        Slow("info", id)
+        if type(id) == "string" and not tonumber(id:match("item:(%d+)")) then return nil end
+        return realInfo(id)
+    end
+    C_Item.GetItemCount = function(id) Slow("count", id) return held end
+    C_Item.GetItemNameByID = function(id)
+        Slow("name", id)
+        return id >= 40000 and id % 2 == 0 and Schematic(id) or "Item " .. id
+    end
+    C_TooltipInfo.GetItemByID = function(id)
+        Slow("tooltip", id)
+        return { lines = { { leftText = Schematic(id) }, { leftText = "Requires Engineering (210)" } } }
+    end
+    local prices = {}
+    for id = 20000, 20299 do prices[tostring(id)] = {} end
+    for id = 40001, 40000 + BIG do prices[tostring(id)] = {} end
+    Auctionator = { Database = { db = prices }, API = { v1 = {
+        GetAuctionPriceByItemID = function(_, id) Slow("price", id) return 100 + id % 97 end,
+        GetAuctionAgeByItemID = function(_, id) Slow("age", id) return 0 end,
+        GetVendorPriceByItemID = function(_, id) Slow("vendor", id) end,
+    } } }
+
+    local list, saved = book.List(), ScarletUI.db.global.craftProfit
+    local function Run(what, seconds, fn)
+        local cost = mock.measure(function() fn() mock.wait(seconds) end)
+        if cost.longest > BUDGET then
+            local over = 0
+            for _, ms in ipairs(cost.frames) do if ms > BUDGET then over = over + 1 end end
+            bad[#bad + 1] = ("Craft Profit %s: %d of %d frames over, the longest %.2f ms (budget %g ms): %s"):format(what,
+                over, #cost.frames, cost.longest, BUDGET, table.concat({ unpack(cost.blame, 1, 5) }, ", "))
+        end
+        for i = #mock.errors, 1, -1 do
+            bad[#bad + 1] = ("Craft Profit %s: %s"):format(what, tostring(table.remove(mock.errors, i)))
+        end
+        return #cost.frames
+    end
+    local function Shown()
+        local entries = {}
+        for _, row in ipairs(list.rows) do if row.shown then entries[#entries + 1] = row.entry end end
+        return entries
+    end
+    -- Every event of a list update that changed nothing: the rows keep their very entries.
+    local function Unchanged(what)
+        local before = Shown()
+        reads = 0
+        Run(what, 5, function()
+            mock.fire("TRADE_SKILL_LIST_UPDATE")
+            mock.fire("BAG_UPDATE_DELAYED")
+            mock.fire("TRADE_SKILL_LIST_UPDATE")
+        end)
+        local after = Shown()
+        if reads > 0 then bad[#bad + 1] = ("Craft Profit %s: %d recipes read again"):format(what, reads) end
+        for i = 1, math.max(#before, #after) do
+            if before[i] ~= after[i] then
+                bad[#bad + 1] = ("Craft Profit %s: the list was built again"):format(what)
+                break
+            end
+        end
+    end
+
+    local frames = Run("new profession", 30, function() mock.fire("TRADE_SKILL_SHOW") book.Open() end)
+    assert(frames > 100 and #ScarletUI.db.char.craftProfit.professions.Engineering.recipes == BIG, "the scan ran")
+    assert(list.route and #list.route.steps > 0, "the route is on screen")
+    Unchanged("unchanged route")
+    Run("craft", 30, function()
+        skill, held = 201, 4
+        mock.fire("BAG_UPDATE_DELAYED")
+        mock.fire("TRADE_SKILL_LIST_UPDATE")
+        mock.fire("SKILL_LINES_CHANGED")
+    end)
+    -- A run of crafts, each while the last one's build is still under way, at 64 frames
+    -- a second (timers fire on whole frames; 1/64 adds up exactly): the scan each asks
+    -- for doesn't share a frame with that build.
+    local After, crossed = C_Timer.After, 0
+    C_Timer.After = function(delay, fn)
+        local clock = GetTime()
+        After(math.max(math.ceil((clock + delay) * 64), math.floor(clock * 64) + 1) / 64 - clock, fn)
+    end
+    Run("run of crafts", 30, function()
+        for i = 1, 6 do
+            if list.job then crossed = crossed + 1 end
+            skill, held = 201 + i, i % 2 + 4
+            mock.fire("BAG_UPDATE_DELAYED")
+            mock.fire("TRADE_SKILL_LIST_UPDATE")
+            mock.fire("SKILL_LINES_CHANGED")
+            mock.wait(0.8)
+        end
+    end)
+    C_Timer.After = After
+    assert(crossed >= 3, "only " .. crossed .. " crafts came during a build")
+    saved.route, saved.showAll = false, true
+    Run("profit list", 30, function() mock.fire("AUCTION_HOUSE_CLOSED") end)
+    assert(#Shown() > BIG / 2, "the profit list is on screen")
+    Unchanged("unchanged profit list")
+    seen = {}
+    Run("new prices", 30, function() mock.fire("AUCTION_HOUSE_CLOSED") end)
+
+    saved.route, time, GetProfessionInfo = true, realTime, realProfession
+    for key in pairs(T) do T[key] = realT[key] end
+    C_Item.GetItemInfo, C_Item.GetItemCount, C_Item.GetItemNameByID, C_TooltipInfo.GetItemByID, Auctionator = realInfo,
+        realCount, realGetName, realTip, realAuctionator
+    mock.fire("TRADE_SKILL_SHOW")
+    book.Open()
+    mock.wait(5)
+    return bad
 end
 
 -- Every event a frame is registered for, sorted, and whether it is a unit event.
@@ -495,7 +665,7 @@ end
 
 local failures = {}
 for _, client in ipairs({ "FOREVER", "VANILLA" }) do
-    Load(client)
+    local book = Load(client)
     mock.blame = true
     -- The check catches a slow handler: the addon's own entering-world
     -- handler, slowed by a budget's worth, goes over.
@@ -506,6 +676,7 @@ for _, client in ipairs({ "FOREVER", "VANILLA" }) do
     handlers[1] = real
     assert(slowed and slowed:find("a frame took"), client .. ": a handler slowed by " .. BUDGET .. " ms passed")
     print("caught, as it should: " .. slowed)
+    for _, line in ipairs(book and CraftProfit(book) or {}) do failures[#failures + 1] = client .. " " .. line end
     local events = Events()
     assert(#events > 40, client .. ": only " .. #events .. " events registered")
     for _, entry in ipairs(events) do

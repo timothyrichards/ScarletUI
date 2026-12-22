@@ -5,6 +5,7 @@
 -- the colour estimate, and the route's craft counts for a fixed recipe set match
 -- values worked out by hand.
 ScarletUI = {}
+dofile("Modules/Helpers.lua")
 dofile("Modules/CraftProfit.lua")
 local CP = ScarletUI.CraftProfit
 
