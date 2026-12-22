@@ -57,22 +57,26 @@ end
 -- C_EquipmentSet.GetItemLocations gives exact slots if that matters.
 -- Only textures are added; state stays in these locals.
 local outlines, gearSets = setmetatable({}, { __mode = "k" }), nil
+local setChanges = 0 -- EQUIPMENT_SETS_CHANGED so far: a map begun before one is not kept
 
 local function GearSets(itemID)
-    if not gearSets then
-        local ids = C_EquipmentSet and C_EquipmentSet.GetEquipmentSetIDs and C_EquipmentSet.GetEquipmentSetIDs() or {}
-        if #ids == 0 then return end -- not cached: sets may not have loaded yet this early in login
-        gearSets = {}
-        for _, setID in ipairs(ids) do
-            local name = C_EquipmentSet.GetEquipmentSetInfo(setID)
-            for _, id in pairs(name and C_EquipmentSet.GetItemIDs(setID) or {}) do
-                local names = gearSets[id] or {}
-                gearSets[id] = names
-                if names[#names] ~= name then names[#names + 1] = name end -- same item in two slots
-            end
+    if gearSets then return gearSets[itemID] end
+    ScarletUI.Pause()
+    local ids = C_EquipmentSet and C_EquipmentSet.GetEquipmentSetIDs and C_EquipmentSet.GetEquipmentSetIDs() or {}
+    if #ids == 0 then return end -- not cached: sets may not have loaded yet this early in login
+    local map, begun = {}, setChanges
+    for _, setID in ipairs(ids) do
+        ScarletUI.Pause()
+        -- No Pause between these: the set may be deleted during one.
+        local name = C_EquipmentSet.GetEquipmentSetInfo(setID)
+        for _, id in pairs(name and C_EquipmentSet.GetItemIDs(setID) or {}) do
+            local names = map[id] or {}
+            map[id] = names
+            if names[#names] ~= name then names[#names + 1] = name end -- same item in two slots
         end
     end
-    return gearSets[itemID]
+    if begun == setChanges then gearSets = map end
+    return map[itemID]
 end
 
 -- /sui setcheck: the gear sets the item under the mouse is saved in.
@@ -101,17 +105,62 @@ local function SetItemSetOutline(button, link, sets)
     if button.IconBorder then button.IconBorder:SetAlpha(inSet and 0 or 1) end
 end
 
+-- What a label shows, by item link: { quality, item level, type }. The level is
+-- worked out once per link; only answers with everything loaded are kept. An
+-- item's own level (from its location) can differ from its link's, so the two
+-- are kept apart. Links carry the player's level, and entering a world clears
+-- both (timewalking scales gear).
+-- ponytail: a Heart of Azeroth that gains a level keeps its old one until then.
+local ownLevels, linkLevels = {}, {}
+
+-- The link of the item at a location now.
+local function LinkAt(location)
+    if location.IsEquipmentSlot and location:IsEquipmentSlot() then
+        return GetInventoryItemLink("player", location:GetEquipmentSlot())
+    end
+    return C_Item.GetItemLink(location)
+end
+
+local function ItemFacts(link, location)
+    local cache = location and ownLevels or linkLevels
+    local facts = cache[link]
+    if facts then return facts[1], facts[2], facts[3] end
+    ScarletUI.Pause()
+    local _, _, quality, _, _, itemType = GetItemInfo(link)
+    if itemType ~= "Armor" and itemType ~= "Weapon" then
+        if itemType then cache[link] = { quality, nil, itemType } end
+        return quality, nil, itemType
+    end
+    ScarletUI.Pause()
+    local level
+    if location then
+        -- The slot may have been emptied during a Pause, and the call may error on an empty one.
+        if location:IsValid() then level = C_Item.GetCurrentItemLevel(location) end
+    else
+        level = GetItemLevel(link)
+    end
+    if quality and not IsSecret(level) and level then
+        -- The slot may have got another item during a Pause: its level isn't this link's.
+        local now = link
+        if location then now = LinkAt(location) end
+        if not IsSecret(now) and now == link then cache[link] = { quality, level, itemType } end
+    end
+    return quality, level, itemType
+end
+
+-- The link and location of the item at a location; nothing for an empty slot.
+local function ItemAt(location)
+    ScarletUI.Pause()
+    -- No Pause between these: the slot may be emptied during one, and GetItemLink may error on it.
+    if not (location and location:IsValid()) then return end
+    return C_Item.GetItemLink(location), location
+end
+
 local function ItemLevelText(itemLink, itemLocation, itemButton, hide, sets)
     if IsSecret(itemLink) then itemLink = nil end
     SetItemSetOutline(itemButton, itemLink, sets)
     if not hide and itemLink then
-        local _, _, itemQuality, itemLevel, _, itemType = GetItemInfo(itemLink)
-
-        if itemLocation then
-            itemLevel = C_Item.GetCurrentItemLevel(itemLocation)
-        else
-            itemLevel = GetItemLevel(itemLink)
-        end
+        local itemQuality, itemLevel, itemType = ItemFacts(itemLink, itemLocation)
 
         if itemType == 'Armor' or itemType == 'Weapon' then
             if itemQuality and itemLevel then
@@ -127,6 +176,7 @@ local function ItemLevelText(itemLink, itemLocation, itemButton, hide, sets)
                         itemButton.itemLevel:Show()
                         UpdateTextElement(itemButton.itemLevel, itemLevel, color)
                     else
+                        ScarletUI.Pause() -- a first label may load its font
                         itemButton.itemLevel = CreateTextElement(itemButton, itemLevel, color, 0, 0)
                     end
                 end
@@ -138,6 +188,7 @@ local function ItemLevelText(itemLink, itemLocation, itemButton, hide, sets)
         itemButton.itemLevel:Hide()
     end
 end
+ScarletUI.GearSets = GearSets -- also what the cheapest-item glow skips (CheapestItem.lua)
 ScarletUI.ItemLevelText = ItemLevelText -- also labels the cached bank viewer (BankCache.lua)
 
 -- nil when the class or a link is secret.
@@ -196,6 +247,7 @@ function ScarletUI:CharacterFrameItemLevel()
     local versionText, interfaceVersion = ScarletUI:GetWoWVersion()
 
     for _, slotName in ipairs(slots) do
+        ScarletUI.Pause() -- in the spread refresh (Queue below)
         if interfaceVersion >= 50000 and slotName == "Ranged" then
             -- nothing
         else
@@ -218,6 +270,7 @@ function ScarletUI:CharacterFrameItemLevel()
     if self.UpdateEnchantTexts then
         self:UpdateEnchantTexts("Character", "player")
     end
+    ScarletUI.Pause()
 
     -- Forever's stats pane has no item level, so show the average under the level text.
     -- Adding a row to PAPERDOLL_STATCATEGORIES taints CharacterFrame:OnShow and breaks secret health values.
@@ -233,6 +286,7 @@ function ScarletUI:CharacterFrameItemLevel()
             self.characterFrameItemLevelText:SetPoint("CENTER", self.characterFrameItemLevelBackground)
         end
 
+        ScarletUI.Pause()
         self.characterFrameItemLevelText:SetText("Item Level: " .. math.floor(select(2, GetAverageItemLevel())))
         self.characterFrameItemLevelText:SetShown(not hide)
         self.characterFrameItemLevelBackground:SetShown(not hide)
@@ -297,20 +351,13 @@ end
 function ScarletUI:LoopBagButtons(containerFrame)
     local hide = not self.db.global.itemLevelBag
 
-    if containerFrame then
+    -- A closed bag gets its labels when it opens (SetupItemLevels).
+    if containerFrame and containerFrame:IsShown() then
         for _, button in containerFrame:EnumerateValidItems() do
+            ScarletUI.Pause() -- in the spread refresh (Queue below)
             if button then
-                local itemLink
-                local itemLocation = ItemLocation:CreateFromBagAndSlot(button:GetBagID(), button:GetID())
-
-                if itemLocation:IsValid() then
-                    itemLink = C_Item.GetItemLink(itemLocation)
-                else
-                    itemLocation = nil
-                end
-
+                local itemLink, itemLocation = ItemAt(ItemLocation:CreateFromBagAndSlot(button:GetBagID(), button:GetID()))
                 ItemLevelText(itemLink, itemLocation, button, hide)
-                ScarletUI.Pause() -- in the spread refresh (Queue below)
             end
         end
     end
@@ -333,17 +380,6 @@ function ScarletUI:ClearBankItemLevels()
     clear(BankFrame, 0)
 end
 
--- Schedule a bank item level update for next frame, with debouncing.
--- Multiple calls per frame (e.g. rapid BAG_UPDATE) collapse into one scan.
-function ScarletUI:ScheduleBankUpdate()
-    if self.bankUpdatePending then return end
-    self.bankUpdatePending = true
-    C_Timer.After(0, function()
-        self.bankUpdatePending = false
-        self:UpdateBankItemLevels()
-    end)
-end
-
 function ScarletUI:UpdateBankItemLevels()
     local hide = not self.db.global.itemLevelBag
     if not (BankFrame and BankFrame:IsShown()) then return end
@@ -354,17 +390,11 @@ function ScarletUI:UpdateBankItemLevels()
     if bankSlotsFrame and bankSlotsFrame:IsShown() then
         local numSlots = GetContainerNumSlots(BANK_CONTAINER)
         for slot = 1, numSlots do
+            ScarletUI.Pause()
             local button = _G["BankFrameItem" .. slot]
             if button then
-                local itemLocation = ItemLocation:CreateFromBagAndSlot(BANK_CONTAINER, slot)
-                local itemLink
-                if itemLocation:IsValid() then
-                    itemLink = C_Item.GetItemLink(itemLocation)
-                else
-                    itemLocation = nil
-                end
+                local itemLink, itemLocation = ItemAt(ItemLocation:CreateFromBagAndSlot(BANK_CONTAINER, slot))
                 ItemLevelText(itemLink, itemLocation, button, hide)
-                ScarletUI.Pause()
             end
         end
     end
@@ -372,18 +402,14 @@ function ScarletUI:UpdateBankItemLevels()
     -- Retail and Forever (whose bank bags are BankPanel tabs): bank panels use pooled
     -- buttons with GetItemLocation (BankPanelItemButtonMixin).
     -- Duck-type to find them — works across expansions regardless of frame naming.
+    -- An item button's own children hold no item buttons, so the walk stops there.
     local function scanForItemButtons(frame, depth)
+        ScarletUI.Pause()
         if not frame or not frame:IsShown() or depth > 3 then return end
         if frame.GetItemLocation then
-            local itemLocation = frame:GetItemLocation()
-            local itemLink
-            if itemLocation and itemLocation:IsValid() then
-                itemLink = C_Item.GetItemLink(itemLocation)
-            else
-                itemLocation = nil
-            end
+            local itemLink, itemLocation = ItemAt(frame:GetItemLocation())
             ItemLevelText(itemLink, itemLocation, frame, hide)
-            ScarletUI.Pause()
+            return
         end
         for _, child in ipairs({ frame:GetChildren() }) do
             scanForItemButtons(child, depth + 1)
@@ -391,6 +417,7 @@ function ScarletUI:UpdateBankItemLevels()
     end
 
     for _, panel in ipairs({ BankFrame:GetChildren() }) do
+        ScarletUI.Pause()
         if panel ~= bankSlotsFrame and panel:IsShown() then
             scanForItemButtons(panel, 1)
         end
@@ -405,25 +432,27 @@ local function BagLabels(self)
         self:LoopBagButtons(_G["ContainerFrameCombinedBags"])
         -- Separate bag frames, used when the combined backpack is off.
         for frameIndex = 1, NUM_CONTAINER_FRAMES or 0 do
+            ScarletUI.Pause()
             local frame = _G["ContainerFrame" .. frameIndex]
-            if frame and frame.EnumerateValidItems and frame:IsShown() then
+            if frame and frame.EnumerateValidItems then
                 self:LoopBagButtons(frame)
             end
         end
 
         self:UpdateBankItemLevels()
     else
-        -- Update custom bag frame if it exists
-        if ScarletUI_BagFrame then
+        -- Update custom bag frame if it's open (it asks for its labels when it opens)
+        if ScarletUI_BagFrame and ScarletUI_BagFrame:IsShown() then
             for container = BACKPACK_CONTAINER, NUM_BAG_SLOTS do
+                ScarletUI.Pause()
                 local numberOfSlots = GetContainerNumSlots(container)
                 for slot = 1, numberOfSlots do
+                    ScarletUI.Pause()
                     local itemLink = GetContainerItemLink(container, slot)
                     local index = container * 100 + slot
                     local itemButton = self.bagSlots and self.bagSlots[index]
                     if itemButton then
                         ItemLevelText(itemLink, nil, itemButton, hide)
-                        ScarletUI.Pause()
                     end
                 end
             end
@@ -433,24 +462,25 @@ local function BagLabels(self)
         if self.bankSlots and ScarletUI_BankFrame and ScarletUI_BankFrame:IsShown() then
             -- Main bank container
             for slot = 1, GetContainerNumSlots(BANK_CONTAINER) do
+                ScarletUI.Pause()
                 local itemLink = GetContainerItemLink(BANK_CONTAINER, slot)
                 local index = BANK_CONTAINER * 100 + slot
                 local itemButton = self.bankSlots[index]
                 if itemButton then
                     ItemLevelText(itemLink, nil, itemButton, hide)
-                    ScarletUI.Pause()
                 end
             end
 
             -- Bank bag containers
             for bag = NUM_BAG_SLOTS + 1, NUM_BAG_SLOTS + NUM_BANKBAGSLOTS do
+                ScarletUI.Pause()
                 for slot = 1, GetContainerNumSlots(bag) do
+                    ScarletUI.Pause()
                     local itemLink = GetContainerItemLink(bag, slot)
                     local index = bag * 100 + slot
                     local itemButton = self.bankSlots[index]
                     if itemButton then
                         ItemLevelText(itemLink, nil, itemButton, hide)
-                        ScarletUI.Pause()
                     end
                 end
             end
@@ -458,19 +488,20 @@ local function BagLabels(self)
 
         -- Update default bag frames
         for frameIndex = 1, NUM_CONTAINER_FRAMES do
+            ScarletUI.Pause()
             local frame = _G["ContainerFrame" .. frameIndex]
             if frame and frame:IsShown() then
                 local container = frame:GetID()
                 local numberOfSlots = GetContainerNumSlots(container)
 
                 for slot = 1, numberOfSlots do
+                    ScarletUI.Pause()
                     local itemLink = GetContainerItemLink(container, slot)
                     local adjustedSlot = numberOfSlots - slot + 1
                     local itemButton = _G["ContainerFrame" .. frameIndex .. "Item" .. adjustedSlot]
 
                     if itemButton then
                         ItemLevelText(itemLink, nil, itemButton, hide)
-                        ScarletUI.Pause()
                     end
                 end
             end
@@ -482,12 +513,12 @@ local function BagLabels(self)
             local numberOfSlots = GetContainerNumSlots(container)
 
             for slot = 1, numberOfSlots do
+                ScarletUI.Pause()
                 local itemLink = GetContainerItemLink(container, slot)
                 local itemButton = _G["BankFrameItem" .. slot]
 
                 if itemButton then
                     ItemLevelText(itemLink, nil, itemButton, hide)
-                    ScarletUI.Pause()
                 end
             end
         end
@@ -496,11 +527,16 @@ end
 
 -- Refreshes asked for by events, run once per burst, one step after another:
 -- the character frame, the bag labels, then the cheapest-item glow, each
--- spread over frames (ScarletUI:Spread; the bag loops Pause). An equipment
+-- spread over frames (ScarletUI:Spread; every loop in them Pauses, and so does
+-- the code between two client calls that may read an item's data). An equipment
 -- swap sends inventory, bag and set events together, and each ran all of it
--- at once (a set change alone took 7 ms, 2026-12-19).
+-- at once (a set change alone took 7 ms, 2026-12-19). A window that isn't
+-- open is left alone: opening it asks for its refresh. The slow handler timer
+-- (/sui perf) names the step.
 local STEPS = {
-    { "character", function() ScarletUI:CharacterFrameItemLevel() end },
+    { "character", function()
+        if CharacterFrame:IsShown() then ScarletUI:CharacterFrameItemLevel() end
+    end },
     { "bags", function() BagLabels(ScarletUI) end },
     { "cheapest", function() ScarletUI:UpdateCheapestItem() end },
 }
@@ -514,29 +550,32 @@ Next = function()
     for _, step in ipairs(STEPS) do
         if queued[step[1]] then
             queued[step[1]], busy = nil, true
-            ScarletUI:Spread("item levels", step[2], StepDone)
+            ScarletUI:Spread("item levels: " .. step[1], step[2], StepDone)
             return
         end
     end
 end
-local function Queue(character, bags)
+-- Asks for steps by name; one already waiting isn't added again.
+local function Queue(...)
     local idle = not busy and not next(queued)
-    if character then queued.character = true end
-    if bags then queued.bags, queued.cheapest = true, true end
+    for i = 1, select("#", ...) do queued[select(i, ...)] = true end
     if idle then C_Timer.After(0, Next) end
 end
 
 -- The bag and bank labels and the cheapest-item glow, from the next frame on,
 -- spread: every bag event, bag open and setting change asks for them, and a
 -- full bank's labels took 39 ms at once (tests/frame-budget.lua).
-function ScarletUI:BagItemLevel() Queue(false, true) end
+function ScarletUI:BagItemLevel() Queue("bags", "cheapest") end
 
 function ScarletUI:SetupItemLevels()
     if not self.itemLevelEventRegistered then
         self.itemLevelEventRegistered = true
 
-        self:RegisterEventHandler("PLAYER_EQUIPMENT_CHANGED", function() Queue(true) end)
-        self:RegisterEventHandler("UNIT_INVENTORY_CHANGED", function() Queue(true) end)
+        self:RegisterEventHandler("PLAYER_EQUIPMENT_CHANGED", function() Queue("character") end)
+        self:RegisterEventHandler("UNIT_INVENTORY_CHANGED", function(_, unit)
+            if unit == "player" then Queue("character") end -- also sent for group members
+        end)
+        self:RegisterEventHandler("PLAYER_ENTERING_WORLD", function() ownLevels, linkLevels = {}, {} end)
 
         self:RegisterEventHandler("INSPECT_READY", function()
             if not ScarletUI.inspectOpened then
@@ -546,11 +585,11 @@ function ScarletUI:SetupItemLevels()
             end
         end)
 
-        self:RegisterEventHandler("BAG_UPDATE", function() Queue(false, true) end)
+        self:RegisterEventHandler("BAG_UPDATE", function() Queue("bags", "cheapest") end)
 
         -- The cheapest-item highlight waits for bag items whose info the client hasn't loaded.
         self:RegisterEventHandler("GET_ITEM_INFO_RECEIVED", function(_, itemID, success)
-            ScarletUI:CheapestItemInfoReceived(itemID, success)
+            if ScarletUI:CheapestItemInfoReceived(itemID, success) then Queue("cheapest") end
         end)
 
         -- Saving or deleting a set changes the gear set outlines and which items the
@@ -558,8 +597,8 @@ function ScarletUI:SetupItemLevels()
         -- Era and TBC have no Equipment Manager, and unknown events error on register.
         if C_EquipmentSet and C_EquipmentSet.GetEquipmentSetIDs then
             self:RegisterEventHandler("EQUIPMENT_SETS_CHANGED", function()
-                gearSets = nil
-                Queue(true, true)
+                gearSets, setChanges = nil, setChanges + 1
+                Queue("character", "bags", "cheapest")
             end)
         end
 
@@ -577,7 +616,7 @@ function ScarletUI:SetupItemLevels()
                     if tab then
                         tab:HookScript("OnClick", function()
                             ScarletUI:ClearBankItemLevels()
-                            ScarletUI:ScheduleBankUpdate()
+                            ScarletUI:BagItemLevel()
                         end)
                     end
                 end
@@ -588,19 +627,19 @@ function ScarletUI:SetupItemLevels()
                     if panel.SelectTab then
                         hooksecurefunc(panel, "SelectTab", function()
                             ScarletUI:ClearBankItemLevels()
-                            ScarletUI:ScheduleBankUpdate()
+                            ScarletUI:BagItemLevel()
                         end)
                     end
 
                     if panel.GenerateItemSlotsForSelectedTab then
                         hooksecurefunc(panel, "GenerateItemSlotsForSelectedTab", function()
-                            ScarletUI:UpdateBankItemLevels()
+                            ScarletUI:BagItemLevel()
                         end)
                     end
 
                     if panel.RefreshAllItemsForSelectedTab then
                         hooksecurefunc(panel, "RefreshAllItemsForSelectedTab", function()
-                            ScarletUI:UpdateBankItemLevels()
+                            ScarletUI:BagItemLevel()
                         end)
                     end
                 end
@@ -611,9 +650,7 @@ function ScarletUI:SetupItemLevels()
             ScarletUI:BagItemLevel()
         end)
 
-        CharacterFrame:HookScript("OnShow", function()
-            ScarletUI:CharacterFrameItemLevel()
-        end)
+        CharacterFrame:HookScript("OnShow", function() Queue("character") end)
 
         if self.retail then
             EventRegistry:RegisterCallback("ContainerFrame.OpenBag", function()
