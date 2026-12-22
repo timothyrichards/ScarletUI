@@ -6,7 +6,6 @@ ignore:
     - .pkgmeta
     - README.md
     - AGENTS.md
-    - CLAUDE.md
     - docs
     - tests
     - tools
