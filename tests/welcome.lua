@@ -400,7 +400,7 @@ for _, path in ipairs(files) do
 end
 assert(#commands >= 14, "Found " .. #commands .. " commands")
 ScarletUI.PrintThreatDebug, ScarletUI.PrintRaidFramesReport, GroupLootContainer = noop, noop, {}
-SLASH_SCARLETUISEALSLOTS1, SLASH_SCARLETUICRAFTPROFIT1 = "/sealslots", "/craftprofit"
+SLASH_SCARLETUISEALSLOTS1 = "/sealslots"
 local function Help(hidden)
     ScarletUI.db.global.minimapIcon = { hide = hidden }
     printed = {}
@@ -419,8 +419,8 @@ end
 for _, sub in ipairs(DEBUG) do
     assert(not help:find("/sui " .. sub, 1, true) and guide:find("- `/sui " .. sub .. "`", 1, true), sub)
 end
--- With the button on the minimap, the short list the owner approved (Craft Profit's line aside).
-local short = Help(false):gsub("\n%- /cp[^\n]*", "")
+-- With the button on the minimap, the short list the owner approved.
+local short = Help(false)
 assert(short == "Right-click the minimap button for everything.\n- /sui: Toggle the settings window.\n"
     .. "- /sui chars: Toggle the character viewer.", short)
 -- The debugging commands still run.
@@ -440,5 +440,5 @@ end
 ScarletUI.PrintThreatDebug, ScarletUI.PrintRaidFramesReport, SLASH_SCARLETUISEALSLOTS1, ScarletUI.editMode = nil, nil, nil, false
 help = Help(true)
 assert(not help:find("/sealslots") and not help:find("/sui move"))
-assert(help:find("/sui welcome") and help:find("/cp"))
+assert(help:find("/sui welcome") and not help:find("/cp") and not help:find("/craftprofit"))
 print("PASS: /sui help lists the players' commands this client has; the debugging ones run unlisted")

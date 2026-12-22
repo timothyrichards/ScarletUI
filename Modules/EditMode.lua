@@ -425,6 +425,7 @@ function ScarletUI:InitializeEditMode()
     end
 
     self.editMode = self:IsEditModeSupported()
+    self:InitializeEditModeBoxes()
     if not self.editMode or self.editModeEventsRegistered then
         return
     end
@@ -454,6 +455,193 @@ function ScarletUI:InitializeEditMode()
     C_Timer.After(0, function()
         ScarletUI:TryInitializeEditModeProfile()
     end)
+end
+
+-- Scarlet UI's own movable frames in Edit Mode: a labelled red box for each,
+-- shown or not, while Edit Mode is open. Dragging one (or the arrow keys over it)
+-- saves the frame's position where its own drag handle does; right-click puts
+-- it back. The boxes are plain frames of ours on UIParent and nothing hangs on
+-- them, so none is protected; combat puts them away before its lockdown (the
+-- reminders' bar can't move after) and its end brings them back.
+-- Each module lists its boxes in one of these fields. A box has a `label`,
+-- Spot() (point, relativePoint, x, y on UIParent), Size(), Save(from) (saves
+-- where the frame `from` stands and moves the real one there), Reset(), and
+-- maybe Shown().
+local BOX_LISTS = { "lootRollBoxes", "remindersBoxes", "fishingBoxes", "statDisplayBoxes" }
+local NUDGES = { LEFT = { -1, 0 }, RIGHT = { 1, 0 }, UP = { 0, 1 }, DOWN = { 0, -1 } }
+local fighting = false
+local alone -- the box shown by itself (ToggleBox), on a client without Edit Mode
+local settingsWasOpen = false
+
+local function PlaceBox(box)
+    local frame = box.frame
+    local point, relativePoint, x, y = box.Spot()
+    frame:SetSize(box.Size())
+    frame:ClearAllPoints()
+    frame:SetPoint(point, UIParent, relativePoint, x, y)
+    -- Only the drawn part and the mouse area grow to fit the label: the frame keeps the
+    -- real one's size, so both meet the screen's edge at the same spot.
+    local spare = math.max(0, box.text:GetStringWidth() + 16 - frame:GetWidth()) / 2
+    box.art:SetSize(frame:GetWidth() + spare * 2, frame:GetHeight())
+    frame:SetHitRectInsets(-spare, -spare, 0, 0)
+end
+
+local function DropBox(box)
+    if not box.dragging then return end
+    box.dragging = false
+    box.frame:StopMovingOrSizing()
+    box.Save(box.frame)
+    PlaceBox(box)
+end
+
+local function NudgeBox(box, x, y)
+    local frame = box.frame
+    local point, _, relativePoint, oldX, oldY = frame:GetPoint(1)
+    -- Up to the screen's edge, where the client's clamp would hide the rest.
+    x = math.max(-frame:GetLeft(), math.min(x, UIParent:GetWidth() - frame:GetRight()))
+    y = math.max(-frame:GetBottom(), math.min(y, UIParent:GetHeight() - frame:GetTop()))
+    frame:ClearAllPoints()
+    frame:SetPoint(point, UIParent, relativePoint, oldX + x, oldY + y)
+    box.Save(frame)
+    PlaceBox(box)
+end
+
+local function CreateBox(box)
+    local frame = CreateFrame("Frame", nil, UIParent)
+    box.frame = frame
+    frame:Hide()
+    frame:SetFrameStrata("HIGH") -- over the frames, under Edit Mode's window
+    frame:SetMovable(true)
+    frame:SetClampedToScreen(true)
+    local art = CreateFrame("Frame", nil, frame, "BackdropTemplate")
+    box.art = art
+    art:SetPoint("CENTER")
+    art:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 2 })
+    art:SetBackdropColor(0.69, 0.13, 0.09, 0.5)
+    art:SetBackdropBorderColor(1, 0.35, 0.29)
+    box.text = art:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    box.text:SetPoint("CENTER")
+    box.text:SetText(box.label)
+
+    frame:EnableMouse(true)
+    frame:RegisterForDrag("LeftButton")
+    frame:SetScript("OnDragStart", function()
+        box.dragging = true
+        GameTooltip:Hide()
+        frame:StartMoving()
+    end)
+    frame:SetScript("OnDragStop", function() DropBox(box) end)
+    frame:SetScript("OnMouseUp", function(_, button)
+        if box == alone and button == "RightButton" then
+            ScarletUI:ToggleBox(box)
+        elseif button == "RightButton" or box == alone and IsControlKeyDown() then
+            DropBox(box)
+            box.Reset()
+            PlaceBox(box)
+        end
+    end)
+    -- The arrow keys only count while the cursor is over the box, and never in
+    -- combat (SetPropagateKeyboardInput is protected there).
+    frame:SetScript("OnEnter", function()
+        if not InCombatLockdown() then frame:EnableKeyboard(true) end
+        GameTooltip:SetOwner(frame, "ANCHOR_TOP")
+        GameTooltip:SetText(box.label)
+        GameTooltip:AddLine("Drag or use arrow keys (Shift: 10 px).", 1, 1, 1)
+        GameTooltip:AddLine(box == alone and "Ctrl-click to reset; right-click to lock." or "Right-click to reset.", 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    frame:SetScript("OnLeave", function()
+        frame:EnableKeyboard(false)
+        GameTooltip:Hide()
+    end)
+    frame:SetScript("OnKeyDown", function(_, key)
+        if InCombatLockdown() then frame:EnableKeyboard(false) return end
+        local nudge = NUDGES[key]
+        frame:SetPropagateKeyboardInput(not nudge)
+        if not nudge or box.dragging then return end
+        local step = IsShiftKeyDown() and 10 or 1
+        NudgeBox(box, nudge[1] * step, nudge[2] * step)
+    end)
+    -- Put away mid-drag: it stays where it was let go.
+    frame:SetScript("OnHide", function()
+        DropBox(box)
+        frame:EnableKeyboard(false)
+        if GameTooltip:IsOwned(frame) then GameTooltip:Hide() end
+    end)
+end
+
+function ScarletUI:UpdateEditModeBoxes()
+    for _, list in ipairs(BOX_LISTS) do
+        for _, box in ipairs(self[list] or {}) do
+            if not fighting and (box == alone or self.editModeOpen and (not box.Shown or box.Shown())) then
+                if not box.frame then CreateBox(box) end
+                if not box.dragging then PlaceBox(box) end
+                box.frame:Show()
+            elseif box.frame then
+                box.frame:Hide()
+            end
+        end
+    end
+end
+
+-- The settings window steps aside for a box asked for there, and comes back after.
+local function SettingsStepAside()
+    settingsWasOpen = ScarletUISettings and ScarletUISettings:IsShown() or false
+    if settingsWasOpen then ScarletUI:ToggleSettingsFrame(false) end
+end
+
+local function SettingsReturn()
+    if settingsWasOpen and not InCombatLockdown() then ScarletUI:ToggleSettingsFrame(true) end
+    settingsWasOpen = false
+end
+
+-- Opens Edit Mode, where every box shows. Without Edit Mode, shows this box by
+-- itself until the next call, a right-click on it or combat.
+function ScarletUI:ToggleBox(box)
+    if self.editModeCallbacks then
+        local wasOpen = self.editModeOpen
+        self:OpenEditMode()
+        if self.editModeOpen and not wasOpen then SettingsStepAside() end
+        return
+    end
+    if alone then
+        alone = nil
+        self:UpdateEditModeBoxes()
+        SettingsReturn()
+    elseif self:InCombat() then
+        self:Print("Frames can't be moved in combat.")
+    else
+        alone = box
+        SettingsStepAside()
+        self:UpdateEditModeBoxes()
+    end
+end
+
+function ScarletUI:InitializeEditModeBoxes()
+    if self.editModeBoxesReady then return end
+    self.editModeBoxesReady = true
+    fighting = InCombatLockdown()
+    self:RegisterEventHandler("PLAYER_REGEN_DISABLED", function()
+        fighting = true
+        if alone then ScarletUI:ToggleBox(alone) else ScarletUI:UpdateEditModeBoxes() end
+    end)
+    self:RegisterEventHandler("PLAYER_REGEN_ENABLED", function()
+        fighting = false
+        ScarletUI:UpdateEditModeBoxes()
+    end)
+    -- Blizzard's public callbacks, not hooks: see SetupRaidFrames (RaidFrames.lua)
+    -- for why they can't taint Edit Mode.
+    if not self.editMode or not EventRegistry then return end
+    self.editModeCallbacks = true
+    EventRegistry:RegisterCallback("EditMode.Enter", function()
+        ScarletUI.editModeOpen = true
+        ScarletUI:UpdateEditModeBoxes()
+    end, {})
+    EventRegistry:RegisterCallback("EditMode.Exit", function()
+        ScarletUI.editModeOpen = false
+        ScarletUI:UpdateEditModeBoxes()
+        SettingsReturn()
+    end, {})
 end
 
 function ScarletUI:GetEditModeSettingsPage(order)

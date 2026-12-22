@@ -16,6 +16,24 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.66.0", page = "generalSettings.interface.talents", lines = {
+        "Talent Build: points in the same talent share one row, which counts down as you spend them.",
+        "Talent Build: one gold + marks the talent that takes your next point, in place of the numbers.",
+    } },
+    { version = "1.65.0", lines = {
+        "Craft Profit: a bar over the Level route says your next step, with a button that does it.",
+        "Craft Profit: Level route and Profits are tabs, and Cheap and Fast show their costs side by side.",
+        "Craft Profit now lives only in the profession window, as its tab; /cp is gone.",
+    } },
+    { version = "1.64.0", page = "generalSettings.moveFrames", lines = {
+        "Edit Mode now moves Scarlet UI's loot rolls, reminders, fishing panel and stat display: drag their red boxes, right-click one to put it back.",
+    } },
+    { version = "1.63.1", page = "generalSettings.itemLevel", lines = {
+        "No enchant now waits until you're high enough level to enchant that slot.",
+        { "The cheapest item is outlined only when 4 or fewer bag slots are free.", page = "bagModuleSettings.highlightSettings" },
+        { "Only While Swinging is now one switch for all three swing timer bars.", page = "generalSettings.interface.combat" },
+        "Minimap button menu: the entry under the mouse keeps its text.",
+    } },
     { version = "1.63.0", lines = { "Right-click the minimap button for a menu of Scarlet UI's windows: characters, settings, Edit Mode and more." } },
     { version = "1.62.0", page = "remindersSettings", lines = { "Hide in Towns and Inns: reminder icons stay hidden in cities and inns, except around a ready check." } },
     { version = "1.61.0", page = "generalSettings.interface.leveling", lines = { "Moonwells for Mooncloth now show as pins on the world map." } },
@@ -99,8 +117,7 @@ local SURPRISES = {
     {
         page = "generalSettings.interface.combat",
         on = function(self, db)
-            return self.UpdateSwingOnlyBars and (db.swingMainHandOnlyWhileSwinging
-                or db.swingOffHandOnlyWhileSwinging or db.swingRangedOnlyWhileSwinging)
+            return self.UpdateSwingOnlyBars and db.swingOnlyWhileSwinging
         end,
         text = "Swing timer bars are hidden between swings. Untick Only While Swinging.",
     },
@@ -157,7 +174,7 @@ local SURPRISES = {
     {
         page = "bagModuleSettings.highlightSettings",
         on = function(_, db) return db.highlightCheapestItem end,
-        text = "Your bags' least valuable item is outlined, to sell first. Untick Highlight Cheapest Item.",
+        text = "When your bags are nearly full, their least valuable item is outlined, to sell first. Untick Highlight Cheapest Item.",
     },
 }
 

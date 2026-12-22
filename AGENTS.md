@@ -203,6 +203,15 @@ metadata can track changes. Choosing Keep Current sets
 `db.global.editMode.suppressPrompts`, disabling all automatic Edit Mode
 install/switch prompts for the account on that client.
 
+Scarlet UI's own movable frames (loot rolls, reminders bar, fishing panel, stat
+display) each get a red box while Edit Mode is open (`InitializeEditModeBoxes` in
+`Modules/EditMode.lua`), told by the `EditMode.Enter` and `EditMode.Exit` callbacks on
+`EventRegistry`, never by hooks. A new movable frame lists its box in a field named in
+`BOX_LISTS`. The boxes save to the frame's own position setting, are never protected,
+and hide in combat. Without Edit Mode or `EventRegistry`, `/sui loot` shows the loot
+rolls' box by itself and the other frames keep only their drag handles.
+`tests/edit-mode-boxes.lua` covers this.
+
 ## Development and checks
 
 Run every test, each in a fresh Lua 5.1 state:

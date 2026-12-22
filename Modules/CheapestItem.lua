@@ -139,6 +139,19 @@ local function HookItemClick(button)
     end
 end
 
+-- The highlight shows only with this many free slots or fewer, when something has to go.
+ScarletUI.CHEAPEST_MAX_FREE_SLOTS = 4
+
+-- Free slots any item fits in: a quiver, soul bag or herb bag (family not 0) has no room for loot.
+local function BagsNearlyFull()
+    local free = 0
+    for bag = BACKPACK_CONTAINER, NUM_BAG_SLOTS do
+        local slots, family = C_Container.GetContainerNumFreeSlots(bag)
+        if (family or 0) == 0 then free = free + (slots or 0) end
+    end
+    return free <= ScarletUI.CHEAPEST_MAX_FREE_SLOTS
+end
+
 -- How many items to highlight. v1.6.0 saved the slider's raw value (2.9999998 for 3).
 local function Count()
     return math.floor((ScarletUI.db.global.cheapestItemCount or 1) + 0.5)
@@ -271,7 +284,7 @@ function ScarletUI:UpdateCheapestItem()
         HookTooltip()
         hooksecurefunc("SetItemButtonDesaturated", KeepJunkGray)
     end
-    local cheapest = self.db.global.highlightCheapestItem and self:FindCheapestBagItems(Count())
+    local cheapest = self.db.global.highlightCheapestItem and BagsNearlyFull() and self:FindCheapestBagItems(Count())
     waiting = cheapest == nil
     cheapest = cheapest or {}
 

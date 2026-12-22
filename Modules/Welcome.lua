@@ -93,8 +93,7 @@ local GROUPS = {
             -- The bars are the game's own: off, they show all the time.
             name = "Swing timers hide when idle",
             desc = "Hides the game's swing timers between swings. Unticked, they always show.",
-            paths = { COMBAT .. "swingMainHandOnlyWhileSwinging", COMBAT .. "swingOffHandOnlyWhileSwinging",
-                COMBAT .. "swingRangedOnlyWhileSwinging" },
+            paths = { COMBAT .. "swingOnlyWhileSwinging" },
         },
         {
             name = "Shot range and clipping",
@@ -123,17 +122,17 @@ local GROUPS = {
         },
         {
             name = "Cheapest item outlined",
-            desc = "Outlines the item in your bags worth least to a vendor.",
+            desc = "Outlines the item worth least to a vendor when your bags are nearly full.",
             paths = { "bagModuleSettings.highlightSettings.highlightCheapestItem" },
         },
         {
             name = "Every character's bags",
-            desc = "Look through any character's bags, bank, and gold (/sui bank).",
+            desc = "Look through any character's bags, bank, and gold (/sui chars).",
             paths = { "bankCacheSettings.enabled" },
         },
         {
             name = "Craft Profit",
-            desc = "Adds a tab to the profession window listing profitable recipes (/cp).",
+            desc = "Adds a tab to the profession window listing profitable recipes.",
             paths = { "auctionSettings.craftProfit" },
             blocked = function(self) return not self:HasPriceSource() and "Needs the Auctionator addon." end,
         },
