@@ -347,6 +347,78 @@ local lootMover
 local LOOT_DEFAULT = { "BOTTOM", "BOTTOM", 0, 825 } -- nothing saved: fresh installs and Reset
 local lootSeq, lootRollID, lootSlots, lootCount = {}, {}, {}, 0
 
+-- The Edit Mode sample of a roll: the pictures of Blizzard's own roll frame at their
+-- places (GroupLootFrame.xml on Retail and Forever, Classic's LootFrame.xml), copied
+-- because a real one made without a roll writes to Blizzard's container.
+local TOAST = "Interface\\LootFrame\\LootToast"
+local function NewLootRolls()
+    return C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo("lootroll-toast-icon-need-up") ~= nil
+end
+local function LootRollWidth() return NewLootRolls() and 277 or 243 end
+
+local function DrawLootRoll(sample)
+    if sample.drawn then return end
+    sample.drawn = true
+    local new = NewLootRolls()
+    sample:SetSize(LootRollWidth(), new and 67 or 84)
+    local function Picture(layer, subLevel, file, width, height, point, x, y)
+        local texture = sample:CreateTexture(nil, layer)
+        texture:SetDrawLayer(layer, subLevel)
+        if file:find("\\", 1, true) then texture:SetTexture(file) else texture:SetAtlas(file) end
+        texture:SetSize(width, height)
+        texture:SetPoint(point, sample, point, x, y)
+        return texture
+    end
+    -- The bar of the time left, two thirds full.
+    local function Timer(layer, subLevel, width, height, point, x, y)
+        Picture(layer, subLevel, "Interface\\Buttons\\WHITE8X8", width, height, point, x, y):SetVertexColor(0, 0, 0)
+        Picture(layer, subLevel + 1, "Interface\\PaperDollInfoFrame\\UI-Character-Skills-Bar", width * 2 / 3, height, point, x, y)
+            :SetVertexColor(1, 1, 0)
+    end
+    local name = sample:CreateFontString(nil, "ARTWORK", new and "GameFontNormal" or "GameFontNormalSmall")
+    name:SetJustifyH("LEFT")
+    name:SetText("Sample Item")
+    name:SetTextColor(0.12, 1, 0)
+    if new then
+        Timer("BACKGROUND", -8, 190, 8, "BOTTOMLEFT", 3, 2)
+        Picture("BACKGROUND", 0, TOAST, 277, 67, "CENTER", 0, 0):SetTexCoord(0.28222656, 0.55273438, 0.30859375, 0.57031250)
+        local border = Picture("BORDER", 0, TOAST, 286, 76, "CENTER", 0, 0)
+        border:SetTexCoord(0.00097656, 0.28027344, 0.43750000, 0.73437500)
+        border:SetVertexColor(0.12, 1, 0)
+        Picture("ARTWORK", 0, "Interface\\Icons\\INV_Sword_27", 34, 34, "TOPLEFT", 10, -11)
+        Picture("OVERLAY", 0, "loottoast-itemborder-green", 42, 42, "TOPLEFT", 6, -9)
+        name:SetSize(125, 30)
+        name:SetPoint("TOPLEFT", 60, -15)
+        Picture("ARTWORK", 0, "lootroll-toast-icon-need-up", 32, 32, "TOPLEFT", 202, -7)
+        Picture("ARTWORK", 0, "lootroll-toast-icon-greed-up", 32, 32, "TOPLEFT", 202, -34)
+        Picture("ARTWORK", 0, "lootroll-toast-icon-pass-up", 32, 32, "TOPLEFT", 240, -5)
+        return
+    end
+    local back = CreateFrame("Frame", nil, sample, "BackdropTemplate")
+    back:SetAllPoints(sample)
+    back:SetFrameLevel(sample:GetFrameLevel())
+    back:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background", edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+        tile = true, tileSize = 32, edgeSize = 32, insets = { left = 11, right = 12, top = 12, bottom = 11 } })
+    Picture("ARTWORK", 0, "Interface\\Buttons\\UI-EmptySlot", 64, 64, "TOPLEFT", 3, -3)
+    Picture("ARTWORK", 0, "Interface\\MerchantFrame\\UI-Merchant-LabelSlots", 128, 64, "TOPLEFT", 58, -13)
+    Picture("ARTWORK", 1, "Interface\\Icons\\INV_Sword_27", 34, 34, "TOPLEFT", 18, -18)
+    name:SetSize(90, 30)
+    name:SetPoint("TOPLEFT", 62, -15)
+    Timer("ARTWORK", 1, 152, 10, "TOPLEFT", 16, -57)
+    Picture("ARTWORK", 3, "Interface\\PaperDollInfoFrame\\UI-Character-Skills-BarBorder", 156, 20, "TOPLEFT", 14, -52)
+    Picture("ARTWORK", 1, "Interface\\Buttons\\UI-GroupLoot-Dice-Up", 32, 32, "TOPRIGHT", -37, -14)
+    Picture("ARTWORK", 1, "Interface\\Buttons\\UI-GroupLoot-Coin-Up", 32, 32, "TOPRIGHT", -39, -44)
+    Picture("OVERLAY", 0, "Interface\\DialogFrame\\UI-DialogBox-Corner", 32, 32, "TOPRIGHT", -6, -7)
+    Picture("OVERLAY", 1, "Interface\\Buttons\\UI-Panel-MinimizeButton-Up", 32, 32, "TOPRIGHT", -1, -2)
+end
+
+local function LootRollShowing()
+    for _, frame in pairs(GroupLootContainer.rollFrames or {}) do
+        if frame:IsShown() then return true end
+    end
+    return false
+end
+
 local function AnchorLootRolls(anchor)
     local container = GroupLootContainer
     if InputUtil and InputUtil.IsGamepadUIEnabled and InputUtil.IsGamepadUIEnabled() then return end
@@ -389,10 +461,10 @@ local function PlaceLootMover()
     AnchorLootRolls(lootMover)
 end
 
--- Saves where the Edit Mode box stands: its bottom center against the screen's, in
--- whole UI pixels, on screen, whatever point the drag picked.
-local function SaveLootSpot(box)
-    local function Round(v) return math.floor(v + 0.5) end
+-- Saves where the Edit Mode box stands: its bottom center against the screen's, on
+-- screen, whatever point the drag picked, in whole UI pixels unless its spot is `exact`.
+local function SaveLootSpot(box, exact)
+    local function Round(v) return exact and v or math.floor(v + 0.5) end
     local width, height = box:GetSize()
     local maxX, maxY = math.floor((UIParent:GetWidth() - width) / 2), math.floor(UIParent:GetHeight() - height)
     local x, y = Round(box:GetCenter() - UIParent:GetCenter()), Round(box:GetBottom() - UIParent:GetBottom())
@@ -428,13 +500,24 @@ function ScarletUI:SetupLootRollMover()
     end
     mover:SetScript("OnEvent", PlaceLootMover)
     -- The box is where the first roll goes; more stack upward from it.
-    self.lootRollBoxes = { { label = "Loot rolls", Spot = LootSpot, Size = function() return mover:GetSize() end, Save = SaveLootSpot,
+    local function Size()
+        local width, height = mover:GetSize()
+        return width, height, LootRollWidth()
+    end
+    self.lootRollBoxes = { { label = "Loot rolls", Spot = LootSpot, Size = Size, Save = SaveLootSpot, Showing = LootRollShowing,
+        Draw = function(sample)
+            DrawLootRoll(sample)
+            return mover:GetSize()
+        end,
         Reset = function()
             self.db.global.lootRollPosition = nil
             PlaceLootMover()
         end } }
     PlaceLootMover()
-    hooksecurefunc("GroupLootContainer_Update", function() AnchorLootRolls(mover) end)
+    hooksecurefunc("GroupLootContainer_Update", function()
+        AnchorLootRolls(mover)
+        if self.editModeOpen then self:UpdateEditModeBoxes("lootRollBoxes") end -- a real roll takes its sample's place
+    end)
 end
 
 function ScarletUI:SetupFrameTweaks()

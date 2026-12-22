@@ -10,7 +10,6 @@
 -- Every client but Retail, whose stats (mastery, versatility) are not these.
 local PADDING, ICON_SIZE, GAP, ROW_HEIGHT = 12, 28, 8, 16
 local SPLIT_STEP = 130 -- default vertical spacing of the separate panels
-local BOX_WIDTH, BOX_HEIGHT = 160, 124 -- a hidden panel's Edit Mode box: one role of four stats
 local INTERVAL = 0.5 -- seconds between refreshes
 local IsSecret = issecretvalue or function() return false end
 
@@ -157,29 +156,65 @@ function ScarletUI:SetupStatDisplay()
         store[field] = nil
         Place(frame)
     end
+    -- A role's section: its border, its icon, its name beside it in the title font's
+    -- gold, and the rows Fill makes.
+    local function Dress(section, set)
+        section.border = CreateFrame("Frame", nil, section, "DialogBorderDarkTemplate")
+        section.rows = {}
+        section.handle = self:CreateIconButton(section, ICON_SIZE)
+        section.handle:SetPoint("TOPLEFT", section, "TOPLEFT", PADDING, -PADDING)
+        section.handle.texture:SetTexture(set.icon)
+        section.title = section:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+        section.title:SetPoint("LEFT", section.handle, "RIGHT", GAP, 0)
+        section.title:SetText(set.name)
+    end
+    local Fill, LayOut -- below
+
     self.statDisplayBoxes = {}
-    local function AddBox(frame, label, Shown)
+    -- Draw fills the sample as the panel itself is filled, with the character's own stats.
+    local function AddBox(frame, label, Shown, Draw)
         table.insert(self.statDisplayBoxes, {
             label = label,
             Shown = Shown,
+            Showing = function() return frame:IsShown() end,
+            Draw = Draw,
             Spot = function() return Spot(frame) end,
-            Size = function()
-                if frame:IsShown() then return frame:GetSize() end
-                return BOX_WIDTH, BOX_HEIGHT
-            end,
+            Size = function() return frame:GetSize() end,
             Save = function(from) SavePosition(frame, from) end,
             Reset = function() ResetPosition(frame) end,
         })
     end
+    local function AnyRole()
+        for _, role in ipairs(ORDER) do
+            if self:IsStatRoleShown(role) then return true end
+        end
+        return false
+    end
     panel.defaultY = 0
-    AddBox(panel, "Stat display", Combined)
+    AddBox(panel, "Stat display", Combined, function(sample)
+        if not sample.sections then
+            CreateFrame("Frame", nil, sample, "DialogBorderDarkTemplate")
+            sample.sections = {}
+            for _, key in ipairs(ORDER) do
+                local section = CreateFrame("Frame", nil, sample)
+                sample.sections[key] = section
+                Dress(section, SETS[key])
+                section.handle:EnableMouse(false)
+                section.border:Hide()
+            end
+        end
+        -- With no role in use there is nothing to go by: one stands in.
+        local any = AnyRole()
+        local width, height = LayOut(sample, sample.sections, function(key)
+            if any then return self:IsStatRoleShown(key) end
+            return key == "MELEE"
+        end)
+        sample:SetSize(width, height)
+        return width, height
+    end)
     -- Separate panels: a box per role in use, or for all three while none is.
     local function RoleBoxShown(key)
-        if Combined() then return false end
-        for _, role in ipairs(ORDER) do
-            if self:IsStatRoleShown(role) then return self:IsStatRoleShown(key) end
-        end
-        return true
+        return not Combined() and (self:IsStatRoleShown(key) or not AnyRole())
     end
 
     for index, key in ipairs(ORDER) do
@@ -187,20 +222,19 @@ function ScarletUI:SetupStatDisplay()
         local section = CreateFrame("Frame", "ScarletUIStatDisplay" .. set.name, UIParent)
         sections[key] = section
         section.role, section.defaultY = key, (2 - index) * SPLIT_STEP
-        AddBox(section, set.name .. " stats", function() return RoleBoxShown(key) end)
-        section.border = CreateFrame("Frame", nil, section, "DialogBorderDarkTemplate")
-        section.rows = {}
+        AddBox(section, set.name .. " stats", function() return RoleBoxShown(key) end, function(sample)
+            if not sample.rows then
+                Dress(sample, set)
+                sample.handle:EnableMouse(false)
+            end
+            return Fill(sample, set)
+        end)
+        Dress(section, set)
         section:SetMovable(true)
         section:SetClampedToScreen(true)
 
-        -- The role's icon is the handle; its name sits beside it in the title font's gold.
-        local handle = self:CreateIconButton(section, ICON_SIZE)
-        handle:SetPoint("TOPLEFT", section, "TOPLEFT", PADDING, -PADDING)
-        handle.texture:SetTexture(set.icon)
-        section.title = section:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-        section.title:SetPoint("LEFT", handle, "RIGHT", GAP, 0)
-        section.title:SetText(set.name)
-
+        -- The role's icon is the handle.
+        local handle = section.handle
         -- What a drag moves: the shared panel or this role's own.
         local function Moved() return Combined() and panel or section end
         handle:RegisterForDrag("LeftButton")
@@ -233,11 +267,11 @@ function ScarletUI:SetupStatDisplay()
             if not combined then Place(section) end
         end
         self:UpdateStatDisplay()
-        if self.editModeOpen then self:UpdateEditModeBoxes() end -- the layout and roles pick the boxes
+        if self.editModeOpen then self:UpdateEditModeBoxes("statDisplayBoxes") end -- the layout and roles pick the boxes
     end
 
     -- Fills a role's rows and sizes its section; returns the size and the feed text.
-    local function Fill(section, set)
+    function Fill(section, set)
         local shown, labels, values, parts = 0, 0, 0, {}
         for index, stat in ipairs(set.stats) do
             local row = section.rows[index]
@@ -307,22 +341,22 @@ function ScarletUI:SetupStatDisplay()
         self:UpdateStatDisplay()
     end)
 
-    function self:UpdateStatDisplay()
-        local settings = self.db.global.statDisplay
-        local combined = Combined()
-        local vertical = combined and settings.orientation == "VERTICAL"
+    -- Fills the sections `Shown(key)` picks and, given the `parent` they share, places
+    -- them on it. Returns its width and height, the feed texts and the first role's icon.
+    function LayOut(parent, parts, Shown)
+        local vertical = parent and self.db.global.statDisplay.orientation == "VERTICAL"
         -- One panel: the roles sit side by side, each as wide as its stats, or
         -- one above another, all as wide as the widest. `along` is that direction.
         local along, across, texts, icon = 0, 0, {}, nil
         for _, key in ipairs(ORDER) do
-            local section = sections[key]
-            local shown = settings.enabled and self:IsStatRoleShown(key)
+            local section = parts[key]
+            local shown = Shown(key)
             section:SetShown(shown)
             if shown then
                 local width, height, text = Fill(section, SETS[key])
-                if combined then
+                if parent then
                     section:ClearAllPoints()
-                    section:SetPoint("TOPLEFT", panel, "TOPLEFT", vertical and 0 or along, vertical and -along or 0)
+                    section:SetPoint("TOPLEFT", parent, "TOPLEFT", vertical and 0 or along, vertical and -along or 0)
                 end
                 if vertical then width, height = height, width end
                 along, across = along + width, math.max(across, height)
@@ -332,10 +366,19 @@ function ScarletUI:SetupStatDisplay()
         end
         if vertical then
             -- Values sit at a section's right edge, so equal widths line the columns up.
-            for _, section in pairs(sections) do section:SetWidth(across) end
+            for _, section in pairs(parts) do section:SetWidth(across) end
         end
-        panel:SetShown(combined and along > 0)
-        panel:SetSize(vertical and across or along, vertical and along or across)
+        return vertical and across or along, vertical and along or across, texts, icon
+    end
+
+    function self:UpdateStatDisplay()
+        local settings = self.db.global.statDisplay
+        local combined = Combined()
+        local width, height, texts, icon = LayOut(combined and panel, sections, function(key)
+            return settings.enabled and self:IsStatRoleShown(key)
+        end)
+        panel:SetShown(combined and width > 0)
+        panel:SetSize(width, height)
         ticker:SetShown(settings.enabled)
         -- Made on first use, so broker displays only list the feed once it is on.
         if settings.enabled and not feed then

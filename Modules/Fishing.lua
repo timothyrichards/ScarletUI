@@ -16,6 +16,7 @@ local FISHING_ICON = "Interface\\Icons\\Trade_Fishing"
 local ICON_SIZE, ICON_GAP = 32, 4
 local PADDING, TITLE_HEIGHT, TEXT_GAP = 16, 22, 8 -- panel edge, title row, icons to skill text
 local LIST_CLOSE_DELAY = 1 -- seconds the mouse may be off the open lure list
+local SAMPLE_LURE = 6530 -- Nightcrawlers, on the Edit Mode sample while the bags hold no lure
 local NONE = 0 -- picked in place of an item ID: apply no lure
 local IsSecret = issecretvalue or function() return false end
 local GetItemInfoInstant = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
@@ -138,7 +139,6 @@ function ScarletUI:SetupFishing()
     -- Blizzard's own art throughout, so the panel matches each client's dialogs
     -- and item slots: the border template fills its parent and draws below it.
     local bar = CreateFrame("Frame", "ScarletUIFishingBar", UIParent)
-    CreateFrame("Frame", nil, bar, "DialogBorderDarkTemplate")
     bar:SetMovable(true)
     bar:SetClampedToScreen(true)
     local function Spot()
@@ -162,9 +162,6 @@ function ScarletUI:SetupFishing()
         self.db.global.fishingModule.position = nil
         self:PlaceFishingBar()
     end
-    -- RefreshBar sizes the bar while it is hidden too.
-    self.fishingBoxes = { { label = "Fishing panel", Spot = Spot, Size = function() return bar:GetSize() end,
-        Save = SavePosition, Reset = ResetPosition } }
 
     local function IconButton(parent)
         return self:CreateIconButton(parent, ICON_SIZE)
@@ -201,10 +198,60 @@ function ScarletUI:SetupFishing()
         lure:Show()
     end
 
+    -- What the panel shows, on the bar and on its Edit Mode sample: whose panel it is,
+    -- above the icons; the Fishing icon and the lure; the skill and its cap beside them.
+    local function BuildPanel(panel)
+        CreateFrame("Frame", nil, panel, "DialogBorderDarkTemplate")
+        panel.handle = IconButton(panel)
+        panel.handle:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", PADDING, PADDING)
+        panel.handle.texture:SetTexture(FISHING_ICON)
+        panel.lure = LureButton(panel, "Click to choose a lure.")
+        panel.lure:SetPoint("LEFT", panel.handle, "RIGHT", ICON_GAP, 0)
+        panel.title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+        panel.title:SetPoint("TOPLEFT", panel, "TOPLEFT", PADDING, -PADDING)
+        panel.title:SetText("Scarlet UI") -- the font's gold, as on Blizzard's own titles
+        -- The cap is its own string so the rank's right edge can anchor the drop.
+        panel.skill = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+        panel.cap = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+        panel.cap:SetPoint("LEFT", panel.skill, "RIGHT")
+    end
+    -- Writes the skill and wraps the panel around the title, the icons and the skill text.
+    local function FitPanel(panel, rank, maxRank, hasLure)
+        local known = rank and maxRank and maxRank > 0
+        panel.skill:SetText(known and (SpellName(FISHING) or "Fishing") .. " " .. rank or "")
+        panel.cap:SetText(known and "/" .. maxRank or "")
+        panel.lure:SetShown(hasLure)
+        local icons = hasLure and ICON_SIZE * 2 + ICON_GAP or ICON_SIZE
+        local text = panel.skill:GetStringWidth() + panel.cap:GetStringWidth()
+        panel.skill:SetPoint("LEFT", panel.handle, "LEFT", icons + TEXT_GAP, 0)
+        panel:SetSize(PADDING * 2 + math.max(panel.title:GetStringWidth(), icons + (text > 0 and TEXT_GAP + text or 0)),
+            PADDING * 2 + TITLE_HEIGHT + ICON_SIZE)
+    end
+
+    self.fishingBoxes = { { label = "Fishing panel", Spot = Spot, Size = function() return bar:GetSize() end,
+        Save = SavePosition, Reset = ResetPosition, Showing = function() return bar:IsShown() end,
+        -- The player's own skill and lure; made-up ones while there are none to read.
+        Draw = function(sample)
+            if not sample.handle then
+                BuildPanel(sample)
+                sample.handle:EnableMouse(false)
+                sample.lure:EnableMouse(false)
+            end
+            local module = self.db.global.fishingModule
+            local rank, maxRank = FishingSkill()
+            if not (rank and maxRank and maxRank > 0) then rank, maxRank = 150, 225 end
+            if module.autoLure then
+                local _, applied = FindLures(module.lure)
+                ShowLure(sample.lure, applied or SAMPLE_LURE)
+                if not applied then sample.lure.count:SetText(5) end
+            end
+            FitPanel(sample, rank, maxRank, module.autoLure)
+            return sample:GetSize()
+        end } }
+
     -- The Fishing icon marks the mode and is the handle for dragging the bar.
-    local handle = IconButton(bar)
-    handle:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", PADDING, PADDING)
-    handle.texture:SetTexture(FISHING_ICON)
+    BuildPanel(bar)
+    local handle, current, skill = bar.handle, bar.lure, bar.skill
     handle:RegisterForDrag("LeftButton")
     handle:SetScript("OnDragStart", function() bar:StartMoving() end)
     handle:SetScript("OnDragStop", function()
@@ -225,8 +272,6 @@ function ScarletUI:SetupFishing()
 
     -- Next to it, the lure the key applies. Clicking it opens a list of the
     -- lures in the bags and a no-lure entry, stacked upward from the panel's top.
-    local current = LureButton(bar, "Click to choose a lure.")
-    current:SetPoint("LEFT", handle, "RIGHT", ICON_GAP, 0)
     local list = CreateFrame("Frame", nil, bar)
     list:SetAllPoints(current)
     list:Hide()
@@ -244,15 +289,6 @@ function ScarletUI:SetupFishing()
         away = over and 0 or away + elapsed
         if away >= LIST_CLOSE_DELAY then list:Hide() end
     end)
-
-    -- Whose panel this is, above the icons; the Fishing skill and its cap beside them.
-    local title = bar:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    title:SetPoint("TOPLEFT", bar, "TOPLEFT", PADDING, -PADDING)
-    title:SetText("Scarlet UI") -- the font's gold, as on Blizzard's own titles
-    -- The cap is its own string so the rank's right edge can anchor the drop.
-    local skill = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
-    local cap = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
-    cap:SetPoint("LEFT", skill, "RIGHT")
 
     -- A skill-up drifts up from the rank and fades, like a RuneScape XP drop.
     -- ponytail: one drop, restarted by the next skill-up; pool them if several
@@ -287,16 +323,8 @@ function ScarletUI:SetupFishing()
             rise:Play()
         end
         lastRank = rank or lastRank
-        local known = rank and maxRank and maxRank > 0
-        skill:SetText(known and SpellName(FISHING) .. " " .. rank or "")
-        cap:SetText(known and "/" .. maxRank or "")
-        current:SetShown(hasLure)
-        -- The panel wraps the title, the icons, and the skill text.
-        local icons = hasLure and ICON_SIZE * 2 + ICON_GAP or ICON_SIZE
-        local text = skill:GetStringWidth() + cap:GetStringWidth()
-        skill:SetPoint("LEFT", handle, "LEFT", icons + TEXT_GAP, 0)
-        bar:SetSize(PADDING * 2 + math.max(title:GetStringWidth(), icons + (text > 0 and TEXT_GAP + text or 0)),
-            PADDING * 2 + TITLE_HEIGHT + ICON_SIZE)
+        FitPanel(bar, rank, maxRank, hasLure)
+        if self.editModeOpen then self:UpdateEditModeBoxes("fishingBoxes") end
         if not hasLure then
             list:Hide()
             return
