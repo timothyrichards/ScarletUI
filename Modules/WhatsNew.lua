@@ -16,6 +16,10 @@
 -- `{ "text", page = path }` instead. Where this client lacks the page the line
 -- shows without a button, so the text names the setting, not /sui.
 local NOTES = {
+    { version = "1.66.0", page = "generalSettings.interface.talents", lines = {
+        "Talent Build: points in the same talent share one row, which counts down as you spend them.",
+        "Talent Build: one gold + marks the talent that takes your next point, in place of the numbers.",
+    } },
     { version = "1.65.0", lines = {
         "Craft Profit: a bar over the Level route says your next step, with a button that does it.",
         "Craft Profit: Level route and Profits are tabs, and Cheap and Fast show their costs side by side.",
