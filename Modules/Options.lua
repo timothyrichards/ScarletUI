@@ -197,7 +197,7 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                             }, function() self.UpdateAutoShotClip() end),
                             hunterDeadZone = Toggle(database, "hunterDeadZone", {
                                 name = "Hunter Dead Zone",
-                                desc = "Show where your enemy target stands with a colored strip on top of the ranged swing timer and a label beside it: blue for Melee, red for Dead zone (too close for Auto Shot, too far for melee), green for Ranged.",
+                                desc = "Show where your enemy target stands with a colored outline around the ranged swing timer and a label on it: blue for Melee, red for Dead zone (too close for Auto Shot, too far for melee), green for Ranged.",
                                 hidden = function() return not self.hunterDeadZoneOverlay end,
                                 width = 1.5,
                                 order = 6,

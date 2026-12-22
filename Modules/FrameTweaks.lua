@@ -199,7 +199,7 @@ function ScarletUI:SetupAutoShotClip()
     Update()
 end
 
--- Hunter range zones (Forever): a strip and a label on the ranged swing timer show
+-- Hunter range zones (Forever): an outline and a label on the ranged swing timer show
 -- where the hostile target stands. Ranged is Auto Shot's range (spell 75, 8-35 yd, the
 -- same check Blizzard's gamepad hostile bar uses), and nothing outranks it. Auto Shot
 -- reads out of range up close and past 35 yd alike; the follow distance (index 4,
@@ -257,12 +257,12 @@ function ScarletUI.TargetRangeZone()
     if Known(CheckInteractDistance("target", NEAR_DISTANCE)) == true then return "DEAD" end
 end
 
--- The strip runs along the ranged bar's top edge and the label sits off its right end,
--- so neither covers the bar. The label isn't above the strip because another swing bar
--- is there: Blizzard stacks the cast bar and the melee swing bars over this one 4 apart
--- (the container's spacing 10 and their bottomPadding -6), our Edit Mode profile 3.2 in
--- the bar's own scale. The strip fits both gaps.
-local STRIP_HEIGHT, STACK_GAP = 3, 4
+-- The outline runs around the timer's bronze frame, not over it: the frame's corner
+-- ornaments would stick out of a line drawn inside. Only the label is over the bar.
+-- OUTLINE is in UIParent's units whatever the bar's scale, as are the gaps to the bars
+-- around it: 4 in Blizzard's stack (the container's spacing 10 and the melee bars'
+-- bottomPadding -6), 3.2 above it in our Edit Mode profile.
+local OUTLINE = 2
 
 function ScarletUI:SetupHunterDeadZone()
     local timer = SwingTimerRangedFrame
@@ -270,13 +270,37 @@ function ScarletUI:SetupHunterDeadZone()
     if self.hunterDeadZoneOverlay or not bar or select(2, UnitClass("player")) ~= "HUNTER" then return end
     local overlay = CreateFrame("Frame", nil, timer)
     self.hunterDeadZoneOverlay = overlay
-    overlay:SetPoint("BOTTOMLEFT", timer, "TOPLEFT")
-    overlay:SetPoint("BOTTOMRIGHT", timer, "TOPRIGHT")
+    overlay:SetFrameLevel(bar:GetFrameLevel() + 5) -- the label over the fill, pip and clipping band
     overlay:Hide()
-    local strip = overlay:CreateTexture(nil, "ARTWORK")
-    strip:SetAllPoints()
+    local top, bottom = overlay:CreateTexture(nil, "ARTWORK"), overlay:CreateTexture(nil, "ARTWORK")
+    local left, right = overlay:CreateTexture(nil, "ARTWORK"), overlay:CreateTexture(nil, "ARTWORK")
+    top:SetPoint("TOPLEFT")
+    top:SetPoint("TOPRIGHT")
+    bottom:SetPoint("BOTTOMLEFT")
+    bottom:SetPoint("BOTTOMRIGHT")
+    -- Between the other two: overlapping corners would show at Edit Mode's lower opacities.
+    left:SetPoint("TOPLEFT", top, "BOTTOMLEFT")
+    left:SetPoint("BOTTOMLEFT", bottom, "TOPLEFT")
+    right:SetPoint("TOPRIGHT", top, "BOTTOMRIGHT")
+    right:SetPoint("BOTTOMRIGHT", bottom, "TOPRIGHT")
     local label = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    label:SetPoint("LEFT", timer, "RIGHT", 6, 0)
+    local font, size = label:GetFont()
+    label:SetFont(font, size, "OUTLINE")
+    local title = bar.TypeLabel -- Blizzard's "Ranged", 10 from the fill's left; the time is at its right
+
+    -- Whole pixels, so all four sides look equally thick.
+    local function Place()
+        local thick = PixelUtil.GetNearestPixelSize(OUTLINE / timer:GetScale(), timer:GetEffectiveScale(), 1)
+        overlay:SetPoint("TOPLEFT", timer, "TOPLEFT", -thick, thick)
+        overlay:SetPoint("BOTTOMRIGHT", timer, "BOTTOMRIGHT", thick, -thick)
+        top:SetHeight(thick)
+        bottom:SetHeight(thick)
+        left:SetWidth(thick)
+        right:SetWidth(thick)
+        -- Centred, or moved right where a narrow bar's longer translated title reaches that far.
+        local titleEnd = title:IsShown() and 10 + title:GetStringWidth() + 4 or 0
+        label:SetPoint("CENTER", bar, "CENTER", math.max(0, titleEnd - (bar:GetWidth() - label:GetStringWidth()) / 2), 0)
+    end
     if C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(MELEE_ITEM) end
 
     local poll, waited = CreateFrame("Frame"), 0
@@ -284,8 +308,10 @@ function ScarletUI:SetupHunterDeadZone()
         local zone = ZONES[ScarletUI.TargetRangeZone()]
         if zone then
             label:SetText(zone[1])
-            strip:SetColorTexture(zone[2], zone[3], zone[4])
-            overlay:SetHeight(math.min(STRIP_HEIGHT, STACK_GAP / timer:GetScale()))
+            for _, edge in ipairs({ top, bottom, left, right }) do
+                edge:SetColorTexture(zone[2], zone[3], zone[4])
+            end
+            Place()
         end
         overlay:SetShown(zone ~= nil)
     end
