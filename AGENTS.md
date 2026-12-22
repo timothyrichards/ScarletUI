@@ -212,6 +212,15 @@ and hide in combat. Without Edit Mode or `EventRegistry`, `/sui loot` shows the 
 rolls' box by itself and the other frames keep only their drag handles.
 `tests/edit-mode-boxes.lua` covers this.
 
+While the real frame is hidden its box holds a sample: plain, mouse-less pictures drawn
+by the box's `Draw` with the player's settings, through the same drawing code as the
+frame. Loot rolls are the exception: their sample copies Blizzard's art by hand, because
+a roll frame made without a roll writes to `GroupLootContainer`. Dropped boxes snap as
+Blizzard's frames do (`FindSnap`): its Snap and grid settings and its frames' positions
+are read on each drop, and its rules repeated, since its own code only takes frames
+registered in its tables. Blizzard's frames therefore don't snap to our boxes.
+`tests/edit-mode-snap.lua` covers both.
+
 ## Development and checks
 
 Run every test, each in a fresh Lua 5.1 state:

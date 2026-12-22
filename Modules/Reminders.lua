@@ -71,6 +71,8 @@ local function SpellTexture(spellID)
     return GetSpellTexture and GetSpellTexture(spellID)
 end
 
+local function ItemTexture(itemID) return (select(5, GetItemInfoInstant(itemID))) end
+
 -- Forever's foods, item ID = required level, keyed below by that level. Their
 -- use spell is not known to mention Well Fed, so they are listed; every other
 -- food is found by its use spell's text (see FoodLevel).
@@ -403,6 +405,23 @@ local function Quiet()
     return ScarletUI.db.global.remindersHideResting and not moving and not readyTimer and IsResting()
 end
 
+-- Lays the icons that show out on the bar or its Edit Mode sample, `first` leading,
+-- and returns the width they take. They go from the anchored edge; Center lays them
+-- out from the left and the bar's width keeps its middle still.
+local function LayIcons(parent, icons, first)
+    local side = anchor == "RIGHT" and "RIGHT" or "LEFT"
+    local step, x = side == "RIGHT" and -1 or 1, 0
+    local function Lay(icon)
+        if not icon:IsShown() then return end
+        icon:ClearAllPoints()
+        icon:SetPoint(side, parent, side, x * step, 0)
+        x = x + ICON_SIZE + BAR_GAP
+    end
+    if first then Lay(first) end
+    for _, icon in ipairs(icons) do Lay(icon) end
+    return math.max(ICON_SIZE, x - BAR_GAP)
+end
+
 local function LayOutBar()
     if InCombatLockdown() then return end
     local global = ScarletUI.db.global
@@ -413,32 +432,58 @@ local function LayOutBar()
         anchor = wanted
         PlaceBar()
     end
-    -- Icons go from the anchored edge, the switch first; Center lays them out
-    -- from the left and the bar's width keeps its middle still.
-    local side = anchor == "RIGHT" and "RIGHT" or "LEFT"
-    local step = side == "RIGHT" and -1 or 1
-    local page, x, any, quiet = Page(), 0, false, Quiet()
+    local page, any, quiet = Page(), false, Quiet()
     for _, icon in ipairs(barIcons) do any = any or icon.active and not quiet end
     -- The switch leads the bar while either page has an icon to show.
     if toggle then
         toggle:SetShown(CampOn() and any)
-        if toggle:IsShown() then
-            toggle:ClearAllPoints()
-            toggle:SetPoint(side, bar, side, 0, 0)
-            toggle.Draw()
-            x = ICON_SIZE + BAR_GAP
-        end
+        if toggle:IsShown() then toggle.Draw() end
     end
+    for _, icon in ipairs(barIcons) do icon:SetShown(icon.active and not quiet and icon.page == page) end
+    bar:SetWidth(LayIcons(bar, barIcons, toggle))
+    if ScarletUI.editModeOpen then ScarletUI:UpdateEditModeBoxes("remindersBoxes") end
+end
+
+-- The page switch's label and icon: the page a click switches to.
+local function ToggleFace()
+    if Page() == "camp" then return "Buffs", SpellTexture(WELL_FED_NAME) end
+    return "Camp", ItemTexture(CAMP_KIT)
+end
+
+local function BarShowing()
     for _, icon in ipairs(barIcons) do
-        icon:SetShown(icon.active and not quiet and icon.page == page)
-        if icon:IsShown() then
-            icon:ClearAllPoints()
-            icon:SetPoint(side, bar, side, x * step, 0)
-            x = x + ICON_SIZE + BAR_GAP
-        end
+        if icon:IsShown() then return true end
     end
-    bar:SetWidth(math.max(ICON_SIZE, x - BAR_GAP))
-    if ScarletUI.editModeOpen then ScarletUI:UpdateEditModeBoxes() end
+    return toggle ~= nil and toggle:IsShown()
+end
+
+-- The Edit Mode sample: the first few reminders that are switched on, as plain
+-- pictures, laid out as the bar's icons are.
+local SAMPLE_ICONS = 3
+local function DrawSample(sample)
+    sample.icons = sample.icons or {}
+    local count = 0
+    local function Add(text, texture)
+        count = count + 1
+        local icon = sample.icons[count]
+        if not icon then
+            icon = ScarletUI:CreateIconButton(sample, ICON_SIZE)
+            icon:EnableMouse(false)
+            icon.label = icon:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            icon.label:SetPoint("TOP", icon, "BOTTOM", 0, -4)
+            sample.icons[count] = icon
+        end
+        icon.label:SetText(text)
+        icon.texture:SetTexture(texture)
+    end
+    if CampOn() then Add(ToggleFace()) end
+    local page, last = Page(), count + SAMPLE_ICONS
+    for _, icon in ipairs(barIcons) do
+        if count < last and icon.page == page and icon.On() then Add(icon.Face()) end
+    end
+    for index, icon in ipairs(sample.icons) do icon:SetShown(index <= count) end
+    sample:SetSize(LayIcons(sample, sample.icons), ICON_SIZE)
+    return sample:GetSize()
 end
 
 -- After a change to the bar's own settings.
@@ -449,7 +494,12 @@ end
 -- `from` is what was dragged: the bar, or its Edit Mode box.
 local function SaveBar(from)
     local point, _, relativePoint, x, y = from:GetPoint()
-    ScarletUI.db.global.remindersPosition = AnchoredPosition(anchor, from) or { point, relativePoint, x, y }
+    local old = ScarletUI.db.global.remindersPosition
+    local position = AnchoredPosition(anchor, from) or { point, relativePoint, x, y }
+    -- Only moved up or down: x stays, even where the screen's edge holds back a sample
+    -- wider than the bar.
+    if old and old[1] == point and old[2] == relativePoint and old[3] == x then position = { point, relativePoint, x, y } end
+    ScarletUI.db.global.remindersPosition = position
     PlaceBar()
 end
 
@@ -489,7 +539,7 @@ local function CreateBar()
         global.remindersPosition, global.xpFoodModule.position = global.xpFoodModule.position, nil
     end
     ScarletUI.remindersBoxes = { { label = "Reminders", Spot = BarSpot, Save = SaveBar, Reset = ResetBar,
-        Size = function() return bar:GetSize() end } }
+        Size = function() return bar:GetSize() end, Showing = BarShowing, Draw = DrawSample } }
 end
 
 -- Dragging any icon on the bar moves it; Ctrl-click puts it back.
@@ -515,13 +565,9 @@ local function CreateToggle()
     local label = toggle:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     label:SetPoint("TOP", toggle, "BOTTOM", 0, -4)
     function toggle.Draw()
-        if Page() == "camp" then
-            label:SetText("Buffs")
-            toggle.texture:SetTexture(SpellTexture(WELL_FED_NAME))
-        else
-            label:SetText("Camp")
-            toggle.texture:SetTexture((select(5, GetItemInfoInstant(CAMP_KIT))))
-        end
+        local text, texture = ToggleFace()
+        label:SetText(text)
+        toggle.texture:SetTexture(texture)
     end
     MakeHandle(toggle)
     toggle:RegisterForClicks("LeftButtonUp")
@@ -545,7 +591,7 @@ end
 -- optionally a hint for it, nothing, and the seconds left on its buff when
 -- it shows because that is low (LowLeft; `Recheck` goes to it), and
 -- `Pick(settings, itemID)` for a click in the
--- list. A `spell` spec casts a spell instead: its `Find` returns nothing, the
+-- list. `Picture()` returns the icon its Edit Mode sample shows. A `spell` spec casts a spell instead: its `Find` returns nothing, the
 -- spell ID, the unit to cast it on, a hint, and a number for the corner;
 -- right-click casts it and there is no list. A `spells` spec is item-like, but its
 -- list and shown entries are spell IDs.
@@ -645,6 +691,9 @@ local function CreateReminder(spec)
     icon.Place = PlaceBar
     icon.page = spec.page or "buffs"
     icon.active = false
+    -- For the Edit Mode sample: whether it is switched on (and its spell known), and how it looks.
+    function icon.On() return spec.Settings().enabled and (not icon.Known or icon.Known()) end
+    function icon.Face() return spec.label, spec.Picture() end
     MakeHandle(icon)
     -- OnClick belongs to the secure template, so our clicks are read after it.
     icon:SetScript("PostClick", function(_, button)
@@ -771,6 +820,7 @@ function ScarletUI:SetupXPFood()
         hint = "Right-click to eat, left-click to choose.",
         pickHint = "Click to pick; click again for the best one.",
         Settings = function() return self.db.global.xpFoodModule end,
+        Picture = function() return SpellTexture(WELL_FED_NAME) end,
         -- The buff foods the character can eat, highest required level first.
         Find = function(settings, Recheck)
             -- Out of combat the countdown rides on the icon again.
@@ -872,6 +922,7 @@ function ScarletUI:SetupWeaponReminder()
         label = "Weapon",
         pickHint = "Click to pick; click again for the best one.",
         Settings = function() return self.db.global.weaponReminderModule end,
+        Picture = function() return ItemTexture(2862) end, -- Rough Sharpening Stone
         -- The first hand holding a weapon with no temporary enchant that an
         -- enhancement in the bags fits, highest required level first.
         Find = function(settings, Recheck)
@@ -1091,6 +1142,7 @@ local function CreateDrinkReminder(flask)
         hint = "Right-click to drink, left-click to choose.",
         pickHint = "Click to pick; click again for the next one.",
         Settings = function() return ScarletUI.db.global[kind:lower() .. "ReminderModule"] end,
+        Picture = function() return ItemTexture(flask and 13510 or 13452) end, -- Flask of the Titans, Elixir of the Mongoose
         Find = function(settings, Recheck)
             -- Forever can answer a plain nil for an aura while the player is
             -- in combat but not yet locked down: wait for combat to end.
@@ -1185,6 +1237,7 @@ function ScarletUI:SetupCampReminders()
             hint = "Right-click to use, left-click to choose.",
             pickHint = "Click to pick; click again for the best one.",
             Settings = function() return self.db.global.campReminderModule end,
+            Picture = function() return ItemTexture(profession.items[1]) end,
             -- The highest tier in the bags first.
             Find = function(settings)
                 local items, shown = FindItems(function(itemID) return tier[itemID] end, settings.items[profession.label])
@@ -1399,6 +1452,7 @@ local function CreateClassBuff(buff, names)
         label = buff.label,
         spell = true,
         Settings = function() return ScarletUI.db.global.classBuffReminders[buff.key] end,
+        Picture = function() return SpellTexture(Spell()) end,
         Find = function()
             lowPower = false
             if not group then
@@ -1481,6 +1535,7 @@ local function CreateImbue(buff)
         spells = true,
         pickHint = "Click to pick for this hand; click again for the one you cast last.",
         Settings = function() return ScarletUI.db.global.classBuffReminders[buff.key] end,
+        Picture = function() return SpellTexture(KnownImbues()[1]) end,
         Find = function()
             lowPower = false
             if expiry then expiry:Cancel() end
@@ -1611,6 +1666,7 @@ local function CreateConjure(conjure)
         Settings = function()
             return { enabled = Wanted() > 0 and ScarletUI:IsSettingsPageEnabled("remindersSettings") }
         end,
+        Picture = function() return SpellTexture(HighestKnown(spells)) end,
         Find = function()
             loading = nil
             local spellID = HighestKnown(spells)
@@ -1709,6 +1765,7 @@ local function CreateWarlockStone(stone)
         label = stone.label,
         spell = true,
         Settings = function() return { enabled = ScarletUI.db.global.warlockStoneReminders[stone.key] } end,
+        Picture = function() return SpellTexture(HighestKnown(stone.spells)) end,
         Find = function()
             local spellID = HighestKnown(stone.spells)
             if not spellID then return end
