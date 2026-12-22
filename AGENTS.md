@@ -67,6 +67,10 @@ item-level overlays and the independent CVar controls when changing related code
   (`Modules/SettingsFrame.lua`) and the Blizzard AddOns panel both read it, so
   each setting is defined once. There is no central module list: each feature's
   enable toggle is the first setting on its own page.
+- The welcome window's tick boxes (`GROUPS` in `Modules/Welcome.lua`) are not
+  settings of their own: each reads and saves options by path, and only a box the
+  player changed is applied. Moving or renaming an option means updating its path
+  there (`tests/welcome-features.lua`).
 - Settings that only work with a switch on are `disabled`, never `hidden`, while
   it is off. An option's own `disabled` replaces its group's, so it checks the
   group's condition too.
@@ -326,13 +330,28 @@ when the coordinator tells your session to. One session then does the whole batc
 `master` in the main checkout:
 
 1. Read what merged since the last release: `git log <latest v* tag>..master`.
-2. If players would notice any of it, add one entry for the new version, covering the
-   whole batch, to `NOTES` in `Modules/WhatsNew.lua` (the What's new window after an
-   update, `/sui whatsnew`) and commit it: a few short lines written for players, not
-   commit messages. An entry about a setting gets its settings `page` (or a per-line
-   `page`, see the comment above `NOTES`), which shows a button that opens it; name
-   the setting in the text but don't tell players to type /sui. Without an entry
-   there is no What's new window; `release.py` warns about that but doesn't stop.
+2. If players would notice any of it, add notes for the new version, covering the whole
+   batch, to the top of `NOTES` in `Modules/WhatsNew.lua` (the What's new window after
+   an update, `/sui whatsnew`) and commit them. They all have the new version: one news
+   note per feature, however many changes in the batch touched it, and one note per fix.
+   Each is one short line written for players, not a commit message. Mark each as:
+   - News, for something players can now do:
+     `{ version = "1.62.0", news = "Moonwells on the map", text = "Pins for Tailoring's Mooncloth." }`.
+     `news` names the feature and is its card's title; `text` says in one line (60
+     characters at most) what players can do with it. For a feature that already has a
+     card, use its exact name again, keep its other fields (`page`, `shown`, a button)
+     and delete the older note it replaces: only the newest shows, so write `text` for
+     the whole feature as it is now. If only some clients have the feature, add `shown`
+     (see the comment above `NOTES`).
+   - Fix, for a fix or a small change:
+     `{ version = "1.61.1", fix = "Moonwell pins no longer overlap." }`. Fixes fold into
+     one line, and an update with only fixes doesn't open the window.
+
+   When unsure, mark it a fix. A note about a setting also gets its settings `page`,
+   which shows a button that opens it; name the setting in a fix's text but don't tell
+   players to type /sui. `release.py` runs `tests/whats-new.lua` with the other tests
+   and refuses to release if a note has no mark, or both. It only warns when the new
+   version has no note.
 3. Run the release tool once, with the biggest part any change in the batch needs:
    PATCH for fixes, MINOR for new features or options, MAJOR for breaking changes such
    as a saved-variable reset.

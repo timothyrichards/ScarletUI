@@ -90,7 +90,7 @@ for i = 1, #stacks do
         GetHeight = function() return 37 end, CreateTexture = function(self) return NewFrame("Texture", nil, self) end,
         GetBagID = function() return 0 end, GetID = function(self) return self.slot end }
 end
-ContainerFrameCombinedBags = { EnumerateValidItems = function() return ipairs(buttons) end }
+ContainerFrameCombinedBags = { IsShown = function() return true end, EnumerateValidItems = function() return ipairs(buttons) end }
 local function Highlighted()
     local n = 0
     for _, button in ipairs(buttons) do
@@ -106,6 +106,7 @@ ScarletUI.InCombat = function() return false end
 ScarletUI.IsBagSortSupported = function() return true end
 ScarletUI.GetBagSort = function() return false end
 SetItemButtonDesaturated = noop
+ScarletUI.GearSets = noop -- ItemLevel.lua: the character has no gear sets
 dofile("Modules/CheapestItem.lua")
 dofile("Modules/Options.lua")
 ScarletUI.Options = function(self) return { args = { bagModuleSettings = self:GetBagSettingsPage(self.db.global, {}, 4) } } end
