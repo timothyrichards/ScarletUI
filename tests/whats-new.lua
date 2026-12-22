@@ -491,7 +491,7 @@ print("PASS: every note is marked news or fix, and an unmarked one fails")
 -- 13. The real notes in the whole addon, last seen on 2026-12-18 (v1.42.3 to
 -- v1.49.0 came out that day): a card for each feature this client has, none
 -- twice; the fixes in one line, closed, that opens to list each and closes
--- again. The same with new notes on top, marked as CLAUDE.md says: adding one
+-- again. The same with new notes on top, marked as AGENTS.md says: adding one
 -- must never fail this file, or release.py refuses the release.
 local addon = dofile("tests/fixtures/addon.lua")(mock)
 -- Whether this client should show a note's card.
