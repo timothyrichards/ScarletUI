@@ -64,7 +64,7 @@ local GROUPS = {
         },
         {
             name = "Ore and herbs on the minimap",
-            desc = "Turns on Find Minerals and Find Herbs at login and after you resurrect.",
+            desc = "Turns on Find Minerals and Find Herbs at login; swaps every few seconds if only one can be on.",
             paths = { "generalSettings.tracking.findMinerals", "generalSettings.tracking.findHerbs" },
         },
         {
@@ -80,7 +80,11 @@ local GROUPS = {
     { name = "In dungeons and raids", features = {
         {
             name = "Threat colors on nameplates",
-            desc = "Colors enemy nameplates by who has aggro.",
+            -- Its box leaves the rest of the Nameplates page on, so say where that goes off.
+            desc = function(self)
+                return "Colors enemies by aggro. Click the name to turn off "
+                    .. (self.retail and "the threat numbers." or "threat numbers, class colors or aura icons.")
+            end,
             paths = { THREAT },
             needs = "nameplatesModuleSettings.enabled",
         },
@@ -102,7 +106,7 @@ local GROUPS = {
         },
         {
             name = "Group list sorted by role",
-            desc = "Looking for Group lists players who fill your missing roles first.",
+            desc = "Looking for Group lists groups that need your role, or players you're missing, first.",
             paths = { "betterLFGSettings.enabled" },
             blocked = function(self)
                 return self.betterLFGStandalone and "The Better LFG addon is running; disable it to use this."
@@ -145,7 +149,7 @@ local GROUPS = {
     { name = "Changes the game itself", features = {
         {
             name = "Recommended game settings",
-            desc = "Class-colored raid frames, mouseover casting and threat numbers, on every character.",
+            desc = "Class-colored raid frames, mouseover casts, threat numbers; your changes reach every character.",
             paths = { "CVarModuleSettings.enabled" },
             on = function(self) return self.db.global.CVarModule.enabled end,
             accept = function(self) self:FinishCVarSetup(true) end,
@@ -175,7 +179,8 @@ local GROUPS = {
             name = function(self) return self.lightWeightMode and "Loot and Trade chat tabs" or "Loot, Trade and LFG chat tabs" end,
             desc = function(self)
                 return (self.lightWeightMode and "Loot and Trade" or "Loot, Trade and LFG")
-                    .. " move out of General; chat font size " .. self.db.global.chatModule.fontSize .. "."
+                    .. " move out of General; font size " .. self.db.global.chatModule.fontSize
+                    .. ", names colored by class."
             end,
             paths = { "chatModuleSettings.enabled" },
             -- Chat is on by default, but nothing is applied until this is answered.

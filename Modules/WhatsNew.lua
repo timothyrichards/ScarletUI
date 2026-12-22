@@ -23,12 +23,12 @@ local function BeforeCataclysm(self) return select(2, self:GetWoWVersion()) < 40
 --                      name and replaces its older note: only the newest shows,
 --                      so that line describes the whole feature as it is now,
 --                      not just the change.
--- A version with both has a note for each. `page` (an option group path, as in
--- SURPRISES) adds a button that opens that settings page. Where this client
--- lacks the page a fix shows without a button, so its text names the setting,
--- and a card doesn't show. News may also have `shown(self, db)`, for a feature
--- only some clients have, and `button(self, db)`, the label of a button that
--- runs `click(self, db)` in place of the page's (nil or false: the page's).
+-- A version with both has a note for each. `page` (an option group path) adds
+-- a button that opens that settings page. Where this client lacks the page a
+-- fix shows without a button, so its text names the setting, and a card doesn't
+-- show. News may also have `shown(self, db)`, for a feature only some clients
+-- have, and `button(self, db)`, the label of a button that runs
+-- `click(self, db)` in place of the page's (nil or false: the page's).
 -- `top` puts a big feature's card above newer ones.
 local NOTES = {
     { version = "1.66.0", fix = "Talent Build: points in the same talent share one row, which counts down as you spend them.", page = "generalSettings.interface.talents" },
@@ -124,76 +124,6 @@ local NOTES = {
     { version = "1.32.0", fix = "This window: see what changed after each update.", page = "generalSettings.shortcuts" },
 }
 
--- Shown above the notes the first time an account sees the window (every
--- install from before it) and whenever it is opened by hand: things Scarlet UI
--- does unasked that a player might blame on another add-on. Each row shows
--- only while its feature is on, and only where this client has its settings
--- page (`page`, an option group path); its button opens that page.
-local SURPRISES = {
-    {
-        page = "generalSettings.interface.combat",
-        on = function(self, db)
-            return self.UpdateSwingOnlyBars and db.swingOnlyWhileSwinging
-        end,
-        text = "Swing timer bars are hidden between swings. Untick Only While Swinging.",
-    },
-    {
-        page = "generalSettings.interface.combat",
-        on = function(self, db) return self.hunterDeadZoneOverlay and db.hunterDeadZone end,
-        text = "The ranged swing timer shows your target's range: Melee, Dead zone or Ranged. Untick Hunter Dead Zone.",
-    },
-    {
-        page = "CVarModuleSettings",
-        on = function(_, db) return db.CVarModule.enabled end,
-        text = "Game settings like raid frames and mouseover casting are copied to your other characters. Turn off Enable CVar Overrides.",
-    },
-    {
-        page = "generalSettings.tracking",
-        on = function(_, db) return db.trackingModule.alwaysOn[2580] or db.trackingModule.alwaysOn[2383] end,
-        text = "Find Minerals and Find Herbs turn on at login, swapping every few seconds if you have both. Untick Always Find Minerals or Always Find Herbs.",
-    },
-    {
-        page = "fishingSettings",
-        on = function(_, db) return db.fishingModule.enabled and (db.fishingModule.key or "") ~= "" end,
-        text = function(_, db)
-            return "With a fishing pole in your main hand, " .. (GetBindingText and GetBindingText(db.fishingModule.key) or db.fishingModule.key)
-                .. " casts Fishing and hooks the bobber" .. (db.fishingModule.autoLure and ", applying a lure first" or "")
-                .. ". Turn off Fishing Mode, or pick another key."
-        end,
-    },
-    {
-        page = "betterLFGSettings",
-        on = function(_, db) return db.betterLFG and db.betterLFG.enabled end,
-        text = "The Looking for Group list puts groups that fit your missing roles first. Turn off Better LFG.",
-    },
-    {
-        page = "actionBarTogglesSettings",
-        on = function(_, db) return db.actionBarToggles.enabled end,
-        text = "Extra action bars shown on one character show on all. Turn off Share Across Characters.",
-    },
-    {
-        page = "chatModuleSettings",
-        on = function(_, db) return db.chatModule.enabled end,
-        text = function(_, db)
-            return "Chat gets Loot and Trade tabs, font size " .. db.chatModule.fontSize
-                .. ", and names are colored by class. Turn off Manage Chat."
-        end,
-    },
-    {
-        page = "nameplatesModuleSettings",
-        on = function(_, db) return db.nameplatesModule and db.nameplatesModule.enabled end,
-        text = function(self)
-            return "Enemy nameplates show aggro by color and your threat as a number"
-                .. (self.retail and "" or ", with class colors and buff and debuff icons") .. ". Turn off Nameplates."
-        end,
-    },
-    {
-        page = "bagModuleSettings.highlightSettings",
-        on = function(_, db) return db.highlightCheapestItem end,
-        text = "When your bags are nearly full, their least valuable item is outlined, to sell first. Untick Highlight Cheapest Item.",
-    },
-}
-
 ScarletUI.whatsNewNotes = NOTES -- for tests/whats-new.lua
 
 local ICON = "Interface\\Icons\\INV_Misc_Note_01"
@@ -201,8 +131,9 @@ local WIDTH, MAX_BODY = 520, 412
 local WIDE, NARROW = WIDTH - 40, WIDTH - 60 -- the body, without and with the scroll bar beside it
 local CARD_HEIGHT, CARD_GAP, CARD_BUTTON = 58, 6, 118
 local BUTTON_HEIGHT, TEXT_TOP = 22, 4 -- a link row's button, and its text's offset
+local INDENT = 12 -- the listed fixes, under their line
 local frame, intro, scroll, body, optOut
-local pools = { header = {}, line = {}, link = {}, card = {}, fold = {} }
+local pools = { line = {}, link = {}, card = {}, fold = {} }
 local shown, unfolded -- what the window shows, and whether its fixes are listed
 local waitForCombat
 
@@ -228,17 +159,10 @@ local function Value(v, db)
     return v
 end
 
--- What to show: the surprises (all, or none), and of the notes newer than
--- `seen` up to `current` (every note when `all`) a card per feature, its newest
--- note, and the fixes.
+-- What to show, of the notes newer than `seen` up to `current` (every note when
+-- `all`): a card per feature, its newest note, and the fixes.
 local function Content(seen, current, all)
-    local db, surprises, cards, fixes, carded = ScarletUI.db.global, {}, {}, {}, {}
-    if all or seen == nil then
-        for _, row in ipairs(SURPRISES) do
-            local name = row.on(ScarletUI, db) and ScarletUI:SettingsLinkName(row.page)
-            if name then surprises[#surprises + 1] = { text = Value(row.text, db), page = row.page, button = name } end
-        end
-    end
+    local db, cards, fixes, carded = ScarletUI.db.global, {}, {}, {}
     for _, note in ipairs(NOTES) do
         if all or (Newer(note.version, seen) and not Newer(note.version, current)) then
             if note.fix then
@@ -250,7 +174,7 @@ local function Content(seen, current, all)
             end
         end
     end
-    return { surprises = surprises, cards = cards, fixes = fixes }
+    return { cards = cards, fixes = fixes }
 end
 
 local function Text(parent, font, width)
@@ -261,7 +185,6 @@ local function Text(parent, font, width)
 end
 
 local MAKE = {
-    header = function() return Text(body, "GameFontNormal", WIDTH - 72) end,
     line = function() return Text(body, "GameFontHighlight", WIDTH - 86) end,
     link = function()
         local row = CreateFrame("Frame", nil, body)
@@ -362,15 +285,15 @@ local function Wrap(narrow, wide, text)
     return top + wide:GetStringHeight()
 end
 
--- A text with a button opening `page`, at `y`; returns its height.
-local function Link(y, x, text, page, button)
-    local row = Next("link", y, x)
+-- A fix with a button opening `page`, at `y`; returns its height.
+local function Link(y, text, page, button)
+    local row = Next("link", y, INDENT)
     row.page = page
-    row.label:SetWidth(WIDTH - 224 - (x or 0)) -- a 12px gap to the button, indented or not
-    row.rest:SetWidth(WIDTH - 72 - (x or 0))
+    row.label:SetWidth(WIDTH - 224 - INDENT) -- a 12px gap to the button
+    row.rest:SetWidth(WIDTH - 72 - INDENT)
     row.button:SetText(button)
     local height = math.max(26, TEXT_TOP + Wrap(row.label, row.rest, text)) + 10
-    row:SetSize(WIDTH - 72 - (x or 0), height)
+    row:SetSize(WIDTH - 72 - INDENT, height)
     return height
 end
 
@@ -404,20 +327,8 @@ end
 
 -- Lays everything out with cards `width` wide; returns the height.
 local function Layout(width)
-    used = { header = 0, line = 0, link = 0, card = 0, fold = 0 }
+    used = { line = 0, link = 0, card = 0, fold = 0 }
     local y = 0
-    if #shown.surprises > 0 then
-        Next("header", y):SetText("Things Scarlet UI does that you may not know about")
-        y = y + 22
-        for _, s in ipairs(shown.surprises) do
-            y = y + Link(y, nil, s.text, s.page, s.button)
-        end
-        y = y + 8
-        if #shown.cards > 0 then
-            Next("header", y):SetText("What you can use now")
-            y = y + 22
-        end
-    end
     for _, note in ipairs(shown.cards) do y = y + Card(y, width, note) + CARD_GAP end
     local count = #shown.fixes
     if count > 0 then
@@ -439,9 +350,9 @@ local function Layout(width)
         for _, note in ipairs(unfolded and shown.fixes or {}) do
             local text, name = "- " .. note.fix, note.page and ScarletUI:SettingsLinkName(note.page)
             if name then
-                y = y + Link(y, 12, text, note.page, name) - 4
+                y = y + Link(y, text, note.page, name) - 4
             else
-                local line = Next("line", y, 12)
+                local line = Next("line", y, INDENT)
                 line:SetText(text)
                 y = y + line:GetStringHeight() + 6
             end
@@ -455,8 +366,9 @@ local COUNTS = { "One thing", "Two things", "Three things", "Four things", "Five
 
 function Render()
     local count = #shown.cards
-    intro:SetText(#shown.surprises == 0 and count > 0 and (COUNTS[count] or count .. " things") .. " you can use now."
-        or "What's new in Scarlet UI, and what it does that you may not know about.")
+    intro:SetText(count > 0 and (COUNTS[count] or count .. " things") .. " you can use now."
+        or #shown.fixes > 0 and "Smaller changes and fixes only."
+        or "Nothing new to show.")
     local width = WIDE
     local y = Layout(width)
     if y > MAX_BODY then

@@ -35,6 +35,22 @@ local ICONS = { xpFood = true, weapon = true, flask = true, elixir = true, camp 
 local SETUP = { ["Recommended game settings"] = true, ["Scarlet UI's screen layout"] = true,
     ["Loot and Trade chat tabs"] = true, ["Loot, Trade and LFG chat tabs"] = true }
 
+-- What Scarlet UI does unasked: the box's hover line says it, and unticking the
+-- box (or, for the rest of the nameplates, clicking its name) turns it off.
+local SAYS = {
+    ["Swing timers hide when idle"] = { "swing timers between swings", "Unticked, they always show" },
+    ["Shot range and clipping"] = { "ranged swing timer", "target range" },
+    ["Ore and herbs on the minimap"] = { "Find Minerals and Find Herbs at login", "swaps every few seconds" },
+    ["Space fishes, with a pole on"] = { "fishing pole equipped", "one key casts, hooks, and applies lures" },
+    ["Group list sorted by role"] = { "Looking for Group", "need your role", "players you're missing" },
+    ["Same action bars everywhere"] = { "same extra action bars on every character" },
+    ["Threat colors on nameplates"] = { "by aggro", "Click the name to turn off", "threat numbers" },
+    ["Cheapest item outlined"] = { "worth least", "nearly full" },
+    ["Recommended game settings"] = { "raid frames", "mouseover casts", "your changes reach every character" },
+    ["Loot and Trade chat tabs"] = { "Loot and Trade", "font size 14", "names colored by class" },
+    ["Loot, Trade and LFG chat tabs"] = { "Loot, Trade and LFG", "font size 14", "names colored by class" },
+}
+
 local function Value(v) if type(v) == "function" then return v() end return v end
 local function Option(path)
     local node = ScarletUI:Options()
@@ -145,6 +161,18 @@ for _, client in ipairs(mock.CLIENTS) do
     end
     if rows["Scarlet UI raid frames"] then
         assert(not rows["Scarlet UI raid frames"].check.checked and not rows["Seal Slots"].check.checked, "Off by default shows unticked")
+    end
+
+    for name, parts in pairs(SAYS) do
+        if rows[name] then
+            rows[name].row.scripts.OnEnter(rows[name].row)
+            assert(#tip <= 95, client .. ": " .. name .. " keeps its hover line short: " .. #tip)
+            for _, part in ipairs(parts) do assert(tip:find(part, 1, true), client .. ": " .. name .. " doesn't say: " .. part) end
+        end
+    end
+    if rows["Threat colors on nameplates"] then
+        rows["Threat colors on nameplates"].row.scripts.OnEnter(rows["Threat colors on nameplates"].row)
+        assert((tip:find("class colors or aura icons", 1, true) ~= nil) == (client ~= "FOREVER"), client .. " names only what its nameplates have")
     end
 
     -- 2. Apply with nothing changed alters nothing.
@@ -300,5 +328,6 @@ for _, client in ipairs(mock.CLIENTS) do
     assert(Button("Apply").enabled)
     assert(#mock.errors == 0, client .. ": " .. table.concat(mock.errors, "\n"))
 end
+for name in pairs(SAYS) do assert(seen[name], "No client shows " .. name) end
 for name in pairs(FEATURES) do assert(seen[name], "No client shows " .. name) end
 print("PASS: the welcome window's boxes read and save the settings pages' own options (" .. table.concat(counts, ", ") .. ")")
