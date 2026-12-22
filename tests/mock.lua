@@ -300,6 +300,7 @@ mock.COST = {
     SetPoint = 0.004, SetAllPoints = 0.004, ClearAllPoints = 0.002, SetSize = 0.003, SetWidth = 0.002,
     SetHeight = 0.002, SetParent = 0.004, Show = 0.003, Hide = 0.003, SetAttribute = 0.008,
     SetText = 0.003, SetFormattedText = 0.004, SetTexture = 0.002, SetAtlas = 0.003, SetTextColor = 0.001,
+    GetChildren = 0.004,
     CreateFrame = 0.05, -- also each CreateTexture, CreateFontString, ...
     -- Items and bags.
     GetItemInfo = 0.006, ["C_Item.GetItemInfo"] = 0.006, GetItemInfoInstant = 0.003,

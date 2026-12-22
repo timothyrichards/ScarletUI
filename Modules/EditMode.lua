@@ -464,45 +464,237 @@ end
 -- them, so none is protected; combat puts them away before its lockdown (the
 -- reminders' bar can't move after) and its end brings them back.
 -- Each module lists its boxes in one of these fields. A box has a `label`,
--- Spot() (point, relativePoint, x, y on UIParent), Size(), Save(from) (saves
--- where the frame `from` stands and moves the real one there), Reset(), and
--- maybe Shown().
+-- Spot() (point, relativePoint, x, y on UIParent), Save(from, exact) (saves
+-- where the frame `from` stands and moves the real one there; `exact` after a
+-- snap or an arrow key, whose spot isn't to be rounded), Reset(), Showing()
+-- (whether the real frame shows), and maybe Shown().
+-- Size() gives the real frame's size while it shows. While it doesn't, the box
+-- holds a sample: Draw(sample) draws what the real one would show, with the
+-- player's settings, on a plain frame of ours at the box's middle, sets that
+-- frame's size, and returns the box's. Size() may add a third number, the width
+-- of what shows, for a frame that is wider than its spot (a loot roll).
 local BOX_LISTS = { "lootRollBoxes", "remindersBoxes", "fishingBoxes", "statDisplayBoxes" }
 local NUDGES = { LEFT = { -1, 0 }, RIGHT = { 1, 0 }, UP = { 0, 1 }, DOWN = { 0, -1 } }
+local OUTLINE = 2 -- the red outline, drawn around the box; Blizzard's highlight reaches as far
+local SNAP_RANGE = 8
 local fighting = false
 local alone -- the box shown by itself (ToggleBox), on a client without Edit Mode
 local settingsWasOpen = false
+local IsSecret = issecretvalue or function() return false end
 
 local function PlaceBox(box)
     local frame = box.frame
+    local sampled = box ~= alone and not box.Showing()
+    if sampled and not box.sample then
+        box.sample = CreateFrame("Frame", nil, frame)
+        box.sample:SetPoint("CENTER")
+    end
+    if box.sample then box.sample:SetShown(sampled) end
+    local width, height, content
+    if sampled then
+        width, height = box.Draw(box.sample)
+        content = box.sample:GetWidth()
+    else
+        width, height, content = box.Size()
+    end
+    if box == alone then content = nil end -- no sample and no snapping there
+    box.content = math.max(width, content or 0)
     local point, relativePoint, x, y = box.Spot()
-    frame:SetSize(box.Size())
+    frame:SetSize(width, height)
     frame:ClearAllPoints()
     frame:SetPoint(point, UIParent, relativePoint, x, y)
     -- Only the drawn part and the mouse area grow to fit the label: the frame keeps the
     -- real one's size, so both meet the screen's edge at the same spot.
-    local spare = math.max(0, box.text:GetStringWidth() + 16 - frame:GetWidth()) / 2
-    box.art:SetSize(frame:GetWidth() + spare * 2, frame:GetHeight())
+    local drawn = math.max(box.content, box.text:GetStringWidth() + 16)
+    local spare = (drawn - width) / 2
+    local outline = box == alone and 0 or OUTLINE * 2
+    box.art:SetSize(drawn + outline, height + outline)
     frame:SetHitRectInsets(-spare, -spare, 0, 0)
 end
 
-local function DropBox(box)
+-- Snapping, as Blizzard's Edit Mode does it for its own frames
+-- (EditModeMagnetismManager and SnapToFrame in Blizzard_EditMode, the same on
+-- every client in December 2026). Theirs only takes frames registered in its
+-- tables, so its rules are kept here and its settings, grid and frame positions
+-- only read, never written or called:
+--   * on a drop, with Snap on, each axis goes to the nearest of the screen's edges,
+--     its center and, while the grid shows, the grid's lines, within SNAP_RANGE;
+--   * a frame beside or above it, or a corner of one, within range goes first;
+--   * edges stop OUTLINE short of the line, where the outline touches it.
+-- The other boxes count as frames too.
+
+-- A frame's sides in UIParent's units, `width` wide around its middle if given;
+-- nil while it has none, or they can't be read.
+local function Sides(frame, scale, width)
+    local left, right, bottom, top = frame:GetLeft(), frame:GetRight(), frame:GetBottom(), frame:GetTop()
+    if IsSecret(left) or IsSecret(bottom) or not (left and right and bottom and top) then return nil end
+    if width then left, right = (left + right - width) / 2, (left + right + width) / 2 end
+    return left * scale, right * scale, bottom * scale, top * scale
+end
+
+local function SnapTargets(box)
+    local targets = {}
+    local function Add(scale, left, right, bottom, top)
+        if left then
+            targets[#targets + 1] = { left = left, right = right, bottom = bottom, top = top, outline = OUTLINE * scale }
+        end
+    end
+    -- What Blizzard's own frames snap to: every Edit Mode frame showing its highlight.
+    for frame in pairs(EditModeMagnetismManager and EditModeMagnetismManager.magneticFrames or {}) do
+        local scale = frame.Selection and frame:GetScale()
+        if scale then Add(scale, Sides(frame.Selection, scale)) end
+    end
+    for _, list in ipairs(BOX_LISTS) do
+        for _, other in ipairs(ScarletUI[list] or {}) do
+            if other ~= box and other.frame and other.frame:IsShown() then Add(1, Sides(other.frame, 1, other.content)) end
+        end
+    end
+    return targets
+end
+
+-- The nearer of `best` and a snap `distance` away, unless that is out of range.
+local function Nearer(best, range, distance, move, at, target)
+    if distance > range or best and best.distance <= distance then return best end
+    return { distance = distance, move = move, at = at, target = target }
+end
+
+-- One axis: the screen's edges and center and the grid's lines, counted from the center.
+local function NearestLine(range, low, high, screenLow, screenHigh, spacing)
+    local center = (screenLow + screenHigh) / 2
+    local best = Nearer(nil, range, math.abs(screenLow - low), screenLow + OUTLINE - low, screenLow)
+    best = Nearer(best, range, math.abs(screenHigh - high), screenHigh - OUTLINE - high, screenHigh)
+    local lines = spacing and math.floor((screenHigh - screenLow) / spacing / 2) or 0
+    for index = -lines, lines do
+        local at = center + index * (spacing or 0)
+        best = Nearer(best, range, math.abs(at - (low + high) / 2), at - (low + high) / 2, at)
+        best = Nearer(best, range, math.abs(at - low), at + OUTLINE - low, at)
+        best = Nearer(best, range, math.abs(at - high), at - OUTLINE - high, at)
+    end
+    return best
+end
+
+-- The nearest pair of corners of the box and `target`, never diagonal ones; both axes move.
+local function NearestCorner(target, left, right, bottom, top)
+    local best
+    for i, x in ipairs({ left, right }) do for j, targetX in ipairs({ target.left, target.right }) do
+        for k, y in ipairs({ bottom, top }) do for l, targetY in ipairs({ target.bottom, target.top }) do
+            local distance = math.sqrt((x - targetX) ^ 2 + (y - targetY) ^ 2)
+            if (i == j or k == l) and distance <= SNAP_RANGE * math.sqrt(2) and (not best or distance < best.distance) then
+                local function Move(from, side, to, targetSide)
+                    return to + (targetSide * 2 - 3) * target.outline - from - (side * 2 - 3) * OUTLINE -- side 1 is -1, 2 is 1
+                end
+                best = { distance = distance, x = Move(x, i, targetX, j), y = Move(y, k, targetY, l), atX = targetX, atY = targetY }
+            end
+        end end
+    end end
+    return best
+end
+
+-- How far a drop here would snap the box, x and y, and the lines it would snap to;
+-- nil for an axis that stays.
+local function FindSnap(box)
+    local manager = EditModeManagerFrame
+    if box == alone or not manager or not manager.snapEnabled then return end
+    local left, right, bottom, top = Sides(box.frame, 1, box.content)
+    if not left then return end
+    local grid, spacing = manager.Grid, nil
+    if grid and grid:IsVisible() and (tonumber(grid.gridSpacing) or 0) > 0 then spacing = grid.gridSpacing end
+    -- Blizzard's range is in screen pixels, the corners' in UI units.
+    local range = SNAP_RANGE / UIParent:GetEffectiveScale()
+    local beside, above
+    for _, target in ipairs(SnapTargets(box)) do
+        local outline = target.outline + OUTLINE
+        if top >= target.bottom and bottom <= target.top then
+            if right < target.left then
+                beside = Nearer(beside, range, target.left - right, target.left - outline - right, target.left, target)
+            elseif left > target.right then
+                beside = Nearer(beside, range, left - target.right, target.right + outline - left, target.right, target)
+            end
+        end
+        if right >= target.left and left <= target.right then
+            if top < target.bottom then
+                above = Nearer(above, range, target.bottom - top, target.bottom - outline - top, target.bottom, target)
+            elseif bottom > target.top then
+                above = Nearer(above, range, bottom - target.top, target.top + outline - bottom, target.top, target)
+            end
+        end
+    end
+    local corner = beside and NearestCorner(beside.target, left, right, bottom, top)
+    local other = above and NearestCorner(above.target, left, right, bottom, top)
+    if other and not (corner and corner.distance < other.distance) then corner = other end
+    if corner then return corner.x, corner.y, corner.atX, corner.atY end
+
+    local x = NearestLine(range, left, right, UIParent:GetLeft(), UIParent:GetRight(), spacing)
+    local y = NearestLine(range, bottom, top, UIParent:GetBottom(), UIParent:GetTop(), spacing)
+    if beside and not (x and x.distance <= beside.distance) then x = beside end
+    if above and not (y and y.distance <= above.distance) then y = above end
+    -- Two lines snap together; next to a frame only the nearer axis does.
+    if x and y and (x.target or y.target) then
+        if x.distance < y.distance then y = nil else x = nil end
+    end
+    return x and x.move, y and y.move, x and x.at, y and y.at
+end
+
+-- Red lines across the screen where a drop would snap, as Blizzard's preview draws them.
+local guides
+local function ShowGuides(x, y)
+    if not guides then
+        if not (x or y) then return end
+        guides = CreateFrame("Frame", nil, UIParent)
+        guides:SetAllPoints(UIParent)
+        guides:SetFrameStrata("HIGH")
+        guides:SetFrameLevel(100) -- over the boxes
+        guides.x, guides.y = guides:CreateTexture(nil, "OVERLAY"), guides:CreateTexture(nil, "OVERLAY")
+        guides.x:SetColorTexture(1, 0, 0)
+        guides.y:SetColorTexture(1, 0, 0)
+    end
+    local thickness = PixelUtil and PixelUtil.GetNearestPixelSize(1.5, UIParent:GetEffectiveScale(), 1.5) or 1.5
+    guides.x:SetShown(x ~= nil)
+    if x then
+        x = x - UIParent:GetLeft()
+        guides.x:ClearAllPoints()
+        guides.x:SetPoint("TOP", UIParent, "TOPLEFT", x, 0)
+        guides.x:SetPoint("BOTTOM", UIParent, "BOTTOMLEFT", x, 0)
+        guides.x:SetWidth(thickness)
+    end
+    guides.y:SetShown(y ~= nil)
+    if y then
+        y = y - UIParent:GetBottom()
+        guides.y:ClearAllPoints()
+        guides.y:SetPoint("LEFT", UIParent, "BOTTOMLEFT", 0, y)
+        guides.y:SetPoint("RIGHT", UIParent, "BOTTOMRIGHT", 0, y)
+        guides.y:SetHeight(thickness)
+    end
+end
+
+local function ShiftBox(box, x, y)
+    local frame = box.frame
+    local point, _, relativePoint, oldX, oldY = frame:GetPoint(1)
+    frame:ClearAllPoints()
+    frame:SetPoint(point, UIParent, relativePoint, oldX + x, oldY + y)
+end
+
+-- `released`: the player let go of it, so it may snap; one cut short stays where it is.
+local function DropBox(box, released)
     if not box.dragging then return end
     box.dragging = false
+    box.frame:SetScript("OnUpdate", nil)
+    ShowGuides()
     box.frame:StopMovingOrSizing()
-    box.Save(box.frame)
+    local x, y
+    if released then x, y = FindSnap(box) end
+    if x or y then ShiftBox(box, x or 0, y or 0) end
+    box.Save(box.frame, (x or y) ~= nil)
     PlaceBox(box)
 end
 
 local function NudgeBox(box, x, y)
     local frame = box.frame
-    local point, _, relativePoint, oldX, oldY = frame:GetPoint(1)
     -- Up to the screen's edge, where the client's clamp would hide the rest.
     x = math.max(-frame:GetLeft(), math.min(x, UIParent:GetWidth() - frame:GetRight()))
     y = math.max(-frame:GetBottom(), math.min(y, UIParent:GetHeight() - frame:GetTop()))
-    frame:ClearAllPoints()
-    frame:SetPoint(point, UIParent, relativePoint, oldX + x, oldY + y)
-    box.Save(frame)
+    ShiftBox(box, x, y)
+    box.Save(frame, true)
     PlaceBox(box)
 end
 
@@ -516,12 +708,20 @@ local function CreateBox(box)
     local art = CreateFrame("Frame", nil, frame, "BackdropTemplate")
     box.art = art
     art:SetPoint("CENTER")
-    art:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 2 })
-    art:SetBackdropColor(0.69, 0.13, 0.09, 0.5)
+    art:SetFrameLevel(frame:GetFrameLevel() + 20) -- over the sample
+    art:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = OUTLINE })
+    art:SetBackdropColor(0.69, 0.13, 0.09, box == alone and 0.5 or 0.35)
     art:SetBackdropBorderColor(1, 0.35, 0.29)
     box.text = art:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     box.text:SetPoint("CENTER")
     box.text:SetText(box.label)
+    -- A dark plate keeps the label readable over the sample or the frame itself.
+    if box ~= alone then
+        local plate = art:CreateTexture(nil, "ARTWORK")
+        plate:SetColorTexture(0, 0, 0, 0.7)
+        plate:SetPoint("TOPLEFT", box.text, "TOPLEFT", -4, 2)
+        plate:SetPoint("BOTTOMRIGHT", box.text, "BOTTOMRIGHT", 4, -2)
+    end
 
     frame:EnableMouse(true)
     frame:RegisterForDrag("LeftButton")
@@ -529,8 +729,12 @@ local function CreateBox(box)
         box.dragging = true
         GameTooltip:Hide()
         frame:StartMoving()
+        frame:SetScript("OnUpdate", function()
+            local _, _, x, y = FindSnap(box)
+            ShowGuides(x, y)
+        end)
     end)
-    frame:SetScript("OnDragStop", function() DropBox(box) end)
+    frame:SetScript("OnDragStop", function() DropBox(box, true) end)
     frame:SetScript("OnMouseUp", function(_, button)
         if box == alone and button == "RightButton" then
             ScarletUI:ToggleBox(box)
@@ -570,8 +774,9 @@ local function CreateBox(box)
     end)
 end
 
-function ScarletUI:UpdateEditModeBoxes()
-    for _, list in ipairs(BOX_LISTS) do
+-- `only`: the one of BOX_LISTS that changed, all of them without it.
+function ScarletUI:UpdateEditModeBoxes(only)
+    for _, list in ipairs(only and { only } or BOX_LISTS) do
         for _, box in ipairs(self[list] or {}) do
             if not fighting and (box == alone or self.editModeOpen and (not box.Shown or box.Shown())) then
                 if not box.frame then CreateBox(box) end

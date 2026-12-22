@@ -16,9 +16,16 @@
 -- The experimental raid frames are left out: they need Blizzard's compact unit
 -- frames and secure headers modelled, which tests/raid-frames.lua does, and
 -- its 40-player roster burst holds them to 5 ms on the same clock.
+-- The item level refresh gets a harder run of its own (ItemLevels below): the
+-- character window, bags and bank open, and every item new, so its first reads
+-- are slow (SLOW), as in the owner's report of 2026-12-21 (slices of up to
+-- 181 ms, which the flat costs above missed). It also checks what the labels,
+-- gear set outlines and cheapest-item glow show.
 local mock = dofile("tests/mock.lua")
 local addon = dofile("tests/fixtures/addon.lua")(mock)
 local function noop() end
+local SLOTS = { "Head", "Neck", "Shoulder", "Back", "Chest", "Wrist", "Hands", "Waist", "Legs", "Feet",
+    "Finger0", "Finger1", "Trinket0", "Trinket1", "MainHand", "SecondaryHand", "Ranged" }
 
 local BUDGET = 4 -- ms in one frame
 local RAID = {}
@@ -54,17 +61,37 @@ local function Raid()
     UnitIsVisible, UnitInRange = function() return true end, function() return true, true end
 end
 
+-- The first read of an item's data costs this much, while `cold` is on.
+-- ponytail: a guess, no session can profile the game: 181 ms over the
+-- character step's 60-odd item reads is 3 ms each, and this stays under a
+-- slice's spare 1 ms, so only slow calls in a row go over the budget.
+local SLOW = 0.8
+local cold, read, reads = false, {}, 0
+local function Read(kind, key)
+    if kind == "level" or kind == "tooltip" then reads = reads + 1 end
+    key = kind .. tostring(key)
+    if cold and not read[key] then mock.charge(SLOW) end
+    read[key] = true
+end
+
+-- Item IDs move up by this for a character whose every item is new.
+local shift = 0
+local function Level(id) return 20 + id % 41 end
+local function Price(id) return 100 + id * 37 % 1009 end
+
 -- Full bags and bank, as big as Classic's get: a 16-slot backpack, 20-slot
 -- bags, the 24-slot bank and six bank bags. Every slot holds a stack of a
 -- different item, with everything the client tells about it.
 local function Bags()
     -- The backpack holds Craft Profit's reagents (items 1000 to 1015), so its route plans around them.
-    local function Item(bag, slot) return bag == 0 and 999 + slot or 1000 + (bag + 10) * 100 + slot end
+    local function Item(bag, slot) return shift + (bag == 0 and 999 + slot or 1000 + (bag + 10) * 100 + slot) end
+    local function Worn(slot) return shift + 900 + slot end
     local function Link(id) return ("|cff1eff00|Hitem:%d::::::::60:::::|h[Item %d]|h|r"):format(id, id) end
     local function Info(id)
         local itemID = type(id) == "number" and id or tonumber(tostring(id):match("item:(%d+)") or tostring(id):match("(%d+)"))
         if not itemID then return nil end
-        return "Item " .. itemID, Link(itemID), 2, 60, 55, "Armor", "Cloth", 20, "INVTYPE_CHEST", 134400, 1500, 4, 1, 0
+        Read("info", itemID)
+        return "Item " .. itemID, Link(itemID), 2, 60, 55, "Armor", "Cloth", 20, "INVTYPE_CHEST", 134400, Price(itemID), 4, 1, 0
     end
     local function Slots(bag)
         if bag == 0 then return 16 elseif bag == -1 then return 24 end
@@ -91,21 +118,58 @@ local function Bags()
     end
     C_Item.GetItemInfoInstant, GetItemInfoInstant = Instant, Instant
     C_Item.GetItemCount, GetItemCount = function() return 5 end, function() return 5 end
-    C_Item.GetCurrentItemLevel = function() return 55 end
-    C_Item.GetDetailedItemLevelInfo, GetDetailedItemLevelInfo = function() return 55 end, function() return 55 end
+    C_Item.GetItemLink = function(location) return location.link() end
+    C_Item.GetCurrentItemLevel = function(location)
+        Read("level", location.link())
+        return Level(tonumber(location.link():match("item:(%d+)")))
+    end
+    local function Detailed(link)
+        Read("level", link)
+        return Level(tonumber(link:match("item:(%d+)")))
+    end
+    C_Item.GetDetailedItemLevelInfo, GetDetailedItemLevelInfo = Detailed, Detailed
     C_Item.GetItemNameByID = function(id) return "Item " .. id end
     C_Item.GetItemQualityByID = function() return 2 end
     C_Item.IsItemDataCachedByID = function() return true end
     C_Item.RequestLoadItemDataByID = noop
     C_Item.DoesItemExistByID = function() return true end
-    -- Every equipment slot holds an item too.
-    GetInventoryItemID = function(unit, slot) return unit == "player" and 900 + slot or nil end
-    GetInventoryItemLink = function(unit, slot) return unit == "player" and Link(900 + slot) or nil end
+    -- Every equipment slot holds an item too, each with an enchant of its own.
+    for slot, name in ipairs(SLOTS) do SLOTS[name .. "Slot"] = slot end
+    GetInventorySlotInfo = function(name) return SLOTS[name] or 1 end
+    GetInventoryItemID = function(unit, slot) return unit == "player" and Worn(slot) or nil end
+    GetInventoryItemLink = function(unit, slot)
+        return unit == "player" and (Link(Worn(slot)):gsub("(item:%d+:)", "%1" .. Worn(slot))) or nil
+    end
+    local function Location(link) return { link = link, IsValid = function() return link() ~= nil end } end
+    ItemLocation = {
+        CreateFromBagAndSlot = function(_, bag, slot) return Location(function() return C_Container.GetContainerItemLink(bag, slot) end) end,
+        CreateFromEquipmentSlot = function(_, slot)
+            local location = Location(function() return GetInventoryItemLink("player", slot) end)
+            location.IsEquipmentSlot, location.GetEquipmentSlot = function() return true end, function() return slot end
+            return location
+        end,
+    }
+    -- Ten gear sets: the worn items, and two items from the bags each.
+    C_EquipmentSet.GetEquipmentSetIDs = function() return { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 } end
+    C_EquipmentSet.GetEquipmentSetInfo = function(set) return "Set " .. set, 134400, set, false end
+    C_EquipmentSet.GetItemIDs = function(set)
+        if cold then mock.charge(0.35) end -- the character snapshot reads all ten in one frame too
+        local ids = {}
+        for slot = 1, 17 do ids[slot] = Worn(slot) end
+        ids[13], ids[14] = Item(set % 4 + 1, set), Item(set % 4 + 1, set + 10)
+        return ids
+    end
     GetInventoryItemTexture = function() return 134400 end
     local lines = { { leftText = "Item" }, { leftText = "Binds when equipped" }, { leftText = "Chest" },
         { leftText = "+10 Stamina" }, { leftText = "Requires Level 55" } }
     local function Tooltip() return { lines = lines } end
-    C_TooltipInfo.GetBagItem, C_TooltipInfo.GetHyperlink, C_TooltipInfo.GetInventoryItem = Tooltip, Tooltip, Tooltip
+    C_TooltipInfo.GetBagItem, C_TooltipInfo.GetInventoryItem = Tooltip, Tooltip
+    -- An enchanted item's tooltip has a line the plain item's lacks, so an enchant takes two.
+    C_TooltipInfo.GetHyperlink = function(link)
+        Read("tooltip", link)
+        local enchant = link:match("item:%d+:(%d+)")
+        return enchant and { lines = { lines[1], lines[2], lines[3], lines[4], lines[5], { leftText = "Enchant " .. enchant } } } or Tooltip()
+    end
     GetNumBankSlots = function() return 7, true end
     -- Blizzard's item button helpers, which Bag.lua draws its slots with: a texture, a count and a border each.
     SetItemButtonTexture = function() mock.charge(mock.COST.SetTexture) end
@@ -113,6 +177,42 @@ local function Bags()
     SetItemButtonQuality = function() mock.charge(mock.COST.SetTexture) end
     BankButtonIDToInvSlotID = function(i) return 67 + i end
     C_Bank.CanViewBank = function() return true end
+    CloseBankFrame = noop
+end
+
+-- The windows the item level refresh draws on, open: the character window's
+-- slots and, on Forever, the combined bags' buttons and a bank panel of 100
+-- item buttons among 100 frames that are none.
+local buttons
+local function Windows(client)
+    buttons = { worn = {}, bags = {}, bank = {} }
+    local function Button(parent, name)
+        local button = CreateFrame("Button", name, parent)
+        button.IconBorder = button:CreateTexture()
+        button.GetWidth, button.GetHeight = function() return 37 end, function() return 37 end
+        return button
+    end
+    for slot, name in ipairs(SLOTS) do buttons.worn[slot] = Button(PaperDollFrame, "Character" .. name .. "Slot") end
+    if client ~= "FOREVER" then return end
+    ContainerFrameCombinedBags = CreateFrame("Frame", "ContainerFrameCombinedBags", UIParent)
+    for bag = 0, 4 do
+        for slot = 1, C_Container.GetContainerNumSlots(bag) do
+            local button = Button(ContainerFrameCombinedBags)
+            button.GetBagID, button.GetID = function() return bag end, function() return slot end
+            buttons.bags[#buttons.bags + 1] = button
+        end
+    end
+    ContainerFrameCombinedBags.EnumerateValidItems = function() return ipairs(buttons.bags) end
+    local panel = CreateFrame("Frame", nil, BankFrame)
+    panel.GetItemLocation = false
+    for bag = 5, 9 do
+        for slot = 1, 20 do
+            CreateFrame("Frame", nil, panel).GetItemLocation = false
+            local button = Button(panel)
+            button.GetItemLocation = function() return ItemLocation:CreateFromBagAndSlot(bag, slot) end
+            buttons.bank[#buttons.bank + 1] = button
+        end
+    end
 end
 
 -- A 400-recipe profession with Auctionator's prices, for Craft Profit's scan
@@ -178,10 +278,12 @@ local SKIP = { PLAYER_LOGOUT = true, PLAYER_LEAVING_WORLD = true }
 
 local function Load(client)
     mock.reset()
+    shift, cold, read = 0, false, {}
     addon.Fakes()
     Raid()
     Bags()
     Professions()
+    Windows(client)
     local book = mock.professionsBook()
     mock.simulate()
     local profile = mock.client(client)
@@ -420,6 +522,147 @@ local function Check(client, event, unitEvent)
     end
 end
 
+-- The item level refresh, step by step, with every item new and its first read
+-- slow: each frame in budget, each slice named after its step, nothing worked
+-- out twice, nothing done for a closed window, and the same labels, outlines
+-- and glow whatever the spread. Appends what is wrong to `failures`.
+local function ItemLevels(client, failures)
+    local function Fail(text, ...) failures[#failures + 1] = client .. " item levels: " .. text:format(...) end
+    local names = {} -- what the slow handler timer (/sui perf) printed, by name
+    local realPrint = ScarletUI.Print
+    ScarletUI.Print = function(_, text)
+        local name = text:match("^slow: (item levels.-) took")
+        if name then names[name] = (names[name] or 0) + 1 end
+    end
+    ScarletUI.slowLimit = 0
+    local function Run(what, fn, ...)
+        local args = { ... }
+        names, reads = {}, 0
+        local cost = mock.measure(function() fn(unpack(args)) mock.wait(1) end)
+        if cost.longest > BUDGET then
+            Fail("%s: a frame took %.2f ms (budget %g ms): %s", what, cost.longest, BUDGET,
+                table.concat({ unpack(cost.blame, 1, 3) }, ", "))
+        end
+        for i = #mock.errors, 1, -1 do Fail("%s: %s", what, tostring(table.remove(mock.errors, i))) end
+    end
+    local function Names(what, ...)
+        for _, step in ipairs({ ... }) do
+            if not names["item levels: " .. step] then Fail("%s: the timer names no '%s' step", what, step) end
+        end
+    end
+    local function Character() mock.fire("PLAYER_EQUIPMENT_CHANGED", 5, false) end
+    local function Bags() ScarletUI:BagItemLevel() end
+
+    -- What must show, worked out here from the fakes alone.
+    local custom = ScarletUI.bagSlots or {}
+    local function Look(what)
+        local cheapest = {}
+        for bag = 0, 4 do
+            for slot = 1, C_Container.GetContainerNumSlots(bag) do
+                local id = C_Container.GetContainerItemID(bag, slot)
+                local saved = false
+                for set = 1, C_EquipmentSet and 10 or 0 do
+                    for _, item in pairs(C_EquipmentSet.GetItemIDs(set)) do saved = saved or item == id end
+                end
+                if not saved then cheapest[#cheapest + 1] = { value = Price(id) * 5, key = bag * 100 + slot } end
+            end
+        end
+        table.sort(cheapest, function(a, b) return a.value < b.value or a.value == b.value and a.key < b.key end)
+        local glow = {}
+        for i = 1, ScarletUI.db.global.cheapestItemCount do glow[cheapest[i].key] = true end
+        local bad, outlines = 0, 0
+        local function One(button, id, key)
+            local saved = false
+            for set = 1, C_EquipmentSet and 10 or 0 do
+                for _, item in pairs(C_EquipmentSet.GetItemIDs(set)) do saved = saved or item == id end
+            end
+            if saved then outlines = outlines + 1 end
+            local label = button.itemLevel
+            -- Our own bags' buttons have no IconBorder; they are only on clients without gear sets.
+            if not (label and label.shown and label.text == Level(id))
+                or button.IconBorder and (button.IconBorder.alpha == 0) ~= saved
+                or key and (button.cheapestGlow and button.cheapestGlow.shown or false) ~= (glow[key] or false) then
+                bad = bad + 1
+            end
+        end
+        for slot, button in ipairs(buttons.worn) do One(button, GetInventoryItemID("player", slot)) end
+        for _, button in ipairs(buttons.bags) do
+            local bag, slot = button:GetBagID(), button:GetID()
+            One(button, C_Container.GetContainerItemID(bag, slot), bag * 100 + slot)
+        end
+        for i, button in ipairs(buttons.bank) do
+            One(button, C_Container.GetContainerItemID(5 + math.floor((i - 1) / 20), (i - 1) % 20 + 1))
+        end
+        for bag = 0, 4 do
+            for slot = 1, C_Container.GetContainerNumSlots(bag) do
+                local button = custom[bag * 100 + slot]
+                if button then One(button, C_Container.GetContainerItemID(bag, slot), bag * 100 + slot) end
+            end
+        end
+        -- Our own bank window (Vanilla).
+        for bag = -1, ScarletUI_BankFrame and ScarletUI_BankFrame:IsShown() and 10 or -2 do
+            for slot = 1, (bag == -1 or bag > 4) and C_Container.GetContainerNumSlots(bag) or 0 do
+                local button = ScarletUI.bankSlots[bag * 100 + slot]
+                if button then One(button, C_Container.GetContainerItemID(bag, slot)) end
+            end
+        end
+        if bad > 0 then Fail("%s: %d buttons show the wrong level, outline or glow", what, bad) end
+        if C_EquipmentSet and outlines < 15 + 20 then Fail("%s: only %d items in gear sets", what, outlines) end
+    end
+
+    for _, button in ipairs(buttons.worn) do
+        button.IconBorder.SetAlpha = function(self, alpha) self.alpha = alpha end
+    end
+    for _, list in ipairs({ buttons.bags, buttons.bank }) do
+        for _, button in ipairs(list) do button.IconBorder.SetAlpha = function(self, alpha) self.alpha = alpha end end
+    end
+
+    -- New items everywhere (another character's worth), their first reads slow.
+    shift, cold = 100000, true
+    if C_EquipmentSet then mock.fire("EQUIPMENT_SETS_CHANGED") mock.wait(1) end
+    shift = 200000
+    Run("new gear", Character)
+    Names("new gear", "character")
+    Run("new bags", Bags)
+    Names("new bags", "bags", "cheapest")
+    if C_EquipmentSet then
+        Run("changed gear sets", mock.fire, "EQUIPMENT_SETS_CHANGED")
+        Names("changed gear sets", "character", "bags", "cheapest")
+    end
+    Look("new items")
+
+    -- Nothing changed: no level is worked out and no tooltip read again.
+    Run("same gear", Character)
+    if reads > 0 then Fail("same gear: %d item levels and tooltips read again", reads) end
+    Run("same bags", Bags)
+    if reads > 0 then Fail("same bags: %d item levels and tooltips read again", reads) end
+    Look("same items")
+
+    -- Closed windows are left alone, and get theirs when they open.
+    local bags = ContainerFrameCombinedBags or ScarletUI_BagFrame
+    CharacterFrame:Hide() bags:Hide() BankFrame:Hide()
+    if ScarletUI_BankFrame then ScarletUI_BankFrame:Hide() end
+    mock.wait(1)
+    shift = 300000
+    Run("closed windows", function() Character() Bags() end)
+    if reads > 0 then Fail("closed windows: %d item levels and tooltips read", reads) end
+    if C_EquipmentSet then mock.fire("EQUIPMENT_SETS_CHANGED") mock.wait(1) end
+    Run("opened character window", CharacterFrame.Show, CharacterFrame)
+    BankFrame:Show()
+    -- Blizzard's bags tell of opening through EventRegistry, faked without callbacks.
+    Run("opened bags", function() bags:Show() if bags == ContainerFrameCombinedBags then Bags() end end)
+    Look("opened windows")
+
+    -- A burst of requests while one waits is one refresh.
+    local runs, real = 0, ScarletUI.UpdateCheapestItem
+    ScarletUI.UpdateCheapestItem = function(...) runs = runs + 1 return real(...) end
+    Run("burst", function() for _ = 1, 20 do Bags() end end)
+    ScarletUI.UpdateCheapestItem = real
+    if runs ~= 1 then Fail("burst: 20 requests ran %d refreshes", runs) end
+
+    ScarletUI.slowLimit, ScarletUI.Print, cold = nil, realPrint, false
+end
+
 local failures = {}
 for _, client in ipairs({ "FOREVER", "VANILLA" }) do
     local book = Load(client)
@@ -439,6 +682,7 @@ for _, client in ipairs({ "FOREVER", "VANILLA" }) do
     for _, entry in ipairs(events) do
         failures[#failures + 1] = Check(client, entry[1], entry[2])
     end
+    ItemLevels(client, failures)
     mock.blame = nil
 end
 assert(#failures == 0, #failures .. " over budget or failing:\n" .. table.concat(failures, "\n"))

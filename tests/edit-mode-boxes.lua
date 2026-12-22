@@ -222,6 +222,7 @@ Unchanged("Edit Mode open")
 
 -- Separate stat panels: a box per role in use (a hunter's is ranged), all three while
 -- none is, and a layout change with Edit Mode open swaps the boxes.
+local box
 local boxes, count = Boxes()
 assert(count == 4 and boxes["Ranged stats"] and not boxes["Stat display"], "the role in use has the box")
 S.db.char.statDisplay.roles.RANGED = false
@@ -233,7 +234,7 @@ assert(Text(G.statDisplay.positions.CASTER) == "BOTTOMLEFT BOTTOMLEFT 50 70" and
 G.statDisplay.layout = "COMBINED"
 S:PlaceStatDisplay()
 boxes, count = Boxes()
-assert(count == 4 and boxes["Stat display"] and At(boxes["Stat display"]) == "5 " .. (546 - 62))
+assert(count == 4 and boxes["Stat display"] and At(boxes["Stat display"]) == "5 " .. (546 - boxes["Stat display"].height / 2))
 G.statDisplay.layout = "SPLIT"
 G.statDisplay.positions.CASTER = nil
 Exit()
@@ -285,8 +286,9 @@ for _, frame in ipairs(mock.frames) do
     assert(not (frame.secure and frame.shown and frame.points and frame.points[1][2] == ScarletUIReminders), "no icon while resting")
 end
 S:SlashCommand("move")
-Drag(Boxes()["Reminders"], 700, 450)
-assert(At(ScarletUIReminders) == "700 450", "placed while resting")
+box = Boxes()["Reminders"]
+Drag(box, 700, 450)
+assert(At(ScarletUIReminders) == 700 + box.width - ScarletUIReminders.width .. " 450", "placed while resting, by its anchored edge: the right one")
 Exit()
 IsResting = function() return false end
 
@@ -307,7 +309,7 @@ assert(not pcall(function() mock.combat(true); ScarletUIReminders:SetPoint("CENT
 mock.combat(false)
 protected = 0
 S:SlashCommand("move")
-local box = Boxes()["Reminders"]
+box = Boxes()["Reminders"]
 Move(box, 500, 400)
 mock.fire("PLAYER_REGEN_DISABLED")
 assert(not box.moving and select(2, Boxes()) == 0, "combat puts the boxes away")

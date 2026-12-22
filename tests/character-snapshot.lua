@@ -68,7 +68,7 @@ ItemLocation = {
         local id = bags[bag] and bags[bag][slot]
         return { id = id, IsValid = function() return id ~= nil end }
     end,
-    CreateFromEquipmentSlot = function(_, slot) return { id = equipped[slot] } end,
+    CreateFromEquipmentSlot = function(_, slot) return { id = equipped[slot], IsValid = function() return equipped[slot] ~= nil end } end,
 }
 GetInventorySlotInfo = function(name) return slotIDs[name] end
 GetInventoryItemLink = function(_, slot) Cost(0.005) return equipped[slot] and Link(equipped[slot]) end
@@ -137,7 +137,7 @@ local bagButtons = {}
 for bag = 0, BAGS do
     for slot = 1, SLOTS do bagButtons[#bagButtons + 1] = Region.New({ bag = bag, slot = slot }) end
 end
-ContainerFrameCombinedBags = { EnumerateValidItems = function() return ipairs(bagButtons) end }
+ContainerFrameCombinedBags = { IsShown = function() return true end, EnumerateValidItems = function() return ipairs(bagButtons) end }
 for _, name in ipairs(SLOT_NAMES) do _G["Character" .. name .. "Slot"] = Region.New() end
 NUM_CONTAINER_FRAMES, NUM_BAG_SLOTS, BACKPACK_CONTAINER = 0, BAGS, 0
 CharacterFrame, EventRegistry = Region.New(), { RegisterCallback = function() end }
