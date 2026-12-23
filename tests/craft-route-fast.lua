@@ -227,7 +227,7 @@ assert(text:find(("Fast saves %d crafts and costs %s more."):format(cheapCrafts 
     CP.Money(route.fastRoute.total - route.cheapRoute.total)), 1, true), text)
 -- The Next step bar and the Auctionator export follow the Cheap route.
 list.next.scripts.OnEnter(list.next)
-assert(list.next.action.text:find("Peacebloom", 1, true), list.next.action.text)
+assert(list.say.text:find("Peacebloom", 1, true), list.say.text)
 assert(list.export.shown)
 list.export.scripts.OnClick(list.export)
 assert(exported and #exported.items == 1 and exported.items[1].name == "Peacebloom")
@@ -243,7 +243,7 @@ local buys = Rows("buy")
 assert(#buys == 1 and buys[1].name.text == "Briarthorn" and buys[1].cols[3].text == "buy " .. fastCrafts)
 assert(quick.text.text:find("|cffffd100Fast", 1, true) and cheap.text.text:find("|cff999999Cheap", 1, true))
 list.next.scripts.OnEnter(list.next)
-assert(list.next.action.text:find("Briarthorn", 1, true), list.next.action.text)
+assert(list.say.text:find("Briarthorn", 1, true), list.say.text)
 exported = nil
 list.export.scripts.OnClick(list.export)
 assert(exported and #exported.items == 1 and exported.items[1].name == "Briarthorn"
