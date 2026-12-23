@@ -2,14 +2,24 @@
 -- Moonwell map pins (Modules/ZoneLevels.lua): the coordinate table has the 15
 -- moonwells on known Classic zone maps, coordinates within 0-100; the map data
 -- provider shows only the current zone's pins, with tooltips, and the option
--- hides them all.
+-- hides them all. Only a character with Tailoring sees them: with it, without
+-- it, learned or dropped later, and not loaded yet at login, on every client
+-- with pins, by ID (no profession name is read).
+local mock = dofile("tests/mock.lua")
 local function noop() end
 ScarletUI = { db = { global = { moonwellPins = true } }, GetWoWVersion = function() return "VANILLA" end }
+dofile("Modules/Helpers.lua")
+ScarletUI.GetWoWVersion = function() return "VANILLA" end
+ScarletUI.Timed = mock.Timed
+local spells = { [3909] = true } -- a Journeyman tailor
+IsPlayerSpell = function(id) return spells[id] == true end
 
 -- Fake frames: enough of CreateFrame for the pins.
 local frames = {}
-function CreateFrame()
+local watcher -- the only frame without a parent: the one that takes the events
+function CreateFrame(_, _, parent)
     local frame = { scripts = {}, shown = true }
+    function frame:RegisterEvent(event) self.events = self.events or {}; self.events[event] = true end
     function frame:SetScript(name, fn) self.scripts[name] = fn end
     function frame:Show() self.shown = true end
     function frame:Hide() self.shown = false end
@@ -19,8 +29,11 @@ function CreateFrame()
         return { SetAllPoints = noop, SetTexture = function(t, path) frame.texture = path end, SetTexCoord = noop }
     end
     frame.SetSize, frame.ClearAllPoints, frame.SetFrameLevel = noop, noop, noop
-    frames[#frames + 1] = frame
+    if parent then frames[#frames + 1] = frame else watcher = frame end
     return frame
+end
+local function Fire(event)
+    if watcher.events[event] then watcher.scripts.OnEvent(watcher, event) end
 end
 local tooltip = {}
 GameTooltip = { SetOwner = noop, Show = noop, Hide = noop,
@@ -30,7 +43,8 @@ MapCanvasDataProviderMixin = { GetMap = function(self) return self.owningMap end
 function CreateFromMixins(mixin) local t = {}; for k, v in pairs(mixin) do t[k] = v end; return t end
 local mapID, canvasScale = 1440, 2
 local canvas = { GetWidth = function() return 1000 end, GetHeight = function() return 500 end }
-WorldMapFrame = { dataProviders = {},
+local mapShown = true
+WorldMapFrame = { dataProviders = {}, IsShown = function() return mapShown end,
     GetMapID = function() return mapID end, GetCanvas = function() return canvas end,
     GetCanvasScale = function() return canvasScale end }
 function WorldMapFrame:AddDataProvider(provider) provider.owningMap = self; self.dataProviders[provider] = true end
@@ -78,6 +92,67 @@ assert(Shown() == 0)
 ScarletUI.db.global.moonwellPins = true
 ScarletUI:UpdateMoonwellPins()
 assert(Shown() == 3)
+
+-- Dropping Tailoring takes the pins off an open map; other spells don't matter.
+spells = { [2259] = true }
+Fire("SKILL_LINES_CHANGED")
+assert(Shown() == 0, "dropped: no pins")
+ScarletUI:UpdateMoonwellPins()
+assert(Shown() == 0, "without Tailoring the setting alone shows nothing")
+-- Learned again, with the setting off, then on.
+ScarletUI.db.global.moonwellPins = false
+spells[3908] = true
+Fire("SPELLS_CHANGED")
+assert(Shown() == 0, "a tailor's setting still turns them off")
+ScarletUI.db.global.moonwellPins = true
+ScarletUI:UpdateMoonwellPins()
+assert(Shown() == 3, "learned: pins")
+-- Unreadable (secret in combat on Forever): the last answer stays.
+issecretvalue = function(value) return value == mock.SECRET end
+local known = IsPlayerSpell
+IsPlayerSpell = function() return mock.SECRET end
+Fire("SPELLS_CHANGED")
+ScarletUI:UpdateMoonwellPins()
+assert(Shown() == 3, "a secret answer changes nothing")
+IsPlayerSpell = known
+
+-- Every client with pins, each logging in anew before its professions have loaded.
+-- Forever lists professions; there the spells stay unknown to test that path.
+for _, client in ipairs({ "VANILLA", "TBC", "FOREVER" }) do
+    local professions = {}
+    GetProfessions, GetProfessionInfo = nil, nil
+    if client == "FOREVER" then
+        GetProfessions = function() return professions[1], professions[2] end
+        GetProfessionInfo = function(line) return "Schneiderei", 1, 1, 75, 0, 0, line end
+    end
+    local function Learn(on)
+        if client == "FOREVER" then
+            professions = on and { 186, 197 } or { 186 }
+        else
+            spells = on and { [client == "TBC" and 26790 or 12180] = true } or { [2575] = true }
+        end
+    end
+    spells, frames, mapShown = {}, {}, true
+    ScarletUI.moonwellProvider = nil
+    ScarletUI.GetWoWVersion = function() return client end
+    dofile("Modules/ZoneLevels.lua")
+    ScarletUI:SetupZoneLevels()
+    ScarletUI:UpdateMoonwellPins()
+    assert(Shown() == 0, client .. ": not loaded yet, no pins")
+    Learn(true)
+    Fire("PLAYER_ENTERING_WORLD")
+    assert(Shown() == 3, client .. ": loaded, pins for a tailor")
+    Learn(false)
+    Fire("SKILL_LINES_CHANGED")
+    assert(Shown() == 0, client .. ": without Tailoring, no pins")
+    -- Learned with the map closed: it redraws when it opens.
+    mapShown = false
+    Learn(true)
+    Fire("SKILL_LINES_CHANGED")
+    assert(Shown() == 0, client .. ": a closed map isn't redrawn")
+    ScarletUI.moonwellProvider:RefreshAllData()
+    assert(Shown() == 3, client .. ": learned later, pins")
+end
 
 -- Retail and Mists have other map IDs and shapes: no pins there.
 ScarletUI.moonwellProvider = nil

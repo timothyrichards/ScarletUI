@@ -71,6 +71,35 @@ function ScarletUI:SettingDisabled(moduleEnabled, ignoreCombat)
     end
 end
 
+-- Whether the character has the profession, in any client language: by its skill
+-- line ID where the client lists professions, else by the spell of any of its
+-- ranks (a collapsed header hides rows of the Classic skill list, never spells).
+-- false also while that hasn't loaded yet at login; nil when it can't be read
+-- now (secret on Forever).
+function ScarletUI:HasProfession(skillLine, rankSpells)
+    local has = false
+    local function Check(value, wanted)
+        ScarletUI.Pause()
+        if issecretvalue and issecretvalue(value) then
+            has = nil
+            return false
+        end
+        return value == wanted
+    end
+    if GetProfessions and GetProfessionInfo then
+        local first, second = GetProfessions()
+        for _, index in ipairs({ first or false, second or false }) do
+            if index and Check(select(7, GetProfessionInfo(index)), skillLine) then return true end
+        end
+    end
+    if IsPlayerSpell then
+        for _, spellID in ipairs(rankSpells) do
+            if Check(IsPlayerSpell(spellID), true) then return true end
+        end
+    end
+    return has
+end
+
 function ScarletUI:FixChatBug()
     -- Classic FCF code errors on a nil oldAlpha; Mainline code defaults it.
     -- Writing it from addon code taints the chat frame, so only fill a gap.
