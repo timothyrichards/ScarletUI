@@ -2,7 +2,8 @@
 -- Login rested XP reminder: which other characters are listed (projected
 -- offline rested XP of at least half a level, below the cap), in what order,
 -- every one as a row; shown once per login, after combat, in a small window
--- (no chat message) sized to its rows, scrolling past 20.
+-- (no chat message) sized to its rows, scrolling past 20; its border's corner
+-- pieces never overlap, so the bottom left one stays off the portrait's ring.
 local mock = dofile("tests/mock.lua")
 RAID_CLASS_COLORS = { MAGE = { r = 0.25, g = 0.78, b = 0.92 } }
 UISpecialFrames = {}
@@ -137,3 +138,54 @@ settings.restedReminder = false
 Fire("PLAYER_ENTERING_WORLD", true, false)
 mock.wait(5)
 assert(not Window())
+
+-- The border at every list length. PortraitFrameTemplate's corner pieces as
+-- each client sizes and places them: heights from the UiTextureAtlasMember
+-- table (wago.tools, Forever 1.60.1.71619, Retail 12.1.7.71586; "-2x" art is
+-- half size), y offsets from NineSliceLayouts.lua and Forever's
+-- NineSliceLayoutOverrides.lua.
+local RING_BOTTOM = 56 -- the ring's lower edge in both arts (52) and its shadow, below the window's top
+settings.restedReminder = true
+for client, art in pairs({
+    Forever = { top = 95, bottom = 100, topY = 16, bottomY = -8 },
+    Retail = { top = 75, bottom = 32, topY = 16, bottomY = -3 },
+}) do
+    mock.templates.PortraitFrameTemplate = function(f)
+        local nine = mock.Frame("Frame", nil, f)
+        f.NineSlice = nine
+        for _, name in ipairs({ "TopLeft", "TopRight", "BottomLeft", "BottomRight" }) do
+            local piece, isTop = nine:CreateTexture(nil, "OVERLAY"), name:find("Top")
+            piece:SetHeight(isTop and art.top or art.bottom)
+            piece:SetPoint(name:upper(), nine, name:upper(), 0, isTop and art.topY or art.bottomY)
+            piece.coords = { 0, 1, 0, 1 }
+            piece.SetTexCoord = function(self, ...) self.coords = { ... } end
+            nine[name .. "Corner"] = piece
+        end
+    end
+    dofile("Modules/BankCache.lua") -- a fresh window
+    -- Long, then short, then long again: the cut follows the list both ways.
+    for _, count in ipairs({ 20, 1, 2, 3, 4, 5, 6, 7, 8, 9, 20 }) do
+        local some = {}
+        for i = 1, count do some["Extra" .. i .. " - Realm"] = Info(700, { realm = "Realm" }) end
+        ScarletUI.db.global.characterCache = some
+        ScarletUI:ShowRestedReminder()
+        rows, window = Window()
+        local what = client .. ", " .. count .. " listed"
+        assert(#rows == count, what)
+        for _, side in ipairs({ "Left", "Right" }) do
+            local top, bottom = window.NineSlice["Top" .. side .. "Corner"], window.NineSlice["Bottom" .. side .. "Corner"]
+            local topEnd = top.height - art.topY
+            local bottomStart = window.height - art.bottomY - bottom.height
+            assert(bottomStart >= topEnd, what .. ": corner pieces overlap")
+            assert(topEnd >= RING_BOTTOM, what .. ": ring cut")
+            assert(bottom.height >= 24, what .. ": bend cut")
+            -- Cut, not squashed: the art shown is as high as the piece.
+            local t, b = top.coords, bottom.coords
+            assert(t[3] == 0 and math.abs(t[4] * art.top - top.height) < 1e-6, what .. ": top art squashed")
+            assert(b[4] == 1 and math.abs((1 - b[3]) * art.bottom - bottom.height) < 1e-6, what .. ": bottom art squashed")
+            if window.height >= art.top - art.topY + art.bottom + art.bottomY then
+                assert(top.height == art.top and bottom.height == art.bottom, what .. ": cut without need")
+            end
+        end
+    end
+end
