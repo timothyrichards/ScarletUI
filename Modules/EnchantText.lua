@@ -287,27 +287,6 @@ end
 local ENCHANTING = 333
 local ENCHANTING_RANKS = { 7411, 7412, 7413, 13920, 28029, 51313, 74258 }
 
-local function PlayerHasEnchanting()
-    if GetProfessions and GetProfessionInfo then
-        local first, second = GetProfessions()
-        for _, index in ipairs({ first or false, second or false }) do
-            ScarletUI.Pause()
-            if index and select(7, GetProfessionInfo(index)) == ENCHANTING then
-                return true
-            end
-        end
-    end
-    if IsPlayerSpell then
-        for _, spellID in ipairs(ENCHANTING_RANKS) do
-            ScarletUI.Pause()
-            if IsPlayerSpell(spellID) then
-                return true
-            end
-        end
-    end
-    return false
-end
-
 local function Label(button, side)
     local label = button.scarletEnchant
     if not label then
@@ -342,7 +321,7 @@ function ScarletUI:UpdateEnchantTexts(prefix, unit, retries)
     local versionText, interfaceVersion = self:GetWoWVersion()
     local rules = EnchantText.RULES[versionText]
     local enabled = self.db.global.enchantText and unit
-    local hasEnchanting = enabled and unit == "player" and rules and rules.enchanterRings and PlayerHasEnchanting()
+    local hasEnchanting = enabled and unit == "player" and rules and rules.enchanterRings and self:HasProfession(ENCHANTING, ENCHANTING_RANKS)
     local level = enabled and KnownLevel(unit)
     local rangedButton = interfaceVersion < 50000 and _G[prefix .. "RangedSlot"]
     local unread = false

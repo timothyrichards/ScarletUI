@@ -6,6 +6,7 @@
 -- The same Classic zone maps get pins at the moonwells that work for Tailoring's
 -- Mooncloth, through a map data provider of our own (WorldMapFrame:AddDataProvider);
 -- the pins are our frames on the map canvas, nothing of Blizzard's is hooked.
+-- Only a character with Tailoring sees them.
 local ZONE_LEVELS = {
     -- Eastern Kingdoms
     [1416] = { 30, 40 }, -- Alterac Mountains
@@ -118,6 +119,13 @@ ScarletUI.moonwells = MOONWELLS
 
 local PIN_SIZE = 16
 
+-- Tailoring's skill line, and its rank spells up to TBC's Master (26790, which
+-- Era and Forever lack). Source: wago.tools SkillLine and SpellName for Era 1.15.8,
+-- TBC 2.5.5 and Forever 1.60.1; not checked in game.
+local TAILORING = 197
+local TAILORING_RANKS = { 3908, 3909, 3910, 12180, 26790 }
+local hasTailoring = false -- the last readable answer
+
 local function ShowMoonwellTooltip(pin)
     GameTooltip:SetOwner(pin, "ANCHOR_RIGHT")
     GameTooltip:AddLine(pin.place)
@@ -148,7 +156,7 @@ local function CreateMoonwellProvider()
     function provider:RefreshAllData()
         self:RemoveAllData()
         local map = self:GetMap()
-        if not map or not ScarletUI.db.global.moonwellPins then return end
+        if not map or not hasTailoring or not ScarletUI.db.global.moonwellPins then return end
         local mapID, canvas = map:GetMapID(), map:GetCanvas()
         local scale = 1 / map:GetCanvasScale()
         local levels = map.GetPinFrameLevelsManager and map:GetPinFrameLevelsManager()
@@ -174,6 +182,15 @@ function ScarletUI:UpdateMoonwellPins()
     if self.moonwellProvider then self.moonwellProvider:RefreshAllData() end
 end
 
+-- Looks for Tailoring again, and redraws an open map if it was learned, dropped
+-- or has only now loaded. A closed map redraws when it opens.
+local function UpdateTailoring()
+    local has = ScarletUI:HasProfession(TAILORING, TAILORING_RANKS)
+    if has == nil or has == hasTailoring then return end
+    hasTailoring = has
+    if WorldMapFrame:IsShown() then ScarletUI:UpdateMoonwellPins() end
+end
+
 function ScarletUI:SetupZoneLevels()
     -- Retail and Mists show levels natively, and their UIMapIDs differ from this table's.
     local client = self:GetWoWVersion()
@@ -191,5 +208,11 @@ function ScarletUI:SetupZoneLevels()
     if not self.moonwellProvider and WorldMapFrame.AddDataProvider and MapCanvasDataProviderMixin then
         self.moonwellProvider = CreateMoonwellProvider()
         WorldMapFrame:AddDataProvider(self.moonwellProvider)
+        local watcher = CreateFrame("Frame")
+        for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "SKILL_LINES_CHANGED", "SPELLS_CHANGED" }) do
+            watcher:RegisterEvent(event)
+        end
+        watcher:SetScript("OnEvent", self:Timed("Moonwells", UpdateTailoring))
+        UpdateTailoring()
     end
 end

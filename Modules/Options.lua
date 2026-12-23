@@ -106,7 +106,7 @@ function ScarletUI:GetGeneralSettingsPage(database, order)
                             }),
                             moonwellPins = Toggle(database, "moonwellPins", {
                                 name = "Moonwells on World Map",
-                                desc = "Pin the moonwells that work for Tailoring's Mooncloth on the world map.",
+                                desc = "Pin the moonwells that work for Tailoring's Mooncloth on the world map. Your character needs Tailoring to see them.",
                                 hidden = function() return not self.moonwellProvider end,
                                 width = 1.5,
                                 order = 2.5,

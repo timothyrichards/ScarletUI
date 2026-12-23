@@ -116,6 +116,8 @@ for _, client in ipairs(mock.CLIENTS) do
     counts[#counts + 1] = client .. " " .. #toggles .. " (" .. toggles.hidden .. " hidden)"
     for _, toggle in ipairs(toggles) do
         local option = toggle.option
+        assert(not toggle.path:find("moonwellPins", 1, true) or option.desc:find("needs Tailoring", 1, true),
+            client .. ": the moonwell setting says it needs Tailoring")
         local info = {}
         local before = option.get(info)
         for _, value in ipairs({ true, false, before == true }) do
