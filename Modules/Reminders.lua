@@ -26,7 +26,10 @@
 -- game refused because a stronger buff is up is left out until that buff ends
 -- (see LearnBlockers). Buffs are read out of combat only.
 --
--- Food, weapon enhancements, flasks and elixirs also show again out of combat
+-- Dragonbreath Chili, every client: a food whose buff is its own, neither Well
+-- Fed nor an elixir's, so it has its own icon beside them.
+--
+-- Food, weapon enhancements, flasks, elixirs and the chili also show again out of combat
 -- while their buff is up but low (see LowLeft), with the time left on the icon.
 --
 -- In an icon's open list every choice whose buff is up shows its time left the
@@ -1379,6 +1382,52 @@ function ScarletUI:SetupElixirReminder()
     self.elixirReminderFrame = icon
     function self:PlaceElixirReminder() icon.Place() end
     function self:UpdateElixirReminder() icon.Update() end
+    icon.Place()
+    icon.Update()
+end
+
+-- Dragonbreath Chili: its use spell is the buff itself, 10 minutes, under this ID
+-- on every client (wago.tools' ItemEffect and Spell tables for Era, TBC and
+-- Forever, Spell alone for Mists and Retail; December 2026). Forever's flags on
+-- it are those of an ordinary shown buff, so out of combat it should read like
+-- an elixir's; not checked in game.
+local CHILI, CHILI_BUFF = 12217, 15852
+
+function ScarletUI:SetupChiliReminder()
+    if self.chiliReminderFrame then
+        -- Setup reruns after a settings reset.
+        self:PlaceChiliReminder()
+        self:UpdateChiliReminder()
+        return
+    end
+    if not (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID) then return end
+    local icon = CreateReminder({
+        name = "ScarletUIChiliReminder",
+        label = "Chili",
+        hint = "Right-click to eat.",
+        Settings = function() return self.db.global.chiliReminderModule end,
+        Picture = function() return ItemTexture(CHILI) end,
+        Find = function(_, Recheck)
+            -- As for elixirs: Forever can answer a plain nil once combat starts.
+            if issecretvalue and UnitAffectingCombat("player") then return end
+            local level = UnitLevel("player")
+            local _, shown = FindItems(function(itemID)
+                return itemID == CHILI and (select(5, GetItemInfo(itemID)) or 0) <= level and 0
+            end)
+            if not shown then return end
+            local up, aura = UseBuff(CHILI_BUFF, SpellName(CHILI_BUFF))
+            if up == nil then return end
+            local left = up and AuraLow(aura, Recheck)
+            if up and not left then return end
+            -- One item, so nothing to choose from: no list.
+            return nil, shown, "/use item:" .. shown, nil, nil, left or nil
+        end,
+        events = { "PLAYER_LEVEL_UP" },
+        unitEvents = { "UNIT_AURA" },
+    })
+    self.chiliReminderFrame = icon
+    function self:PlaceChiliReminder() icon.Place() end
+    function self:UpdateChiliReminder() icon.Update() end
     icon.Place()
     icon.Update()
 end

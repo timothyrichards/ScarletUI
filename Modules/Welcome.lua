@@ -216,7 +216,7 @@ end
 
 -- The Reminders page's icon switches by option key, or how the per-class ones'
 -- keys start. Named, not told apart by type: the page has other switches too.
-local ICONS = { xpFood = true, weapon = true, flask = true, elixir = true, camp = true }
+local ICONS = { xpFood = true, weapon = true, flask = true, elixir = true, chili = true, camp = true }
 local function IsIcon(key)
     return ICONS[key] or key:match("^classBuff_") or key:match("^warlockStone")
 end

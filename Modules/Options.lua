@@ -530,7 +530,7 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
         desc = "Icons for missing buffs, and macros for your best food, drink, and potions.",
         type = "group",
         hidden = function()
-            return not (self.xpFoodFrame or self.weaponReminderFrame or self.flaskReminderFrame or self.elixirReminderFrame or self.campReminderFrames
+            return not (self.xpFoodFrame or self.weaponReminderFrame or self.flaskReminderFrame or self.elixirReminderFrame or self.chiliReminderFrame or self.campReminderFrames
                 or self.classBuffFrames or self.conjureFrames or self.warlockStoneFrames)
         end,
         order = order,
@@ -572,6 +572,13 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
                 width = 1.5,
                 order = 1.5,
             }, function() self:UpdateElixirReminder() end),
+            chili = Toggle(database.chiliReminderModule, "enabled", {
+                name = "Dragonbreath Chili",
+                desc = "Show an icon while you carry Dragonbreath Chili and lack its buff.",
+                hidden = function() return not self.chiliReminderFrame end,
+                width = 1.5,
+                order = 1.6,
+            }, function() self:UpdateChiliReminder() end),
             camp = Toggle(database.campReminderModule, "enabled", {
                 name = "Camp Items",
                 desc = "Add a switch to the reminders that shows the camp items in your bags.",
@@ -603,13 +610,13 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
                 width = 1.5,
                 order = 0.2,
                 hidden = function()
-                    return not (self.xpFoodFrame or self.weaponReminderFrame or self.flaskReminderFrame or self.elixirReminderFrame)
+                    return not (self.xpFoodFrame or self.weaponReminderFrame or self.flaskReminderFrame or self.elixirReminderFrame or self.chiliReminderFrame)
                 end,
                 get = function(_) return database.reminderLowMinutes end,
                 set = function(_, val)
                     database.reminderLowMinutes = val
                     -- pairs: the icons this client lacks are holes.
-                    for _, icon in pairs({ self.xpFoodFrame, self.weaponReminderFrame, self.flaskReminderFrame, self.elixirReminderFrame }) do
+                    for _, icon in pairs({ self.xpFoodFrame, self.weaponReminderFrame, self.flaskReminderFrame, self.elixirReminderFrame, self.chiliReminderFrame }) do
                         icon.Update()
                     end
                 end,

@@ -92,6 +92,10 @@ ScarletUI.defaults = {
         elixirReminderModule = {
             enabled = true,
         },
+        -- Dragonbreath Chili.
+        chiliReminderModule = {
+            enabled = true,
+        },
         -- Class buff reminders, keyed by the buff's key in Reminders.lua.
         classBuffReminders = {
             ["*"] = { enabled = true },
@@ -106,7 +110,7 @@ ScarletUI.defaults = {
             healthstone = true,
             soulstone = true,
         },
-        -- Minutes left under which a food, weapon, flask or elixir buff shows its
+        -- Minutes left under which a food, weapon, flask, elixir or chili buff shows its
         -- reminder again (Reminders.lua LowLeft); 0 is off.
         reminderLowMinutes = 10,
         -- The edge of the reminders bar that stays still: CENTER, LEFT or RIGHT.
