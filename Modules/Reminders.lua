@@ -26,8 +26,14 @@
 -- game refused because a stronger buff is up is left out until that buff ends
 -- (see LearnBlockers). Buffs are read out of combat only.
 --
--- Food, weapon enhancements, flasks and elixirs also show again out of combat
+-- Dragonbreath Chili, every client: a food whose buff is its own, neither Well
+-- Fed nor an elixir's, so it has its own icon beside them.
+--
+-- Food, weapon enhancements, flasks, elixirs and the chili also show again out of combat
 -- while their buff is up but low (see LowLeft), with the time left on the icon.
+--
+-- In an icon's open list every choice whose buff is up shows its time left the
+-- same way, low or not. Read out of combat, as the icons hide in it.
 --
 -- Camp items, Forever only: a second page of the bar, one icon per profession
 -- for the campfire kits and camp items in the bags. A switch at the front of
@@ -139,6 +145,20 @@ for kind, items in pairs({
 }) do
     for _, itemID in ipairs(items) do ENHANCEMENTS[itemID] = kind end
 end
+-- [item ID] = the temporary enchant it leaves on the weapon, for its time left
+-- in the open list. From the clients' SpellEffect tables on wago.tools
+-- (December 2026), the same on Era, TBC and Forever; not checked in game.
+local ENCHANTS = {
+    [2862] = 40, [2863] = 13, [2871] = 14, [7964] = 483, [12404] = 1643, [18262] = 2506,
+    [23122] = 2684, [23528] = 2712, [23529] = 2713,
+    [3239] = 19, [3240] = 20, [3241] = 21, [7965] = 484, [12643] = 1703, [28420] = 2954, [28421] = 2955,
+    [3824] = 25, [3829] = 26, [20744] = 2623, [20745] = 2624, [20746] = 2626, [20747] = 2625,
+    [20748] = 2629, [20749] = 2628, [20750] = 2627, [22521] = 2677, [22522] = 2678, [23123] = 2685,
+    [2892] = 7, [2893] = 8, [3775] = 22, [3776] = 603, [5237] = 35, [6947] = 323, [6949] = 324,
+    [6950] = 325, [6951] = 23, [8926] = 623, [8927] = 624, [8928] = 625, [8984] = 626, [8985] = 627,
+    [9186] = 643, [10918] = 703, [10920] = 704, [10921] = 705, [10922] = 706, [20844] = 2630,
+    [21835] = 2640, [21927] = 2641, [22053] = 2642, [22054] = 2643, [22055] = 2644,
+}
 -- Enum.ItemWeaponSubclass values a stone can go on; oils and poisons go on
 -- anything but a fishing pole (20).
 -- ponytail: fist weapons (13) are counted as blunt from memory; move the 13 if
@@ -186,6 +206,29 @@ local function WellFedAura()
     if IsSecret(aura) or aura then return aura end
 end
 
+-- Whether the buff of a use spell is up: true and its aura, false, or nil when
+-- it can't be told (a secret answer). `name`, if known, is the buff's: ranks of
+-- one buff share it. Asked out of combat only.
+local function UseBuff(spellID, name)
+    local aura = C_UnitAuras.GetPlayerAuraBySpellID(spellID)
+    if IsSecret(aura) then return nil end
+    if aura then return true, aura end
+    local byName = C_UnitAuras.GetAuraDataBySpellName
+    aura = byName and type(name) == "string" and byName("player", name)
+    if IsSecret(aura) then return nil end
+    if aura then return true, aura end
+    return false
+end
+
+-- The seconds an aura has left and its full duration, or nothing for one with
+-- no end (expirationTime 0) or an unreadable time.
+local function AuraLeft(aura)
+    if IsSecret(aura) or type(aura) ~= "table" then return end
+    local expires, duration = aura.expirationTime, aura.duration
+    if IsSecret(expires) or IsSecret(duration) or not expires or expires == 0 then return end
+    return expires - GetTime(), duration
+end
+
 -- Low buffs: out of combat a buff that is still up shows its reminder again
 -- once its time left is under `db.global.reminderLowMinutes` (0 is off), or
 -- under a quarter of its full duration if that is less, so a short buff runs
@@ -203,12 +246,10 @@ local function LowLeft(left, duration, Recheck)
     return false
 end
 
--- LowLeft for an aura: one with no end (expirationTime 0) or a secret time is never low.
+-- LowLeft for an aura: one whose time AuraLeft can't tell is never low.
 local function AuraLow(aura, Recheck)
-    if IsSecret(aura) or type(aura) ~= "table" then return false end
-    local expires, duration = aura.expirationTime, aura.duration
-    if IsSecret(expires) or IsSecret(duration) or not expires or expires == 0 then return false end
-    return LowLeft(expires - GetTime(), duration, Recheck)
+    local left, duration = AuraLeft(aura)
+    return LowLeft(left, duration, Recheck)
 end
 
 -- The level a buff food needs, or nothing for any other item. A food not in
@@ -280,6 +321,20 @@ local function WeaponEnchants(Recheck)
         enchanted[index] = has
     end
     return enchanted, soonest, lows
+end
+
+-- The seconds left on a temporary enchant whose ID `Match` accepts, on the hand
+-- in `slot` if it is there, otherwise on the other; nothing if on neither.
+local function EnchantLeft(slot, Match)
+    local info, left = { GetWeaponEnchantInfo() }, nil
+    for index, hand in ipairs(HANDS) do
+        local has, ms, id = info[index * 4 - 3], info[index * 4 - 2], info[index * 4]
+        if not (IsSecret(has) or IsSecret(ms) or IsSecret(id)) and has and ms and id and Match(id)
+            and (not left or hand.slot == slot) then
+            left = ms / 1000
+        end
+    end
+    return left
 end
 
 -- The weapon in `slot` and its subclass: not a shield, held item, or fishing pole.
@@ -585,6 +640,31 @@ local function CreateToggle()
     end)
 end
 
+-- A buff's time left, counting down in gold at the top of `parent`, an icon.
+-- Not a secure frame, so it may change at any time; it hides with the icon.
+-- `Set(seconds)` starts it; nil, or running out, hides it.
+local function CreateTimeLeft(parent)
+    local frame = CreateFrame("Frame", nil, parent)
+    frame:SetAllPoints(parent)
+    frame:Hide()
+    local text, endsAt, last = frame:CreateFontString(nil, "OVERLAY", "NumberFontNormal"), 0, nil
+    text:SetPoint("TOP", 0, -2)
+    text:SetTextColor(1, 0.82, 0)
+    local function Draw()
+        local left = endsAt - GetTime()
+        if left <= 0 then return frame:Hide() end
+        local shown = left >= 60 and math.ceil(left / 60) .. "m" or math.ceil(left) .. "s"
+        if shown ~= last then last = shown; text:SetText(shown) end
+    end
+    frame:SetScript("OnUpdate", Draw)
+    function frame.Set(seconds)
+        endsAt = seconds and GetTime() + seconds or 0
+        frame:SetShown(seconds ~= nil)
+        if seconds then Draw() end
+    end
+    return frame
+end
+
 -- One reminder icon on the bar. `spec` has the frame `name`, the `label` under it,
 -- the tooltip lines `hint` and `pickHint`,
 -- `Settings()` returning its saved table (enabled), `Find(settings, Recheck)`
@@ -596,7 +676,9 @@ end
 -- spell ID, the unit to cast it on, a hint, and a number for the corner;
 -- right-click casts it and there is no list. A `spells` spec is item-like, but its
 -- list and shown entries are spell IDs.
--- Optional: `page` ("camp" for the camp page, "buffs" otherwise), `events`, `unitEvents`,
+-- Optional: `TimeLeft(itemID)` returning the seconds left on a list entry's buff,
+-- or nil when it isn't up or can't be read (the use spell's aura unless given),
+-- `page` ("camp" for the camp page, "buffs" otherwise), `events`, `unitEvents`,
 -- `OnEvent(event, ...)` returning true when no update should follow, and
 -- `OnHide(combat)`, combat true when it hides for combat.
 -- The icon gets `Place()`, `Update()`, and `items`, the list as last drawn.
@@ -666,19 +748,23 @@ local function CreateReminder(spec)
         if away >= LIST_CLOSE_DELAY then list:Hide() end
     end)
 
-    -- A low buff's time left, counting down in gold at the icon's top. Not a
-    -- secure frame, so it may change at any time; it hides with the icon.
-    local low = CreateFrame("Frame", nil, icon)
-    low:SetAllPoints(icon)
-    low:Hide()
-    local lowText, endsAt, lastText = low:CreateFontString(nil, "OVERLAY", "NumberFontNormal"), 0, nil
-    lowText:SetPoint("TOP", 0, -2)
-    lowText:SetTextColor(1, 0.82, 0)
-    low:SetScript("OnUpdate", function()
-        local left = math.max(endsAt - GetTime(), 0)
-        local text = left >= 60 and math.ceil(left / 60) .. "m" or math.ceil(left) .. "s"
-        if text ~= lastText then lastText = text; lowText:SetText(text) end
-    end)
+    local low = CreateTimeLeft(icon) -- while the icon shows for a low buff
+
+    -- The time left on each entry of the open list whose buff is up. In combat,
+    -- even before the lockdown, Forever's auras can't be trusted: none then.
+    local function DrawTimes()
+        local readable = not InCombatLockdown() and not UnitAffectingCombat("player")
+        for index, itemID in ipairs(icon.items) do
+            local left
+            if readable and spec.TimeLeft then
+                left = spec.TimeLeft(itemID)
+            elseif readable then
+                local name, spellID = GetItemSpell(itemID)
+                if spellID then left = AuraLeft(select(2, UseBuff(spellID, name))) end
+            end
+            listButtons[index].time.Set(left)
+        end
+    end
 
     -- The timer that updates the icon when a buff turns low; the soonest asked for wins.
     local recheck, recheckAt
@@ -703,6 +789,7 @@ local function CreateReminder(spec)
         if spec.spell then return end
         away = 0
         list:SetShown(not list:IsShown())
+        if list:IsShown() then DrawTimes() end
     end)
 
     function icon.Update()
@@ -720,8 +807,7 @@ local function CreateReminder(spec)
         -- Whether it has something to show; LayOutBar shows it on its page.
         icon.active = shown ~= nil
         left = shown and left or nil
-        endsAt, lastText = left and GetTime() + left or 0, nil
-        low:SetShown(left ~= nil)
+        low.Set(left)
         LayOutBar()
         if not shown then
             list:Hide()
@@ -751,6 +837,7 @@ local function CreateReminder(spec)
                 button.applied:SetTexture("Interface\\Buttons\\CheckButtonHilight")
                 button.applied:SetBlendMode("ADD")
                 button.applied:SetAllPoints()
+                button.time = CreateTimeLeft(button)
                 button:SetScript("OnClick", function()
                     spec.Pick(spec.Settings(), button.itemID)
                     list:Hide()
@@ -763,6 +850,7 @@ local function CreateReminder(spec)
             button.applied:SetShown(itemID == shown)
         end
         for index = #icon.items + 1, #listButtons do listButtons[index]:Hide() end
+        if list:IsShown() then DrawTimes() end
     end
 
     -- Hidden frames still receive events.
@@ -842,6 +930,8 @@ function ScarletUI:SetupXPFood()
             end, settings.food)
             return foods, shown, shown and "/use item:" .. shown, nil, nil, left
         end,
+        -- Every food gives the one Well Fed, so they all show its time.
+        TimeLeft = function() return (AuraLeft(WellFedAura())) end,
         -- Clicking the picked food again goes back to the best one.
         Pick = function(settings, itemID)
             settings.food = settings.food ~= itemID and itemID or nil
@@ -955,6 +1045,9 @@ function ScarletUI:SetupWeaponReminder()
                 end
             end end
         end,
+        TimeLeft = function(itemID)
+            return EnchantLeft(slot, function(enchant) return enchant == ENCHANTS[itemID] end)
+        end,
         -- Picked per hand. Clicking the picked item again goes back to the best one.
         Pick = function(settings, itemID)
             settings.items[slot] = settings.items[slot] ~= itemID and itemID or nil
@@ -1012,19 +1105,6 @@ local function ElixirInfo(itemID)
         level = level or 0, ilvl = ilvl or 0,
     } or false
     return elixirInfo[itemID]
-end
-
--- Whether an elixir's buff is up: true and its aura, false, or nil when it
--- can't be told (a secret answer). Asked out of combat only.
-local function ElixirUp(elixir)
-    local aura = C_UnitAuras.GetPlayerAuraBySpellID(elixir.spell)
-    if IsSecret(aura) then return nil end
-    if aura then return true, aura end
-    local byName = C_UnitAuras.GetAuraDataBySpellName
-    aura = byName and type(elixir.buff) == "string" and byName("player", elixir.buff)
-    if IsSecret(aura) then return nil end
-    if aura then return true, aura end
-    return false
 end
 
 -- Strongest first: the required level, then the item level, then the item ID.
@@ -1171,7 +1251,7 @@ local function Drinkable(flask, loading, low, Recheck)
     local healthy = { [true] = false, [false] = false }
     for _, itemID in ipairs(ids) do
         local info = elixirInfo[itemID]
-        local active, aura = ElixirUp(info)
+        local active, aura = UseBuff(info.spell, info.buff)
         if active == nil then return end
         if active then refused[itemID] = nil end
         local left = active and AuraLow(aura, Recheck)
@@ -1189,7 +1269,7 @@ local function Drinkable(flask, loading, low, Recheck)
     -- One seen this session can be up with none left in the bags.
     for itemID, info in pairs(elixirInfo) do
         if info and not inBags[itemID] and (info.flask or exclusive) then
-            local active = ElixirUp(info)
+            local active = UseBuff(info.spell, info.buff)
             if active == nil then return end
             -- Low or not: there is none in the bags to refresh it with.
             up[info.flask] = up[info.flask] or active
@@ -1306,6 +1386,60 @@ function ScarletUI:SetupElixirReminder()
     icon.Update()
 end
 
+-- Dragonbreath Chili: its use spell is the buff itself, 10 minutes, under this ID
+-- on every client (wago.tools' ItemEffect and Spell tables for Era, TBC and
+-- Forever, Spell alone for Mists and Retail; December 2026). Forever's flags on
+-- it are those of an ordinary shown buff, so out of combat it should read like
+-- an elixir's; not checked in game.
+local CHILI, CHILI_BUFF = 12217, 15852
+
+function ScarletUI:SetupChiliReminder()
+    -- The Reminders page switched off before this icon existed never turned it
+    -- off: done here once, to come back on with the page (SetSettingsPageEnabled).
+    local settings, masters = self.db.global.chiliReminderModule, self.db.global.settingsMasters
+    if not settings.carried then
+        local restore = masters and masters.remindersSettings
+        if restore and settings.enabled then restore.chili, settings.enabled = true, false end
+        settings.carried = true
+    end
+    if self.chiliReminderFrame then
+        -- Setup reruns after a settings reset.
+        self:PlaceChiliReminder()
+        self:UpdateChiliReminder()
+        return
+    end
+    if not (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID) then return end
+    local icon = CreateReminder({
+        name = "ScarletUIChiliReminder",
+        label = "Chili",
+        hint = "Right-click to eat.",
+        Settings = function() return self.db.global.chiliReminderModule end,
+        Picture = function() return ItemTexture(CHILI) end,
+        Find = function(_, Recheck)
+            -- As for elixirs: Forever can answer a plain nil once combat starts.
+            if issecretvalue and UnitAffectingCombat("player") then return end
+            local level = UnitLevel("player")
+            local _, shown = FindItems(function(itemID)
+                return itemID == CHILI and (select(5, GetItemInfo(itemID)) or 0) <= level and 0
+            end)
+            if not shown then return end
+            local up, aura = UseBuff(CHILI_BUFF, SpellName(CHILI_BUFF))
+            if up == nil then return end
+            local left = up and AuraLow(aura, Recheck)
+            if up and not left then return end
+            -- One item, so nothing to choose from: no list.
+            return nil, shown, "/use item:" .. shown, nil, nil, left or nil
+        end,
+        events = { "PLAYER_LEVEL_UP" },
+        unitEvents = { "UNIT_AURA" },
+    })
+    self.chiliReminderFrame = icon
+    function self:PlaceChiliReminder() icon.Place() end
+    function self:UpdateChiliReminder() icon.Update() end
+    icon.Place()
+    icon.Update()
+end
+
 -- One icon per profession on the camp page, for its camp items in the bags.
 function ScarletUI:SetupCampReminders()
     if self.campReminderFrames then
@@ -1367,7 +1501,10 @@ end
 -- and poisons (the weapon reminder) are left out, so a Paladin's Reminders page
 -- has no class buff switch at all (behind a v1.17.0 "no class buff options"
 -- report). An `imbue` buff is a Shaman
--- weapon imbue: its chains are the imbues, picked per hand (see CreateImbue).
+-- weapon imbue: its chains are the imbues, picked per hand (see CreateImbue),
+-- and `enchants` the temporary enchants each chain's ranks leave on a weapon,
+-- from wago.tools' SpellEffect and SpellItemEnchantment tables of Era, TBC,
+-- Mists and Forever (December 2026); Retail's two (5400, 5401) are from memory.
 local CLASS_BUFFS = {
     MAGE = {
         { key = "arcaneIntellect", name = "Arcane Intellect", label = "Intellect", scope = "group", chains = {
@@ -1417,6 +1554,13 @@ local CLASS_BUFFS = {
             { 8024, 8027, 8030, 16339, 16341, 16342, 25489, 318038 },        -- Flametongue Weapon
             { 8033, 8038, 10456, 16355, 16356, 25500 },                      -- Frostbrand Weapon
             { 8232, 8235, 10486, 16362, 25505, 33757 },                      -- Windfury Weapon
+        }, enchants = {
+            { 29, 6, 1, 503, 1663, 683, 1664, 7568, 2632, 2633, 3018, 3019, 3020, 3021, 3022, 3023, 3024, 3025,
+                3026, 3027, 3028, 3029, 3030, 3031, 3032, 3033, 3034, 3035, 3036, 3037, 3038, 3039, 3040, 3041,
+                3042, 3043, 3044 },
+            { 5, 4, 3, 523, 1665, 1666, 7567, 2634, 5400 },
+            { 2, 12, 524, 1667, 1668, 7566, 2635 },
+            { 283, 284, 525, 1669, 7569, 2636, 5401 },
         } },
     },
     WARLOCK = {
@@ -1629,6 +1773,10 @@ local function CreateImbue(buff)
     for index, chain in ipairs(buff.chains) do
         for _, spellID in ipairs(chain) do chainOf[spellID] = index end
     end
+    local imbueOf = {} -- [enchant ID] = its chain
+    for index, enchants in ipairs(buff.enchants) do
+        for _, enchant in ipairs(enchants) do imbueOf[enchant] = index end
+    end
     local function Rank(index) return index and buff.chains[index] and HighestKnown(buff.chains[index]) end
     local function KnownImbues()
         local spells = {}
@@ -1664,6 +1812,9 @@ local function CreateImbue(buff)
                         "Right-click to cast " .. SpellName(shown) .. " on your " .. hand.name .. ", left-click to choose."
                 end
             end
+        end,
+        TimeLeft = function(spellID)
+            return EnchantLeft(slot, function(enchant) return imbueOf[enchant] == chainOf[spellID] end)
         end,
         -- Picked per hand. Clicking the picked imbue again goes back to the last cast.
         Pick = function(_, spellID)

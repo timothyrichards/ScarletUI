@@ -112,7 +112,7 @@ end
 local calls = {}
 local setupMethods = { "SetupDebugFrame", "SetupActionBarToggles", "SetupBagSort", "SetupBankCache", "SetupTracking", "SetupChat", "SetupCVars",
     "SetupItemLevels",
-    "SetupTidyIcons", "SetupSpellCostPercent", "SetupZoneLevels", "SetupFiveSecondRule", "SetupQuestXPBar", "SetupXPPerHour", "SetupFishing", "SetupXPFood", "SetupWeaponReminder", "SetupFlaskReminder", "SetupElixirReminder", "SetupCampReminders", "SetupClassBuffs", "SetupConjureReminders", "SetupWarlockStones", "SetupConsumableMacros", "SetupSpecGearSets", "SetupGearSetBank", "SetupTalentBuild", "SetupStatDisplay", "SetupSealSlots", "SetupCraftProfit", "SetupTransmogTab", "SetupGameMenuButtons", "SetupAddonCPU",
+    "SetupTidyIcons", "SetupSpellCostPercent", "SetupZoneLevels", "SetupFiveSecondRule", "SetupQuestXPBar", "SetupXPPerHour", "SetupFishing", "SetupXPFood", "SetupWeaponReminder", "SetupFlaskReminder", "SetupElixirReminder", "SetupChiliReminder", "SetupCampReminders", "SetupClassBuffs", "SetupConjureReminders", "SetupWarlockStones", "SetupConsumableMacros", "SetupSpecGearSets", "SetupGearSetBank", "SetupTalentBuild", "SetupStatDisplay", "SetupSealSlots", "SetupCraftProfit", "SetupTransmogTab", "SetupGameMenuButtons", "SetupAddonCPU",
     "SetupFrameTweaks", "SetupDialogKeys", "SetupMinimapIcon", "SetupWelcome", "SetupWhatsNew" }
 local callIndex = 0
 for _, name in ipairs(setupMethods) do
@@ -125,9 +125,9 @@ for _, editMode in ipairs({ false, true }) do
     for _, name in ipairs(setupMethods) do
         assert(calls[name], name)
     end
-    -- The reminder bar lays its icons out in setup order: Flask, Weapon, Food, Elixir.
+    -- The reminder bar lays its icons out in setup order: Flask, Weapon, Food, Elixir, Chili.
     assert(calls.SetupFlaskReminder < calls.SetupWeaponReminder and calls.SetupWeaponReminder < calls.SetupXPFood
-        and calls.SetupXPFood < calls.SetupElixirReminder)
+        and calls.SetupXPFood < calls.SetupElixirReminder and calls.SetupElixirReminder < calls.SetupChiliReminder)
 end
 
 local resetCalled = false
@@ -1522,7 +1522,7 @@ foodBags = { 2680, 4593, 8364 }; Food("BAG_UPDATE_DELAYED")
 -- Eating a food in the bags covers it with the Well Fed icon and a countdown to the buff.
 local foodTimer, buffIcon
 for _, widget in ipairs(foodWidgets) do
-    if widget.kind == "Frame" then foodTimer = widget end
+    if widget.kind == "Frame" and widget.parent == foodIcon then foodTimer = widget end
     buffIcon = buffIcon or widget.icon == "buff1248406"
 end
 assert(buffIcon)

@@ -271,11 +271,12 @@ function ScarletUI:Setup()
     Run(self, "SetupQuestXPBar")
     Run(self, "SetupXPPerHour")
     Run(self, "SetupFishing")
-    -- The reminder bar shows its icons in setup order: Flask, Weapon, Food, Elixir.
+    -- The reminder bar shows its icons in setup order: Flask, Weapon, Food, Elixir, Chili.
     Run(self, "SetupFlaskReminder")
     Run(self, "SetupWeaponReminder")
     Run(self, "SetupXPFood")
     Run(self, "SetupElixirReminder")
+    Run(self, "SetupChiliReminder")
     Run(self, "SetupCampReminders")
     Run(self, "SetupClassBuffs")
     Run(self, "SetupConjureReminders")
