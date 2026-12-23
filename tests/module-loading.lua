@@ -1522,7 +1522,7 @@ foodBags = { 2680, 4593, 8364 }; Food("BAG_UPDATE_DELAYED")
 -- Eating a food in the bags covers it with the Well Fed icon and a countdown to the buff.
 local foodTimer, buffIcon
 for _, widget in ipairs(foodWidgets) do
-    if widget.kind == "Frame" then foodTimer = widget end
+    if widget.kind == "Frame" and widget.parent == foodIcon then foodTimer = widget end
     buffIcon = buffIcon or widget.icon == "buff1248406"
 end
 assert(buffIcon)
