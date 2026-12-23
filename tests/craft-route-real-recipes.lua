@@ -158,9 +158,12 @@ local function Plan(route)
     for _, s in ipairs(route.steps) do plan[#plan + 1] = ("%s %d-%d x%d"):format(s.recipe.recipe.name, s.from, s.to, s.crafts) end
     return table.concat(plan, ", ")
 end
--- A route's cost with the fees the trainers really ask, not the ones the route guessed.
+-- A route's cost with the fees the trainers really ask, not the ones the route guessed. A
+-- recipe that sells for more than it costs counts as free, as the planner takes it: with these
+-- made-up prices Crafted Solid Shot alone would pay for half of Engineering.
 local function RealCost(route)
-    local cost = route.materials - route.sales
+    local cost = 0
+    for _, step in ipairs(route.steps) do cost = cost + step.crafts * math.max(0, step.recipe.cost - step.recipe.value) end
     for _, input in ipairs(route.learn) do
         cost = cost + (input.learnInfo.source == "trainer" and select(2, Taught(input.recipe.id)) or input.learnCost)
     end
@@ -223,14 +226,16 @@ for line in pairs(PROFESSIONS) do
     none[line] = {}
     for mode, route in pairs(Routes()) do none[line][mode] = { RealCost(route), route.skillCrafts } end
     -- A trainer that stops at a low skill: Cheap costs no more than before the visit, and Fast
-    -- takes no more crafts. 2%: the fees and skills above that trainer are still guesses.
+    -- no more with each craft at what it pays to save one (FAST_CAP). 2%: the fees and skills above that trainer are still guesses.
     for _, upTo in ipairs({ 75, 125, 190 }) do
         Load({ line = line, trainer = Trainer(line, upTo) })
         Check(line, "a trainer up to " .. upTo)
         local cost, was = RealCost(list.route.cheapRoute), none[line].Cheap[1]
         assert(cost <= was + math.abs(was) * 0.02, ("%s, a trainer up to %d: Cheap costs %d, not %d without the visit")
             :format(PROFESSIONS[line], upTo, cost, was))
-        assert(list.route.fastRoute.skillCrafts <= none[line].Fast[2], PROFESSIONS[line] .. " Fast, a trainer up to " .. upTo)
+        local fast = RealCost(list.route.fastRoute) + CP.FAST_CAP * list.route.fastRoute.skillCrafts
+        was = none[line].Fast[1] + CP.FAST_CAP * none[line].Fast[2]
+        assert(fast <= was * 1.02, ("%s Fast, a trainer up to %d: %d, not %d"):format(PROFESSIONS[line], upTo, fast, was))
     end
 end
 

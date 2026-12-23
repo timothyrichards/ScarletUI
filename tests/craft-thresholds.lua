@@ -40,6 +40,7 @@ y, g, exact = CP.YellowGrey(NEW, nil, 290, 250) -- nothing seen: midway from the
 assert(y == 270 and g == 290 and exact == false)
 assert(CP.YellowGrey(NEW, {}, nil) == nil, "neither knows it: no grey")
 
+CP.CRAFT_COST = 0 -- the prices alone decide here; a craft's time is craft-route-tools-and-limits.lua's
 -- Craft counts. Skill-up chance is 1 below yellow, then (grey - skill) / (grey - yellow).
 local function Input(id, cost)
     local yellow, grey = CP.YellowGrey(id)

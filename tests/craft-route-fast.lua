@@ -1,9 +1,8 @@
 -- Run from the addon root: python tools/run-tests.py
 -- Craft Profit's Cheap and Fast level routes (Modules/CraftProfit.lua). Cheap
--- (the default) takes the lowest expected spend per point; Fast takes the most
--- points per craft at each level (orange, then yellow, then green, by skill-up
--- chance), spend breaking ties, and learns a recipe when it saves a craft or
--- more. Then the module in a fake Forever client: the Cheap and Fast choices
+-- (the default) takes the lowest expected spend per point, a craft's time counted as
+-- CRAFT_COST; Fast counts it as FAST_CAP, so it takes the most points per craft as long
+-- as a craft saved costs no more than that, learning fees included. Then the module in a fake Forever client: the Cheap and Fast choices
 -- side by side: the pick is saved per character, each shows its route's cost and
 -- crafts, and the steps, shopping list, Next step bar and the
 -- Auctionator export follow the chosen route.
@@ -27,15 +26,16 @@ local function Crafts(route)
 end
 
 -- The owner's case at Alchemy 87: a green recipe that sells for what it costs
--- (free, so Cheap takes it for many crafts) against an orange one at 2s a craft.
+-- (free, so Cheap takes it for many crafts) against an orange one at 4s a craft.
 local strength = R({ yellow = 60, grey = 100, cost = 30, value = 30, learned = true })
-local potion = R({ yellow = 110, grey = 130, cost = 200, learned = true })
+local potion = R({ yellow = 110, grey = 130, cost = 400, learned = true })
+assert(CP.CRAFT_COST == 50 and CP.FAST_CAP == 10000)
 local cheap = CP.Route(87, 95, { strength, potion })
 local fast = CP.Route(87, 95, { strength, potion }, nil, nil, true)
 local slow = 0
 for k = 6, 13 do slow = slow + 40 / k end -- 1 / chance at 94 down to 87
 assert(#cheap.steps == 1 and cheap.steps[1].recipe == strength and cheap.total == 0)
-assert(#fast.steps == 1 and fast.steps[1].recipe == potion and Crafts(fast) == 8 and fast.total == 1600)
+assert(#fast.steps == 1 and fast.steps[1].recipe == potion and Crafts(fast) == 8 and fast.total == 3200)
 assert(Crafts(cheap) == math.ceil(slow) and Crafts(cheap) == 36)
 -- Leaving fast out (or false) plans as Cheap did.
 assert(CP.Route(87, 95, { strength, potion }, nil, nil, false).steps[1].recipe == strength)
@@ -64,15 +64,28 @@ fast = CP.Route(90, 100, { wide, short }, nil, nil, true)
 assert(#fast.steps == 2 and fast.steps[1].recipe == short and fast.steps[1].to == 98)
 assert(fast.steps[2].recipe == wide and fast.steps[2].from == 98 and fast.steps[2].to == 100)
 
--- Learning: Fast learns an orange recipe that saves crafts, whatever its fee;
--- Cheap doesn't, since the free green one costs nothing per point.
-local plans = R({ yellow = 120, grey = 140, cost = 50, learnAt = 50, learnCost = 5000 })
+-- Learning: Fast learns an orange recipe when the crafts it saves are worth its fee;
+-- Cheap doesn't, since the free green one costs only the time.
+local plans = R({ yellow = 120, grey = 140, cost = 50, learnAt = 50, learnCost = 10000 })
 fast = CP.Route(90, 100, { green, plans }, nil, nil, true)
 cheap = CP.Route(90, 100, { green, plans })
 assert(#fast.learn == 1 and fast.learn[1] == plans and fast.steps[1].recipe == plans and Crafts(fast) == 10)
-assert(fast.total == 10 * 50 + 5000)
+assert(fast.total == 10 * 50 + 10000)
 assert(#cheap.learn == 0 and cheap.steps[1].recipe == green)
--- Any saving counts: orange to 98, then 0.8 at 99 (1.25 crafts), so learning an
+-- Past FAST_CAP a craft it doesn't: a fee or materials that ask more for what they save.
+local saves = 0
+for s = 90, 99 do saves = saves + 1 / CP.SkillUpChance(s, 80, 120) - 1 end
+local pay = R({ yellow = 80, grey = 120, cost = 50, learned = true })
+plans.learnCost = saves * CP.FAST_CAP * 0.99
+assert(CP.Route(90, 100, { pay, plans }, nil, nil, true).learn[1] == plans)
+plans.learnCost = saves * CP.FAST_CAP * 1.01
+assert(#CP.Route(90, 100, { pay, plans }, nil, nil, true).learn == 0, "the fee is past the cap")
+plans.learnCost = 5000
+local lavish = R({ yellow = 120, grey = 140, cost = 50 + CP.FAST_CAP, learned = true }) -- 1 craft at 90 where pay takes 4/3
+assert(CP.Route(90, 91, { pay, lavish }, nil, nil, true).steps[1].recipe == pay, "a third of a craft isn't worth a whole cap")
+lavish.cost = 50 + CP.FAST_CAP / 4
+assert(CP.Route(90, 91, { pay, lavish }, nil, nil, true).steps[1].recipe == lavish)
+-- A small saving counts too: orange to 98, then 0.8 at 99 (1.25 crafts), so learning an
 -- orange one saves a quarter craft, which is enough.
 local almost = R({ yellow = 98, grey = 103, cost = 10, learned = true })
 local spare = R({ yellow = 200, grey = 220, cost = 10, learnAt = 1, learnCost = 1 })

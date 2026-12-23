@@ -6,7 +6,8 @@
 the skill where it turns yellow and where it turns grey. Craft Profit's Level
 route uses them for its skill-up odds; Forever's API shows only the grey level.
 It also takes a recipe no item teaches (see below) and no trainer has shown yet as a
-trainer's, learnable at its yellow skill, marked as an estimate until a visit records
+trainer's, learnable a little below its yellow skill (`CraftProfit.TAUGHT_BEFORE_YELLOW`: the
+middle gap of each profession's trainer recipes), marked as an estimate until a visit records
 the real one. A trainer's list puts one in doubt only when it should have shown it: it
 turns yellow at or below the highest skill listed, and the lists showed at least 75% of
 what a trainer may teach up to there (`CraftProfit.LISTED`). The route takes one in
