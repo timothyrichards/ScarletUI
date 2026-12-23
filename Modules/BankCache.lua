@@ -594,6 +594,36 @@ end
 -- them; past RESTED_VISIBLE rows the list scrolls inside the window.
 local RESTED_VISIBLE, RESTED_ROW, RESTED_BAR = 20, 16, 24 -- rows, row height, scroll bar room
 local restedWindow, restedRows = nil, {}
+
+-- PortraitFrameTemplate's corner pieces have a fixed height, made for tall
+-- windows. In a short one the bottom pieces reach up over the top ones, and
+-- so over the portrait's ring (on Forever they are 95 and 100 high: any window
+-- under 171). Cut the bottom pieces' straight upper part off where the top
+-- pieces end; the bottom keeps at least CORNER_BEND, its bend, and the top
+-- pieces give way for that. The older clients' template has small corners and
+-- no such pieces.
+local CORNER_BEND = 24
+local cornerHeights = {} -- [piece] = its uncut height
+local function FitCorners(f)
+    local nine = f.NineSlice
+    if not (nine and nine.TopLeftCorner and nine.BottomLeftCorner) then return end
+    for _, side in ipairs({ "Left", "Right" }) do
+        local top, bottom = nine["Top" .. side .. "Corner"], nine["Bottom" .. side .. "Corner"]
+        local topFull = cornerHeights[top] or top:GetHeight()
+        local bottomFull = cornerHeights[bottom] or bottom:GetHeight()
+        cornerHeights[top], cornerHeights[bottom] = topFull, bottomFull
+        if topFull > 0 and bottomFull > 0 then
+            local room = f:GetHeight() + select(5, top:GetPoint(1)) - select(5, bottom:GetPoint(1))
+            local bottomHeight = math.min(bottomFull, math.max(room - topFull, CORNER_BEND))
+            local topHeight = math.min(topFull, room - bottomHeight)
+            top:SetHeight(topHeight)
+            top:SetTexCoord(0, 1, 0, topHeight / topFull)
+            bottom:SetHeight(bottomHeight)
+            bottom:SetTexCoord(0, 1, 1 - bottomHeight / bottomFull, 1)
+        end
+    end
+end
+
 local function ShowRestedWindow(lines)
     local f = restedWindow
     if not f then
@@ -638,6 +668,7 @@ local function ShowRestedWindow(lines)
     f.scroll:EnableMouseWheel(scrolls)
     if type(f.scroll.ScrollBar) == "table" then f.scroll.ScrollBar:SetShown(scrolls) end
     f:SetSize(math.max(240, 72 + width + 20 + (scrolls and RESTED_BAR or 0)), math.max(80, 34 + shown * RESTED_ROW + 14))
+    FitCorners(f)
     f:Show()
     f:Raise()
 end
