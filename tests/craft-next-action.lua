@@ -430,7 +430,8 @@ mock.fire("BAG_UPDATE_DELAYED")
 assert(db.char.craftProfit.bought[100] == nil)
 
 -- 7. Copper Bar has no price and none is held: Iron Mace is left out, so the route
--- ends where it is, and Next says nothing is left, with no word about prices.
+-- ends where it is. Next says nothing is left; one row of the route says what would
+-- let it go on, and nothing else mentions prices.
 AH[100], HELD[100], BAGS[100] = nil, 0, 0
 book.Open()
 OtherTab() -- back to the route
@@ -441,8 +442,11 @@ text = Hover()
 assert(not Enabled() and Has(text, "Next: Nothing left to do on this route"), text)
 Bar("Nothing left to do on this route", "", "Done", false)
 assert(not text:lower():find("price") and not text:lower():find("scan"), text)
+local notices = 0
 for _, row in ipairs(list.rows) do
-    local name = row.name and row.name.text or ""
+    local name = row:IsShown() and row.name and row.name.text or ""
+    if name == "Stops at 255: Iron Mace needs a price" then notices, name = notices + 1, "" end
     assert(not name:lower():find("price") and not name:lower():find("scan"), name)
 end
+assert(notices == 1, notices)
 assert(#mock.errors == 0, mock.errors[1])

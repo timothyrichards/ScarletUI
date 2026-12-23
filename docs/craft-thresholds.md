@@ -5,6 +5,10 @@ the skill where it turns yellow and where it turns grey. Craft Profit's Level
 route uses them for its skill-up odds; Forever's API shows only the grey level.
 It also takes a trainer recipe no trainer has shown yet as learnable at its
 yellow skill, marked as an estimate until a trainer visit records the real one.
+Once a trainer has listed something above the skill without it, the route only takes
+it when it would stop short of its target otherwise (as few as it needs, shown as
+`not seen`, with a line under the steps). When the game lists
+no unlearned recipes, the file's recipes of that profession stand in for them.
 A recipe missing from the file (new since it was built) falls back to the
 route's estimate from the colours seen.
 
