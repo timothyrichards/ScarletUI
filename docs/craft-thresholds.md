@@ -1,13 +1,17 @@
-# Craft Profit skill-up thresholds
+# Craft Profit recipe data
+
+## Skill-up thresholds
 
 `Modules/CraftProfitThresholds.lua` gives each profession recipe (by spell id)
 the skill where it turns yellow and where it turns grey. Craft Profit's Level
 route uses them for its skill-up odds; Forever's API shows only the grey level.
-It also takes a trainer recipe no trainer has shown yet as learnable at its
-yellow skill, marked as an estimate until a trainer visit records the real one.
-Once a trainer has listed something above the skill without it, the route only takes
-it when it would stop short of its target otherwise (as few as it needs, shown as
-`not seen`, with a line under the steps). When the game lists
+It also takes a recipe no item teaches (see below) and no trainer has shown yet as a
+trainer's, learnable at its yellow skill, marked as an estimate until a visit records
+the real one. A trainer's list puts one in doubt only when it should have shown it: it
+turns yellow at or below the highest skill listed, and the lists showed at least 75% of
+what a trainer may teach up to there (`CraftProfit.LISTED`). The route takes one in
+doubt only when it would stop short of its target otherwise (as few as it needs, shown
+as `not seen`, with a line under the steps). When the game lists
 no unlearned recipes, the file's recipes of that profession stand in for them.
 A recipe missing from the file (new since it was built) falls back to the
 route's estimate from the colours seen.
@@ -21,11 +25,29 @@ route's estimate from the colours seen.
   Enchanting, Engineering, First Aid, Leatherworking, Mining, Tailoring.
 - Only `ScarletUI-Camelot.toc` (Forever) loads the file.
 
+## Item-taught recipes and cooldowns
+
+`Modules/CraftProfitRecipes.lua` holds two lists, from the same build and source:
+
+- `ITEM_TAUGHT`: the recipes a recipe item teaches (Item, ItemXItemEffect, ItemEffect,
+  SpellEffect). The route never guesses that a trainer teaches one. Trainers teach 38 of
+  them all the same: those join once a trainer visit shows them.
+- `COOLDOWNS`: the 14 recipes with a cooldown of an hour or more (SpellCooldowns), in
+  hours. The route plans one or two crafts of a known one and never learns one.
+
+What a trainer listed wins over both, and a recipe the player knows always stays usable.
+The tables don't say which merchant, quest or drop has an item, nor which recipes only a
+specialization's trainer teaches (14 without an item, such as Blight): before a visit
+those still count as a trainer's. Season of Discovery's recipes, still in the client, are
+told by their spell ids (400000 to 599999), not by a list.
+
 ## Regenerating after a patch
 
 1. Find the current Forever build: the first `wowf` entry at
    <https://wago.tools/api/builds>.
-2. Download `https://wago.tools/db2/SkillLineAbility/csv?build=<build>` into a
-   new, empty folder outside the repo. Don't commit the CSV.
-3. `python -I tools/craft-thresholds.py <path to the CSV> <build>`
+2. Download `https://wago.tools/db2/<table>/csv?build=<build>` as `<table>.csv` into a
+   new, empty folder outside the repo, for SkillLineAbility, Item, ItemXItemEffect,
+   ItemEffect, SpellEffect and SpellCooldowns. Don't commit the CSVs.
+3. `python -I tools/craft-thresholds.py <folder>/SkillLineAbility.csv <build>` and
+   `python -I tools/craft-recipes.py <folder> <build>`
 4. Update the build above, run `python tools/run-tests.py`, and commit.
