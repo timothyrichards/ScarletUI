@@ -1217,7 +1217,7 @@ end
 
 -- Hand-kept: the in-game name prefixes of recipe items, not checked per profession.
 local RECIPE_PREFIXES = { "Plans", "Pattern", "Recipe", "Formula", "Schematic", "Manual", "Design" }
-local learnAtByItem = {} -- recipe item = { at (false when none is shown), lacks (a specialization) }
+local learnAtByItem = {} -- recipe item = { at (false when none is shown), needs (a specialization) }
 local scanVersion = 0 -- bumped by a scan that reads something new
 local indexedAt -- the scanVersion the price item names were last indexed for
 local unnamed = {} -- recipes whose recipe item the last route build couldn't find by name
@@ -1245,17 +1245,20 @@ end
 -- the spell a specialist knows, read for its name as the recipe items show it.
 local SPECIALIZATIONS = { 9787, 9788, 17039, 17040, 17041, 10656, 10658, 10660, 20219, 20222 }
 
--- Whether a tooltip line names a specialization the player hasn't: "Requires Armorsmith".
-local function Lacks(text)
+-- The specialization (its spell) a text names, as in "Requires Armorsmith"; nil for none.
+local function Specialization(text)
     for _, id in ipairs(SPECIALIZATIONS) do
         local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
-        if name and text:find(name, 1, true) then
-            local known = IsPlayerSpell and IsPlayerSpell(id)
-                or C_SpellBook and C_SpellBook.IsSpellKnown and C_SpellBook.IsSpellKnown(id)
-            return not known
-        end
+        if name and text:find(name, 1, true) then return id end
     end
-    return false
+end
+
+-- Whether the player hasn't the specialization a recipe needs (nil: it needs none). Asked
+-- anew by each build, so one learned later counts.
+local function Lacks(needs)
+    if not needs then return false end
+    return not (IsPlayerSpell and IsPlayerSpell(needs)
+        or C_SpellBook and C_SpellBook.IsSpellKnown and C_SpellBook.IsSpellKnown(needs))
 end
 
 -- The skill a recipe item asks for, its "Requires <profession> (225)" line, and whether it
@@ -1268,27 +1271,29 @@ local function ItemLearnAt(itemID, profName)
             if not missingItems[itemID] then awaited[itemID] = true end
             return nil
         end
-        local found, lacks = false, false
+        local found, needs = false, nil
         for _, line in ipairs(data.lines) do
             local text = line.leftText
             if type(text) == "string" and not (issecretvalue and issecretvalue(text)) then
                 if text:find(profName, 1, true) then found = tonumber(text:match("%((%d+)%)")) or found end
-                lacks = lacks or Lacks(text)
+                needs = needs or Specialization(text)
             end
         end
-        learnAtByItem[itemID] = { at = found, lacks = lacks }
+        learnAtByItem[itemID] = { at = found, needs = needs }
     end
-    return learnAtByItem[itemID].at or nil, learnAtByItem[itemID].lacks
+    return learnAtByItem[itemID].at or nil, Lacks(learnAtByItem[itemID].needs)
 end
 
--- The player's spells changed: a specialization may be among them, so the items that
--- asked for one are read again. Returns whether there were any.
-local function ForgetLacks()
-    local any = false
-    for id, read in pairs(learnAtByItem) do
-        if read.lacks then learnAtByItem[id], any = nil, true end
-    end
-    return any
+-- Whether the player's specializations are others than when last asked, which changes what
+-- the route can use.
+local specialized = ""
+local function SpecializationsChanged()
+    local now = {}
+    for _, id in ipairs(SPECIALIZATIONS) do if not Lacks(id) then now[#now + 1] = id end end
+    now = table.concat(now, " ")
+    if now == specialized then return false end
+    specialized = now
+    return true
 end
 
 -- How to learn a recipe: { cost, source = "trainer" | "vendor" | "AH", learnAt,
@@ -1362,13 +1367,16 @@ local function LearnInfo(profName, recipe, fees, names, doubtUpTo)
     end
     local byItem = CraftProfit.NotTrainers(recipe.id)
     local source
-    if CharStore("lacks")[recipe.name] then info.lacks = true end
     if record then
+        info.lacks = Lacks(record.needs)
         info.cost, info.source, info.time = record.cost, "trainer", record.time
         info.learnAt = (record.skill or 0) > 0 and record.skill or nil
     elseif packed then
         local taught = Listed("trainerKnown")
-        if taught and taught.prof == profName then return Estimate(taught.skill or yellow) end
+        if taught and taught.prof == profName then
+            info.lacks = Lacks(taught.needs)
+            return Estimate(taught.skill or yellow)
+        end
         source = TaughtByTrainer(recipe.id)
         if source == nil and byItem and not info.itemID then
             info.itemOnly = true
@@ -3060,9 +3068,15 @@ local function RecordTrainer()
             prof = prof or (GetTrainerServiceSkillLine and GetTrainerServiceSkillLine(i))
         end
         local isRank = i == nextRank or CraftProfit.IsRankService(name, prof)
+        -- A specialization it asks for besides the skill, whether or not this character has it.
+        local needs
+        for n = 1, name and GetTrainerServiceNumAbilityReq and GetTrainerServiceNumAbilityReq(i) or 0 do
+            local ability = GetTrainerServiceAbilityReq(i, n)
+            needs = needs or ability and Specialization(ability)
+        end
         if name and kind == "used" then
             -- Known to this character, so without a fee: another one can still learn it here.
-            if prof and not isRank then known[name] = { prof = prof, skill = (rank or 0) > 0 and rank or nil } end
+            if prof and not isRank then known[name] = { prof = prof, skill = (rank or 0) > 0 and rank or nil, needs = needs } end
         elseif name then
             if isRank then
                 -- A rank of the profession itself, kept by its skill requirement.
@@ -3070,14 +3084,7 @@ local function RecordTrainer()
                     GetTrainerServiceLevelReq and Rank(GetTrainerServiceLevelReq(i))) end
             else
                 if prof and not learn[name] then replaced[prof] = true end -- was estimated (~), if at all
-                learn[name] = { cost = GetTrainerServiceCost(i) or 0, skill = rank, time = time(), prof = prof }
-                -- An ability it asks for besides the skill: a specialization.
-                local lacks
-                for n = 1, GetTrainerServiceNumAbilityReq and GetTrainerServiceNumAbilityReq(i) or 0 do
-                    local _, met = GetTrainerServiceAbilityReq(i, n)
-                    lacks = lacks or met == false or nil
-                end
-                CharStore("lacks")[name] = lacks
+                learn[name] = { cost = GetTrainerServiceCost(i) or 0, skill = rank, time = time(), prof = prof, needs = needs }
             end
             -- Unavailable services are listed only while that filter is ticked.
             if kind == "unavailable" and prof and not isRank then Store("trainerUnavailable")[prof] = true end
@@ -3780,7 +3787,7 @@ function ScarletUI:SetupCraftProfit()
             if trainerOpen then UpdateNextButtons() else Queue() end
         elseif event == "SPELLS_CHANGED" or event == "NEW_RECIPE_LEARNED" then
             recipeChanges = recipeChanges + 1
-            if ForgetLacks() then Changed() end
+            if SpecializationsChanged() then Changed() end
             if tradeOpen then Queue(StartScan) end
         elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
             fighting = event == "PLAYER_REGEN_DISABLED"

@@ -288,27 +288,8 @@ for _, route in pairs(Routes()) do
     for _, input in ipairs(route.learn) do tribal = tribal or input.learnInfo.itemID and ITEMS[input.learnInfo.itemID][5] == 10660 end
 end
 assert(tribal, "the new specialization counts at once")
--- The trainer's own list says an ability is missing (a specialist's recipe without an item).
-Load({ line = 164, skill = 200, trainer = function()
-    IsTradeskillTrainer = function() return true end
-    GetNumTrainerServices = function() return 1 end
-    GetTrainerServiceInfo = function() return "Truesilver Gauntlets", "unavailable" end
-    GetTrainerServiceSkillReq = function() return "Blacksmithing", 200, true end
-    GetTrainerServiceNumAbilityReq = function() return 1 end
-    GetTrainerServiceAbilityReq = function() return "Armorsmith", false end
-    GetTrainerServiceCost = function() return 1 end
-    mock.fire("TRAINER_SHOW")
-    mock.wait(1)
-end })
-assert(db.char.craftProfit.lacks["Truesilver Gauntlets"] and db.global.craftProfit.learn["Truesilver Gauntlets"])
-for _, route in pairs(Routes()) do assert(not Uses(route, "Truesilver Gauntlets"), Plan(route)) end
-
--- 5. Known recipes stay, whatever the lists say --------------------------------
--- Every recipe of a profession known: all of them are candidates, item-taught, specialized and old ones too.
-do
-    local known = {}
-    for _, r in ipairs(RECIPES[165]) do known[#known + 1] = r[1] end
-    Load({ line = 165, skill = 200, known = known })
+-- The recipes the route may use, by spell.
+local function Candidates()
     local planned
     local Route = CP.Route
     CP.Route = function(skill, target, recipes, ...)
@@ -321,6 +302,59 @@ do
     CP.Route = Route
     local has = {}
     for _, input in ipairs(planned) do has[input.recipe.id] = true end
+    return has
+end
+-- A specialist's recipe without an item, on a trainer's list that asks for an ability. The
+-- list keeps which specialization it is, and each build asks whether the player has it.
+local TRUESILVER_GAUNTLETS = 9954
+local function Visit(kind, ability, spec)
+    Load({ line = 164, skill = 225, spec = spec, trainer = function()
+        IsTradeskillTrainer = function() return true end
+        GetNumTrainerServices = function() return 1 end
+        GetTrainerServiceInfo = function() return "Truesilver Gauntlets", kind end
+        GetTrainerServiceSkillReq = function() return "Blacksmithing", 225, true end
+        GetTrainerServiceNumAbilityReq = function() return 1 end
+        GetTrainerServiceAbilityReq = function() return ability, spec ~= nil end
+        GetTrainerServiceCost = function() return 1 end
+        mock.fire("TRAINER_SHOW")
+        mock.wait(1)
+        mock.fire("TRAINER_CLOSED")
+        mock.wait(1)
+    end })
+end
+local function Learn(id)
+    IsPlayerSpell = function(spell) return spell == id end
+    mock.fire("SPELLS_CHANGED")
+    mock.wait(2)
+end
+Visit("unavailable", "Armorsmith")
+assert(db.global.craftProfit.learn["Truesilver Gauntlets"].needs == 9788)
+assert(not Candidates()[TRUESILVER_GAUNTLETS], "left out without the specialization")
+Learn(9787)
+assert(not Candidates()[TRUESILVER_GAUNTLETS], "another specialization doesn't bring it in")
+Learn(9788)
+assert(Candidates()[TRUESILVER_GAUNTLETS], "learned after the visit: it counts without another one")
+Learn(nil)
+assert(not Candidates()[TRUESILVER_GAUNTLETS], "given up again: left out")
+Visit("unavailable", "Armorsmith", 9788)
+assert(Candidates()[TRUESILVER_GAUNTLETS], "one who has it keeps it")
+-- One character knows it; the account's other one, without the specialization, can't learn it.
+Visit("used", "Armorsmith", 9788)
+assert(db.global.craftProfit.trainerKnown["Truesilver Gauntlets"].needs == 9788)
+Learn(nil)
+assert(not Candidates()[TRUESILVER_GAUNTLETS], "known to another character only: left out")
+-- An unmet ability that isn't a specialization hides nothing.
+Visit("unavailable", "Journeyman Riding")
+assert(db.global.craftProfit.learn["Truesilver Gauntlets"].needs == nil)
+assert(Candidates()[TRUESILVER_GAUNTLETS], "another ability hides nothing")
+
+-- 5. Known recipes stay, whatever the lists say --------------------------------
+-- Every recipe of a profession known: all of them are candidates, item-taught, specialized and old ones too.
+do
+    local known = {}
+    for _, r in ipairs(RECIPES[165]) do known[#known + 1] = r[1] end
+    Load({ line = 165, skill = 200, known = known })
+    local has = Candidates()
     for _, r in ipairs(RECIPES[165]) do
         local _, grey = CP.YellowGrey(r[1])
         local priced = true
