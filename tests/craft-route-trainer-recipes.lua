@@ -3,7 +3,7 @@
 -- shown yet. The owner's case, 2026-12-22: First Aid 78/150, target 150, only Heavy Linen
 -- Bandage known. The route was that bandage from 78 to 100, about 185 crafts, and it
 -- ended at 100, on Cheap and Fast: Wool Bandage was left out.
--- Each way a trainer recipe can drop out is reproduced here on the shipped thresholds.
+-- Each way a trainer recipe can drop out is reproduced here on the shipped data.
 -- The fake client answers as measured on Forever: every recipe of the profession is
 -- listed, learned or not, and GetRecipeSourceText returns nothing at all.
 local mock = dofile("tests/mock.lua")
@@ -19,6 +19,12 @@ local RECIPES = {
 }
 local ITEMS = { [LINEN_CLOTH] = "Linen Cloth", [WOOL_CLOTH] = "Wool Cloth", [SILK_CLOTH] = "Silk Cloth" }
 for _, r in pairs(RECIPES) do ITEMS[r[4]] = r[1] end
+
+-- What an earlier visit that listed Silk Bandage alone saved.
+local function Mark()
+    return { trainerUnavailable = { ["First Aid"] = true },
+        learn = { ["Silk Bandage"] = { prof = "First Aid", skill = 150, cost = 5000, time = 1 } } }
+end
 
 local book, AH, list, CP
 -- o: skill, target, unlisted (the game lists learned recipes only), source (id -> source
@@ -104,7 +110,11 @@ local function Load(o)
     mock.helpers()
     dofile("Modules/CraftProfit.lua")
     dofile("Modules/CraftProfitThresholds.lua")
+    dofile("Modules/CraftProfitRecipes.lua")
     CP = ScarletUI.CraftProfit
+    -- Any list puts what it lacks in doubt: these few recipes are far from all a trainer
+    -- teaches. o.listed keeps the module's own share.
+    if not o.listed then CP.LISTED = 0 end
     CP.BUDGET = math.huge
     ScarletUI:SetupCraftProfit()
     book.Open()
@@ -197,13 +207,13 @@ Reaches("nothing seen")
 -- At the owner's prices that day (linen 20c, wool 2s) Fast moves at 80 too. Cheap stays on
 -- linen while a point from it costs less, to 92, and then goes the same way to 150.
 Load({ ah = { [LINEN_CLOTH] = 20, [WOOL_CLOTH] = 200, [SILK_CLOTH] = 300 },
-    saved = { trainerUnavailable = { ["First Aid"] = true } } })
+    saved = Mark() })
 assert(Plan(list.route.fastRoute) == "Heavy Linen Bandage 78-80, Wool Bandage 80-115, Heavy Wool Bandage 115-150", Plan(list.route.fastRoute))
 assert(Plan(list.route.cheapRoute) == "Heavy Linen Bandage 78-92, Wool Bandage 92-116, Heavy Wool Bandage 116-150", Plan(list.route.cheapRoute))
 
 -- 2. The owner's case. A visit listed something above the skill but not Wool Bandage: that
 -- hid every recipe of the profession no trainer had recorded, for good and for every character.
-Load({ saved = { trainerUnavailable = { ["First Aid"] = true } } })
+Load({ saved = Mark() })
 Reaches("an earlier visit's mark", "Wool Bandage")
 assert(Row("Learn Wool Bandage").cols[2].text == "not seen", "says it isn't certain")
 assert(Tip(Row("Learn Wool Bandage")):find("No trainer visit has shown this recipe", 1, true))
@@ -230,6 +240,14 @@ Visit({ { "Silk Bandage", "unavailable", 150, 5000 } })
 Reaches("a trainer of high recipes", "Wool Bandage")
 assert(Tip(Notice()):find("if yours doesn't have it, another trainer, a merchant, a quest or a drop may", 1, true))
 assert(not Tip(Notice()):find("Open your", 1, true), "the player has read that list already")
+-- The module's own share: a list that lacks many of them, or stops below one, puts none in
+-- doubt, so the owner's case is planned as before the visit.
+Load({ saved = Mark(), listed = true })
+Reaches("a list that lacked many")
+assert(Row("Learn Wool Bandage").cols[2].text == "trainer" and Row("Learn Heavy Wool Bandage").cols[2].text == "trainer")
+Load({})
+Visit({ { "Elixir Bandage", "unavailable", 79, 100 } })
+Reaches("a trainer that stops below Wool Bandage")
 -- The next rank alone (listed as "Journeyman First Aid") marks nothing.
 Load({})
 Visit({ { "Journeyman First Aid", "unavailable", 50, 500 } })
@@ -252,7 +270,7 @@ assert(Learned(list.route, "Wool Bandage").learnCost == 250 and Learned(list.rou
 assert(list.route.recipesCost == 1250)
 
 -- 5. The game lists no unlearned recipes: the shipped data's stand in, this profession's only.
-for _, saved in ipairs({ {}, { trainerUnavailable = { ["First Aid"] = true } } }) do
+for _, saved in ipairs({ {}, Mark() }) do
     Load({ unlisted = true, saved = saved })
     Reaches("no unlearned recipes listed", "Wool Bandage")
     assert(#db.char.craftProfit.professions["First Aid"].recipes == 5)
@@ -280,14 +298,14 @@ for _, route in ipairs({ list.route.cheapRoute, list.route.fastRoute }) do
     assert(route.stuckAt == 100 and not Learned(route, "Wool Bandage"))
 end
 assert(Notice().name.text == "Stops at 100: you left out Wool Bandage", Notice().name.text)
-Load({ unlisted = true, char = { skip = { [WOOL] = true } }, saved = { trainerUnavailable = { ["First Aid"] = true } } })
+Load({ unlisted = true, char = { skip = { [WOOL] = true } }, saved = Mark() })
 assert(not Row("Learn Wool Bandage") and Notice().name.text == "Stops at 100: you left out Wool Bandage")
 
 -- 9. A recipe whose source text names something else never shows as a trainer recipe, and
 -- the notice passes on what the game says.
 for _, unlisted in ipairs({ false, true }) do
-    for _, mark in ipairs({ {}, { ["First Aid"] = true } }) do
-        Load({ unlisted = unlisted, saved = { trainerUnavailable = mark },
+    for _, mark in ipairs({ {}, Mark() }) do
+        Load({ unlisted = unlisted, saved = mark,
             source = function(id) return id == WOOL and "Drop: Defias Medic" or nil end })
         assert(not Row("Learn Wool Bandage") and list.route.stuckAt == 100)
         assert(Notice().name.text == "Stops at 100: Wool Bandage isn't learned", Notice().name.text)
@@ -303,7 +321,7 @@ Visit({ { "Journeyman First Aid", "unavailable", 50, 500 }, { "Heavy Wool Bandag
 assert(Row("Learn Wool Bandage").cols[2].text == "not seen" and not list.route.stuckAt)
 assert(Notice().name.text == "Past 100 this needs Wool Bandage: is it taught?", Notice().name.text)
 -- When it stops short even so, both lines show.
-Load({ recipes = DROP, target = 151, saved = { trainerUnavailable = { ["First Aid"] = true } } })
+Load({ recipes = DROP, target = 151, saved = Mark() })
 assert(list.route.stuckAt == 150 and Row("Past 100 this needs Wool Bandage: is it taught?")
     and Row("Stops at 150: no recipe seen so far goes on"))
 
@@ -318,7 +336,7 @@ for _, sac in ipairs({ 1, 150, 5000 }) do
     for _, unlisted in ipairs({ false, true }) do
         for _, fast in ipairs({ false, true }) do
             Load({ recipes = FULL, unlisted = unlisted, char = { routeFast = fast },
-                saved = { trainerUnavailable = { ["First Aid"] = true } },
+                saved = Mark(),
                 ah = { [LINEN_CLOTH] = 100, [WOOL_CLOTH] = 200, [SILK_CLOTH] = 300, [SAC] = sac } })
             Reaches("with Strong Anti-Venom at " .. sac, "Wool Bandage")
             assert(not Row("Learn Strong Anti-Venom") and #list.route.learn == 2, Plan(list.route))
@@ -326,22 +344,24 @@ for _, sac in ipairs({ 1, 150, 5000 }) do
         end
     end
 end
--- Needed to go on (no other recipe past 130): it joins, but never as a trainer's.
+-- Nor when nothing else goes on (no other recipe past 130): a manual teaches it, so no trainer is
+-- asked for it. A recipe no item teaches joins then, but never as a trainer's.
 Load({ recipes = { [LINEN] = RECIPES[LINEN], [HEAVY_LINEN] = RECIPES[HEAVY_LINEN], [VENOM] = { "Strong Anti-Venom", SAC, 1, 6453 } },
     learned = { [LINEN] = true, [HEAVY_LINEN] = true }, skill = 90, ah = { [LINEN_CLOTH] = 100, [SAC] = 10 },
-    saved = { trainerUnavailable = { ["First Aid"] = true } } })
+    saved = Mark() })
 assert(list.route.stuckAt == 100 and not Row("Learn Strong Anti-Venom"), "learned at 130: no help at 100")
 Load({ recipes = FULL, learned = { [HEAVY_LINEN] = true }, skill = 135, target = 150, ah = { [SAC] = 10 },
-    saved = { trainerUnavailable = { ["First Aid"] = true } } })
-local venom = Row("Learn Strong Anti-Venom")
-assert(venom and venom.cols[2].text == "not seen" and Notice().name.text == "Past 135 this needs Strong Anti-Venom: is it taught?")
-assert(not Tip(venom):find("Trainer fee", 1, true) and Tip(venom):find("Fee, if a trainer teaches it", 1, true), Tip(venom))
+    saved = Mark() })
+assert(list.route.stuckAt == 135 and not Row("Learn Strong Anti-Venom"), Plan(list.route))
+Load({ recipes = FULL, learned = { [HEAVY_LINEN] = true }, skill = 135, target = 150, ah = { [WOOL_CLOTH] = 10 }, saved = Mark() })
+local heavy = Row("Learn Heavy Wool Bandage")
+assert(heavy and heavy.cols[2].text == "not seen" and Notice().name.text == "Past 135 this needs Heavy Wool Bandage: is it taught?")
+assert(not Tip(heavy):find("Trainer fee", 1, true) and Tip(heavy):find("Fee, if a trainer teaches it", 1, true), Tip(heavy))
 
 -- 10. A route that reaches its target stays as it was; when a recipe a trainer may teach would
 -- save most of its crafts and the chosen route would really use it, one line says so.
-local MARK = { trainerUnavailable = { ["First Aid"] = true } }
 for _, fast in ipairs({ false, true }) do
-    Load({ target = 100, saved = MARK, char = { routeFast = fast } })
+    Load({ target = 100, saved = Mark(), char = { routeFast = fast } })
     assert(Plan(list.route) == "Heavy Linen Bandage 78-100" and not list.route.stuckAt and #list.route.learn == 0)
     assert(Notice().name.text == "If a trainer teaches Wool Bandage, it is faster", Notice().name.text)
     local before, after = Tip(Notice()):match("about (%d+) crafts instead of (%d+)")
@@ -351,19 +371,19 @@ for _, fast in ipairs({ false, true }) do
 end
 -- Wool at 5g: Cheap wouldn't use it, so says nothing; Fast would.
 local DEAR = { [LINEN_CLOTH] = 20, [WOOL_CLOTH] = 50000 }
-Load({ target = 100, saved = MARK, ah = DEAR })
+Load({ target = 100, saved = Mark(), ah = DEAR })
 assert(not Notice())
-Load({ target = 100, saved = MARK, ah = DEAR, char = { routeFast = true } })
+Load({ target = 100, saved = Mark(), ah = DEAR, char = { routeFast = true } })
 assert(Notice().name.text == "If a trainer teaches Wool Bandage, it is faster")
 -- In the route already (it would stop at 100 without it): that line alone.
-Load({ saved = MARK, ah = DEAR })
+Load({ saved = Mark(), ah = DEAR })
 assert(Learned(list.route, "Wool Bandage") and Notice().name.text == "Past 100 this needs Wool Bandage: is it taught?")
 Load({ target = 100, ah = { [LINEN_CLOTH] = 20 } })
 assert(Notice().name.text == "Wool Bandage needs a price to join the route", Notice().name.text)
 -- Not for a material that is never sold, nor when little would be saved.
 Load({ target = 100, ah = { [LINEN_CLOTH] = 20 }, bound = { [WOOL_CLOTH] = true } })
 assert(not Notice())
-Load({ target = 82, saved = MARK })
+Load({ target = 82, saved = Mark() })
 assert(not Notice())
 
 -- 11. Nothing to name: the route still says where it stops and what may help.

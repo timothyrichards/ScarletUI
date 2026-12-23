@@ -71,11 +71,11 @@ end
 -- Era, TBC, and Mists append the Classic-UI-only modules so Retail never loads them.
 -- Forever adds Nameplates.lua, for its threat numbers, the experimental RaidFrames.lua,
 -- BetterLFG.lua (Forever's group finder alone has the APIs it uses) and
--- CraftProfitThresholds.lua (skill-up thresholds from Forever's client data).
+-- CraftProfitThresholds.lua and CraftProfitRecipes.lua (recipe data from Forever's client tables).
 local modern = manifestFiles("ScarletUI-Mainline.toc")
 local classic = modern .. "\nModules\\Bag.lua\nModules\\Nameplates.lua"
 for client, expected in pairs({ Camelot = { 16001, modern .. "\nModules\\Nameplates.lua\nModules\\RaidFrames.lua\nModules\\BetterLFG.lua"
-    .. "\nModules\\CraftProfitThresholds.lua" }, Vanilla = { 11509, classic }, TBC = { 20506, classic },
+    .. "\nModules\\CraftProfitThresholds.lua\nModules\\CraftProfitRecipes.lua" }, Vanilla = { 11509, classic }, TBC = { 20506, classic },
     Mists = { 50504, classic } }) do
     local path = "ScarletUI-" .. client .. ".toc"
     local manifest = assert(io.open(path, "r"))

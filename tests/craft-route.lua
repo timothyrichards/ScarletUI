@@ -697,8 +697,9 @@ assert(CP.SourceIsTrainer("Drop: Trainer Dummy") == false)
 assert(CP.NearestFee({ a = { prof = "X", skill = 100, cost = 5 }, b = { prof = "X", skill = 140, cost = 9 },
     c = { prof = "Y", skill = 120, cost = 1 } }, "X", 120) == 9, "a tie takes the dearer")
 
--- A visit with Unavailable ticked that doesn't list Steel Mace: no trainer teaches it,
--- so it is left out.
+-- A visit with Unavailable ticked that doesn't list Steel Mace: one of the two recipes it
+-- should have shown is missing, so the list rules nothing out and the estimate stays. With
+-- LISTED of them shown, Steel Mace would be in doubt and left out.
 IsTradeskillTrainer = function() return true end
 GetNumTrainerServices = function() return 1 end
 GetTrainerServiceInfo = function() return "Gold Mace", "unavailable" end
@@ -706,7 +707,11 @@ GetTrainerServiceSkillReq = function() return "Blacksmithing", 290, false end
 GetTrainerServiceCost = function() return 9000 end
 mock.fire("TRAINER_SHOW")
 mock.wait(1)
-assert(db.global.craftProfit.trainerUnavailable.Blacksmithing and not LearnRow("Steel Mace"))
+assert(db.global.craftProfit.trainerUnavailable.Blacksmithing and LearnRow("Steel Mace"))
+CP.LISTED = 0.5
+Redraw()
+assert(not LearnRow("Steel Mace"))
+CP.LISTED = 0.75
 db.global.craftProfit.trainerUnavailable, db.global.craftProfit.learn["Gold Mace"] = {}, nil
 
 -- A trainer visit records the real skill and fee: they replace the estimate.
