@@ -243,6 +243,55 @@ C_Spell.IsSpellPassive = nil
 known[467], known[782], known[16864] = nil, nil, nil
 assert(druidPage.args.classBuff_omenOfClarity.hidden())
 
+-- Hunter aspects: a self buff beside Trueshot Aura, with its own switch. Any
+-- aspect hides it; a click never casts Cheetah or Pack.
+ScarletUI.classBuffFrames = nil
+for id, name in pairs({ [19506] = "Trueshot Aura", [13165] = "Aspect of the Hawk", [14318] = "Aspect of the Hawk",
+    [13163] = "Aspect of the Monkey", [5118] = "Aspect of the Cheetah", [13159] = "Aspect of the Pack",
+    [20043] = "Aspect of the Wild" }) do NAMES[id] = name end
+class, known[5118], known[13159] = "HUNTER", true, true
+ScarletUI:SetupClassBuffs()
+local aspect = ScarletUIClassBuffAspect
+assert(#ScarletUI.classBuffFrames == 2 and ScarletUI.classBuffFrames[1].buff.key == "trueshotAura"
+    and ScarletUI.classBuffFrames[2] == aspect, "aspect: not beside Trueshot Aura")
+local aspectOption = ScarletUI:GetRemindersSettingsPage(ScarletUI.db.global, 1).args.classBuff_aspect
+local function Aspects(name)
+    for aura in pairs(auras.player) do if aura:find("^Aspect") then auras.player[aura] = nil end end
+    if name then auras.player[name] = {} end
+    aspect.scripts.OnEvent(aspect, "UNIT_AURA", "player")
+    Wait(0.5)
+end
+assert(not aspect.shown and aspectOption.hidden(), "aspect: offered with only Cheetah and Pack known")
+known[13163] = true
+Aspects()
+assert(aspect.shown and aspect.attributes.spell == 13163, "aspect: Monkey not cast before Hawk is known")
+known[13165], known[14318], known[20043] = true, true, true
+Aspects()
+assert(aspect.shown and aspect.attributes.spell == 14318 and aspect.attributes.unit == "player"
+    and aspect.attributes.type2 == "spell", "aspect: highest Hawk is not the default")
+for _, name in ipairs({ "Aspect of the Hawk", "Aspect of the Monkey", "Aspect of the Cheetah", "Aspect of the Pack",
+    "Aspect of the Wild" }) do
+    Aspects(name)
+    assert(not aspect.shown, "aspect: shown with " .. name)
+end
+-- The last one seen is cast, and travelling after it doesn't replace it.
+Aspects("Aspect of the Monkey")
+Aspects()
+assert(aspect.shown and aspect.attributes.spell == 13163, "aspect: the last one seen is not cast")
+for _, name in ipairs({ "Aspect of the Cheetah", "Aspect of the Pack" }) do
+    Aspects(name)
+    Aspects()
+    assert(aspect.shown and aspect.attributes.spell == 13163, "aspect: " .. name .. " was remembered")
+end
+assert(aspectOption.name == "Hunter Aspect" and not aspectOption.hidden() and aspectOption.get(), "aspect: no switch")
+aspectOption.set(nil, false)
+assert(not aspect.shown and ScarletUI.db.global.classBuffReminders.aspect.enabled == false
+    and ScarletUI.db.global.classBuffReminders.trueshotAura.enabled, "aspect: its switch is not its own")
+aspectOption.set(nil, true)
+assert(aspect.shown)
+Aspects()
+for _, id in ipairs({ 5118, 13159, 13163, 13165, 14318, 20043 }) do known[id] = nil end
+
 -- Shaman weapon imbues: shown while a weapon hand has no temporary enchant;
 -- right-click casts the imbue, left-click picks one per hand (per character),
 -- defaulting to the one cast last.
@@ -331,4 +380,4 @@ assert(imbueOption.hidden())
 ScarletUI:UpdateClassBuffs()
 assert(not imbue.shown)
 
-print("PASS: class buff reminders cast the highest known rank on the player or a group member in range, count either version, treat secret auras as buffed, throttle events, remember the armor worn, cover Druid Thorns and Omen of Clarity, hide in combat and death and without the power to cast, and have a switch each; Shaman imbues are picked per hand and default to the last cast")
+print("PASS: class buff reminders cast the highest known rank on the player or a group member in range, count either version, treat secret auras as buffed, throttle events, remember the armor worn, cover Druid Thorns and Omen of Clarity and Hunter aspects, hide in combat and death and without the power to cast, and have a switch each; Shaman imbues are picked per hand and default to the last cast")

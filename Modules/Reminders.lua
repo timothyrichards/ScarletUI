@@ -1355,12 +1355,15 @@ end
 -- single version, which needs no reagent, or the group version where that is
 -- all the client has (Mists, Retail). A self buff's chains are alternatives
 -- worn one at a time, best first: the one last seen on the player is cast,
--- otherwise the first the player knows. A client without a spell never
+-- otherwise the first the player knows. A chain marked `travel` counts while it
+-- is up, but is never cast nor remembered. A client without a spell never
 -- reports it known, so one list serves every client.
 -- ponytail: hand-kept from memory of the Classic, TBC, Mists, and Retail spell
 -- IDs. Checked in December 2026 against WhatsTraining's Forever (Camelot),
 -- Vanilla and TBC trainer data: every trained rank is listed; Mists and Retail
--- IDs are unchecked. Paladin blessings (left to PallyPower)
+-- IDs are unchecked, but for the Hunter aspects: those were also checked on all
+-- five clients against wago.tools' SpellName, Spell and SkillLineAbility tables
+-- (December 2026), not in game. Paladin blessings (left to PallyPower)
 -- and poisons (the weapon reminder) are left out, so a Paladin's Reminders page
 -- has no class buff switch at all (behind a v1.17.0 "no class buff options"
 -- report). An `imbue` buff is a Shaman
@@ -1431,6 +1434,22 @@ local CLASS_BUFFS = {
     HUNTER = {
         { key = "trueshotAura", name = "Trueshot Aura", label = "Trueshot", scope = "self", chains = {
             { 19506, 20905, 20906, 27066 }, -- Trueshot Aura
+        } },
+        -- One aspect is worn at a time. Pack and Wild can come from another hunter,
+        -- so they are looked for last. Retail has none to keep up: its Turtle, Cheetah
+        -- and Chameleon are short cooldowns, and Chameleon has the ID of Mists' Beast,
+        -- which only a glyph teaches and which adds no power, hence its `travel`.
+        { key = "aspect", name = "Hunter Aspect", label = "Aspect", scope = "self", chains = {
+            { 109260 },                                                -- Iron Hawk (Mists, replaces Hawk)
+            { 13165, 14318, 14319, 14320, 14321, 14322, 25296, 27044 }, -- Hawk
+            { 469145 },                                                -- Falcon (Season of Discovery)
+            { 13163 },                                                 -- Monkey
+            { 13161, 1299445, 1299446, 1299447 },                      -- Beast (ranks 2 to 4 on Forever)
+            { 34074, 415423 },                                         -- Viper (TBC, Season of Discovery)
+            { 5118, travel = true },                                   -- Cheetah
+            { 61648, travel = true },                                  -- Beast (Mists), Chameleon (Retail)
+            { 13159, travel = true },                                  -- Pack
+            { 20043, 20190, 27045 },                                   -- Wild
         } },
     },
 }
@@ -1521,7 +1540,7 @@ local function CreateClassBuff(buff, names)
     local function Spell()
         local spellID = worn and HighestKnown(buff.chains[worn])
         for _, chain in ipairs(buff.chains) do
-            spellID = spellID or HighestKnown(chain)
+            spellID = spellID or not chain.travel and HighestKnown(chain) or nil
         end
         return spellID
     end
@@ -1547,7 +1566,7 @@ local function CreateClassBuff(buff, names)
             lowPower = false
             if not group then
                 local buffed, chain = Buffed("player")
-                worn = chain or worn
+                if chain and not buff.chains[chain].travel then worn = chain end
                 local spellID = not buffed and Spell()
                 if not spellID then return end
                 lowPower = NoPower(spellID)
