@@ -672,8 +672,9 @@ end
 -- What to buy for the steps: each step needs crafts x reagents. Held items go
 -- first (held(id) is the count in bags and bank), then what earlier steps made, then an
 -- intermediate is crafted when via(id) names a recipe (UnitCoster found it cheaper), else bought.
--- tools(recipe, step, Left), when given, names what a craft needs first (see FindTools), each
--- { reagents, output (made from them), item (else bought) }; Left(id) is what is left of an item by then.
+-- tools(recipe, step, Left, by), when given, names what a craft needs first (see FindTools), each
+-- { reagents, output (made from them), item (else bought) }; Left(id) is what is left of an item by
+-- then, and by is the step or tool the craft is for.
 -- Returns buys = { { id, held, made, buy, price, cost } } in first-needed order (made: by
 -- earlier steps; price per unit and cost nil when unpriced), crafts = { { recipe, count } },
 -- spend, the priced buys' total, and reused = { { id, count, by } }: products an earlier step
@@ -718,7 +719,7 @@ function CraftProfit.Shopping(steps, buy, via, held, tools)
         end
     end
     function Craft(recipe, times, depth, step, by)
-        for _, tool in ipairs(tools and tools(recipe, step, Left) or NONE) do
+        for _, tool in ipairs(tools and tools(recipe, step, Left, by) or NONE) do
             for _, reagent in ipairs(tool.reagents) do Need(reagent.id, reagent.count, depth + 1, step, tool) end
             if tool.output then
                 made[tool.output] = (made[tool.output] or 0) + 1
@@ -1128,6 +1129,11 @@ local function Requirements(id)
     return tools, stations
 end
 
+-- The skill a recipe is learned at, as text: "about 200" while that is a guess.
+local function LearnSkill(input)
+    return (input.learnInfo.estimated and "about " or "") .. input.learnAt
+end
+
 local function ShowToolTooltip(tool)
     GameTooltip:AddLine(tool.name)
     GameTooltip:AddLine(("%s needs this tool, and you have none in your bags or bank. It isn't used up."):format(tool.recipe.name),
@@ -1136,8 +1142,8 @@ local function ShowToolTooltip(tool)
         GameTooltip:AddLine("Make one from:", 1, 0.82, 0)
         AddReagents(tool.input.reagents, 1)
         if tool.late then
-            GameTooltip:AddLine(("Its recipe needs skill %s%d."):format(tool.input.learnInfo.estimated and "about " or "", tool.input.learnAt),
-                unpack(OLD))
+            GameTooltip:AddLine(("Its recipe needs skill %s, more than you have by then. Right-click %s to plan without it.")
+                :format(LearnSkill(tool.input), tool.step.recipe.recipe.name), OLD[1], OLD[2], OLD[3], true)
         end
     elseif tool.source then
         GameTooltip:AddDoubleLine("Price, " .. PriceSource(tool.item), tool.cost and CraftProfit.Money(tool.cost) or "?", 1, 1, 1, 1, 1, 1)
@@ -1855,41 +1861,48 @@ end
 --   tool = { name, step, recipe (what needs it), cost (nil when unknown), reagents,
 --   input, output, late (its recipe needs more skill than the step has) when it is made
 --   here, or item, source ("vendor" or "AH") when it is bought }.
+-- What a tool made here needs itself, or a craft for its materials, comes before the tool.
 -- A tool counts as had when the game says so (met: the bags, whatever stands in for it), when
--- the bags or bank hold one, or when an earlier step made one.
+-- the bags or bank hold one, or when an earlier step made one. route.had[name] = { item, name }
+-- is the one looked for: the tool itself, or the better rod found instead (see AwayTool).
 -- RecipeFor(name): the recipe that makes a tool, as a route input, and all of its profession.
 local function FindTools(route, recipes, RecipeFor, Had, unitCost)
     local seen, need = {}, {}
-    route.before = {}
+    route.before, route.had = {}, {}
     for _, step in ipairs(route.steps) do
         for _, reagent in ipairs(step.recipe.reagents) do
             need[reagent.id] = (need[reagent.id] or 0) + reagent.count * step.crafts
         end
     end
-    local function Row(step, row)
-        route.before[step] = route.before[step] or {}
-        tinsert(route.before[step], row)
+    -- by: the step the row is for, or the tool, whose own row it goes before.
+    local function Row(step, row, by)
+        local rows = route.before[step] or {}
+        route.before[step] = rows
+        local at = #rows + 1
+        for i, other in ipairs(rows) do if other.tool and other.tool == by then at = i end end
+        tinsert(rows, at, row)
     end
     -- An enchanting rod stands in for every lower one: "Runed Golden Rod" for "Runed Silver Rod".
     -- ponytail: told by the English names; elsewhere only one in the bags counts (met).
     local function BetterRod(name, made, Left)
         local first, last = name:match("^(%S+) %S+ (%S+)$")
-        if not (first and made) then return false end
+        if not (first and made) then return nil end
         local yellow = CraftProfit.YellowGrey(made.id, nil, made.grey) or 0
         for _, r in ipairs(recipes) do
             local a, b = r.name:match("^(%S+) %S+ (%S+)$")
             if a == first and b == last and r.output and (CraftProfit.YellowGrey(r.id, nil, r.grey) or 0) > yellow
                 and Left(r.output) > 0 then
-                return true
+                return r
             end
         end
-        return false
     end
     local function Find(name, recipe, step, Left)
         local input, made = RecipeFor(name)
         if not made then Pause("item lookup by name") end
         local item = made and made.output or ScarletUI:PriceItemID(name)
-        if Left(item or name) > 0 or BetterRod(name, made, Left) then return nil end
+        local better = Left(item or name) == 0 and BetterRod(name, made, Left)
+        route.had[name] = better and { item = better.output, name = better.name } or { item = item or name, name = name }
+        if better or Left(item or name) > 0 then return nil end
         local tool = { name = name, step = step, recipe = recipe, reagents = NONE }
         local price, cost = item and RouteBuy(item), input and 0
         for _, reagent in ipairs(input and input.reagents or NONE) do
@@ -1914,7 +1927,7 @@ local function FindTools(route, recipes, RecipeFor, Had, unitCost)
         end
         return tool
     end
-    return function(recipe, step, Left)
+    local function Needs(recipe, step, Left, by)
         recipe = recipe.recipe or recipe
         local found = {}
         if recipe.id == MINE.recipe.id then return found end
@@ -1922,21 +1935,25 @@ local function FindTools(route, recipes, RecipeFor, Had, unitCost)
         for _, name in ipairs(stations) do
             if not seen[name] then
                 seen[name] = true
-                Row(step, { kind = "station", station = { name = name, step = step, recipe = recipe } })
+                Row(step, { kind = "station", station = { name = name, step = step, recipe = recipe } }, by)
             end
         end
         for _, need in ipairs(tools) do
             if not need.met and not seen[need.name] then
                 local tool = Find(need.name, recipe, step, Left)
                 if tool then
-                    seen[need.name] = true
+                    seen[need.name] = true -- first: two tools may need each other
+                    Row(step, { kind = "tool", tool = tool }, by)
+                    for _, first in ipairs(tool.input and Needs(tool.input, step, Left, tool) or NONE) do
+                        found[#found + 1] = first
+                    end
                     found[#found + 1] = tool
-                    Row(step, { kind = "tool", tool = tool })
                 end
             end
         end
         return found
     end
+    return Needs
 end
 
 -- The route and the notes on what it left out, in plain words.
@@ -2305,7 +2322,8 @@ local function RouteEntries()
             Pause("item icon")
             Add({ kind = "tool", tool = tool, recipe = tool.input and tool.input.recipe,
                 icon = icon and select(5, C_Item.GetItemInfoInstant(icon)), color = { 1, 0.82, 0 },
-                name = (tool.input and "Make " or tool.source and "Buy " or "Get ") .. tool.name,
+                name = (tool.input and "Make " or tool.source and "Buy " or "Get ") .. tool.name
+                    .. (tool.late and (" (needs skill %s)"):format(LearnSkill(tool.input)) or ""),
                 cols = { "tool", "at " .. tool.step.from, tool.cost and CraftProfit.Money(tool.cost) or "cost ?" },
                 colors = { GREY, tool.late and OLD or nil, not tool.cost and OLD or nil } })
         elseif item.step.recipe.mine then
@@ -3524,28 +3542,35 @@ local function InBags(id)
     return (C_Item.GetItemCount or GetItemCount)(id) or 0
 end
 
+-- The recipe the first step starts with: that of a tool it needs first, else its own. Also
+-- that tool, which may have to be bought (no recipe then). A late tool comes before the
+-- others: it can't be had yet, so what it needs is no use either. nil without a step.
+local function NextRecipe(route)
+    local step, first = route.steps[1], nil
+    for _, row in ipairs(step and route.before[step] or NONE) do
+        if row.tool and (not first or row.tool.late and not first.late) then first = row.tool end
+    end
+    if first then return first.input, first end
+    return step and step.recipe
+end
+
+-- A tool of a recipe that the player has, but not on them: its name, and whether it is an
+-- auction house purchase still in the mailbox (else it is in the bank). nil for none.
+local function AwayTool(route, recipe)
+    for _, tool in ipairs((Requirements(recipe.id))) do
+        local had = route.had[tool.name] or { item = tool.name, name = tool.name }
+        if not tool.met and InBags(had.item) == 0 then
+            if Held(had.item) > 0 then return had.name, false end
+            if InMail(had.item) > 0 then return had.name, true end
+        end
+    end
+end
+
 -- An action is { text, run, verb, say, subject }: text names exactly what run
 -- does, verb is the button's label, say the step in the bar's words where text
 -- isn't (one click of several), and subject what its list row shows (see Subject).
 -- Without run, text says why nothing can be done here; with noButton the bar shows
 -- no button at all.
--- The recipe the first step starts with: that of a tool it needs first, else its own. Also
--- that tool, which may have to be bought (no recipe then). nil without a step.
-local function NextRecipe(route)
-    local step = route.steps[1]
-    for _, row in ipairs(step and route.before[step] or NONE) do
-        if row.tool then return row.tool.input, row.tool end
-    end
-    return step and step.recipe
-end
-
--- A tool of a recipe that lies in the bank, by name.
-local function BankedTool(recipe)
-    for _, tool in ipairs((Requirements(recipe.id))) do
-        if not tool.met and InBags(tool.name) == 0 and Held(tool.name) > 0 then return tool.name end
-    end
-end
-
 local function TrainerAction(route, profName)
     if not (IsTradeskillTrainer and Ask("trainer services", IsTradeskillTrainer)) then return nil end
     if not (BuyTrainerService and GetNumTrainerServices and GetTrainerServiceInfo and GetTrainerServiceCost and GetMoney) then
@@ -3612,9 +3637,14 @@ local function CraftAction(route, profName)
     if not step or step.recipe.mine then return nil end
     local input, tool = NextRecipe(route)
     if not input then return { text = ("%s needs %s"):format(tool.recipe.name, tool.name) } end
+    if tool and tool.late then return nil end -- the bar says what it needs first
     local recipe = input.recipe
-    local banked = BankedTool(recipe)
-    if banked then return { text = ("%s needs %s in your bags"):format(recipe.name, banked) } end
+    local function Away(recipe)
+        local name = AwayTool(route, recipe)
+        return name and { text = ("%s needs %s in your bags"):format(recipe.name, name) }
+    end
+    local away = Away(recipe)
+    if away then return away end
     -- GetRecipeInfo has no numAvailable field (TradeSkillRecipeInfo in the API docs):
     -- the count is GetCraftableCount's, as Blizzard's recipe list shows it ("[113]").
     -- A client without it falls back to the bags.
@@ -3639,7 +3669,11 @@ local function CraftAction(route, profName)
     end
     local action = Try(recipe, tool and 1 or step.crafts, tool or step)
     -- The step's materials may need crafting first (the shopping list's "Craft ... first").
-    for _, craft in ipairs(route.crafts) do action = action or Try(craft.recipe, craft.count, craft) end
+    for _, craft in ipairs(route.crafts) do
+        if action then break end
+        away = Away(craft.recipe)
+        if not away then action = Try(craft.recipe, craft.count, craft) end
+    end
     if action then return action end
     local info = Ask("recipe details", T.GetRecipeInfo, recipe.id)
     if not (info and info.learned) then return { text = recipe.name .. " isn't learned yet" } end
@@ -3648,7 +3682,9 @@ local function CraftAction(route, profName)
             return { text = ("%s needs %d %s in your bags"):format(recipe.name, reagent.count, ItemName(reagent.id)) }
         end
     end
-    return { text = "You can't craft " .. recipe.name .. " right now" }
+    local _, stations = Requirements(recipe.id)
+    return { text = ("You can't craft %s right now"):format(recipe.name)
+        .. (stations[1] and ". Work at: " .. table.concat(stations, ", ") or "") }
 end
 
 -- The route's next step when nothing can be done here, as an action without run,
@@ -3693,6 +3729,10 @@ local function Guidance(route, profName, crafting)
         if tool.source then return AtAuction(tool.name, tool) end
         return At("Get " .. tool.name, "Get", tool.recipe.name .. " needs it", tool)
     end
+    if tool and tool.late then
+        return At(("%s needs skill %s first"):format(tool.name, LearnSkill(input)), "Learn",
+            ("Right-click %s to plan without it"):format(step.recipe.recipe.name), tool)
+    end
     local recipe = input.recipe
     if not Known(recipe) then
         local learn = input.learnInfo
@@ -3710,8 +3750,14 @@ local function Guidance(route, profName, crafting)
         if learn.source == "vendor" then return At("Buy " .. item .. " from a merchant", "Buy", merchant, input) end
         return AtAuction(item, input)
     end
-    local banked = BankedTool(recipe)
-    if banked then return At(("Take %s out of your bank"):format(banked), "Take", "Go to your bank first", tool or step) end
+    -- A tool the recipe needs that is in the bank or the mailbox.
+    local function Fetch(recipe, subject)
+        local name, mailed = AwayTool(route, recipe)
+        if mailed then return At("Collect your auction house purchases from the mailbox", "Collect", mail, subject) end
+        return name and At(("Take %s out of your bank"):format(name), "Take", "Go to your bank first", subject)
+    end
+    local fetch = Fetch(recipe, tool or step)
+    if fetch then return fetch end
     local short
     for _, reagent in ipairs(recipe.reagents) do
         if InBags(reagent.id) < reagent.count then short = reagent break end
@@ -3743,6 +3789,8 @@ local function Guidance(route, profName, crafting)
     end
     local craft = route.crafts[1]
     if craft then
+        fetch = Fetch(craft.recipe, craft)
+        if fetch then return fetch end
         local go = At(("Craft %dx %s"):format(craft.count, craft.recipe.name), "Craft", open, craft, crafting and "craft")
         go.recipe = craft.recipe
         return go

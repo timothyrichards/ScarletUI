@@ -258,7 +258,7 @@ end
 local SILVER_RECIPE = 7795
 local function FromHere(o)
     o.line, o.skill, o.max, o.visit, o.target = 333, 175, 225, true, 200
-    o.needs = function(id) return id ~= SILVER_RECIPE and { { name = "Runed Silver Rod", type = 1, met = false } } or {} end
+    o.needs = o.needs or function(id) return id ~= SILVER_RECIPE and { { name = "Runed Silver Rod", type = 1, met = false } } or {} end
     Load(o)
     return list.route.steps[1].recipe.recipe.name
 end
@@ -269,6 +269,98 @@ assert(list.say.text == "Craft 1x Runed Silver Rod" and list.next.action.run, li
 local name = FromHere({ bank = { [SILVER] = 1 }, craftable = 9 })
 assert(not Row("Make Runed Silver Rod") and list.say.text == "Take Runed Silver Rod out of your bank" and not list.next.action.run, list.say.text)
 assert(list.hint.text:find(name .. " needs Runed Silver Rod in your bags", 1, true), list.hint.text)
+-- A better one stands in for it, so that is the one to fetch.
+FromHere({ bank = { [GOLDEN] = 1 }, craftable = 9 })
+assert(list.say.text == "Take Runed Golden Rod out of your bank", list.say.text)
+-- One bought and still in the mailbox isn't listed: the bar says to collect it.
+for _, rod in ipairs({ SILVER, GOLDEN }) do
+    local first = FromHere({ craftable = 9 })
+    db.char.craftProfit.bought = { [rod] = { n = 1, held = 0, time = time() } }
+    mock.fire("BAG_UPDATE_DELAYED")
+    mock.wait(2)
+    assert(Names("tool") == "", Names("tool"))
+    assert(list.say.text == "Collect your auction house purchases from the mailbox" and not list.next.action.run, list.say.text)
+    assert(list.hint.text:find(first .. " needs " .. ITEMS[rod][1] .. " in your bags", 1, true), list.hint.text)
+    HELD, db.char.craftProfit.bought = { [rod] = 1 }, {}
+    mock.fire("BAG_UPDATE_DELAYED")
+    mock.wait(2)
+    assert(list.say.text:find("^Craft ") and list.next.action.run, "collected: " .. list.say.text)
+end
+
+-- A tool made here has needs of its own: they come before it, and two that need each other end.
+local COPPER, COPPER_ROD = idByName["Runed Copper Rod"], idByName["Copper Rod"]
+local function Nested(id)
+    if id ~= SILVER_RECIPE then return { { name = "Runed Silver Rod", type = 1, met = false } } end
+    return { { name = "Anvil", type = 0, met = false }, { name = "Runed Copper Rod", type = 1, met = (HELD[COPPER] or 0) > 0 } }
+end
+local first = FromHere({ needs = Nested })
+local rows, order = Rows(), {}
+for i = 1, 4 do order[i] = rows[i].name.text end
+assert(table.concat(order, ", ") == "Work at: Anvil, Make Runed Copper Rod, Make Runed Silver Rod, " .. first, table.concat(order, ", "))
+assert(#RowsOf("tool") == 2 and Buy("Copper Rod").buy == 1 and Buy("Silver Rod").buy == 1, "materials for both")
+assert(rows[2].entry.tool.recipe.name == "Runed Silver Rod" and Tip(rows[2]):find("Runed Silver Rod needs this tool", 1, true), Tip(rows[2]))
+local both = { [COPPER_ROD] = 1 }
+for _, r in ipairs(RECIPES[333]) do
+    if r[2] == "Runed Copper Rod" or r[1] == SILVER_RECIPE then for i = 8, #r, 2 do both[r[i]] = (both[r[i]] or 0) + r[i + 1] end end
+end
+FromHere({ needs = Nested, held = both, craftable = 9 })
+assert(list.say.text == "Craft 1x Runed Copper Rod" and list.next.action.run, list.say.text)
+both[COPPER] = 1
+FromHere({ needs = Nested, held = both, craftable = 9 })
+assert(Names("tool") == "Make Runed Silver Rod" and Rows()[1].name.text == "Work at: Anvil", Names("tool"))
+assert(list.say.text == "Craft 1x Runed Silver Rod" and list.hint.text == "Work at: Anvil", list.say.text .. tostring(list.hint.text))
+FromHere({ needs = Nested, held = both }) -- the game says none can be made
+assert(not list.next.action.run and list.hint.text:find("You can't craft Runed Silver Rod right now. Work at: Anvil", 1, true), list.hint.text)
+
+-- A tool whose recipe needs more skill than the step has, and that nobody sells: said plainly,
+-- before what that tool needs itself.
+local TRUE_RECIPE
+for _, r in ipairs(RECIPES[333]) do if r[2] == "Runed Truesilver Rod" then TRUE_RECIPE = r end end
+for _, nested in ipairs({ false, true }) do
+    first = FromHere({ price = { [TRUESILVER] = false }, craftable = 9, needs = function(id)
+        if id ~= TRUE_RECIPE[1] then return { { name = "Runed Truesilver Rod", type = 1, met = false } } end
+        return nested and { { name = "Runed Golden Rod", type = 1, met = false } } or {}
+    end })
+    local late = "needs skill " .. TRUE_RECIPE[5][1]
+    local row = Row("Make Runed Truesilver Rod (" .. late .. ")")
+    assert(TRUE_RECIPE[5][1] > 175 and row and row.entry.tool.late, Names("tool"))
+    assert(Tip(row):find("Right-click " .. first .. " to plan without it", 1, true), Tip(row))
+    assert(list.say.text == "Runed Truesilver Rod " .. late .. " first" and not list.next.action.run, list.say.text)
+    assert(list.hint.text == "Right-click " .. first .. " to plan without it", list.hint.text)
+end
+local stepRow = Row(first)
+stepRow.scripts.OnClick(stepRow, "RightButton")
+mock.wait(1)
+assert(not Row(first), "right-clicked away")
+
+-- A material crafted first, whose own tool is in the bank or the mailbox.
+local BOLT, KIT = idByName["Bolt of Runecloth"], idByName["Flint and Tinder"]
+local function BoltNeeds(id)
+    for _, r in ipairs(RECIPES[197]) do
+        if r[1] == id and r[3] == BOLT then return { { name = "Flint and Tinder", type = 1, met = false } } end
+    end
+    return {}
+end
+Load({ line = 197, skill = 217, max = 300, visit = true, target = 227, needs = BoltNeeds, bank = { [KIT] = 1 } })
+local step, craft = list.route.steps[1], list.route.crafts[1]
+assert(craft and craft.recipe.output == BOLT and Names("tool") == "", "bolts are crafted first")
+for _, from in ipairs({ step, craft }) do
+    for _, reagent in ipairs(from.recipe.reagents) do
+        if reagent.id ~= BOLT then HELD[reagent.id] = 1000 end
+    end
+end
+C_TradeSkillUI.GetCraftableCount = function(id) return #BoltNeeds(id) > 0 and 5 or 0 end
+for _, mailed in ipairs({ false, true }) do
+    if mailed then BANK, db.char.craftProfit.bought = {}, { [KIT] = { n = 1, held = 0, time = time() } } end
+    mock.fire("BAG_UPDATE_DELAYED")
+    mock.wait(2)
+    assert(list.route.crafts[1].recipe.output == BOLT and not list.next.action.run, list.say.text)
+    assert(list.say.text == (mailed and "Collect your auction house purchases from the mailbox" or "Take Flint and Tinder out of your bank"), list.say.text)
+end
+HELD[KIT] = 1
+mock.fire("BAG_UPDATE_DELAYED")
+mock.wait(2)
+assert(list.say.text == "Craft 5x Bolt of Runecloth" and list.next.action.run, list.say.text)
 
 -- One no recipe here makes is bought, or named without a price.
 local TINDER = "Flint and Tinder"
