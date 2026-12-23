@@ -746,7 +746,6 @@ local function CreateReminder(spec)
     list:Hide()
     list:SetScript("OnHide", function() list:Hide() end) -- closed for good when the icon hides
     local listButtons, away = {}, 0
-    local column = spec.Use and LIST_COLUMN or math.huge
     -- The open list closes once the mouse has been off the items for a moment.
     list:SetScript("OnUpdate", function(_, elapsed)
         local over = icon:IsMouseOver()
@@ -841,8 +840,8 @@ local function CreateReminder(spec)
             if not button then
                 button = ItemButton(list, spec.pickHint, nil, nil, spec.Use and "SecureActionButtonTemplate")
                 listButtons[index] = button
-                local row = (index - 1) % column
-                button:SetPoint("BOTTOM", icon, "TOP", (index - 1 - row) / column * (ICON_SIZE + ICON_GAP),
+                local row = spec.Use and (index - 1) % LIST_COLUMN or index - 1
+                button:SetPoint("BOTTOM", icon, "TOP", (index - 1 - row) / LIST_COLUMN * (ICON_SIZE + ICON_GAP),
                     ICON_GAP + row * (ICON_SIZE + ICON_GAP))
                 button.applied = button:CreateTexture(nil, "OVERLAY")
                 button.applied:SetTexture("Interface\\Buttons\\CheckButtonHilight")

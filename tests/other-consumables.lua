@@ -11,6 +11,7 @@ local GIANTS, MONGOOSE, TITANS, CHILI, FOOD = 9206, 13452, 13510, 12217, 5000
 local FRUITCAKE, STONESHIELD, FLURRY = 21215, 13455, 12450 -- holiday food, short potion, 20 seconds
 -- { use spell, subclass, required level, class, buff's length }
 local ITEMS = {
+    [5001] = { 5001, 5, 1, 0, 900 }, [5002] = { 5002, 5, 1, 0, 900 }, -- more food
     [JUJU_POWER] = { 16323, 0, 0, 12, 1800 }, [JUJU_MIGHT] = { 16329, 0, 0, 12, 600 }, [JUJU_GUILE] = { 16327, 0, 0, 12, 1800 },
     [FIREWATER] = { 17038, 2, 45, 0, 1800 }, [DISTILLED] = { 17038, 2, 45, 0, 1800 }, [ARTHAS] = { 11371, 2, 38, 0, 1800 },
     [ROIDS] = { 10667, 8, 0, 0, 3600 }, [SCORPOK] = { 10669, 8, 0, 0, 3600 }, [CORTEX] = { 10692, 8, 0, 0, 3600 },
@@ -41,7 +42,7 @@ for _, client in ipairs(mock.CLIENTS) do
     C_Container = { GetContainerNumSlots = function() return #bags end, GetContainerItemID = function(_, slot) return bags[slot] end }
     C_Spell = { GetSpellName = function(id) return id == 19705 and "Well Fed" or "Spell " .. id end,
         GetSpellTexture = function(id) return "spell" .. id end,
-        GetSpellDescription = function(id) return id == FOOD and "you will become well fed" or "text" end }
+        GetSpellDescription = function(id) return id >= FOOD and id <= 5002 and "you will become well fed" or "text" end }
     local function Readable() assert(not InCombatLockdown() and not affecting, client .. ": aura read in combat") end
     C_UnitAuras = {
         GetPlayerAuraBySpellID = function(id) Readable(); return auras[id] end,
@@ -182,6 +183,26 @@ for _, client in ipairs(mock.CLIENTS) do
     Up(); Asks(CORTEX, "the picked one first in its group")
     Up({ [CORTEX] = 3600 }); Asks(not later and JUJU_GUILE or nil, "then the next group")
     global.otherConsumablesModule.items = {}
+
+    -- Where the choices sit: one column above the icon, the new list's wrapping after 10.
+    local function Placed(icon, count, columns)
+        assert(#icon.items == count, client .. ": " .. #icon.items .. " choices, not " .. count)
+        for index, itemID in ipairs(icon.items) do
+            local point
+            for _, frame in ipairs(mock.frames) do
+                if frame.parent and frame.parent.parent == icon and frame.itemID == itemID and frame.shown then point = frame.points[#frame.points] end
+            end
+            local x, y = 0, 4 + (index - 1) * 40
+            if columns and index > 10 then x, y = 40, 4 + (index - 11) * 40 end
+            assert(point[1] == "BOTTOM" and point[2] == icon and point[3] == "TOP" and point[4] == x and point[5] == y,
+                ("%s: choice %d at %s, %s"):format(client, index, tostring(point[4]), tostring(point[5])))
+        end
+    end
+    Up()
+    if client ~= "VANILLA" then Bags(GIANTS, MONGOOSE, ARTHAS); Placed(elixir, 3) end
+    Bags(FOOD, 5001, 5002); Placed(food, 3)
+    Bags(JUJU_POWER, JUJU_MIGHT, JUJU_GUILE, FIREWATER, DISTILLED, ROIDS, SCORPOK, CORTEX, SPIRIT_ZANZA, SHEEN, ARTHAS, GROG)
+    Placed(other, 12, true)
 
     -- Refused for a stronger buff: left out until that ends.
     Bags(ROIDS); Up()
