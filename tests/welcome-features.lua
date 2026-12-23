@@ -16,7 +16,7 @@ local FEATURES = {
     ["Space fishes, with a pole on"] = { "fishingSettings.enabled" },
     ["Threat colors on nameplates"] = { "nameplatesModuleSettings.threatColors.threatColored" },
     ["Buff reminders"] = { "remindersSettings.xpFood", "remindersSettings.weapon", "remindersSettings.flask",
-        "remindersSettings.elixir", "remindersSettings.chili", "remindersSettings.camp", "remindersSettings.classBuff_trueshotAura" },
+        "remindersSettings.elixir", "remindersSettings.chili", "remindersSettings.otherConsumables", "remindersSettings.camp", "remindersSettings.classBuff_trueshotAura" },
     ["Swing timers hide when idle"] = { COMBAT .. "swingOnlyWhileSwinging" },
     ["Shot range and clipping"] = { COMBAT .. "autoShotClip", COMBAT .. "hunterDeadZone" },
     ["Group list sorted by role"] = { "betterLFGSettings.enabled" },
@@ -31,7 +31,7 @@ local FEATURES = {
 -- The Reminders page's switches that are no icons, which its box leaves alone.
 -- A new switch on that page goes here, or in ICONS in Modules/Welcome.lua and below.
 local NOT_ICONS = { consumableMacros = true, bandageMacro = true, remindersHideResting = true }
-local ICONS = { xpFood = true, weapon = true, flask = true, elixir = true, chili = true, camp = true }
+local ICONS = { xpFood = true, weapon = true, flask = true, elixir = true, chili = true, otherConsumables = true, camp = true }
 local SETUP = { ["Recommended game settings"] = true, ["Scarlet UI's screen layout"] = true,
     ["Loot and Trade chat tabs"] = true, ["Loot, Trade and LFG chat tabs"] = true }
 

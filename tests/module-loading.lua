@@ -112,7 +112,7 @@ end
 local calls = {}
 local setupMethods = { "SetupDebugFrame", "SetupActionBarToggles", "SetupBagSort", "SetupBankCache", "SetupTracking", "SetupChat", "SetupCVars",
     "SetupItemLevels",
-    "SetupTidyIcons", "SetupSpellCostPercent", "SetupZoneLevels", "SetupFiveSecondRule", "SetupQuestXPBar", "SetupXPPerHour", "SetupFishing", "SetupXPFood", "SetupWeaponReminder", "SetupFlaskReminder", "SetupElixirReminder", "SetupChiliReminder", "SetupCampReminders", "SetupClassBuffs", "SetupConjureReminders", "SetupWarlockStones", "SetupConsumableMacros", "SetupSpecGearSets", "SetupGearSetBank", "SetupTalentBuild", "SetupStatDisplay", "SetupSealSlots", "SetupCraftProfit", "SetupTransmogTab", "SetupGameMenuButtons", "SetupAddonCPU",
+    "SetupTidyIcons", "SetupSpellCostPercent", "SetupZoneLevels", "SetupFiveSecondRule", "SetupQuestXPBar", "SetupXPPerHour", "SetupFishing", "SetupXPFood", "SetupWeaponReminder", "SetupFlaskReminder", "SetupElixirReminder", "SetupChiliReminder", "SetupOtherConsumables", "SetupCampReminders", "SetupClassBuffs", "SetupConjureReminders", "SetupWarlockStones", "SetupConsumableMacros", "SetupSpecGearSets", "SetupGearSetBank", "SetupTalentBuild", "SetupStatDisplay", "SetupSealSlots", "SetupCraftProfit", "SetupTransmogTab", "SetupGameMenuButtons", "SetupAddonCPU",
     "SetupFrameTweaks", "SetupDialogKeys", "SetupMinimapIcon", "SetupWelcome", "SetupWhatsNew" }
 local callIndex = 0
 for _, name in ipairs(setupMethods) do
@@ -125,9 +125,10 @@ for _, editMode in ipairs({ false, true }) do
     for _, name in ipairs(setupMethods) do
         assert(calls[name], name)
     end
-    -- The reminder bar lays its icons out in setup order: Flask, Weapon, Food, Elixir, Chili.
+    -- The reminder bar lays its icons out in setup order: Flask, Weapon, Food, Elixir, Chili, Other.
     assert(calls.SetupFlaskReminder < calls.SetupWeaponReminder and calls.SetupWeaponReminder < calls.SetupXPFood
-        and calls.SetupXPFood < calls.SetupElixirReminder and calls.SetupElixirReminder < calls.SetupChiliReminder)
+        and calls.SetupXPFood < calls.SetupElixirReminder and calls.SetupElixirReminder < calls.SetupChiliReminder
+        and calls.SetupChiliReminder < calls.SetupOtherConsumables)
 end
 
 local resetCalled = false

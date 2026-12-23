@@ -530,7 +530,7 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
         desc = "Icons for missing buffs, and macros for your best food, drink, and potions.",
         type = "group",
         hidden = function()
-            return not (self.xpFoodFrame or self.weaponReminderFrame or self.flaskReminderFrame or self.elixirReminderFrame or self.chiliReminderFrame or self.campReminderFrames
+            return not (self.xpFoodFrame or self.weaponReminderFrame or self.flaskReminderFrame or self.elixirReminderFrame or self.chiliReminderFrame or self.otherConsumablesFrame or self.campReminderFrames
                 or self.classBuffFrames or self.conjureFrames or self.warlockStoneFrames)
         end,
         order = order,
@@ -564,6 +564,7 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
                 self:UpdateFlaskReminder()
                 -- Elixirs wait for a flask only while its icon is on.
                 self:UpdateElixirReminder()
+                if self.UpdateOtherConsumables then self:UpdateOtherConsumables() end
             end),
             elixir = Toggle(database.elixirReminderModule, "enabled", {
                 name = "Elixirs",
@@ -571,7 +572,11 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
                 hidden = function() return not self.elixirReminderFrame end,
                 width = 1.5,
                 order = 1.5,
-            }, function() self:UpdateElixirReminder() end),
+            }, function()
+                self:UpdateElixirReminder()
+                -- The other consumables wait for an elixir only while its icon is on.
+                if self.UpdateOtherConsumables then self:UpdateOtherConsumables() end
+            end),
             chili = Toggle(database.chiliReminderModule, "enabled", {
                 name = "Dragonbreath Chili",
                 desc = "Show an icon while you carry Dragonbreath Chili and lack its buff.",
@@ -579,6 +584,13 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
                 width = 1.5,
                 order = 1.6,
             }, function() self:UpdateChiliReminder() end),
+            otherConsumables = Toggle(database.otherConsumablesModule, "enabled", {
+                name = "Other Consumables",
+                desc = "Show one icon for the jujus, Zanza potions, Blasted Lands buffs, rums and scrolls you carry whose buff you lack.",
+                hidden = function() return not self.otherConsumablesFrame end,
+                width = 1.5,
+                order = 1.7,
+            }, function() self:UpdateOtherConsumables() end),
             camp = Toggle(database.campReminderModule, "enabled", {
                 name = "Camp Items",
                 desc = "Add a switch to the reminders that shows the camp items in your bags.",
@@ -610,13 +622,13 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
                 width = 1.5,
                 order = 0.2,
                 hidden = function()
-                    return not (self.xpFoodFrame or self.weaponReminderFrame or self.flaskReminderFrame or self.elixirReminderFrame or self.chiliReminderFrame)
+                    return not (self.xpFoodFrame or self.weaponReminderFrame or self.flaskReminderFrame or self.elixirReminderFrame or self.chiliReminderFrame or self.otherConsumablesFrame)
                 end,
                 get = function(_) return database.reminderLowMinutes end,
                 set = function(_, val)
                     database.reminderLowMinutes = val
                     -- pairs: the icons this client lacks are holes.
-                    for _, icon in pairs({ self.xpFoodFrame, self.weaponReminderFrame, self.flaskReminderFrame, self.elixirReminderFrame, self.chiliReminderFrame }) do
+                    for _, icon in pairs({ self.xpFoodFrame, self.weaponReminderFrame, self.flaskReminderFrame, self.elixirReminderFrame, self.chiliReminderFrame, self.otherConsumablesFrame }) do
                         icon.Update()
                     end
                 end,

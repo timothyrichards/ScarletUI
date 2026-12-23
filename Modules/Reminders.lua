@@ -29,8 +29,13 @@
 -- Dragonbreath Chili, every client: a food whose buff is its own, neither Well
 -- Fed nor an elixir's, so it has its own icon beside them.
 --
--- Food, weapon enhancements, flasks, elixirs and the chili also show again out of combat
--- while their buff is up but low (see LowLeft), with the time left on the icon.
+-- Other consumables, every client: one icon for the jujus, Zanza potions, Blasted
+-- Lands buffs, stat rums, scrolls and the like in the bags (see OTHERS). It asks
+-- for one at a time, never for one whose buff another replaces; its list holds
+-- all of them, buff up or not, and a click there uses one.
+--
+-- Food, weapon enhancements, flasks, elixirs, the chili and the other consumables
+-- also show again out of combat while their buff is up but low (see LowLeft), with the time left on the icon.
 --
 -- In an icon's open list every choice whose buff is up shows its time left the
 -- same way, low or not. Read out of combat, as the icons hide in it.
@@ -57,6 +62,7 @@ local WELL_FED = {
 -- The Classic Well Fed, on every client: its name finds the buff and the foods.
 local WELL_FED_NAME = 19705
 local ICON_SIZE, ICON_GAP = 36, 4
+local LIST_COLUMN = 10 -- entries in a column of a list whose clicks use them
 local LIST_CLOSE_DELAY = 1 -- seconds the mouse may be off the open item list
 -- Seconds of eating before Well Fed: each food's use spell (Nutritious Food or
 -- Drink) is a hidden aura that triggers it once, after this long.
@@ -680,7 +686,9 @@ end
 -- or nil when it isn't up or can't be read (the use spell's aura unless given),
 -- `page` ("camp" for the camp page, "buffs" otherwise), `events`, `unitEvents`,
 -- `OnEvent(event, ...)` returning true when no update should follow, and
--- `OnHide(combat)`, combat true when it hides for combat.
+-- `OnHide(combat)`, combat true when it hides for combat, and
+-- `Use(itemID)` returning the macro that uses a list entry: a click in the list
+-- then runs it, besides `Pick`, and a long list wraps into columns.
 -- The icon gets `Place()`, `Update()`, and `items`, the list as last drawn.
 local function CreateReminder(spec)
     bagIDs = nil -- a new icon's first update reads the bags
@@ -830,21 +838,30 @@ local function CreateReminder(spec)
         for index, itemID in ipairs(icon.items) do
             local button = listButtons[index]
             if not button then
-                button = ItemButton(list, spec.pickHint)
+                button = ItemButton(list, spec.pickHint, nil, nil, spec.Use and "SecureActionButtonTemplate")
                 listButtons[index] = button
-                button:SetPoint("BOTTOM", icon, "TOP", 0, ICON_GAP + (index - 1) * (ICON_SIZE + ICON_GAP))
+                local row = spec.Use and (index - 1) % LIST_COLUMN or index - 1
+                button:SetPoint("BOTTOM", icon, "TOP", (index - 1 - row) / LIST_COLUMN * (ICON_SIZE + ICON_GAP),
+                    ICON_GAP + row * (ICON_SIZE + ICON_GAP))
                 button.applied = button:CreateTexture(nil, "OVERLAY")
                 button.applied:SetTexture("Interface\\Buttons\\CheckButtonHilight")
                 button.applied:SetBlendMode("ADD")
                 button.applied:SetAllPoints()
                 button.time = CreateTimeLeft(button)
-                button:SetScript("OnClick", function()
+                if spec.Use then
+                    button:RegisterForClicks("AnyUp")
+                    button:SetAttribute("useOnKeyDown", false)
+                    button:SetAttribute("type", "macro")
+                end
+                -- A secure button's OnClick is its template's.
+                button:SetScript(spec.Use and "PostClick" or "OnClick", function()
                     spec.Pick(spec.Settings(), button.itemID)
                     list:Hide()
                     icon.Update()
                 end)
             end
             ShowItem(button, itemID)
+            if spec.Use then button:SetAttribute("macrotext", spec.Use(itemID)) end
             button:Show()
             -- The highlight marks the item the icon shows and uses.
             button.applied:SetShown(itemID == shown)
@@ -1175,21 +1192,27 @@ local function Within(set, other)
     return true
 end
 
+-- The player's buffs by spell ID, or nil when one can't be read.
+local function PlayerBuffs()
+    local buffs = {}
+    for index = 1, 255 do
+        local aura = C_UnitAuras.GetAuraDataByIndex("player", index, "HELPFUL")
+        if IsSecret(aura) then return end
+        if not aura then break end
+        if IsSecret(aura.spellId) then return end
+        buffs[aura.spellId] = aura
+    end
+    return buffs
+end
+
 -- After either event: learns from the refusal once both are in; true when it
 -- did. Buffs that can't be read teach nothing: a blocker missing from the set
 -- would keep the elixir back after it ended.
 local function LearnBlockers()
     if not Refused() then return end
     if InCombatLockdown() or UnitAffectingCombat("player") or not C_UnitAuras.GetAuraDataByIndex then return end
-    local present = {}
-    for index = 1, 255 do
-        local aura = C_UnitAuras.GetAuraDataByIndex("player", index, "HELPFUL")
-        if IsSecret(aura) then return end
-        if not aura then break end
-        if IsSecret(aura.spellId) then return end
-        present[aura.spellId] = true
-    end
-    if not next(present) then return end
+    local present = PlayerBuffs()
+    if not present or not next(present) then return end
     local sets = blockers[failedSpell] or {}
     blockers[failedSpell] = sets
     for index = #sets, 1, -1 do
@@ -1198,6 +1221,32 @@ local function LearnBlockers()
     end
     sets[#sets + 1] = present
     return true
+end
+
+-- For an icon whose items are `infos` ([item ID] = { spell }, or false), on
+-- UI_ERROR_MESSAGE and UNIT_SPELLCAST_FAILED: notes a failed use of one of them.
+-- True when the event was about none.
+local function OnUseFailed(infos, event, message, spellID)
+    if event == "UI_ERROR_MESSAGE" then
+        if IsSecret(message) or not message or message ~= SPELL_FAILED_AURA_BOUNCED then return true end
+        bouncedAt = GetTime()
+        if not Refused() then return true end
+    else
+        -- The player's own casts are not secret; checked all the same.
+        if IsSecret(spellID) then failedAt = nil return true end
+        -- A message that already went with another spell is not about this one.
+        if spellID ~= failedSpell and Refused() then bouncedAt = nil end
+        failedSpell, failedAt = spellID, GetTime()
+    end
+    local any, learned = false, false
+    for itemID, info in pairs(infos) do
+        if info and info.spell == failedSpell then
+            if not any then any, learned = true, LearnBlockers() end
+            -- A blocked one keeps its place in line for when the buff ends.
+            refused[itemID] = not learned or nil
+        end
+    end
+    return not any
 end
 
 -- Whether a stronger buff blocks the elixir; `aura` is its own buff, if up.
@@ -1320,28 +1369,9 @@ local function CreateDrinkReminder(flask)
         OnEvent = function(event, arg, message, spellID)
             -- Only an item that was loading at the last look.
             if event == "GET_ITEM_INFO_RECEIVED" then return IsSecret(arg) or not loading[arg] end
-            if event == "UI_ERROR_MESSAGE" then
-                if IsSecret(message) or not message or message ~= SPELL_FAILED_AURA_BOUNCED then return true end
-                bouncedAt = GetTime()
-                if not Refused() then return true end
-            elseif event == "UNIT_SPELLCAST_FAILED" then
-                -- The player's own casts are not secret; checked all the same.
-                if IsSecret(spellID) then failedAt = nil return true end
-                -- A message that already went with another spell is not about this one.
-                if spellID ~= failedSpell and Refused() then bouncedAt = nil end
-                failedSpell, failedAt = spellID, GetTime()
-            else
-                return
+            if event == "UI_ERROR_MESSAGE" or event == "UNIT_SPELLCAST_FAILED" then
+                return OnUseFailed(elixirInfo, event, message, spellID)
             end
-            local any, learned = false, false
-            for itemID, info in pairs(elixirInfo) do
-                if info and info.spell == failedSpell then
-                    if not any then any, learned = true, LearnBlockers() end
-                    -- A blocked one keeps its place in line for when the buff ends.
-                    refused[itemID] = not learned or nil
-                end
-            end
-            return not any
         end,
     })
 end
@@ -1393,15 +1423,19 @@ end
 -- an elixir's; not checked in game.
 local CHILI, CHILI_BUFF = 12217, 15852
 
+-- The Reminders page switched off before an icon existed never turned it off:
+-- done here once, to come back on with the page (SetSettingsPageEnabled). `key`
+-- is its switch's option key.
+local function FollowPage(settings, key)
+    if settings.carried then return end
+    local masters = ScarletUI.db.global.settingsMasters
+    local restore = masters and masters.remindersSettings
+    if restore and settings.enabled then restore[key], settings.enabled = true, false end
+    settings.carried = true
+end
+
 function ScarletUI:SetupChiliReminder()
-    -- The Reminders page switched off before this icon existed never turned it
-    -- off: done here once, to come back on with the page (SetSettingsPageEnabled).
-    local settings, masters = self.db.global.chiliReminderModule, self.db.global.settingsMasters
-    if not settings.carried then
-        local restore = masters and masters.remindersSettings
-        if restore and settings.enabled then restore.chili, settings.enabled = true, false end
-        settings.carried = true
-    end
+    FollowPage(self.db.global.chiliReminderModule, "chili")
     if self.chiliReminderFrame then
         -- Setup reruns after a settings reset.
         self:PlaceChiliReminder()
@@ -1436,6 +1470,261 @@ function ScarletUI:SetupChiliReminder()
     self.chiliReminderFrame = icon
     function self:PlaceChiliReminder() icon.Place() end
     function self:UpdateChiliReminder() icon.Update() end
+    icon.Place()
+    icon.Update()
+end
+
+-- The other lasting consumables: { item, its buff's spell, its group },
+-- in the order they are asked for (a group's strongest first). Two buffs that share
+-- a group replace each other, so only one is asked for.
+--
+-- Source: the clients' ItemSparse, ItemEffect, SpellEffect, SpellDuration and Spell
+-- tables on wago.tools (Era 1.15.9, TBC 2.5.6, Mists 5.5.4, Forever 1.60.1, Retail
+-- 12.1.7; December 2026), not checked in game. No table says which buffs replace
+-- each other on Era and Forever, so there a group is a stat two buffs both raise
+-- (raidfold's Forever stacking list: elixirs stack unless they raise the same stat).
+-- Three kinds go by themselves whatever they raise:
+--   zanza    "You can only have the effect of one Zanza potion at a time" (spell text).
+--   blasted  the Blasted Lands five: one at a time, beside elixirs and jujus (raidfold).
+--   drink    the stat drinks: one at a time (raidfold, Nostalrius' forum), beside
+--            food. Kreeg's Stout Beatdown may stack with the others, unconfirmed:
+--            asking for one drink only is the safe side.
+-- From TBC on the spell texts call most of these Battle or Guardian Elixirs: see KINDS.
+-- Not known: whether a Zanza potion or a drink stacks with a scroll of the same stat
+-- (counted as yes), and a single resistance with an all-resistance flask (as no).
+-- One a class buff keeps off, as Arcane Intellect may a Scroll of Intellect, is
+-- learned from the game's refusal (LearnBlockers).
+-- Left out: 5-minute potions, holiday food, and what lasts seconds (Juju Flurry, Escape).
+local OTHERS, otherCount = {}, 0 -- [item ID] = { spell, group, order, scroll }
+local function AddOther(itemID, spellID, group, scroll)
+    otherCount = otherCount + 1
+    OTHERS[itemID] = { spell = spellID, group = group, order = otherCount, scroll = scroll }
+end
+for _, item in ipairs({
+    { 12451, 16323, "str" },       -- Juju Power
+    { 12460, 16329, "ap" },        -- Juju Might
+    { 12820, 17038, "ap" },        -- Winterfall Firewater
+    { 246948, 17038, "ap" },       -- Distilled Firewater (Forever)
+    { 12458, 16327, "int" },       -- Juju Guile
+    { 8410, 10667, "blasted" },    -- R.O.I.D.S.
+    { 8412, 10669, "blasted" },    -- Ground Scorpok Assay
+    { 8411, 10668, "blasted" },    -- Lung Juice Cocktail
+    { 8423, 10692, "blasted" },    -- Cerebral Cortex Compound
+    { 8424, 10693, "blasted" },    -- Gizzard Gum
+    { 20079, 24382, "zanza" },     -- Spirit of Zanza
+    { 20080, 24417, "zanza" },     -- Sheen of Zanza
+    { 9088, 11371, "arthas" },     -- Gift of Arthas
+    { 191280, 370336, "spore" },   -- Fungal Spore Cluster (Era, Forever)
+    { 5206, 5665, "damage" },      -- Bogling Root
+    { 12457, 16325, "frost" },     -- Juju Chill
+    { 12455, 16326, "fire" },      -- Juju Ember
+    { 227286, 460332, "drink" },   -- Warmed Rumsey Rum with Cream (Era, Forever)
+    { 21151, 25804, "drink" },     -- Rumsey Rum Black Label
+    { 17048, 20875, "drink" },     -- Rumsey Rum
+    { 21114, 25722, "drink" },     -- Rumsey Rum Dark
+    { 287972, 25722, "drink" },    -- Rumsey Rum Dark (Forever)
+    { 18269, 22789, "drink" },     -- Gordok Green Grog
+    { 20709, 25037, "drink" },     -- Rumsey Rum Light
+    { 18284, 22790, "drink" },     -- Kreeg's Stout Beatdown
+}) do AddOther(unpack(item)) end
+-- Scrolls, highest rank first: IX to I (Era and Forever have I to IV, TBC V).
+for _, scroll in ipairs({
+    { "armor", { 63308, 89344, 43468, 58453, 43467, 58452, 33459, 43196, 27500, 33079, 10305, 12175, 4421, 8095, 1478, 8094, 3013, 8091 } },
+    { "sta", { 63306, 89345, 37094, 48102, 37093, 48101, 33461, 43198, 27502, 33081, 10307, 12178, 4422, 8101, 1711, 8100, 1180, 8099 } },
+    { "str", { 63304, 89346, 43466, 58449, 43465, 58448, 33462, 43199, 27503, 33082, 10310, 12179, 4426, 8120, 2289, 8119, 954, 8118 } },
+    { "agi", { 63303, 89343, 43464, 58451, 43463, 58450, 33457, 43194, 27498, 33077, 10309, 12174, 4425, 8117, 1477, 8116, 3012, 8115 } },
+    { "int", { 63305, 89347, 37092, 48100, 37091, 48099, 33458, 43195, 27499, 33078, 10308, 12176, 4419, 8098, 2290, 8097, 955, 8096 } },
+    { "spi", { 63307, 89342, 37098, 48104, 37097, 48103, 33460, 43197, 27501, 33080, 10306, 12177, 4424, 8114, 1712, 8113, 1181, 8112 } },
+}) do
+    for index = 1, #scroll[2], 2 do AddOther(scroll[2][index], scroll[2][index + 1], scroll[1], true) end
+end
+
+-- Items that give no buff on a client: plain alcohol there.
+local NOT_THERE = {
+    MOP = { [21151] = true },
+    RETAIL = { [21151] = true, [17048] = true, [21114] = true, [20709] = true },
+}
+
+-- The groups of buffs that no item above gives: elixirs and flasks by the stats they
+-- raise (Era, Forever, TBC), and Swiftness of Zanza. Same source.
+local RIVALS = {
+    str = { 2367, 3164, 8212, 11405, 17537, 28490, 33726, 1250984, 1250985, 1250986 },
+    agi = { 2374, 3160, 11328, 11334, 17538, 28497, 33726, 1213904, 1250918, 1250985 },
+    int = { 3166, 11396, 17535, 33726, 39627, 1250918, 1250940, 1250988, 1250989, 1327736 },
+    sta = { 17537, 33726, 1213901, 1293740, 1293741, 1293742, 1293743 },
+    spi = { 17535, 33726, 39627, 1250941, 1250974, 1250976, 1250978, 1250979, 1250981 },
+    armor = { 673, 3220, 11348, 11349, 28502, 1213917, 1250920 },
+    ap = { 28520, 33720, 446228, 1213897 },
+    damage = { 1245249 },
+    frost = { 17629, 27652, 42735 }, -- all resistances
+    fire = { 17629, 27652, 42735 },
+    zanza = { 24383 },
+}
+-- TBC and later: one battle and one guardian elixir at a time, a flask being both.
+-- Told by the word in each spell's text in the TBC, Mists and Retail tables. A flask
+-- or elixir in none of these counts as both. Retail's phials say neither and are left
+-- out: one that is up with none left in the bags is not seen.
+local KINDS = {
+    battle = {
+        2367, 2374, 3160, 3164, 7844, 8212, 10667, 10669, 11328, 11334, 11390, 11405, 11406, 11474, 16323,
+        16329, 17038, 17537, 17538, 17539, 21920, 24363, 26276, 28490, 28491, 28493, 28497, 28501, 28503,
+        33720, 33721, 33726, 38954, 45373, 53746, 53747, 53748, 53749, 53764, 54452, 54494, 60340, 60341,
+        60344, 60346, 63729, 79468, 79474, 79477, 79481, 79632, 79635, 80532, 105682, 105683, 105684,
+        105685, 105686, 105688, 109933, 134870, 185480, 185481, 185482, 185483, 185485, 243227,
+    },
+    guardian = {
+        673, 2378, 3219, 3220, 3222, 3223, 3593, 10668, 10692, 11319, 11348, 11349, 11371, 16325, 16326,
+        16327, 24361, 24383, 24417, 28502, 28514, 39625, 39626, 39628, 53751, 53763, 60343, 60347, 79480,
+        105681, 105687, 134873, 175841, 185474, 185475, 185476, 185477,
+    },
+    both = {
+        17624, 17626, 17627, 17628, 17629, 28518, 28519, 28520, 28521, 28540, 40567, 40568, 40572, 40573,
+        40575, 40576, 41608, 41609, 41610, 41611, 42735, 46837, 46839, 53752, 53755, 53758, 53760, 54212,
+        79469, 79470, 79471, 79472, 94160, 105617, 105689, 105691, 105693, 105694, 105696, 156064, 156070,
+        156071, 156073, 156077, 156079, 156080, 156084, 185464, 185470, 185471, 185472, 185478, 185479,
+        185484, 188031, 188033, 188034, 188035, 251836, 251837, 251838, 251839, 298836, 298837, 298839,
+        298841, 307185, 307187, 371204, 379076,
+    },
+    -- Guardian elixirs on TBC, battle elixirs since: Elixir of Wisdom, Greater Intellect,
+    -- the Sages, Major Mageblood, Draenic Wisdom, Spirit of Zanza, Gizzard Gum.
+    moved = { 3166, 11396, 17535, 28509, 39627, 24382, 10693 },
+}
+-- Scrolls are elixirs from Mists on only.
+local SCROLL_KINDS = { armor = "guardian", sta = "guardian", str = "battle", agi = "battle", int = "battle", spi = "battle" }
+local BOTH = { "battle", "guardian" }
+
+-- [buff's spell ID] = the groups it is in on this client.
+local function BuffGroups()
+    local groups = {}
+    local function Add(spellID, group)
+        groups[spellID] = groups[spellID] or {}
+        table.insert(groups[spellID], group)
+    end
+    for _, info in pairs(OTHERS) do Add(info.spell, info.group) end
+    for group, spells in pairs(RIVALS) do
+        for _, spellID in ipairs(spells) do Add(spellID, group) end
+    end
+    if not FlasksReplaceElixirs() then return groups end
+    local tbc = ScarletUI:GetWoWVersion() == "TBC"
+    for kind, spells in pairs(KINDS) do
+        for _, spellID in ipairs(spells) do
+            if kind == "both" then
+                Add(spellID, "battle")
+                Add(spellID, "guardian")
+            else
+                Add(spellID, kind == "moved" and (tbc and "guardian" or "battle") or kind)
+            end
+        end
+    end
+    if not tbc then
+        for _, info in pairs(OTHERS) do
+            if info.scroll then Add(info.spell, SCROLL_KINDS[info.group]) end
+        end
+    end
+    return groups
+end
+
+function ScarletUI:SetupOtherConsumables()
+    FollowPage(self.db.global.otherConsumablesModule, "otherConsumables")
+    if self.otherConsumablesFrame then
+        -- Setup reruns after a settings reset.
+        self:PlaceOtherConsumables()
+        self:UpdateOtherConsumables()
+        return
+    end
+    if not (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID and C_UnitAuras.GetAuraDataByIndex) then return end
+
+    local groups, exclusive = BuffGroups(), FlasksReplaceElixirs()
+    local missing = NOT_THERE[self:GetWoWVersion()] or {}
+    -- Items whose data was loading at the last look: these, and the drink icons'.
+    local loading, drinkLoading = {}, { [true] = {}, [false] = {} }
+    local function Mark(set, spellID, drink)
+        for _, group in ipairs(groups[spellID] or drink and exclusive and BOTH or {}) do set[group] = true end
+    end
+    local function In(set, spellID)
+        for _, group in ipairs(groups[spellID]) do
+            if set[group] then return true end
+        end
+        return false
+    end
+    local function Use(itemID) return "/use [@player] item:" .. itemID end
+
+    local icon = CreateReminder({
+        name = "ScarletUIOtherConsumables",
+        label = "Other",
+        hint = "Right-click to use on yourself, left-click to choose.",
+        pickHint = "Click to use on yourself.",
+        Settings = function() return self.db.global.otherConsumablesModule end,
+        Picture = function() return ItemTexture(12451) end, -- Juju Power
+        Find = function(settings, Recheck)
+            -- As for elixirs: Forever can answer a plain nil once combat starts.
+            if issecretvalue and UnitAffectingCombat("player") then return end
+            wipe(loading)
+            local level = UnitLevel("player")
+            local items = FindItems(function(itemID)
+                local info = OTHERS[itemID]
+                if not info or missing[itemID] then return end
+                local name, _, _, _, required = GetItemInfo(itemID)
+                if not name then loading[itemID] = true end
+                return name and (required or 0) <= level and -info.order
+            end)
+            if #items == 0 then return end
+            local buffs = PlayerBuffs()
+            if not buffs then return end
+            -- The groups the flask and elixir icons ask for something in, which
+            -- leaves it to them, and those with a buff up.
+            local asked, up = {}, {}
+            for _, flask in ipairs({ true, false }) do
+                if self.db.global[flask and "flaskReminderModule" or "elixirReminderModule"].enabled then
+                    local drinks = Drinkable(flask, drinkLoading[flask], {}, Recheck)
+                    if not drinks then return end
+                    for _, itemID in ipairs(drinks) do Mark(asked, elixirInfo[itemID].spell, true) end
+                end
+            end
+            for spellID in pairs(buffs) do Mark(up, spellID) end
+            for _, info in pairs(elixirInfo) do
+                if info and buffs[info.spell] then Mark(up, info.spell, true) end
+            end
+            -- What to ask for: not refused first, then what was picked, then
+            -- missing before low, then the order of OTHERS.
+            local shown, best, low
+            for index, itemID in ipairs(items) do
+                local info = OTHERS[itemID]
+                local aura = buffs[info.spell]
+                local left = aura and AuraLow(aura, Recheck)
+                if aura then refused[itemID] = nil end
+                -- A low buff's rivals are not up beside it, or they don't replace it.
+                local held = aura and not left or In(asked, info.spell) or not aura and In(up, info.spell)
+                    or Blocked(info, aura)
+                if not held then
+                    local rank = index + (left and 1000 or 0) + (settings.items[info.group] ~= itemID and 2000 or 0)
+                        + (refused[itemID] and 4000 or 0)
+                    if not best or rank < best then shown, best, low = itemID, rank, left end
+                end
+            end
+            return items, shown, shown and Use(shown), nil, nil, low or nil
+        end,
+        -- By the buff's own spell: ranks of a scroll share its name.
+        TimeLeft = function(itemID) return (AuraLeft(C_UnitAuras.GetPlayerAuraBySpellID(OTHERS[itemID].spell))) end,
+        Use = Use,
+        -- The one used is asked for next time over the rest of its group.
+        Pick = function(settings, itemID) settings.items[OTHERS[itemID].group] = itemID end,
+        events = { "PLAYER_LEVEL_UP", "GET_ITEM_INFO_RECEIVED", "UI_ERROR_MESSAGE" },
+        unitEvents = { "UNIT_AURA", "UNIT_SPELLCAST_FAILED" },
+        OnEvent = function(event, arg, message, spellID)
+            if event == "GET_ITEM_INFO_RECEIVED" then
+                return IsSecret(arg) or not (loading[arg] or drinkLoading[true][arg] or drinkLoading[false][arg])
+            end
+            if event == "UI_ERROR_MESSAGE" or event == "UNIT_SPELLCAST_FAILED" then
+                -- One of the elixirs refused changes what their icon asks for too.
+                local none = OnUseFailed(OTHERS, event, message, spellID)
+                return OnUseFailed(elixirInfo, event, message, spellID) and none
+            end
+        end,
+    })
+    self.otherConsumablesFrame = icon
+    function self:PlaceOtherConsumables() icon.Place() end
+    function self:UpdateOtherConsumables() icon.Update() end
     icon.Place()
     icon.Update()
 end
