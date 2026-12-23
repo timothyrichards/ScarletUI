@@ -579,7 +579,8 @@ print("PASS: v1.67.0 lists its three new features, without cards or buttons")
 -- the class. A feature sending players to a settings page or tab names it right.
 local OLD = { VANILLA = true, TBC = true, FOREVER = true }
 local FOREVER = { FOREVER = true }
-local ONLY = { ["Craft Profit (needs Auctionator)"] = FOREVER, Hunters = FOREVER, ["Talent Build"] = FOREVER, Warlocks = OLD, Mages = OLD }
+local ONLY = { ["Craft Profit (needs Auctionator)"] = FOREVER, Hunters = FOREVER, ["Talent Build"] = FOREVER, Warlocks = OLD, Mages = OLD,
+    ["Hunter aspects"] = { VANILLA = true, TBC = true, MOP = true, FOREVER = true } }
 for name in pairs(ONLY) do
     local found
     for _, note in ipairs(real) do found = found or note.feature and note.feature:match("^[^:]+") == name end

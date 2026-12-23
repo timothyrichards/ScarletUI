@@ -29,6 +29,12 @@ local function CraftProfit(self) return self.craftProfitSupported end
 -- the page it doesn't show. A feature may also have `shown(self)`, for one only
 -- some clients have.
 local NOTES = {
+    { version = "1.68.0", feature = "Hunter aspects: when no aspect is up, a reminder icon appears; click it to cast one. Its switch, Hunter Aspect, is in the Reminders settings.", page = "remindersSettings", shown = function(self) return self:GetWoWVersion() ~= "RETAIL" end },
+    { version = "1.68.0", fix = "Elixir and flask reminders leave out the ones a stronger buff blocks, until that buff ends.", page = "remindersSettings" },
+    { version = "1.68.0", fix = "Hunter Dead Zone (Forever): a target at bow range no longer shows as Melee.", page = "generalSettings.interface.combat" },
+    { version = "1.68.0", fix = "Hunter Dead Zone (Forever): the zone is now a colored outline around the ranged swing timer, with its label on the bar.", page = "generalSettings.interface.combat" },
+    { version = "1.68.0", fix = "Talent Build: some Wowhead links no longer lose their talent order.", page = "generalSettings.interface.talents" },
+    { version = "1.68.0", fix = "What's new lists only new features, with fixes folded below, and stays closed after updates with only fixes.", page = "generalSettings.shortcuts" },
     { version = "1.67.0", feature = "Edit Mode: drag Scarlet UI's own frames, such as loot rolls and reminder icons. Press Escape, open Edit Mode and move their red boxes.", shown = function(self) return self.editModeCallbacks end },
     { version = "1.67.0", feature = "Minimap menu: right-click Scarlet UI's minimap button to open its windows, such as Settings and What's new." },
     { version = "1.67.0", feature = "Feature list: turn Scarlet UI's features on or off with tick boxes in one window. Right-click its minimap button, then What Scarlet UI does." },
