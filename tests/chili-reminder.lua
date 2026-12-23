@@ -101,6 +101,31 @@ for _, client in ipairs(mock.CLIENTS) do
     -- Low Buff Minutes reaches it.
     Buffs(100); assert(chili.shown)
     page.args.reminderLowMinutes.set(nil, 0); assert(not chili.shown)
+    page.args.reminderLowMinutes.set(nil, 10)
+
+    -- The Reminders page switched off before the chili had an icon: it stays off,
+    -- and is put back with the page, as SetSettingsPageEnabled does from the saved keys.
+    local global = ScarletUI.db.global
+    local function Login()
+        ScarletUI.chiliReminderFrame = nil
+        ScarletUI:SetupChiliReminder()
+        chili = ScarletUIChiliReminder
+        page = ScarletUI:GetRemindersSettingsPage(global, 1)
+    end
+    Buffs()
+    global.chiliReminderModule, global.settingsMasters = { enabled = true }, { remindersSettings = { xpFood = true } }
+    Login()
+    assert(not chili.shown and not page.args.chili.get(), client .. ": off with the page")
+    assert(global.settingsMasters.remindersSettings.chili == true, client .. ": back on with the page")
+    page.args.chili.set(nil, global.settingsMasters.remindersSettings.chili)
+    global.settingsMasters.remindersSettings = nil
+    assert(chili.shown, client .. ": the page back on")
+    -- Only once: turned on elsewhere while the page is off, it stays on.
+    global.settingsMasters.remindersSettings = {}
+    Login(); assert(chili.shown and page.args.chili.get(), client .. ": carried twice")
+    -- With the page on nothing is carried.
+    global.chiliReminderModule, global.settingsMasters = { enabled = true }, nil
+    Login(); assert(chili.shown and global.settingsMasters == nil, client .. ": page on")
 end
 
 print("PASS: Dragonbreath Chili has its own reminder on every client, shown while its buff is missing or low, eaten with a click, independent of Well Fed, with its own switch")

@@ -92,7 +92,8 @@ ScarletUI.defaults = {
         elixirReminderModule = {
             enabled = true,
         },
-        -- Dragonbreath Chili.
+        -- Dragonbreath Chili. `carried` once it followed a Reminders page that was
+        -- off before the icon existed.
         chiliReminderModule = {
             enabled = true,
         },

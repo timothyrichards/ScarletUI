@@ -1394,6 +1394,14 @@ end
 local CHILI, CHILI_BUFF = 12217, 15852
 
 function ScarletUI:SetupChiliReminder()
+    -- The Reminders page switched off before this icon existed never turned it
+    -- off: done here once, to come back on with the page (SetSettingsPageEnabled).
+    local settings, masters = self.db.global.chiliReminderModule, self.db.global.settingsMasters
+    if not settings.carried then
+        local restore = masters and masters.remindersSettings
+        if restore and settings.enabled then restore.chili, settings.enabled = true, false end
+        settings.carried = true
+    end
     if self.chiliReminderFrame then
         -- Setup reruns after a settings reset.
         self:PlaceChiliReminder()
