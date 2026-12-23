@@ -1,0 +1,296 @@
+-- Run from the addon root: python tools/run-tests.py craft-route-trainer-recipes
+-- Craft Profit's Level route (Modules/CraftProfit.lua) and trainer recipes nothing has
+-- shown yet. The owner's case, 2026-12-22: First Aid 78/150, target 150, only Heavy Linen
+-- Bandage known. The route was that bandage from 78 to 100, about 185 crafts, and it
+-- ended at 100, on Cheap and Fast: Wool Bandage was left out.
+-- Each way a trainer recipe can drop out is reproduced here on the shipped thresholds.
+-- The fake client answers as measured on Forever: every recipe of the profession is
+-- listed, learned or not, and GetRecipeSourceText returns nothing at all.
+local mock = dofile("tests/mock.lua")
+
+local LINEN, HEAVY_LINEN, WOOL, HEAVY_WOOL, SILK = 3275, 3276, 3277, 3278, 7928
+local LINEN_CLOTH, WOOL_CLOTH, SILK_CLOTH = 2589, 2592, 4306
+local RECIPES = {
+    [LINEN] = { "Linen Bandage", LINEN_CLOTH, 1, 1251 },
+    [HEAVY_LINEN] = { "Heavy Linen Bandage", LINEN_CLOTH, 2, 2581 },
+    [WOOL] = { "Wool Bandage", WOOL_CLOTH, 1, 3530 },
+    [HEAVY_WOOL] = { "Heavy Wool Bandage", WOOL_CLOTH, 2, 3531 },
+    [SILK] = { "Silk Bandage", SILK_CLOTH, 1, 6450 },
+}
+local ITEMS = { [LINEN_CLOTH] = "Linen Cloth", [WOOL_CLOTH] = "Wool Cloth", [SILK_CLOTH] = "Silk Cloth" }
+for _, r in pairs(RECIPES) do ITEMS[r[4]] = r[1] end
+
+local book, AH, list, CP
+-- o: skill, target, unlisted (the game lists learned recipes only), source (id -> source
+-- text), items (extra item names by ID), bound (item ID = true), ah (prices), saved
+-- (Settings().craftProfit fields), char (db.char.craftProfit fields), recipes.
+local db
+local function Load(o)
+    mock.reset()
+    Enum = {}
+    book = mock.professionsBook()
+    AH = o.ah or { [LINEN_CLOTH] = 100, [WOOL_CLOTH] = 200, [SILK_CLOTH] = 300 }
+    SecondsToTime = function(s) return s .. " sec" end
+    GameTooltip_Hide = function() end
+    GameTooltip = mock.Frame("GameTooltip")
+    GameTooltip.SetOwner = function(self) self.lines = {} end
+    GameTooltip.ClearLines = function() end
+    GameTooltip.AddLine = function(self, text) self.lines[#self.lines + 1] = text end
+    GameTooltip.AddDoubleLine = function(self, a, b) self.lines[#self.lines + 1] = a .. ": " .. b end
+    time = os.time
+    mock.templates.WowStyle1DropdownTemplate = function(f)
+        f.SetupMenu = function() end
+        f.GenerateMenu = function() end
+    end
+    IsPlayerSpell = function() return false end
+    local function Name(id) return ITEMS[id] or o.items and o.items[id] end
+    C_Item = {
+        GetItemInfo = function(id)
+            if not Name(id) then return nil end
+            return Name(id), nil, nil, nil, nil, nil, nil, nil, nil, nil, 1, nil, nil, o.bound and o.bound[id] and 1 or 0
+        end,
+        GetItemInfoInstant = function(id) return id, nil, nil, nil, 134400 end,
+        GetItemCount = function() return 0 end,
+    }
+    C_TooltipInfo = { GetItemByID = function() return { lines = { { leftText = "Requires First Aid (80)" } } } end }
+    local recipes, learned = o.recipes or RECIPES, o.learned or { [LINEN] = true, [HEAVY_LINEN] = true }
+    C_TradeSkillUI = {
+        GetBaseProfessionInfo = function()
+            return { professionID = 129, professionName = "First Aid", skillLevel = o.skill or 78, maxSkillLevel = 150 }
+        end,
+        GetChildProfessionInfo = function() return { professionID = 2942, skillLevel = 0 } end,
+        GetAllRecipeIDs = function()
+            local ids = {}
+            for id in pairs(recipes) do if learned[id] or not o.unlisted then ids[#ids + 1] = id end end
+            table.sort(ids)
+            return ids
+        end,
+        -- The client answers for any spell: another profession's shipped recipes too.
+        GetTradeSkillLineForRecipe = function(id)
+            if recipes[id] then return 2942, "Classic First Aid", 129 end
+            return 2938, "Classic Blacksmithing", 164
+        end,
+        GetRecipeInfo = function(id)
+            local r = recipes[id]
+            return r and { name = r[1], learned = learned[id] == true, relativeDifficulty = learned[id] and 1 or nil,
+                maxTrivialLevel = 0, numSkillUps = 1 }
+        end,
+        GetRecipeSchematic = function(id)
+            local r = recipes[id]
+            return { outputItemID = r[4], reagentSlotSchematics = {
+                { reagents = { { itemID = r[2] } }, quantityRequired = r[3] } } }
+        end,
+        GetCraftableCount = function() return 0 end,
+        GetRecipeSourceText = function(id) if o.source then return o.source(id) end end,
+    }
+    GetMoney = function() return 1000000 end
+    db = { global = { craftProfit = { enabled = true, route = true } },
+        char = { craftProfit = { professions = {}, targets = { ["First Aid"] = o.target or 150 } } }, factionrealm = {} }
+    for k, v in pairs(o.saved or {}) do db.global.craftProfit[k] = v end
+    for k, v in pairs(o.char or {}) do db.char.craftProfit[k] = v end
+    ScarletUI = {
+        Timed = function(_, _, fn) return fn end,
+        db = db,
+        GetWoWVersion = function() return "FOREVER" end,
+        HasPriceSource = function() return true end,
+        CanMakeShoppingList = function() return false end,
+        BuyPrice = function(_, id) return AH[id] end,
+        VendorPrice = function() end,
+        AuctionPrice = function(_, id) return AH[id], 0 end,
+        PriceItemID = function(_, name) for id, n in pairs(o.items or {}) do if n == name then return id end end end,
+        IndexPriceItemNames = function() end,
+        Print = function() end,
+    }
+    mock.helpers()
+    dofile("Modules/CraftProfit.lua")
+    dofile("Modules/CraftProfitThresholds.lua")
+    CP = ScarletUI.CraftProfit
+    CP.BUDGET = math.huge
+    ScarletUI:SetupCraftProfit()
+    book.Open()
+    mock.fire("TRADE_SKILL_SHOW")
+    book.Open()
+    mock.wait(1)
+    list = book.List()
+    assert(#mock.errors == 0, mock.errors[1])
+end
+
+-- services: { name, kind, skill or nil, cost }; filters: which boxes are ticked (all when nil).
+local function Visit(services, filters)
+    IsTradeskillTrainer = function() return true end
+    GetNumTrainerServices = function() return #services end
+    GetTrainerServiceInfo = function(i) return services[i][1], services[i][2] end
+    GetTrainerServiceSkillReq = function(i) return "First Aid", services[i][3], false end
+    GetTrainerServiceCost = function(i) return services[i][4] end
+    GetTrainerServiceStepIndex = function()
+        for i, s in ipairs(services) do if s[1]:find("First Aid") then return i end end
+    end
+    GetTrainerServiceTypeFilter = function(kind) return not filters or filters[kind] or false end
+    mock.fire("TRAINER_SHOW")
+    mock.wait(1)
+    mock.fire("TRAINER_CLOSED")
+    mock.wait(1)
+    assert(#mock.errors == 0, mock.errors[1])
+end
+
+local function Rows()
+    local rows = {}
+    for _, row in ipairs(list.rows) do if row:IsShown() and row.entry then rows[#rows + 1] = row end end
+    return rows
+end
+local function Row(text)
+    for _, row in ipairs(Rows()) do if row.name.text == text then return row end end
+end
+local function Notice()
+    local found
+    for _, row in ipairs(Rows()) do
+        if row.name.text:find("^Stops at") or row.name.text:find("^See your trainer") or row.name.text:find("to join the route$") then
+            assert(not found, "one notice only")
+            found = row
+        end
+    end
+    return found
+end
+local function Tip(row)
+    row.scripts.OnEnter(row)
+    return table.concat(GameTooltip.lines, " / ")
+end
+local function Plan(route)
+    local plan = {}
+    for _, s in ipairs(route.steps) do plan[#plan + 1] = ("%s %d-%d"):format(s.recipe.recipe.name, s.from, s.to) end
+    return table.concat(plan, ", ")
+end
+local function Learned(route, name)
+    for _, input in ipairs(route.learn) do if input.recipe.name == name then return input end end
+end
+-- What criteria 1 and 3 ask of both routes.
+local function Reaches(what)
+    for _, route in ipairs({ list.route.cheapRoute, list.route.fastRoute }) do
+        local which, plan = what .. (route == list.route.fastRoute and ", Fast: " or ", Cheap: "), Plan(route)
+        assert(not route.stuckAt and route.steps[#route.steps].to == 150, which .. plan)
+        local wool, heavy = Learned(route, "Wool Bandage"), Learned(route, "Heavy Wool Bandage")
+        assert(wool and heavy, which .. plan)
+        assert(route.steps[1].recipe.recipe.id == HEAVY_LINEN and route.steps[1].to == 80, which .. plan)
+        assert(route.steps[2].recipe == wool and route.steps[#route.steps].recipe == heavy, which .. plan)
+        assert(route.recipesCost == wool.learnCost + heavy.learnCost, which .. "fees")
+        assert(route.skillCrafts < 110, which .. route.skillCrafts .. " crafts")
+    end
+    local linen, wool = 0, 0
+    for _, buy in ipairs(list.route.buys) do
+        if buy.id == LINEN_CLOTH then linen = buy.buy elseif buy.id == WOOL_CLOTH then wool = buy.buy end
+    end
+    assert(linen > 0 and linen < 12 and wool > 70, what .. ": linen " .. linen .. ", wool " .. wool)
+    assert(list.route.total == list.route.materials - list.route.sales + list.route.recipesCost)
+    assert(not Notice(), what .. ": no notice on a complete route")
+end
+
+-- 1. Nothing seen: planned from the shipped data, on Cheap and Fast.
+Load({})
+Reaches("nothing seen")
+-- At the owner's prices that day (linen 20c, wool 2s) Fast moves at 80 too. Cheap stays on
+-- linen while a point from it costs less, to 92, and then goes the same way to 150.
+Load({ ah = { [LINEN_CLOTH] = 20, [WOOL_CLOTH] = 200, [SILK_CLOTH] = 300 },
+    saved = { trainerUnavailable = { ["First Aid"] = true } } })
+assert(Plan(list.route.fastRoute) == "Heavy Linen Bandage 78-80, Wool Bandage 80-115, Heavy Wool Bandage 115-150", Plan(list.route.fastRoute))
+assert(Plan(list.route.cheapRoute) == "Heavy Linen Bandage 78-92, Wool Bandage 92-116, Heavy Wool Bandage 116-150", Plan(list.route.cheapRoute))
+
+-- 2. The owner's case. A visit listed something above the skill but not Wool Bandage: that
+-- hid every recipe of the profession no trainer had recorded, for good and for every character.
+Load({ saved = { trainerUnavailable = { ["First Aid"] = true } } })
+Reaches("an earlier visit's mark")
+assert(Row("Learn Wool Bandage").cols[2].text == "trainer?", "says it isn't certain")
+assert(Tip(Row("Learn Wool Bandage")):find("No trainer visit has shown this recipe", 1, true))
+-- As a trainer writes it now: some recipes only (the Available box off).
+Load({})
+Visit({ { "Silk Bandage", "unavailable", 150, 5000 } }, { unavailable = true })
+assert(db.global.craftProfit.trainerUnavailable["First Aid"])
+Reaches("a visit that listed some recipes")
+-- Heavy Wool Bandage listed, Wool Bandage not: its fee and skill are the trainer's.
+Load({})
+Visit({ { "Heavy Wool Bandage", "unavailable", 115, 1000 } }, { unavailable = true })
+Reaches("a visit that listed Heavy Wool only")
+assert(Learned(list.route, "Heavy Wool Bandage").learnCost == 1000)
+-- The next rank alone (listed as "Journeyman First Aid") marks nothing.
+Load({})
+Visit({ { "Journeyman First Aid", "unavailable", 50, 500 } })
+assert(not (db.global.craftProfit.trainerUnavailable or {})["First Aid"])
+Reaches("a visit that listed a rank")
+
+-- 3. Another character's visit: it knew Wool Bandage, so the list had it as "used". That
+-- proves a trainer teaches it, whatever the filters showed.
+Load({})
+Visit({ { "Wool Bandage", "used", 80, 0 }, { "Heavy Wool Bandage", "used", 115, 0 }, { "Silk Bandage", "unavailable", 150, 5000 } })
+Reaches("a visit by a character who knew them")
+assert(Row("Learn Wool Bandage").cols[2].text == "trainer")
+assert(not db.global.craftProfit.learn["Wool Bandage"], "no fee is recorded from a known recipe")
+
+-- 4. The trainer's list gave no skill for the recipe: its fee stands, the skill is estimated.
+Load({})
+Visit({ { "Wool Bandage", "unavailable", nil, 250 }, { "Heavy Wool Bandage", "unavailable", 115, 1000 } })
+Reaches("a record without a skill")
+assert(Learned(list.route, "Wool Bandage").learnCost == 250 and Learned(list.route, "Wool Bandage").learnAt == 80)
+assert(list.route.recipesCost == 1250)
+
+-- 5. The game lists no unlearned recipes: the shipped data's stand in, this profession's only.
+for _, saved in ipairs({ {}, { trainerUnavailable = { ["First Aid"] = true } } }) do
+    Load({ unlisted = true, saved = saved })
+    Reaches("no unlearned recipes listed")
+    assert(#db.char.craftProfit.professions["First Aid"].recipes == 5)
+end
+
+-- 6. A recipe item of that name with no price: only a source text that says trainer brings it back.
+local MANUAL = { [90001] = "Manual: Wool Bandage" }
+Load({ items = MANUAL, source = function() return "|cFFFFD200Trainer|r" end })
+Reaches("an unpriced item, taught by a trainer")
+Load({ items = MANUAL })
+assert(list.route.stuckAt == 100 and not Row("Learn Wool Bandage"))
+assert(Notice().name.text == "Stops at 100: Wool Bandage isn't learned", Notice().name.text)
+assert(Tip(Notice()):find("Manual: Wool Bandage teaches it", 1, true), Tip(Notice()))
+
+-- 7. No price for the cloth: the route stops, and says at what and why, right under its steps.
+Load({ ah = { [LINEN_CLOTH] = 20 } })
+assert(list.route.stuckAt == 100 and Plan(list.route) == "Heavy Linen Bandage 78-100", Plan(list.route))
+assert(Notice().name.text == "Stops at 100: Wool Bandage needs a price", Notice().name.text)
+assert(Tip(Notice()):find("Wool Cloth has no price yet", 1, true))
+assert(Rows()[2] == Notice() and Rows()[3].entry.kind == "heading", "between the steps and the shopping list")
+
+-- 8. The player's own skip stays, and is named when the route stops for it.
+Load({ char = { skip = { [WOOL] = true } } })
+for _, route in ipairs({ list.route.cheapRoute, list.route.fastRoute }) do
+    assert(route.stuckAt == 100 and not Learned(route, "Wool Bandage"))
+end
+assert(Notice().name.text == "Stops at 100: you left out Wool Bandage", Notice().name.text)
+Load({ unlisted = true, char = { skip = { [WOOL] = true } }, saved = { trainerUnavailable = { ["First Aid"] = true } } })
+assert(not Row("Learn Wool Bandage") and Notice().name.text == "Stops at 100: you left out Wool Bandage")
+
+-- 9. A recipe no trainer teaches never shows as one: its source text names something else,
+-- or a trainer's full list (every box ticked) reached past it without it.
+for _, unlisted in ipairs({ false, true }) do
+    Load({ unlisted = unlisted, source = function(id) return id == WOOL and "|cFFFFD200Drop:|r Defias Medic" or nil end })
+    assert(not Row("Learn Wool Bandage") and list.route.stuckAt == 100)
+    Load({ unlisted = unlisted })
+    Visit({ { "Silk Bandage", "unavailable", 150, 5000 } })
+    assert(not Row("Learn Wool Bandage") and list.route.stuckAt == 100, Plan(list.route))
+    assert(Notice().name.text == "Stops at 100: Wool Bandage isn't learned", Notice().name.text)
+    assert(Tip(Notice()):find("Open your First Aid trainer with Available and Unavailable ticked", 1, true))
+end
+
+-- 10. A route that reaches its target stays as it was; when a recipe trainers may teach would
+-- save most of its crafts, one line says so.
+Load({ target = 100, saved = { trainerUnavailable = { ["First Aid"] = true } } })
+assert(Plan(list.route) == "Heavy Linen Bandage 78-100" and not list.route.stuckAt and #list.route.learn == 0)
+assert(Notice().name.text == "See your trainer: Wool Bandage may be faster", Notice().name.text)
+assert(Tip(Notice()):find("of the route's 186 crafts", 1, true) or Tip(Notice()):find("of the route's 185 crafts", 1, true), Tip(Notice()))
+Load({ target = 100, ah = { [LINEN_CLOTH] = 20 } })
+assert(Notice().name.text == "Wool Bandage needs a price to join the route", Notice().name.text)
+-- Not for a material that is never sold, nor when little would be saved.
+Load({ target = 100, ah = { [LINEN_CLOTH] = 20 }, bound = { [WOOL_CLOTH] = true } })
+assert(not Notice())
+Load({ target = 82, saved = { trainerUnavailable = { ["First Aid"] = true } } })
+assert(not Notice())
+
+-- 11. Nothing to name: the route still says where it stops and what may help.
+Load({ recipes = { [LINEN] = RECIPES[LINEN], [HEAVY_LINEN] = RECIPES[HEAVY_LINEN] } })
+assert(Notice().name.text == "Stops at 100: a trainer may teach what goes on", Notice().name.text)
+
+print("PASS: trainer recipes nothing has shown join a route that would stop short; it says why it stops")

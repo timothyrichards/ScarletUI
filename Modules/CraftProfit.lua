@@ -955,6 +955,10 @@ local function ShowRouteTooltip(row)
             GameTooltip:AddDoubleLine("Trainer fee", learn.feeUnknown and "not seen yet" or "about " .. CraftProfit.Money(learn.cost),
                 1, 1, 1, 1, 1, 1)
             GameTooltip:AddLine("Skill and fee are estimates until you visit your trainer.", unpack(OLD))
+            if learn.unsure then
+                GameTooltip:AddLine("No trainer visit has shown this recipe, so it may not be taught. The route takes it "
+                    .. "because it would stop short without it.", OLD[1], OLD[2], OLD[3], true)
+            end
         elseif learn.source == "trainer" then
             GameTooltip:AddDoubleLine("Trainer fee", CraftProfit.Money(learn.cost), 1, 1, 1, 1, 1, 1)
             GameTooltip:AddLine(("Seen at a trainer %s ago"):format(SecondsToTime(math.max(time() - learn.time, 1))),
@@ -1139,13 +1143,19 @@ local function ItemLearnAt(itemID, profName)
 end
 
 -- How to learn a recipe: { cost, source = "trainer" | "vendor" | "AH", learnAt,
--- itemID, time (trainer), days, old (AH), estimated, feeUnknown };
+-- itemID, time (trainer), days, old (AH), estimated, feeUnknown, unsure };
 -- cost nil when nothing is known.
--- A recipe in the shipped table (Forever) that no trainer visit has recorded and
--- no known item teaches counts as a trainer recipe unless its source text says
--- otherwise, or a visit listed this trainer's every recipe (Unavailable ticked). Its skill and fee are estimates (estimated): the skill where it turns
--- yellow, and the fee of the recorded trainer recipe nearest in skill, or 0 with
--- feeUnknown. A trainer visit's record replaces both.
+-- A recipe in the shipped table (Forever) counts as a trainer recipe with an
+-- estimated skill (where it turns yellow, unless a trainer showed it) and fee (the
+-- recorded trainer recipe's nearest in skill, or 0 with feeUnknown) when
+--   a trainer listed it to a character who knew it (trainerKnown), or
+--   no trainer listed anything above the skill yet, no known item teaches it and
+--   its source text doesn't say otherwise. (On Forever that text is always nil.)
+-- Else it may still be one (unsure): a trainer's list leaves out what its filters
+-- hide, what the visiting character knew and what its rank doesn't teach. The route
+-- takes those only when it would stop short without them. Not unsure: one with
+-- a known item, or that a full trainer list (trainerFull) reached past, unless its
+-- source text says trainer. A trainer visit's record replaces all of it.
 local function TaughtByTrainer(id)
     Pause("recipe source")
     return CraftProfit.SourceIsTrainer(T.GetRecipeSourceText and T.GetRecipeSourceText(id))
@@ -1155,19 +1165,27 @@ end
 local function LearnInfo(profName, recipe, fees)
     local record = Store("learn")[recipe.name]
     local info = { itemID = RecipeItem(recipe.name) }
+    local packed = CraftProfit.THRESHOLDS and CraftProfit.THRESHOLDS[recipe.id]
+    local yellow = packed and math.floor(packed / 1000)
+    local function Estimate(at)
+        if fees[at] == nil then fees[at] = CraftProfit.NearestFee(Store("learn"), profName, at) or false end
+        local fee = fees[at] or nil
+        info.source, info.learnAt, info.estimated = "trainer", at, true
+        info.cost, info.feeUnknown = fee or 0, not fee
+        info.days, info.old = nil, nil
+        return info
+    end
+    local source
     if record then
         info.cost, info.source, info.time = record.cost, "trainer", record.time
         info.learnAt = (record.skill or 0) > 0 and record.skill or nil
-    end
-    local packed = CraftProfit.THRESHOLDS and CraftProfit.THRESHOLDS[recipe.id]
-    if packed and not record and not info.itemID and not Store("trainerUnavailable")[profName]
-        and TaughtByTrainer(recipe.id) ~= false then
-        local at = math.floor(packed / 1000)
-        if fees[at] == nil then fees[at] = CraftProfit.NearestFee(Store("learn"), profName, at) or false end
-        local fee = fees[at] or nil
-        info.source, info.learnAt, info.estimated = "trainer", math.floor(packed / 1000), true
-        info.cost, info.feeUnknown = fee or 0, not fee
-        return info
+    elseif packed then
+        local taught = Store("trainerKnown")[recipe.name]
+        if taught and taught.prof == profName then return Estimate(taught.skill or yellow) end
+        source = TaughtByTrainer(recipe.id)
+        if not info.itemID and not recipe.extra and not Store("trainerUnavailable")[profName] and source ~= false then
+            return Estimate(yellow)
+        end
     end
     if info.itemID then
         info.learnAt = info.learnAt or ItemLearnAt(info.itemID, profName)
@@ -1181,6 +1199,14 @@ local function LearnInfo(profName, recipe, fees)
                 info.old = IsOld(info.days)
             end
         end
+    end
+    if record then
+        -- The trainer gave no skill: the estimate stands in for it.
+        if yellow and not info.learnAt then info.learnAt, info.estimated = yellow, true end
+    elseif packed and not (info.cost and info.learnAt) and (source or source == nil and not info.itemID
+        and yellow > (Store("trainerFull")[profName] or 0)) then
+        info.unsure = true
+        return Estimate(yellow)
     end
     return info
 end
@@ -1248,6 +1274,70 @@ local function Rerouted(name, skill, target, fast, plan, seen)
     return note
 end
 
+-- Why the route stops short of its target, or that a recipe it had to leave out would
+-- save most of its crafts, as { text, tip } naming what the player can do; nil otherwise.
+-- blocked: the recipes left out, each { recipe, learned, learnAt, yellow, grey, skillUps,
+-- cost, value, why = one of WHY, item (the one without a price), candidate (in the route
+-- all the same, as far as held material goes) }.
+local WHY = { skip = 1, price = 2, item = 3, trainer = 4 } -- the surest to help first
+CraftProfit.MUCH_BETTER = 0.5 -- the share of the route's crafts one recipe must save to be named
+local function RouteNotice(profName, route, blocked)
+    local at = route.stuckAt
+    local ask = ("Open your %s trainer with Available and Unavailable ticked"):format(profName)
+    local priced = "%s has no price yet. See it at a merchant, or let your auction add-on scan the auction house."
+    if at then
+        local best
+        for _, b in ipairs(blocked) do
+            if b.learnAt <= at and b.grey > at then
+                local d = best and (WHY[best.why] - WHY[b.why])
+                if d == 0 then d = b.grey - best.grey end
+                if d == 0 then d = best.recipe.id - b.recipe.id end
+                if not best or d > 0 then best = b end
+            end
+        end
+        local stops = ("Stops at %d: "):format(at)
+        if not best then
+            return { text = stops .. "a trainer may teach what goes on", tip = ("No recipe the route can use gives a skill-up at %d. "
+                .. "%s: what it teaches joins the route."):format(at, ask) }
+        end
+        local name = best.recipe.name
+        local on = name .. " would take the route on. "
+        if best.why == "skip" then
+            return { text = stops .. "you left out " .. name, tip = on .. "Click the line at the end of the list to bring it back." }
+        elseif best.why == "price" then
+            return { text = stops .. name .. " needs a price", tip = on .. priced:format(ItemName(best.item)) }
+        elseif best.why == "item" then
+            return { text = stops .. name .. " isn't learned",
+                tip = on .. ("%s teaches it. "):format(ItemName(best.item)) .. priced:format("It") }
+        end
+        return { text = stops .. name .. " isn't learned", tip = on .. ("No trainer or item seen so far teaches it. "
+            .. "%s: if it teaches the recipe, the route goes on with it."):format(ask) }
+    end
+    local best, most = nil, math.max(route.skillCrafts * CraftProfit.MUCH_BETTER, 10)
+    for _, b in ipairs(blocked) do
+        if (b.why == "price" or b.why == "trainer" and b.unsure) and not b.candidate then
+            Pause("route planning")
+            local saved = 0
+            for _, step in ipairs(route.steps) do
+                for s = step.from, step.to - 1 do
+                    local _, chance, ups = PerLevel(b, s)
+                    local _, now, nowUps = PerLevel(step.recipe, s)
+                    if chance then saved = saved + math.max(0, 1 / (now * nowUps) - 1 / (chance * ups)) end
+                end
+            end
+            if saved >= most then best, most = b, saved end
+        end
+    end
+    if not best then return nil end
+    local name = best.recipe.name
+    local saves = ("%s would save about %d of the route's %d crafts. "):format(name, most, route.skillCrafts)
+    if best.why == "price" then
+        return { text = name .. " needs a price to join the route", tip = saves .. priced:format(ItemName(best.item)) }
+    end
+    return { text = "See your trainer: " .. name .. " may be faster", tip = saves
+        .. ("Your trainer visits didn't show it. %s: if it teaches the recipe, the route uses it."):format(ask) }
+end
+
 -- The route and the notes on what it left out, in plain words.
 local function BuildRoute(name, prof, target)
     local skill, skip, bounds, seen = prof.skill or 0, CharStore("skip"), CharStore("bounds"), crafts
@@ -1304,7 +1394,16 @@ local function BuildRoute(name, prof, target)
     -- held (shared by all recipes); past that a unit costs its price, so the
     -- route prefers recipes that use up what is held. Unpriced held material
     -- needs a craft's worth held.
+    -- Recipes a trainer may teach though none showed them (unsure) wait in maybe.
     local inputs, unlearned, skipped, rescan, stock, estimated = {}, 0, 0, false, {}, 0
+    local maybe, blocked = {}, {} -- blocked: see RouteNotice
+    local function Block(r, learned, learnAt, why, item)
+        local yellow, grey = CraftProfit.YellowGrey(r.id, bounds[r.id], r.grey, learnAt)
+        local entry = { recipe = r, learned = learned, learnAt = learned and 0 or learnAt or yellow, yellow = yellow,
+            grey = grey, skillUps = r.skillUps, cost = 0, value = 0, why = why, item = item }
+        blocked[#blocked + 1] = entry
+        return entry
+    end
     for _, r in ipairs(prof.recipes) do
         Pause("route recipes")
         local learned = knows[r]
@@ -1316,14 +1415,16 @@ local function BuildRoute(name, prof, target)
             rescan = true
         elseif grey > skill and skip[r.id] then
             skipped = skipped + 1
+            Block(r, learned, nil, "skip")
         elseif grey > skill then
             -- Learned since the scan: no fee, but where it was learned still bounds its yellow estimate.
             local seen = r.learned == false and LearnInfo(name, r, fees) or {}
             local learn = learned and {} or seen
-            local unsold, limits, prices = false, nil, nil
+            local unsold, limits, prices, unpriced = false, nil, nil, nil
             for _, reagent in ipairs(r.reagents) do
                 local id = reagent.id
                 local price, held = unitCost(id), Had(id)
+                unpriced = unpriced or not price and id
                 if held > 0 and (price or held >= reagent.count) then
                     limits, prices = limits or {}, prices or {}
                     limits[id], stock[id], prices[id] = (limits[id] or 0) + reagent.count, held, price
@@ -1331,12 +1432,29 @@ local function BuildRoute(name, prof, target)
                     unsold = true
                 end
             end
-            if not ((learn.learnAt or 0) >= target or unsold or (not learned and not (learn.cost and learn.learnAt))) then
+            local late = (learn.learnAt or 0) >= target
+            local unknown = not learned and not (learn.cost and learn.learnAt)
+            local block
+            if late then
+                block = nil -- nothing the player does would bring it in below the target
+            elseif unknown then
+                block = Block(r, false, learn.learnAt, learn.itemID and "item" or "trainer", learn.itemID)
+            -- A material that binds when picked up is never sold: no price to wait for.
+            elseif unpriced and select(14, ItemInfo(unpriced)) ~= 1 then
+                block = Block(r, learned, learn.learnAt, "price", unpriced)
+                block.candidate = not unsold
+            end
+            if not (late or unsold or unknown) then
                 local function Cost(id) return limits and limits[id] and 0 or unitCost(id) end
                 local cost, value = CraftProfit.Evaluate(r, Cost, Value)
                 local yellow, _, exact = CraftProfit.YellowGrey(r.id, bounds[r.id], r.grey, seen.learnAt)
                 if not exact then estimated = estimated + 1 end
-                inputs[#inputs + 1] = {
+                local into = inputs
+                if not learned and learn.unsure then
+                    into = maybe
+                    if not block then Block(r, false, learn.learnAt, "trainer").unsure = true end
+                end
+                into[#into + 1] = {
                     recipe = r, reagents = r.reagents, learned = learned, grey = grey, yellow = yellow, exact = exact,
                     cost = cost, value = value, skillUps = r.skillUps, limits = limits, prices = prices,
                     learnAt = learn.learnAt, learnCost = learn.cost, learnInfo = learn,
@@ -1351,9 +1469,15 @@ local function BuildRoute(name, prof, target)
     for _, c in ipairs(caps) do breaks[c] = true end
     -- Both routes are planned, so each choice can show what it costs and saves.
     local fast = Cache().routeFast and true or false
-    local routes = {}
-    for _, f in ipairs({ false, true }) do
-        local r = CraftProfit.Route(skill, target, inputs, stock, breaks, f)
+    local routes = { [false] = CraftProfit.Route(skill, target, inputs, stock, breaks, false),
+        [true] = CraftProfit.Route(skill, target, inputs, stock, breaks, true) }
+    -- Only a route that stops short takes the recipes a trainer may teach: one that
+    -- reaches its target stays as it is.
+    if maybe[1] and (routes[false].stuckAt or routes[true].stuckAt) then
+        for _, input in ipairs(maybe) do inputs[#inputs + 1] = input end
+        for f in pairs(routes) do routes[f] = CraftProfit.Route(skill, target, inputs, stock, breaks, f) end
+    end
+    for _, r in pairs(routes) do
         r.ranks = {}
         for _, c in ipairs(caps) do
             if c >= skill and c < (r.stuckAt or target) then
@@ -1362,10 +1486,10 @@ local function BuildRoute(name, prof, target)
                 r.recipesCost, r.total = r.recipesCost + (cost or 0), r.total + (cost or 0)
             end
         end
-        routes[f and "fast" or "cheap"] = r
     end
-    local route = routes[fast and "fast" or "cheap"]
-    route.fast, route.cheapRoute, route.fastRoute = fast, routes.cheap, routes.fast
+    local route = routes[fast]
+    route.fast, route.cheapRoute, route.fastRoute = fast, routes[false], routes[true]
+    route.notice = RouteNotice(name, route, blocked)
     route.buys, route.crafts, route.spend = CraftProfit.Shopping(route.steps, RouteBuy, via, Had)
     route.atCap = route.ranks[1] ~= nil and route.ranks[1].at == skill
 
@@ -1474,7 +1598,7 @@ local function RouteEntries()
         if item.kind == "learn" then
             local input = item.input
             local learn = input.learnInfo
-            local source = learn.source == "AH" and "AH " .. AgeText(learn.days) or learn.source
+            local source = learn.source == "AH" and "AH " .. AgeText(learn.days) or learn.unsure and "trainer?" or learn.source
             Add({ kind = "learn", input = input, recipe = input.recipe, icon = input.recipe.icon,
                 name = "Learn " .. input.recipe.name, color = { 1, 0.82, 0 },
                 cols = { source, (learn.estimated and "at ~" or "at ") .. input.learnAt,
@@ -1497,6 +1621,8 @@ local function RouteEntries()
                 colors = { nil, nil, step.cost <= 0 and { 0.3, 1, 0.3 } or nil } })
         end
     end
+    -- Right under the steps, where the route ends, not with the notes below the shopping list.
+    if route.notice then Add({ kind = "note", name = route.notice.text, tip = route.notice.tip, color = OLD }) end
     if #route.buys > 0 then
         Add({ kind = "heading", name = "Shopping list", color = { 1, 0.82, 0 },
             cols = { nil, nil, CraftProfit.Money(route.spend) } })
@@ -2337,6 +2463,25 @@ local function Follow(name)
     scanned = name
 end
 
+-- The shipped table's recipes of the open profession that ids (the game's list) lacks,
+-- in order of ID, by the skill line the client gives each: Forever files recipes under a
+-- child line (2942) of the profession (129). nil when stale(label) says to stop.
+local function ShippedRecipes(ids, stale)
+    local found, listed, lines = {}, {}, {}
+    if not (CraftProfit.THRESHOLDS and T.GetTradeSkillLineForRecipe) then return found end
+    for _, id in pairs(ids) do listed[id] = true end
+    for _, info in pairs({ base = T.GetBaseProfessionInfo(), child = T.GetChildProfessionInfo and T.GetChildProfessionInfo() }) do
+        if info.professionID then lines[info.professionID] = true end
+    end
+    for id in pairs(CraftProfit.THRESHOLDS) do
+        if stale("recipe professions") then return nil end
+        local line, _, parent = T.GetTradeSkillLineForRecipe(id)
+        if not listed[id] and (lines[line or 0] or lines[parent or 0]) then found[#found + 1] = id end
+    end
+    table.sort(found)
+    return found
+end
+
 local function Scan()
     if not OwnWindow() then return end
     local name, skill, max, window = OpenProfession()
@@ -2367,10 +2512,11 @@ local function Scan()
     end
 
     local recipes, learned, greyOff, missing, bounds = {}, 0, 0, 0, CharStore("bounds")
-    for _, id in pairs(ids) do -- pairs: Guidelime saw nil gaps on Forever
-        if Stale("recipe details") then return end
+    -- Reads one recipe into recipes; false when stale. extra: one the game's list lacks.
+    local function Read(id, extra)
+        if Stale("recipe details") then return false end
         local info = T.GetRecipeInfo(id)
-        if Stale("recipe materials") then return end
+        if Stale("recipe materials") then return false end
         local schematic = info and not info.isDummyRecipe and not info.isRecraft and Schematic(id)
         if not info or not info.name or schematic == nil then missing = missing + 1 end
         if schematic then
@@ -2401,10 +2547,23 @@ local function Scan()
                 grey = grey,
             }
             -- Only unlearned recipes carry learned = false; older caches have no field.
-            if info.learned == false then recipes[#recipes].learned = false else learned = learned + 1 end
+            if extra or info.learned == false then recipes[#recipes].learned = false else learned = learned + 1 end
+            recipes[#recipes].extra = extra
         end
+        return true
+    end
+    for _, id in pairs(ids) do -- pairs: Guidelime saw nil gaps on Forever
+        if not Read(id) then return end
     end
     if learned == 0 then return end -- list not loaded yet
+    -- The game listed no unlearned recipe: the shipped table's stand in for them.
+    if learned == #recipes then
+        local shipped = ShippedRecipes(ids, Stale)
+        if not shipped then return end
+        for _, id in ipairs(shipped) do
+            if not Read(id, true) then return end
+        end
+    end
 
     -- The lists' name for the open profession: missing (with nothing collapsed) means the
     -- window spells it another way, so SyncProfessions keeps it; worked out anew each scan.
@@ -2483,12 +2642,21 @@ ScanStep = RunScan
 -- current skill are seen only while its Unavailable filter is ticked.
 local function RecordTrainer()
     if not (IsTradeskillTrainer and IsTradeskillTrainer()) then return end
-    local learn, replaced = Store("learn"), {}
+    local learn, replaced, known, reach = Store("learn"), {}, Store("trainerKnown"), {}
+    local nextRank = GetTrainerServiceStepIndex and GetTrainerServiceStepIndex() -- the service that is a rank, not a recipe
     for i = 1, GetNumTrainerServices() do
         local name, kind = GetTrainerServiceInfo(i)
-        if name and kind ~= "used" then
-            local prof, rank = GetTrainerServiceSkillReq(i)
+        local prof, rank
+        if name then
+            prof, rank = GetTrainerServiceSkillReq(i)
             prof = prof or (GetTrainerServiceSkillLine and GetTrainerServiceSkillLine(i))
+        end
+        local isRank = i == nextRank or name == prof
+        if prof and not isRank then reach[prof] = math.max(reach[prof] or 0, rank or 0) end
+        if name and kind == "used" then
+            -- Known to this character, so without a fee: another one can still learn it here.
+            if prof and not isRank then known[name] = { prof = prof, skill = (rank or 0) > 0 and rank or nil } end
+        elseif name then
             if prof and name == prof then
                 -- A rank of the profession itself (named as it), kept by its skill requirement.
                 -- ponytail: matches by name only; unconfirmed what Forever's trainers call ranks.
@@ -2500,8 +2668,15 @@ local function RecordTrainer()
                 learn[name] = { cost = GetTrainerServiceCost(i) or 0, skill = rank, time = time(), prof = prof }
             end
             -- Unavailable services are listed only while that filter is ticked.
-            if kind == "unavailable" and prof then Store("trainerUnavailable")[prof] = true end
+            if kind == "unavailable" and prof and not isRank then Store("trainerUnavailable")[prof] = true end
         end
+    end
+    -- With every filter ticked the list is all this trainer teaches, up to the highest skill
+    -- on it: a recipe below that and not on it is no trainer recipe (see LearnInfo).
+    local Shows = GetTrainerServiceTypeFilter
+    if Shows and Shows("available") and Shows("unavailable") and Shows("used") then
+        local full = Store("trainerFull")
+        for prof, skill in pairs(reach) do full[prof] = math.max(full[prof] or 0, skill) end
     end
     -- The route's note on a plan changed by this visit compares with the plan before it.
     if CraftProfit.THRESHOLDS then

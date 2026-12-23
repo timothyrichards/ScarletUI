@@ -154,7 +154,8 @@ local function Snapshot(list)
     local out = {}
     local function Color(c) return c and table.concat(c, ",") or "-" end
     for _, row in ipairs(list.rows) do
-        if row.shown then
+        -- v1.47.1 ended a route that stops short without a word; that row is checked below.
+        if row.shown and not row.name.text:find("^Stops at") then
             local line = { tostring(row.icon.file), row.name.text, Color(row.name.textColor) }
             for c = 1, 4 do line[#line + 1] = tostring(row.cols[c].text) .. "|" .. Color(row.cols[c].textColor) end
             out[#out + 1] = table.concat(line, " / ")

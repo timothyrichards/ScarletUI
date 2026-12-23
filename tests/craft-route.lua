@@ -524,7 +524,7 @@ NoPriceWords()
 
 -- Every kind of note fits one row: a capped profession with no unlearned recipes, a recipe
 -- not read, grey levels off and trainer recipes the game doesn't list; then one stuck at 100,
--- which just ends there without a note.
+-- which says where it stops.
 local profs = db.char.craftProfit.professions
 profs.Mining = { skill = 300, max = 300, time = os.time(), greyOff = 1200,
     recipes = { { id = 99, name = "Smelt Ghost", reagents = {}, yield = 1 } } }
@@ -540,12 +540,13 @@ for _, name in ipairs({ "Blacksmithing", "Mining", "Herbalism" }) do
     end
 end
 -- Mining and Herbalism have no recipe the route can use, so no estimated yellow and no estimates note.
-assert(#seen == 1 + 5 + 1, table.concat(seen, " | "))
+assert(#seen == 1 + 5 + 2, table.concat(seen, " | "))
 -- Mining: the rank-cap note and the open-the-window note (Smelt Ghost wasn't read) still show.
 assert(seen[2] == "At this rank's cap: train the next rank to go higher", seen[2])
 assert(seen[3] == "Open this profession's window so the route can read it", seen[3])
--- Herbalism, stuck at 100: no note about it.
-assert(seen[7] == "The game lists no unlearned recipes: known ones only", seen[7])
+-- Herbalism, stuck at 100 with nothing to name.
+assert(seen[7] == "Stops at 100: a trainer may teach what goes on", seen[7])
+assert(seen[8] == "The game lists no unlearned recipes: known ones only", seen[8])
 
 -- A rescan reads each recipe's schematic once a session: the next list update
 -- (SPELLS_CHANGED: a recipe may have changed, so it does read them) gives the
