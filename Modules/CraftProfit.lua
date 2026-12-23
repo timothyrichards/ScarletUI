@@ -952,12 +952,16 @@ local function ShowRouteTooltip(row)
         local input, learn = entry.input, entry.input.learnInfo
         GameTooltip:AddLine("Learn " .. input.recipe.name)
         if learn.estimated then
-            GameTooltip:AddDoubleLine("Trainer fee", learn.feeUnknown and "not seen yet" or "about " .. CraftProfit.Money(learn.cost),
+            GameTooltip:AddDoubleLine(learn.unsure and "Fee, if a trainer teaches it" or "Trainer fee", learn.feeUnknown and "not seen yet" or "about " .. CraftProfit.Money(learn.cost),
                 1, 1, 1, 1, 1, 1)
             GameTooltip:AddLine("Skill and fee are estimates until you visit your trainer.", unpack(OLD))
             if learn.unsure then
-                GameTooltip:AddLine("No trainer visit has shown this recipe, so it may not be taught. The route takes it "
-                    .. "because it would stop short without it.", OLD[1], OLD[2], OLD[3], true)
+                local without = entry.route.without[input]
+                GameTooltip:AddLine("No trainer visit has shown this recipe, so it may not be taught. "
+                    .. (without.stuckAt and without.stuckAt < (entry.route.stuckAt or math.huge)
+                        and ("Without it the route would stop at %d."):format(without.stuckAt)
+                        or ("Without it the route would take about %d crafts instead of %d.")
+                            :format(without.skillCrafts, entry.route.skillCrafts)), OLD[1], OLD[2], OLD[3], true)
             end
         elseif learn.source == "trainer" then
             GameTooltip:AddDoubleLine("Trainer fee", CraftProfit.Money(learn.cost), 1, 1, 1, 1, 1, 1)
@@ -1153,8 +1157,9 @@ end
 --   its source text doesn't say otherwise. (On Forever that text is always nil.)
 -- Else it may still be one (unsure): a trainer's list leaves out what its filters
 -- hide, what the visiting character knew and what this trainer doesn't teach, so no list
--- rules a recipe out. The route takes those only when it would stop short without
--- them, and says so. Not unsure: one with a known item, unless its source text says
+-- rules a recipe out, and nothing in the game's data tells it from a drop. The route takes as
+-- few of those as it can, only when it would stop short (JoinUnsure), shows them as
+-- "not seen" and says so. Not unsure: one with a known item, unless its source text says
 -- trainer. A trainer visit's record replaces all of it.
 -- A trainer may name a service by what the recipe makes ("Gold Bar" for Smelt Gold):
 -- service is that name, unless the profession has a recipe called so (names).
@@ -1282,18 +1287,88 @@ local function Rerouted(name, skill, target, fast, plan, seen)
     return note
 end
 
--- The crafts a recipe could save over the route's steps, by skill-up odds alone.
-local function CraftsSaved(recipe, route)
+CraftProfit.MUCH_BETTER = 0.5 -- the share of the route's crafts a recipe must save to count as much better
+local function MuchBetter(crafts) return math.max(crafts * CraftProfit.MUCH_BETTER, 10) end
+
+-- The crafts a recipe could save over the route's steps, on the levels where the
+-- route (fast or not) would rather have it. Its learning fee isn't counted.
+local function CraftsSaved(recipe, route, fast)
     Pause("route planning")
     local saved = 0
     for _, step in ipairs(route.steps) do
         for s = step.from, step.to - 1 do
-            local _, chance, ups = PerLevel(recipe, s)
-            local _, now, nowUps = PerLevel(step.recipe, s)
-            if chance then saved = saved + math.max(0, 1 / (now * nowUps) - 1 / (chance * ups)) end
+            local spend, chance, ups = PerLevel(recipe, s)
+            local nowSpend, now, nowUps = PerLevel(step.recipe, s)
+            if spend and Better(fast, spend, chance, chance * ups, nowSpend, now, now * nowUps) then
+                saved = saved + 1 / (now * nowUps) - 1 / (chance * ups)
+            end
         end
     end
     return saved
+end
+
+-- A route that stops short, planned on with as few of the unsure recipes (maybe) as
+-- it takes: Plan(recipes) plans it with those. Nothing tells which of them a trainer
+-- really teaches, so each one it keeps must be one it stops sooner without, or one that
+-- saves much of its crafts. Returns the route; its without[input] is the plan without that recipe.
+local function JoinUnsure(route, target, maybe, Plan, fast)
+    local joined, has = {}, {}
+    local function Join(input) joined[#joined + 1], has[input] = input, true end
+    -- Past each stop with the recipe that goes furthest, then the one the route's mode prefers.
+    while route.stuckAt do
+        local at, best, far, spent, crafts = route.stuckAt, nil, nil, nil, nil
+        for _, input in ipairs(maybe) do
+            if not has[input] and input.learnAt <= at and input.grey > at then
+                Pause("route planning")
+                local to, spend, n = math.min(input.grey, target), 0, 0
+                for s = at, to - 1 do
+                    local one, chance, ups = PerLevel(input, s)
+                    spend, n = spend + one, n + 1 / (chance * ups)
+                end
+                local d = best and to - far or 1
+                if d == 0 then d = fast and crafts - n or spent - spend end
+                if d == 0 then d = fast and spent - spend or crafts - n end
+                if d == 0 then d = best.recipe.id - input.recipe.id end
+                if d > 0 then best, far, spent, crafts = input, to, spend, n end
+            end
+        end
+        if not best then break end
+        Join(best)
+        route = Plan(joined)
+    end
+    -- Then those that save much of what is left, the ones learned first first.
+    local rest = {}
+    for _, input in ipairs(maybe) do if not has[input] then rest[#rest + 1] = input end end
+    local function Sooner(a, b)
+        if a.learnAt ~= b.learnAt then return a.learnAt < b.learnAt end
+        return a.recipe.id < b.recipe.id
+    end
+    table.sort(rest, Sooner)
+    for _, input in ipairs(rest) do
+        if CraftsSaved(input, route, fast) >= MuchBetter(route.skillCrafts) then
+            Join(input)
+            route = Plan(joined)
+        end
+    end
+    -- What the later ones made needless goes again, until every one left is needed.
+    table.sort(joined, Sooner)
+    local without, dropped
+    repeat
+        without, dropped = {}, false
+        for i = #joined, 1, -1 do
+            local input = table.remove(joined, i)
+            local plan = Plan(joined)
+            local sooner = plan.stuckAt and plan.stuckAt < (route.stuckAt or target)
+            if sooner or plan.skillCrafts - route.skillCrafts >= MuchBetter(plan.skillCrafts) then
+                tinsert(joined, i, input)
+                without[input] = plan
+            else
+                route, dropped = plan, true
+            end
+        end
+    until not dropped
+    route.without = without
+    return route
 end
 
 -- What the player should know where the route ends, as { text, tip } each: why it stops
@@ -1302,11 +1377,10 @@ end
 -- blocked: the recipes left out, each { recipe, learned, learnAt, yellow, grey, skillUps,
 -- cost, value, why = one of WHY, item (the one without a price), candidate (in the route
 -- all the same, as far as held material goes) }.
--- maybe: the unsure recipes the route could still take (none when it has them); Plan(recipes)
--- plans it again with those. stoppedAt: where it stopped before it took them.
+-- maybe: the unsure recipes the route could still take (none when it stopped short: see
+-- JoinUnsure); Plan(recipes) plans it again with those. stoppedAt: where it stopped without any.
 local WHY = { skip = 1, price = 2, item = 3, unknown = 4 } -- the surest to help first
-CraftProfit.MUCH_BETTER = 0.5 -- the share of the route's crafts one recipe must save to be named
-local function RouteNotices(profName, route, blocked, maybe, Plan, stoppedAt)
+local function RouteNotices(profName, route, blocked, maybe, Plan, stoppedAt, fast)
     local notices, at = {}, route.stuckAt
     local function Notice(text, tip) notices[#notices + 1] = { text = text, tip = tip } end
     local priced = "%s has no price yet. See it at a merchant, or let your auction add-on scan the auction house."
@@ -1359,15 +1433,15 @@ local function RouteNotices(profName, route, blocked, maybe, Plan, stoppedAt)
         end
         if needs then
             Notice(("Past %d this needs %s: is it taught?"):format(stoppedAt, needs),
-                ("Without it the route stops at %d. "):format(stoppedAt) .. unseen)
+                ("Nothing you know or a trainer has shown goes past %d. "):format(stoppedAt) .. unseen)
         end
     end
     if notices[1] then return notices end
 
-    local least = math.max(route.skillCrafts * CraftProfit.MUCH_BETTER, 10)
+    local least = MuchBetter(route.skillCrafts)
     local close = {}
     for _, input in ipairs(maybe) do
-        if CraftsSaved(input, route) >= least then close[#close + 1] = input end
+        if CraftsSaved(input, route, fast) >= least then close[#close + 1] = input end
     end
     if close[1] then -- only what the route would really use, costs counted
         for _, input in ipairs(Plan(close).learn) do
@@ -1387,7 +1461,7 @@ local function RouteNotices(profName, route, blocked, maybe, Plan, stoppedAt)
     local best, most = nil, least
     for _, b in ipairs(blocked) do
         if b.why == "price" and not b.candidate then
-            local saved = CraftsSaved(b, route)
+            local saved = CraftsSaved(b, route, fast)
             if saved >= most then best, most = b, saved end
         end
     end
@@ -1539,7 +1613,7 @@ local function BuildRoute(name, prof, target)
         -- reaches its target stays as it is.
         if maybe[1] and routes[f].stuckAt then
             stopped[f] = routes[f].stuckAt
-            routes[f] = PlanWith(maybe, f)
+            routes[f] = JoinUnsure(routes[f], target, maybe, function(more) return PlanWith(more, f) end, f)
         end
     end
     for _, r in pairs(routes) do
@@ -1555,7 +1629,7 @@ local function BuildRoute(name, prof, target)
     local route = routes[fast]
     route.fast, route.cheapRoute, route.fastRoute = fast, routes[false], routes[true]
     route.notices = RouteNotices(name, route, blocked, stopped[fast] and {} or maybe,
-        function(more) return PlanWith(more, fast) end, stopped[fast])
+        function(more) return PlanWith(more, fast) end, stopped[fast], fast)
     route.buys, route.crafts, route.spend = CraftProfit.Shopping(route.steps, RouteBuy, via, Had)
     route.atCap = route.ranks[1] ~= nil and route.ranks[1].at == skill
 
@@ -1664,8 +1738,8 @@ local function RouteEntries()
         if item.kind == "learn" then
             local input = item.input
             local learn = input.learnInfo
-            local source = learn.source == "AH" and "AH " .. AgeText(learn.days) or learn.unsure and "trainer?" or learn.source
-            Add({ kind = "learn", input = input, recipe = input.recipe, icon = input.recipe.icon,
+            local source = learn.source == "AH" and "AH " .. AgeText(learn.days) or learn.unsure and "not seen" or learn.source
+            Add({ kind = "learn", input = input, route = route, recipe = input.recipe, icon = input.recipe.icon,
                 name = "Learn " .. input.recipe.name, color = { 1, 0.82, 0 },
                 cols = { source, (learn.estimated and "at ~" or "at ") .. input.learnAt,
                     learn.feeUnknown and "fee ?" or (learn.estimated and "~" or "") .. CraftProfit.Money(learn.cost) },
