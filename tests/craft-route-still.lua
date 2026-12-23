@@ -91,6 +91,7 @@ local function Load(held, recipes)
     mock.helpers()
     dofile("Modules/CraftProfit.lua")
     ScarletUI.CraftProfit.BUDGET = 1
+    ScarletUI.CraftProfit.CRAFT_COST = 0 -- by the prices alone each sword lasts until it is grey
     ScarletUI:SetupCraftProfit()
     book.Open()
     mock.fire("TRADE_SKILL_SHOW")

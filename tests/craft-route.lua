@@ -80,7 +80,7 @@ assert(route.total == route.materials - route.sales + 5000 and route.total == 60
 local green = R({ yellow = 100, grey = 300, cost = 100, learned = true })
 local orange = R({ yellow = 400, grey = 450, cost = 100, learnAt = 200, learnCost = 500 })
 local slow = 0
-for s = 250, 269 do slow = slow + 100 / ((300 - s) / 200) end
+for s = 250, 269 do slow = slow + (100 + CP.CRAFT_COST) / ((300 - s) / 200) end -- a craft's time counts too
 route = CP.Route(250, 270, { green, orange })
 assert(#route.steps == 1 and route.steps[1].recipe == orange and route.total == 20 * 100 + 500)
 orange.learnCost = slow -- now learning it costs more than the slow route
@@ -442,6 +442,7 @@ end
 -- None of 300 Lava Core, 301 Fiery Core, 302 Bound Core, 303 Ghost Ore, 304
 -- Dreamscale, 401..420 Ore 1..20 or 305 Frozen Rune has a price; 10 Frozen Runes
 -- are held. Even ones that had a price before leave their recipes out silently.
+CP.CRAFT_COST = 0 -- the prices alone decide: these bars cost less than a craft's time
 NAMES[300], NAMES[301], NAMES[302] = "Lava Core", "Fiery Core", "Bound Core"
 NAMES[304], NAMES[305] = "Dreamscale", "Frozen Rune"
 for i = 2, 20 do NAMES[400 + i] = "Ore " .. i end
@@ -657,11 +658,12 @@ CP.THRESHOLDS = { [1] = 280300, [2] = 285300, [40] = 258300 }
 Redraw()
 local steel = LearnRow("Steel Mace")
 assert(steel, "planned without a trainer visit")
-assert(steel.cols[2].text == "trainer" and steel.cols[3].text == "at ~258" and steel.cols[4].text == "~" .. CP.Money(2000),
+-- It turns yellow at 258; trainers teach Blacksmithing's about 25 before that.
+assert(steel.cols[2].text == "trainer" and steel.cols[3].text == "at ~233" and steel.cols[4].text == "~" .. CP.Money(2000),
     steel.cols[3].text .. " " .. steel.cols[4].text)
 assert(NoteTexts()[ESTIMATES] and not NoteTexts()[HINT], "the route plans without the visit: no hint")
 steel.scripts.OnEnter(steel)
-assert(TipHas("Trainer fee: about " .. CP.Money(2000)) and TipHas("Needs skill about 258"))
+assert(TipHas("Trainer fee: about " .. CP.Money(2000)) and TipHas("Needs skill about 233"))
 assert(TipHas("Skill and fee are estimates until you visit your trainer."))
 
 -- No trainer fee recorded for the profession: the fee shows as unknown and counts 0.

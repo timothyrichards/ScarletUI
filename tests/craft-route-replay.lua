@@ -265,10 +265,10 @@ do
     for _, input in ipairs(route.learn) do learnsIt = learnsIt or input.recipe == fortitude end
     assert(learnsIt and route.steps[1].recipe.recipe == fortitude, route.steps[1].recipe.recipe.name)
     for _, e in ipairs(buys) do
-        if e.id == 2449 then assert(e.held >= 300 and e.buy == 0, e.held) end
+        if e.id == 2449 then assert(e.held >= 180 and e.buy == 0, e.held) end
         if e.id == 2447 then assert(e.buy == 0) end
     end
-    -- Followed to 150, most of it is used.
+    -- Followed to 150, about half the Earthroot is used: the rest would take dozens of nearly grey crafts.
     local left = Replay(1, 80, true, { [2449] = 425, [2447] = 167 })
-    assert(left[2449] <= 120 and left[2447] <= 60, left[2449] .. " Earthroot, " .. left[2447] .. " Peacebloom left")
+    assert(left[2449] <= 250 and left[2447] <= 125, left[2449] .. " Earthroot, " .. left[2447] .. " Peacebloom left")
 end

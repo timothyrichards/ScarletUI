@@ -205,11 +205,11 @@ end
 Load({})
 Reaches("nothing seen")
 -- At the owner's prices that day (linen 20c, wool 2s) Fast moves at 80 too. Cheap stays on
--- linen while a point from it costs less, to 92, and then goes the same way to 150.
+-- linen while a point from it costs less, each craft's time counted, to 83, and then goes the same way to 150.
 Load({ ah = { [LINEN_CLOTH] = 20, [WOOL_CLOTH] = 200, [SILK_CLOTH] = 300 },
     saved = Mark() })
 assert(Plan(list.route.fastRoute) == "Heavy Linen Bandage 78-80, Wool Bandage 80-115, Heavy Wool Bandage 115-150", Plan(list.route.fastRoute))
-assert(Plan(list.route.cheapRoute) == "Heavy Linen Bandage 78-92, Wool Bandage 92-116, Heavy Wool Bandage 116-150", Plan(list.route.cheapRoute))
+assert(Plan(list.route.cheapRoute) == "Heavy Linen Bandage 78-83, Wool Bandage 83-115, Heavy Wool Bandage 115-150", Plan(list.route.cheapRoute))
 
 -- 2. The owner's case. A visit listed something above the skill but not Wool Bandage: that
 -- hid every recipe of the profession no trainer had recorded, for good and for every character.

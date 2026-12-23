@@ -122,6 +122,7 @@ local function Load(source, budget)
     mock.helpers()
     assert(loadstring(source, "CraftProfit.lua"))()
     if budget then ScarletUI.CraftProfit.BUDGET = budget end
+    ScarletUI.CraftProfit.CRAFT_COST = 0 -- v1.47.1 gave a craft's time no cost
     ScarletUI:SetupCraftProfit()
     book.Open()
     mock.fire("TRADE_SKILL_SHOW")

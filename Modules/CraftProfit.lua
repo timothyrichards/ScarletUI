@@ -8,8 +8,9 @@
 -- price from a trainer or merchant seen, else the recipe item's auction price;
 -- on Forever, trainer recipes not seen yet count with an estimated skill and fee; what
 -- an item teaches never passes for one: Modules/CraftProfitRecipes.lua),
--- and a shopping list less what the character holds. What is made counts at
--- what a vendor pays. A bar over it says the next step, with a button that does it.
+-- the tools and stations the crafts need, mining where nothing smelts (Mining), and a
+-- shopping list less what the character holds and what earlier steps make. What is made
+-- counts at what a vendor pays. A bar over it says the next step, with a button that does it.
 
 local CraftProfit = {}
 ScarletUI.CraftProfit = CraftProfit
@@ -236,6 +237,16 @@ function CraftProfit.CooldownCrafts(id, running)
     return (hours <= 2 and 2 or 1) - (running and 1 or 0), hours
 end
 
+-- Hand-kept: how far below its yellow skill a trainer teaches a recipe, the middle value of
+-- each profession's trainer recipes in the route audit of 2026-12-23 (What's Training's real
+-- skills against Blizzard's yellow ones). Professions not named: 0, the middle value there.
+-- Only a guess until a trainer shows the recipe's real skill. Not checked in game.
+CraftProfit.TAUGHT_BEFORE_YELLOW = { Alchemy = 15, Blacksmithing = 25, Leatherworking = 20, Tailoring = 20,
+    Enchanting = 20, Cooking = 40 }
+function CraftProfit.TrainerSkill(profName, yellow)
+    return math.max(1, yellow - (CraftProfit.TAUGHT_BEFORE_YELLOW[profName] or 0))
+end
+
 -- Whether a recipe source text (C_TradeSkillUI.GetRecipeSourceText) names a
 -- trainer: true, false, or nil when it can't be read (none, empty or secret).
 -- ponytail: matches the English word "Trainer" at a line's start; other locales read
@@ -313,9 +324,11 @@ function CraftProfit.IsRankService(name, profName, rank)
 end
 
 -- The route's rows in the order the player does them: each rank at its cap
--- before anything past it, each recipe learned just before its first craft.
--- route: Route's result plus ranks ({ at = cap }, ascending). Returns
--- { kind = "rank", rank } / { kind = "learn", input } / { kind = "step", step }.
+-- before anything past it, each recipe learned just before its first craft, each tool
+-- and station (see FindTools) just before the first step that needs it.
+-- route: Route's result plus ranks ({ at = cap }, ascending) and before ({ [step] = { rows } }).
+-- Returns { kind = "rank", rank } / { kind = "learn", input } / { kind = "step", step } /
+-- { kind = "tool", tool } / { kind = "station", station }.
 function CraftProfit.RouteOrder(route)
     local order, ranks, nextRank, pending = {}, route.ranks or {}, 1, {}
     for _, input in ipairs(route.learn) do pending[input] = true end
@@ -331,6 +344,10 @@ function CraftProfit.RouteOrder(route)
     end
     for _, step in ipairs(route.steps) do
         Ranks(step.from)
+        for _, row in ipairs(route.before and route.before[step] or {}) do
+            if row.tool and row.tool.input and pending[row.tool.input] then Learn(row.tool.input) end
+            order[#order + 1] = row
+        end
         if pending[step.recipe] then Learn(step.recipe) end
         order[#order + 1] = { kind = "step", step = step }
     end
@@ -386,9 +403,13 @@ end
 -- { yellow, grey, cost, value, skillUps, learned, learnAt, learnCost }: cost and
 -- value per craft in copper; learnAt and learnCost are needed when not learned.
 -- Every level takes the recipe with the lowest expected spend for one point,
--- max(0, cost - value) / (chance x points): a profitable recipe counts as free, so
--- a slow one never beats a fast one for being profitable. Unlearned recipes are
--- added one at a time while one saves more than it costs to learn.
+-- (max(0, cost - value) + a craft's time) / (chance x points): a profitable recipe
+-- counts as free, so a slow one never beats a fast one for being profitable. Unlearned
+-- recipes are added one at a time while one saves more than it costs to learn.
+-- A craft's time is CRAFT_COST, so a few copper never buy dozens of nearly grey crafts.
+-- fast counts it as FAST_CAP instead: it takes the fewer crafts as long as each one saved
+-- costs no more gold than that, learning fees included. The time is only weighed: no
+-- cost or total returned holds it.
 -- ponytail: greedy add, not an exact optimum over every set of recipes to learn.
 -- Returns { steps = { recipe, from, to, crafts, cost }, learn = { recipes },
 -- total, materials, recipesCost, sales, stuckAt }.
@@ -406,36 +427,43 @@ end
 -- free throughout.
 -- ponytail: per-step rounding up can ask for a craft or so more than is held.
 -- A skill in breaks (skill = true) starts a new step, as at a rank cap.
--- fast plans for the fewest crafts instead: each level takes the recipe with
--- the most points per craft (orange, then yellow, then green, by skill-up
--- chance), the lowest spend breaking ties, and learns a recipe when it saves any
--- expected crafts (the most crafts saved first, then the lower fee).
+-- mine: ore gives points too (Mining), so levels no recipe covers become a step of MINE,
+-- without crafts or cost, and the route goes on after it; mineAt is where the first starts.
+-- Both in copper, from the route audit of 2026-12-23 (its 7,371 auction prices of that day):
+-- at 50c First Aid drops from 593 to 413 crafts for 0.2g and Cooking from 515 to 357 for 0.3g.
+CraftProfit.CRAFT_COST = 50
+CraftProfit.FAST_CAP = 10000
 local BIG = 1e12
 local NONE = {} -- for a recipe without limits: never written
+-- The recipe of a step that is mining ore, not a craft.
+local MINE = { mine = true, learned = true, cost = 0, value = 0, reagents = NONE, recipe = { id = 0, name = "Mine ore", reagents = NONE } }
 
-local function PerLevel(r, s, cost)
+-- What a point from a recipe costs at a skill, a craft's time (copper) counted; nil when
+-- it gives none there. cost: what a craft costs, when not the recipe's own.
+local function PerLevel(r, s, time, cost)
     if not r.learned and s < r.learnAt then return nil end
     local chance = CraftProfit.SkillUpChance(s, r.yellow, r.grey)
     if chance <= 0 then return nil end
     local ups = s < r.yellow and math.max(r.skillUps or 1, 1) or 1
-    return math.max(0, (cost or r.cost) - r.value) / (chance * ups), chance, ups
+    return (math.max(0, (cost or r.cost) - r.value) + time) / (chance * ups), chance, ups
 end
 
--- Whether a pick (spend, chance x ups) beats another: true, false, or nil for a tie.
--- Cheap: lower spend, then higher chance. Fast: more points per craft, then lower spend.
-local function Better(fast, spend, chance, rate, bSpend, bChance, bRate)
-    if fast and rate ~= bRate then return rate > bRate end
+local function CraftTime(fast) return fast and CraftProfit.FAST_CAP or CraftProfit.CRAFT_COST end
+
+-- Whether a pick beats another: true, false, or nil for a tie. Lower spend, then higher chance.
+local function Better(spend, chance, bSpend, bChance)
     if spend ~= bSpend then return spend < bSpend end
-    if not fast and chance ~= bChance then return chance > bChance end
+    if chance ~= bChance then return chance > bChance end
     return nil
 end
 
-function CraftProfit.Route(skill, target, recipes, stock, breaks, fast, free)
+function CraftProfit.Route(skill, target, recipes, stock, breaks, fast, mine, free)
+    local time = CraftTime(fast)
     if not free then
         free = {}
         if stock and next(stock) then
             local need = {}
-            for _, step in ipairs(CraftProfit.Route(skill, target, recipes, stock, breaks, fast, {}).steps) do
+            for _, step in ipairs(CraftProfit.Route(skill, target, recipes, stock, breaks, fast, mine, {}).steps) do
                 for id, n in pairs(step.recipe.limits or NONE) do need[id] = (need[id] or 0) + n * step.crafts end
             end
             for id, held in pairs(stock) do free[id] = math.max(0, held - (need[id] or 0)) end
@@ -455,21 +483,22 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks, fast, free)
         end
         return extra
     end
+    -- PerLevel for a craft that pays for some limited material (Overflow's sum for one point).
+    local function Paying(r, s, extra, chance, ups)
+        return (PerLevel(r, s, time, r.cost + extra * chance * ups))
+    end
     local function Plan(known)
-        local pick, per, rate, stuckAt, used = {}, {}, {}, nil, {}
+        local pick, per, stuckAt, used = {}, {}, nil, {}
         for s = skill, target - 1 do
             Pause("route planning")
             local best, bestCost, bestChance, bestUps
             for i, r in ipairs(recipes) do
                 if i % 64 == 0 then Pause("route planning") end
                 if r.learned or known[r] then
-                    local spend, chance, ups = PerLevel(r, s)
+                    local spend, chance, ups = PerLevel(r, s, time)
                     local extra = spend and Overflow(r, used, 1 / (chance * ups), free)
-                    if extra and extra > 0 then
-                        spend = math.max(0, r.cost + extra * chance * ups - r.value) / (chance * ups)
-                    end
-                    if extra and (not best or Better(fast, spend, chance, chance * ups,
-                        bestCost, bestChance, bestChance * bestUps)) then
+                    if extra and extra > 0 then spend = Paying(r, s, extra, chance, ups) end
+                    if extra and (not best or Better(spend, chance, bestCost, bestChance)) then
                         best, bestCost, bestChance, bestUps = r, spend, chance, ups
                     end
                 end
@@ -478,10 +507,9 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks, fast, free)
                 used[id] = (used[id] or 0) + n / (bestChance * bestUps)
             end
             pick[s], per[s] = best, bestCost or BIG
-            rate[s] = best and bestChance * bestUps
             if not best then stuckAt = stuckAt or s end
         end
-        return pick, per, rate, stuckAt, used
+        return pick, per, stuckAt, used
     end
 
     -- Without limits each level's pick stands alone (Plan's: the lowest spend,
@@ -490,15 +518,15 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks, fast, free)
     -- limits a level's pick depends on what earlier levels used: plan again.
     local limited = false
     for _, r in ipairs(recipes) do limited = limited or (r.limits and next(r.limits) ~= nil) end
-    local order, pick, per, chanceAt, rate, stuckAt = {}, {}, {}, {}, {}, nil
+    local order, pick, per, chanceAt, stuckAt = {}, {}, {}, {}, nil
     local function Offer(r)
         Pause("route planning")
         for s = skill, target - 1 do
-            local spend, chance, ups = PerLevel(r, s)
+            local spend, chance = PerLevel(r, s, time)
             local cur = pick[s]
-            local better = spend and cur and Better(fast, spend, chance, chance * ups, per[s], chanceAt[s], rate[s])
+            local better = spend and cur and Better(spend, chance, per[s], chanceAt[s])
             if spend and (not cur or better or (better == nil and order[r] < order[cur])) then
-                pick[s], per[s], chanceAt[s], rate[s] = r, spend, chance, chance * ups
+                pick[s], per[s], chanceAt[s] = r, spend, chance
             end
         end
     end
@@ -512,9 +540,9 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks, fast, free)
     -- Picks what to learn, leaving one recipe out (without), and plans with it.
     local function Solve(without)
         known, used, stuckAt = {}, {}, nil
-        pick, per, chanceAt, rate = {}, {}, {}, {}
+        pick, per, chanceAt = {}, {}, {}
         if limited then
-            pick, per, rate, stuckAt, used = Plan(known)
+            pick, per, stuckAt, used = Plan(known)
         else
             for i, r in ipairs(recipes) do order[r] = i end
             for s = skill, target - 1 do per[s] = BIG end
@@ -528,49 +556,43 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks, fast, free)
             for _, r in ipairs(recipes) do
                 if not r.learned and not known[r] and r ~= without then
                     Pause("route planning")
-                    -- Cheap: copper saved past the fee. Fast: expected crafts saved, any.
-                    local saving = fast and 0 or -r.learnCost
+                    local saving = -r.learnCost
                     for id in pairs(mine) do mine[id] = nil end
                     for id, n in pairs(free) do left[id] = n - (used[id] or 0) end
                     for s = math.max(skill, r.learnAt), target - 1 do
-                        local spend, chance, ups = PerLevel(r, s)
-                        if spend and fast then
-                            saving = saving + math.max(0, (rate[s] and 1 / rate[s] or BIG) - 1 / (chance * ups))
-                        elseif spend then
+                        local spend, chance, ups = PerLevel(r, s, time)
+                        if spend then
                             local extra = Overflow(r, mine, 1 / (chance * ups), left)
-                            spend = extra and math.max(0, r.cost + extra * chance * ups - r.value) / (chance * ups)
+                            spend = extra and Paying(r, s, extra, chance, ups)
                             if spend and spend < per[s] then
                                 saving = saving + per[s] - spend
                                 for id, n in pairs(r.limits or NONE) do mine[id] = (mine[id] or 0) + n / (chance * ups) end
                             end
                         end
                     end
-                    if saving > (fast and 1e-9 or 0) and (not best or saving > bestSaving
-                        or (fast and saving == bestSaving and r.learnCost < best.learnCost)) then
-                        best, bestSaving = r, saving
-                    end
+                    if saving > 0 and (not best or saving > bestSaving) then best, bestSaving = r, saving end
                 end
             end
             if not best then break end
             known[best] = true
-            if limited then pick, per, rate, stuckAt, used = Plan(known) else Offer(best) end
+            if limited then pick, per, stuckAt, used = Plan(known) else Offer(best) end
         end
-        -- Cheap: a recipe added early can save less than its fee once later ones are
+        -- A recipe added early can save less than its fee once later ones are
         -- known (they cover its levels nearly as cheaply), so drop it again. Else the
         -- plan learns it now and drops it once a later recipe is learned, leaving
         -- what was bought for it over.
-        local dropping = not fast
+        local dropping = true
         while dropping do -- each pass drops one recipe or stops
             dropping = false
-            local before, kept = Total(), { pick, per, chanceAt, rate, stuckAt, used }
+            local before, kept = Total(), { pick, per, chanceAt, stuckAt, used }
             for _, r in ipairs(recipes) do
                 if known[r] then
                     Pause("route planning")
                     known[r] = nil
                     if limited then
-                        pick, per, rate, stuckAt, used = Plan(known)
+                        pick, per, stuckAt, used = Plan(known)
                     else
-                        pick, per, chanceAt, rate = {}, {}, {}, {}
+                        pick, per, chanceAt = {}, {}, {}
                         for s = skill, target - 1 do per[s] = BIG end
                         for _, o in ipairs(recipes) do
                             if o.learned or known[o] then Offer(o) end
@@ -578,16 +600,16 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks, fast, free)
                     end
                     if Total() - before < r.learnCost then dropping = true break end
                     known[r] = true
-                    pick, per, chanceAt, rate, stuckAt, used = unpack(kept, 1, 6)
+                    pick, per, chanceAt, stuckAt, used = unpack(kept, 1, 5)
                 end
             end
         end
     end
     Solve()
-    -- Cheap: a dear recipe learned early can keep cheaper ones from being worth learning,
+    -- A dear recipe learned early can keep cheaper ones from being worth learning,
     -- so the dearest one is tried without, as long as that makes the whole plan cheaper.
     -- ponytail: only a fee that is a tenth of the plan or more, and only the dearest.
-    while not fast do
+    while true do
         local total, dearest = Total(), nil
         for _, r in ipairs(recipes) do
             if known[r] then
@@ -596,12 +618,12 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks, fast, free)
             end
         end
         if not dearest or total >= BIG or dearest.learnCost < total / 10 then break end
-        local kept = { pick, per, chanceAt, rate, stuckAt, used, known }
+        local kept = { pick, per, chanceAt, stuckAt, used, known }
         Solve(dearest)
         local now = Total()
         for r in pairs(known) do now = now + r.learnCost end
         if now >= total - 1e-6 then
-            pick, per, chanceAt, rate, stuckAt, used, known = unpack(kept, 1, 7)
+            pick, per, chanceAt, stuckAt, used, known = unpack(kept, 1, 6)
             break
         end
     end
@@ -611,12 +633,14 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks, fast, free)
         end
     end
 
-    local route = { steps = {}, learn = {}, materials = 0, sales = 0, recipesCost = 0, stuckAt = stuckAt, skillCrafts = 0 }
+    local route = { steps = {}, learn = {}, materials = 0, sales = 0, recipesCost = 0, skillCrafts = 0,
+        stuckAt = not mine and stuckAt or nil, mineAt = mine and stuckAt or nil }
     local step, used, spent = nil, {}, {}
-    for s = skill, (stuckAt or target) - 1 do
+    for s = skill, (route.stuckAt or target) - 1 do
         Pause("route planning")
-        local r = pick[s]
-        local _, chance, ups = PerLevel(r, s)
+        local r = pick[s] or MINE
+        local _, chance, ups = nil, math.huge, 1
+        if r ~= MINE then _, chance, ups = PerLevel(r, s, time) end
         if not step or step.recipe ~= r or (breaks and breaks[s]) then
             step = { recipe = r, from = s, expected = 0, extra = 0 }
             route.steps[#route.steps + 1] = step
@@ -646,22 +670,37 @@ function CraftProfit.Route(skill, target, recipes, stock, breaks, fast, free)
 end
 
 -- What to buy for the steps: each step needs crafts x reagents. Held items go
--- first (held(id) is the count in bags and bank), then an intermediate is crafted
--- when via(id) names a recipe (UnitCoster found it cheaper), else bought.
--- Returns buys = { { id, held, buy, price, cost } } in first-needed order (price
--- per unit and cost nil when unpriced), crafts = { { recipe, count } }, and spend, the priced buys' total.
-function CraftProfit.Shopping(steps, buy, via, held)
-    local left, buys, byID, crafts, craftsByRecipe = {}, {}, {}, {}, {}
-    local function Need(id, n, depth)
+-- first (held(id) is the count in bags and bank), then what earlier steps made, then an
+-- intermediate is crafted when via(id) names a recipe (UnitCoster found it cheaper), else bought.
+-- tools(recipe, step, Left, by), when given, names what a craft needs first (see FindTools), each
+-- { reagents, output (made from them), item (else bought) }; Left(id) is what is left of an item by
+-- then, and by is the step or tool the craft is for.
+-- Returns buys = { { id, held, made, buy, price, cost } } in first-needed order (made: by
+-- earlier steps; price per unit and cost nil when unpriced), crafts = { { recipe, count } },
+-- spend, the priced buys' total, and reused = { { id, count, by } }: products an earlier step
+-- made, and the step or tool that uses them.
+function CraftProfit.Shopping(steps, buy, via, held, tools)
+    local left, made, buys, byID, crafts, craftsByRecipe, reused = {}, {}, {}, {}, {}, {}, {}
+    local function Left(id)
         if left[id] == nil then left[id] = held(id) or 0 end
+        return left[id] + (made[id] or 0)
+    end
+    local Craft
+    local function Need(id, n, depth, step, by)
+        Left(id)
         local entry = byID[id]
         if not entry then
-            entry = { id = id, held = 0, buy = 0 }
+            entry = { id = id, held = 0, made = 0, buy = 0 }
             byID[id] = entry
             buys[#buys + 1] = entry
         end
         local take = math.min(left[id], n)
         left[id], entry.held, n = left[id] - take, entry.held + take, n - take
+        take = math.min(made[id] or 0, n)
+        if take > 0 then
+            made[id], entry.made, n = made[id] - take, entry.made + take, n - take
+            reused[#reused + 1] = { id = id, count = take, by = by }
+        end
         if n <= 0 then return end
         local recipe = depth < 3 and via(id)
         if recipe then
@@ -674,14 +713,29 @@ function CraftProfit.Shopping(steps, buy, via, held)
                 crafts[#crafts + 1] = craft
             end
             craft.count = craft.count + times
-            for _, reagent in ipairs(recipe.reagents) do Need(reagent.id, reagent.count * times, depth + 1) end
+            Craft(recipe, times, depth + 1, step, by)
         else
             entry.buy = entry.buy + n
         end
     end
+    function Craft(recipe, times, depth, step, by)
+        for _, tool in ipairs(tools and tools(recipe, step, Left, by) or NONE) do
+            for _, reagent in ipairs(tool.reagents) do Need(reagent.id, reagent.count, depth + 1, step, tool) end
+            if tool.output then
+                made[tool.output] = (made[tool.output] or 0) + 1
+            elseif tool.item then
+                Need(tool.item, 1, 3, step, tool)
+            end
+        end
+        for _, reagent in ipairs(recipe.reagents) do Need(reagent.id, reagent.count * times, depth, step, by) end
+    end
     for _, step in ipairs(steps) do
         Pause("shopping list")
-        for _, reagent in ipairs(step.recipe.reagents) do Need(reagent.id, reagent.count * step.crafts, 0) end
+        local recipe = step.recipe
+        Craft(recipe, step.crafts, 0, step, step)
+        if recipe.output then
+            made[recipe.output] = (made[recipe.output] or 0) + math.floor(step.crafts * (recipe.yield or 1))
+        end
     end
     local spend, list = 0, {}
     for _, entry in ipairs(buys) do
@@ -693,7 +747,7 @@ function CraftProfit.Shopping(steps, buy, via, held)
         end
         if entry.buy > 0 or entry.held > 0 then list[#list + 1] = entry end
     end
-    return list, crafts, spend
+    return list, crafts, spend, reused
 end
 
 local ICON = "Interface\\Icons\\INV_Misc_Coin_01"
@@ -863,6 +917,11 @@ local function CraftNames()
     end
     if next(names) then craftNames = names end
     return names
+end
+
+-- Secret values (Forever) count as unknown: never compared.
+local function Readable(value)
+    if value ~= nil and not (issecretvalue and issecretvalue(value)) then return value end
 end
 
 -- A skill rank to keep, or nil when it isn't a plain number (secret on Forever).
@@ -1050,6 +1109,50 @@ local function ShowRankTooltip(entry)
     end
 end
 
+-- What a craft needs besides its materials, as the game tells it: its tools, each { name,
+-- met (on the player) }, and the names of the stations or places to stand at. Both empty on a
+-- client that doesn't tell.
+local function Requirements(id)
+    local tools, stations = {}, {}
+    local list = T.GetRecipeRequirements and Readable(Ask("recipe tools", T.GetRecipeRequirements, id))
+    local TOOL = Enum.RecipeRequirementType and Enum.RecipeRequirementType.Totem or 1
+    for _, need in ipairs(type(list) == "table" and list or NONE) do
+        local name = Readable(need.name)
+        if type(name) == "string" and name ~= "" then
+            if Readable(need.type) == TOOL then
+                tools[#tools + 1] = { name = name, met = Readable(need.met) == true }
+            else
+                stations[#stations + 1] = name
+            end
+        end
+    end
+    return tools, stations
+end
+
+-- The skill a recipe is learned at, as text: "about 200" while that is a guess.
+local function LearnSkill(input)
+    return (input.learnInfo.estimated and "about " or "") .. input.learnAt
+end
+
+local function ShowToolTooltip(tool)
+    GameTooltip:AddLine(tool.name)
+    GameTooltip:AddLine(("%s needs this tool, and you have none in your bags or bank. It isn't used up."):format(tool.recipe.name),
+        1, 1, 1, true)
+    if tool.input then
+        GameTooltip:AddLine("Make one from:", 1, 0.82, 0)
+        AddReagents(tool.input.reagents, 1)
+        if tool.late then
+            GameTooltip:AddLine(("Its recipe needs skill %s, more than you have by then. Right-click %s to plan without it.")
+                :format(LearnSkill(tool.input), tool.step.recipe.recipe.name), OLD[1], OLD[2], OLD[3], true)
+        end
+    elseif tool.source then
+        GameTooltip:AddDoubleLine("Price, " .. PriceSource(tool.item), tool.cost and CraftProfit.Money(tool.cost) or "?", 1, 1, 1, 1, 1, 1)
+    else
+        GameTooltip:AddLine("Nothing seen so far sells it or its recipe, so the route's cost leaves it out. See it at a merchant, "
+            .. "or let your auction add-on scan the auction house.", OLD[1], OLD[2], OLD[3], true)
+    end
+end
+
 local function ShowRouteTooltip(row)
     local entry = row.entry
     if entry.kind == "step" then
@@ -1063,6 +1166,9 @@ local function ShowRouteTooltip(row)
             unpack(GREY))
         local _, hours = CraftProfit.CooldownCrafts(recipe.id)
         if hours then GameTooltip:AddLine(("It has a %s cooldown."):format(CooldownText(hours)), unpack(OLD)) end
+        local tools, stations = Requirements(recipe.id)
+        for _, tool in ipairs(tools) do stations[#stations + 1] = tool.name end
+        if stations[1] then GameTooltip:AddLine("Needs: " .. table.concat(stations, ", "), 1, 1, 1, true) end
         GameTooltip:AddLine("Each craft:", 1, 0.82, 0)
         AddReagents(recipe.reagents, 1)
         if recipe.output then
@@ -1111,15 +1217,25 @@ local function ShowRouteTooltip(row)
         GameTooltip:AddLine(("Needs skill %s%d"):format(learn.estimated and "about " or "", input.learnAt), 1, 1, 1)
         local source = T.GetRecipeSourceText and T.GetRecipeSourceText(input.recipe.id)
         if type(source) == "string" and source ~= "" then GameTooltip:AddLine(source, 1, 1, 1, true) end
-        GameTooltip:AddLine("Right-click to leave this recipe out", unpack(GREY))
+        if not input.forTool then GameTooltip:AddLine("Right-click to leave this recipe out", unpack(GREY)) end
     elseif entry.kind == "rank" then
         ShowRankTooltip(entry)
+    elseif entry.kind == "mine" then
+        GameTooltip:AddLine(entry.name)
+        GameTooltip:AddLine(("Nothing the route can smelt gives a skill-up from %d to %d, but mining ore does. "
+            .. "Mine deposits that aren't grey to you."):format(entry.step.from, entry.step.to), 1, 1, 1, true)
+    elseif entry.kind == "station" then
+        GameTooltip:AddLine(entry.station.name)
+        GameTooltip:AddLine(("%s can only be made next to one, and later steps may need it too."):format(entry.station.recipe.name),
+            1, 1, 1, true)
+    elseif entry.kind == "tool" then
+        ShowToolTooltip(entry.tool)
     elseif entry.kind == "buy" then
         local buy = entry.buy
         local source, old = PriceSource(buy.id)
         GameTooltip:AddLine(ItemName(buy.id))
-        GameTooltip:AddLine(("Need %d: %d in your bags and bank, %d to buy"):format(buy.held + buy.buy, buy.held, buy.buy),
-            1, 1, 1)
+        GameTooltip:AddLine(("Need %d: %d in your bags and bank, %s%d to buy"):format(buy.held + buy.made + buy.buy, buy.held,
+            buy.made > 0 and ("%d made by earlier steps, "):format(buy.made) or "", buy.buy), 1, 1, 1)
         if source ~= "held" then GameTooltip:AddLine("Price: " .. source, unpack(old and OLD or GREY)) end
     elseif entry.kind == "note" and entry.tip then
         GameTooltip:AddLine(entry.name)
@@ -1306,9 +1422,9 @@ end
 -- stop at uncommon; Engineering's carry the Goblins' or Gnomes' name. Compared with the
 -- client tables of build 71542, not in game: this finds all 14, and one that other trainers
 -- teach as well (Feathered Breastplate), which joins once a trainer's list shows it.
-local WEAPON, ARMOR, TRADE_GOODS, RARE = 2, 4, 7, 3 -- item classes, a quality
-local LEATHER, MAIL, PLATE, ELEMENTAL = 2, 3, 4, 10 -- subclasses of armor and of trade goods
 local function TaughtToSpecialists(recipe, yellow)
+    local WEAPON, ARMOR, TRADE_GOODS, RARE = 2, 4, 7, 3 -- item classes, a quality
+    local LEATHER, MAIL, PLATE, ELEMENTAL = 2, 3, 4, 10 -- subclasses of armor and of trade goods
     if yellow <= 200 then return nil end
     for _, id in ipairs({ 20219, 20222 }) do
         local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
@@ -1333,7 +1449,7 @@ end
 -- itemID, time (trainer), days, old (AH), estimated, feeUnknown, unsure, service, lacks, itemOnly };
 -- cost nil when nothing is known.
 -- A recipe in the shipped table (Forever) counts as a trainer recipe with an
--- estimated skill (where it turns yellow, unless a trainer showed it) and fee (the
+-- estimated skill (TrainerSkill, unless a trainer showed it) and fee (the
 -- recorded trainer recipe's nearest in skill, or 0 with feeUnknown) when
 --   a trainer listed it to a character who knew it (trainerKnown), or
 --   no item teaches it (NotTrainers, or one known by name), its source text doesn't say
@@ -1392,6 +1508,7 @@ local function LearnInfo(profName, recipe, fees, names, doubtUpTo)
     local record = Listed("learn")
     local packed = CraftProfit.THRESHOLDS and CraftProfit.THRESHOLDS[recipe.id]
     local yellow = packed and math.floor(packed / 1000)
+    local guess = yellow and CraftProfit.TrainerSkill(profName, yellow) -- the skill a trainer asks for
     local function Estimate(at)
         if fees[at] == nil then fees[at] = CraftProfit.NearestFee(Store("learn"), profName, at) or false end
         local fee = fees[at] or nil
@@ -1413,7 +1530,7 @@ local function LearnInfo(profName, recipe, fees, names, doubtUpTo)
         local taught = Listed("trainerKnown")
         if taught and taught.prof == profName then
             info.lacks = Lacks(taught.needs or taught.specialist and Specialists())
-            return Estimate(taught.skill or yellow)
+            return Estimate(taught.skill or guess)
         end
         source = TaughtByTrainer(recipe.id)
         if source == nil and byItem and not info.itemID then
@@ -1424,7 +1541,7 @@ local function LearnInfo(profName, recipe, fees, names, doubtUpTo)
         local needs = Specialists()
         info.lacks = Lacks(needs)
         if not info.itemID and not recipe.extra and (needs or yellow > doubtUpTo) and source ~= false then
-            return Estimate(yellow)
+            return Estimate(guess)
         end
     end
     if info.itemID then
@@ -1445,10 +1562,10 @@ local function LearnInfo(profName, recipe, fees, names, doubtUpTo)
     end
     if record then
         -- The trainer gave no skill: the estimate stands in for it.
-        if yellow and not info.learnAt then info.learnAt, info.estimated = yellow, true end
+        if guess and not info.learnAt then info.learnAt, info.estimated = guess, true end
     elseif packed and not (info.cost and info.learnAt) and (source or source == nil and not info.itemID) then
         info.unsure = not source -- the source text says trainer: sure
-        return Estimate(yellow)
+        return Estimate(guess)
     end
     return info
 end
@@ -1549,12 +1666,12 @@ local function MuchBetter(crafts) return math.max(crafts * CraftProfit.MUCH_BETT
 -- route (fast or not) would rather have it. Its learning fee isn't counted.
 local function CraftsSaved(recipe, route, fast)
     Pause("route planning")
-    local saved = 0
+    local saved, time = 0, CraftTime(fast)
     for _, step in ipairs(route.steps) do
-        for s = step.from, step.to - 1 do
-            local spend, chance, ups = PerLevel(recipe, s)
-            local nowSpend, now, nowUps = PerLevel(step.recipe, s)
-            if spend and Better(fast, spend, chance, chance * ups, nowSpend, now, now * nowUps) then
+        for s = step.from, (step.recipe.mine and step.from or step.to) - 1 do
+            local spend, chance, ups = PerLevel(recipe, s, time)
+            local nowSpend, now, nowUps = PerLevel(step.recipe, s, time)
+            if spend and Better(spend, chance, nowSpend, now) then
                 saved = saved + 1 / (now * nowUps) - 1 / (chance * ups)
             end
         end
@@ -1567,7 +1684,7 @@ end
 -- really teaches, so each one it keeps must be one it stops sooner without, or one that
 -- saves much of its crafts. Returns the route; its without[input] is the plan without that recipe.
 local function JoinUnsure(route, target, maybe, Plan, fast)
-    local joined, has = {}, {}
+    local joined, has, time = {}, {}, CraftTime(fast)
     local function Join(input) joined[#joined + 1], has[input] = input, true end
     -- Past each stop with the recipe that goes furthest, then the one the route's mode prefers.
     while route.stuckAt do
@@ -1577,12 +1694,12 @@ local function JoinUnsure(route, target, maybe, Plan, fast)
                 Pause("route planning")
                 local to, spend, n = math.min(input.grey, target), 0, 0
                 for s = at, to - 1 do
-                    local one, chance, ups = PerLevel(input, s)
+                    local one, chance, ups = PerLevel(input, s, time)
                     spend, n = spend + one, n + 1 / (chance * ups)
                 end
                 local d = best and to - far or 1
-                if d == 0 then d = fast and crafts - n or spent - spend end
-                if d == 0 then d = fast and spent - spend or crafts - n end
+                if d == 0 then d = spent - spend end
+                if d == 0 then d = crafts - n end
                 if d == 0 then d = best.recipe.id - input.recipe.id end
                 if d > 0 then best, far, spent, crafts = input, to, spend, n end
             end
@@ -1636,7 +1753,7 @@ end
 -- JoinUnsure); Plan(recipes) plans it again with those. stoppedAt: where it stopped without any.
 local WHY = { skip = 1, price = 2, item = 3, unknown = 4 } -- the surest to help first
 local function RouteNotices(profName, route, blocked, maybe, Plan, stoppedAt, fast)
-    local notices, at = {}, route.stuckAt
+    local notices, at = {}, route.stuckAt or route.mineAt
     local function Notice(text, tip) notices[#notices + 1] = { text = text, tip = tip } end
     local priced = "%s has no price yet. See it at a merchant, or let your auction add-on scan the auction house."
     local visited = Store("trainerUnavailable")[profName]
@@ -1654,10 +1771,12 @@ local function RouteNotices(profName, route, blocked, maybe, Plan, stoppedAt, fa
                 if not best or d > 0 then best = b end
             end
         end
-        local stops = ("Stops at %d: "):format(at)
+        local stops = (route.stuckAt and "Stops at %d: " or "Mining ore from %d: "):format(at)
         local name = best and best.recipe.name
         local on = best and name .. " would take the route on. "
-        if not best then
+        if route.mineAt and not (best and (best.why == "skip" or best.why == "price")) then
+            best = nil -- the mining step says it all
+        elseif not best then
             local none = ("No recipe the route can use gives a skill-up at %d. "):format(at)
             if visited then
                 Notice(stops .. "no recipe seen so far goes on", none .. "Another trainer, such as one of a higher rank, "
@@ -1735,6 +1854,108 @@ local function CoolingDown(id)
     return left ~= nil and left > 0
 end
 
+-- The tools and stations of a route's crafts, for CraftProfit.Shopping, which asks before each
+-- craft (its last argument) and so knows what earlier steps made. Fills route.before (see
+-- RouteOrder) with { kind = "station", station = { name, step, recipe } }, one for each station,
+-- and { kind = "tool", tool } for each tool the player lacks, the cheapest way to get it:
+--   tool = { name, step, recipe (what needs it), cost (nil when unknown), reagents,
+--   input, output, late (its recipe needs more skill than the step has) when it is made
+--   here, or item, source ("vendor" or "AH") when it is bought }.
+-- What a tool made here needs itself, or a craft for its materials, comes before the tool.
+-- A tool counts as had when the game says so (met: the bags, whatever stands in for it), when
+-- the bags or bank hold one, or when an earlier step made one. route.had[name] = { item, name }
+-- is the one looked for: the tool itself, or the better rod found instead (see AwayTool).
+-- RecipeFor(name): the recipe that makes a tool, as a route input, and all of its profession.
+local function FindTools(route, recipes, RecipeFor, Had, unitCost)
+    local seen, need = {}, {}
+    route.before, route.had = {}, {}
+    for _, step in ipairs(route.steps) do
+        for _, reagent in ipairs(step.recipe.reagents) do
+            need[reagent.id] = (need[reagent.id] or 0) + reagent.count * step.crafts
+        end
+    end
+    -- by: the step the row is for, or the tool, whose own row it goes before.
+    local function Row(step, row, by)
+        local rows = route.before[step] or {}
+        route.before[step] = rows
+        local at = #rows + 1
+        for i, other in ipairs(rows) do if other.tool and other.tool == by then at = i end end
+        tinsert(rows, at, row)
+    end
+    -- An enchanting rod stands in for every lower one: "Runed Golden Rod" for "Runed Silver Rod".
+    -- ponytail: told by the English names; elsewhere only one in the bags counts (met).
+    local function BetterRod(name, made, Left)
+        local first, last = name:match("^(%S+) %S+ (%S+)$")
+        if not (first and made) then return nil end
+        local yellow = CraftProfit.YellowGrey(made.id, nil, made.grey) or 0
+        for _, r in ipairs(recipes) do
+            local a, b = r.name:match("^(%S+) %S+ (%S+)$")
+            if a == first and b == last and r.output and (CraftProfit.YellowGrey(r.id, nil, r.grey) or 0) > yellow
+                and Left(r.output) > 0 then
+                return r
+            end
+        end
+    end
+    local function Find(name, recipe, step, Left)
+        local input, made = RecipeFor(name)
+        if not made then Pause("item lookup by name") end
+        local item = made and made.output or ScarletUI:PriceItemID(name)
+        local better = Left(item or name) == 0 and BetterRod(name, made, Left)
+        route.had[name] = better and { item = better.output, name = better.name } or { item = item or name, name = name }
+        if better or Left(item or name) > 0 then return nil end
+        local tool = { name = name, step = step, recipe = recipe, reagents = NONE }
+        local price, cost = item and RouteBuy(item), input and 0
+        for _, reagent in ipairs(input and input.reagents or NONE) do
+            local short = math.max(reagent.count - math.max(Had(reagent.id) - (need[reagent.id] or 0), 0), 0)
+            local each = short > 0 and unitCost(reagent.id) or 0
+            cost = cost and (short == 0 or each > 0) and cost + short * each or nil
+        end
+        local late = input and not input.learned and input.learnAt > step.from
+        if input and (not price or not late and cost and cost + (input.learned and 0 or input.learnCost) <= price) then
+            tool.input, tool.output, tool.reagents, tool.cost, tool.late = input, item, input.reagents, cost, late
+            local listed = input.learned
+            for _, other in ipairs(route.learn) do
+                if other.recipe == input.recipe then listed, tool.input = true, other end
+            end
+            if not listed then
+                input.forTool = true
+                route.learn[#route.learn + 1] = input
+                route.recipesCost = route.recipesCost + input.learnCost
+            end
+        elseif price then
+            tool.item, tool.cost, tool.source = item, price, PriceSource(item) == "vendor" and "vendor" or "AH"
+        end
+        return tool
+    end
+    local function Needs(recipe, step, Left, by)
+        recipe = recipe.recipe or recipe
+        local found = {}
+        if recipe.id == MINE.recipe.id then return found end
+        local tools, stations = Requirements(recipe.id)
+        for _, name in ipairs(stations) do
+            if not seen[name] then
+                seen[name] = true
+                Row(step, { kind = "station", station = { name = name, step = step, recipe = recipe } }, by)
+            end
+        end
+        for _, need in ipairs(tools) do
+            if not need.met and not seen[need.name] then
+                local tool = Find(need.name, recipe, step, Left)
+                if tool then
+                    seen[need.name] = true -- first: two tools may need each other
+                    Row(step, { kind = "tool", tool = tool }, by)
+                    for _, first in ipairs(tool.input and Needs(tool.input, step, Left, tool) or NONE) do
+                        found[#found + 1] = first
+                    end
+                    found[#found + 1] = tool
+                end
+            end
+        end
+        return found
+    end
+    return Needs
+end
+
 -- The route and the notes on what it left out, in plain words.
 local function BuildRoute(name, prof, target)
     local skill, skip, bounds, seen = prof.skill or 0, CharStore("skip"), CharStore("bounds"), crafts
@@ -1780,9 +2001,12 @@ local function BuildRoute(name, prof, target)
             real[r.name], realGrey[r.name] = r.id, grey
         end
     end
+    -- Mining: ore gives points where no recipe does. Told by every miner's first recipe, in any language.
+    local SMELT_COPPER, mine = 2657, false
     for _, r in ipairs(prof.recipes) do
         Pause("known recipes")
         names[r.name] = true
+        mine = mine or r.id == SMELT_COPPER
         -- Not from a recipe with a cooldown: the shopping list may need many.
         if knows[r] and r.output and not CraftProfit.CooldownCrafts(r.id) then
             byOutput[r.output] = byOutput[r.output] or {}
@@ -1867,7 +2091,7 @@ local function BuildRoute(name, prof, target)
                 if not exact then estimated = estimated + 1 end
                 local into = not learned and learn.unsure and maybe or inputs
                 into[#into + 1] = {
-                    recipe = r, reagents = r.reagents, learned = learned, grey = grey, yellow = yellow, exact = exact,
+                    recipe = r, reagents = r.reagents, output = r.output, yield = r.yield, learned = learned, grey = grey, yellow = yellow, exact = exact,
                     cost = cost, value = value, skillUps = r.skillUps, limits = limits, prices = prices,
                     learnAt = learn.learnAt, learnCost = learn.cost, learnInfo = learn,
                 }
@@ -1886,15 +2110,26 @@ local function BuildRoute(name, prof, target)
         local all = {}
         for _, input in ipairs(inputs) do all[#all + 1] = input end
         for _, input in ipairs(more) do all[#all + 1] = input end
-        return CraftProfit.Route(skill, target, all, stock, breaks, f)
+        return CraftProfit.Route(skill, target, all, stock, breaks, f, mine)
     end
     for _, f in ipairs({ false, true }) do
-        routes[f] = CraftProfit.Route(skill, target, inputs, stock, breaks, f)
+        routes[f] = CraftProfit.Route(skill, target, inputs, stock, breaks, f, mine)
         -- Only a route that stops short takes the recipes a trainer may teach: one that
         -- reaches its target stays as it is.
         if maybe[1] and routes[f].stuckAt then
             stopped[f] = routes[f].stuckAt
             routes[f] = JoinUnsure(routes[f], target, maybe, function(more) return PlanWith(more, f) end, f)
+        end
+    end
+    -- The recipe that makes a tool, as a route input when the player has it or can learn it, and as scanned.
+    local function RecipeFor(toolName)
+        for _, r in ipairs(prof.recipes) do
+            if r.name == toolName and r.output and (knows[r] or not known[r.name] and (real[r.name] or r.id) == r.id) then
+                local learn = knows[r] and NONE or LearnInfo(name, r, fees, names, doubtUpTo)
+                if not knows[r] and (not (learn.cost and learn.learnAt) or learn.lacks or learn.unsure) then return nil, r end
+                return { recipe = r, reagents = r.reagents, learned = knows[r], learnAt = learn.learnAt, learnCost = learn.cost,
+                    learnInfo = learn }, r
+            end
         end
     end
     for _, r in pairs(routes) do
@@ -1903,9 +2138,34 @@ local function BuildRoute(name, prof, target)
             if c >= skill and c < (r.stuckAt or target) then
                 local rank = RankAt(name, c)
                 r.ranks[#r.ranks + 1] = rank
-                r.recipesCost, r.total = r.recipesCost + (rank.cost or 0), r.total + (rank.cost or 0)
+                r.recipesCost = r.recipesCost + (rank.cost or 0)
             end
         end
+        local reused
+        r.buys, r.crafts, r.spend, reused = CraftProfit.Shopping(r.steps, RouteBuy, via, Had,
+            FindTools(r, prof.recipes, RecipeFor, Had, unitCost))
+        for _, rows in pairs(r.before) do
+            for _, row in ipairs(rows) do r.materials = r.materials + (row.tool and row.tool.cost or 0) end
+        end
+        -- What an earlier step made is neither bought again nor sold.
+        r.keep = {}
+        for _, use in ipairs(reused) do
+            local price, value = unitCost(use.id), Value(use.id)
+            if price and use.by.cost then
+                r.materials, r.sales = r.materials - use.count * price, r.sales - use.count * value
+                use.by.cost = use.by.cost - use.count * (price - value)
+            end
+            if not r.keep[use.id] then tinsert(r.keep, use.id) end
+            r.keep[use.id] = (r.keep[use.id] or 0) + use.count
+        end
+        r.total = r.materials - r.sales + r.recipesCost
+    end
+    -- Each level's pick keeps to FAST_CAP; fees, tools and rounding are only known now. Past it for
+    -- the crafts the whole route saves, Fast is the Cheap route.
+    local slow, quick = routes[false], routes[true]
+    if slow.stuckAt == quick.stuckAt
+        and quick.total - slow.total > CraftProfit.FAST_CAP * (slow.skillCrafts - quick.skillCrafts) then
+        routes[true] = slow
     end
     local route = routes[fast]
     route.fast, route.cheapRoute, route.fastRoute = fast, routes[false], routes[true]
@@ -1922,7 +2182,6 @@ local function BuildRoute(name, prof, target)
                     :format(Plural(allowed, "craft")) })
         end
     end
-    route.buys, route.crafts, route.spend = CraftProfit.Shopping(route.steps, RouteBuy, via, Had)
     route.atCap = route.ranks[1] ~= nil and route.ranks[1].at == skill
 
     -- The plan's recipes and ranges, kept so a trainer visit can tell whether its exact
@@ -1955,6 +2214,13 @@ local function BuildRoute(name, prof, target)
         Note("Route changed to fit your skill and materials now",
             "With the skill and materials your last crafts left you, other recipes suit the rest of the route better.")
     end
+    if route.keep[1] then
+        Note("Keep what you make: later steps use some of it", function()
+            for _, id in ipairs(route.keep) do
+                GameTooltip:AddLine(("Keep %d %s"):format(route.keep[id], ItemName(id)), 1, 1, 1)
+            end
+        end)
+    end
     if rescan then Note("Open this profession's window so the route can read it") end
     if prof.greyOff then
         Note(("Grey levels of %s are rough guesses"):format(Plural(prof.greyOff, "recipe")),
@@ -1982,7 +2248,7 @@ local function BuildRoute(name, prof, target)
     for _, input in ipairs(route.learn) do
         if input.learnInfo.estimated then
             Note("Skills and fees (~) are estimates until a trainer visit",
-                "Trainer recipes you haven't seen at a trainer count from the skill where they turn yellow, "
+                "Trainer recipes you haven't seen at a trainer count from about the skill trainers teach them at, "
                 .. "at the fee of the trainer recipe seen nearest in skill (? when none is seen yet). "
                 .. "Visit your trainer to read their real skill and fee.")
             break
@@ -2046,6 +2312,27 @@ local function RouteEntries()
                 cols = { source and (source.quest and "quest" or "book") or "trainer", "at " .. rank.at,
                     rank.cost and (rank.estimated and "~" or "") .. CraftProfit.Money(rank.cost) or "fee ?" },
                 colors = { GREY, nil, (rank.estimated or not rank.cost) and OLD or nil } })
+        elseif item.kind == "station" then
+            local station = item.station
+            Add({ kind = "station", station = station, name = "Work at: " .. station.name, color = { 1, 0.82, 0 },
+                cols = { "station", "from " .. station.step.from }, colors = { GREY } })
+        elseif item.kind == "tool" then
+            local tool = item.tool
+            local icon = tool.item or tool.output
+            Pause("item icon")
+            Add({ kind = "tool", tool = tool, recipe = tool.input and tool.input.recipe,
+                icon = icon and select(5, C_Item.GetItemInfoInstant(icon)), color = { 1, 0.82, 0 },
+                name = (tool.input and "Make " or tool.source and "Buy " or "Get ") .. tool.name
+                    .. (tool.late and (" (needs skill %s)"):format(LearnSkill(tool.input)) or ""),
+                cols = { "tool", "at " .. tool.step.from, tool.cost and CraftProfit.Money(tool.cost) or "cost ?" },
+                colors = { GREY, tool.late and OLD or nil, not tool.cost and OLD or nil } })
+        elseif item.step.recipe.mine then
+            local step, after = item.step, nil
+            for i, s in ipairs(route.steps) do if s == step then after = route.steps[i + 1] end end
+            local learn = after and after.recipe.learnInfo
+            Add({ kind = "mine", step = step, color = { 1, 0.82, 0 }, name = ("Mine ore to %s%d"):format(
+                learn and learn.estimated and after.recipe.learnAt == step.to and "about " or "", step.to),
+                cols = { ("%d-%d"):format(step.from, step.to), "mining" }, colors = { nil, GREY } })
         else
             local step = item.step
             local recipe = step.recipe.recipe
@@ -2133,7 +2420,7 @@ local function Row(list, i)
             wipe(CharStore("skip"))
             Changed()
             Refresh()
-        elseif button == "RightButton" and (entry.kind == "step" or entry.kind == "learn") then
+        elseif button == "RightButton" and (entry.kind == "step" or entry.kind == "learn" and not entry.input.forTool) then
             -- Leave a recipe out of the route, such as one whose price looks wrong.
             CharStore("skip")[entry.recipe.id] = true
             GameTooltip:Hide()
@@ -2141,7 +2428,7 @@ local function Row(list, i)
             Refresh()
         elseif button ~= "LeftButton" then
             return
-        elseif entry.kind == "step" or entry.kind == "craft" then
+        elseif entry.kind == "step" or entry.kind == "craft" or entry.kind == "tool" and entry.recipe then
             -- Route rows: recipe steps and the shopping list's Craft first rows open, not Learn,
             -- Train or bought materials.
             OpenStepRecipe(entry.recipe)
@@ -2686,14 +2973,15 @@ local function CreateList(parent)
     list.targetLabel:SetPoint("RIGHT", list.target, "LEFT", -8, 0)
     list.targetLabel:SetText("up to skill")
 
-    -- Cheap (lowest spend per point) or Fast (fewest crafts) route, saved per character.
+    -- Cheap (lowest spend per point) or Fast (fewest crafts within FAST_CAP) route, saved per character.
     list.choices = {}
     local function ChoiceTooltip(self)
         local route = list.route
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
         GameTooltip:AddLine(self.name .. " route")
-        GameTooltip:AddLine(self.fast and "The fewest crafts; orange and yellow recipes first, green only where nothing better is available."
-            or "The lowest expected spend per point; a profitable recipe counts as free.", 1, 1, 1, true)
+        GameTooltip:AddLine(self.fast and ("The fewest crafts, paying up to %s for each craft it saves."):format(CraftProfit.Money(CraftProfit.FAST_CAP))
+            or ("The lowest expected spend per point; a profitable recipe counts as free, and each craft as %s of your time.")
+                :format(CraftProfit.Money(CraftProfit.CRAFT_COST)), 1, 1, 1, true)
         if route then
             local saved = route.cheapRoute.skillCrafts - route.fastRoute.skillCrafts
             local extra = route.fastRoute.total - route.cheapRoute.total
@@ -3171,11 +3459,6 @@ end
 -- from the button's OnClick alone, never in combat. Each API is checked before
 -- use: a client without one gets that action disabled with a reason.
 
--- Secret values (Forever) count as unknown: never compared.
-local function Readable(value)
-    if value ~= nil and not (issecretvalue and issecretvalue(value)) then return value end
-end
-
 -- Auction house purchases wait in the mailbox, so the bags don't show them yet:
 -- each is kept per character with the count held when it was bought, until
 -- that many more are held (or 30 days pass, when unclaimed mail returns).
@@ -3259,6 +3542,30 @@ local function InBags(id)
     return (C_Item.GetItemCount or GetItemCount)(id) or 0
 end
 
+-- The recipe the first step starts with: that of a tool it needs first, else its own. Also
+-- that tool, which may have to be bought (no recipe then). A late tool comes before the
+-- others: it can't be had yet, so what it needs is no use either. nil without a step.
+local function NextRecipe(route)
+    local step, first = route.steps[1], nil
+    for _, row in ipairs(step and route.before[step] or NONE) do
+        if row.tool and (not first or row.tool.late and not first.late) then first = row.tool end
+    end
+    if first then return first.input, first end
+    return step and step.recipe
+end
+
+-- A tool of a recipe that the player has, but not on them: its name, and whether it is an
+-- auction house purchase still in the mailbox (else it is in the bank). nil for none.
+local function AwayTool(route, recipe)
+    for _, tool in ipairs((Requirements(recipe.id))) do
+        local had = route.had[tool.name] or { item = tool.name, name = tool.name }
+        if not tool.met and InBags(had.item) == 0 then
+            if Held(had.item) > 0 then return had.name, false end
+            if InMail(had.item) > 0 then return had.name, true end
+        end
+    end
+end
+
 -- An action is { text, run, verb, say, subject }: text names exactly what run
 -- does, verb is the button's label, say the step in the bar's words where text
 -- isn't (one click of several), and subject what its list row shows (see Subject).
@@ -3298,7 +3605,7 @@ local function TrainerAction(route, profName)
             or ("You can't train the next %s rank yet"):format(profName)
     end
     -- Learning ahead for a later step is fine, but a reason is only ever about the route's first step.
-    local first, listed = route.steps[1] and route.steps[1].recipe, false
+    local first, listed = NextRecipe(route), false
     for _, input in ipairs(route.learn) do
         local recipe, service = input.recipe, services[input.recipe.name] or services[input.learnInfo.service or ""]
         local why
@@ -3327,7 +3634,17 @@ local function CraftAction(route, profName)
     if not (open and open.professionName == profName) then return nil end
     if not (T.CraftRecipe and T.GetRecipeInfo) then return { text = "This client doesn't let add-ons craft" } end
     local step = route.steps[1]
-    if not step then return nil end
+    if not step or step.recipe.mine then return nil end
+    local input, tool = NextRecipe(route)
+    if not input then return { text = ("%s needs %s"):format(tool.recipe.name, tool.name) } end
+    if tool and tool.late then return nil end -- the bar says what it needs first
+    local recipe = input.recipe
+    local function Away(recipe)
+        local name = AwayTool(route, recipe)
+        return name and { text = ("%s needs %s in your bags"):format(recipe.name, name) }
+    end
+    local away = Away(recipe)
+    if away then return away end
     -- GetRecipeInfo has no numAvailable field (TradeSkillRecipeInfo in the API docs):
     -- the count is GetCraftableCount's, as Blizzard's recipe list shows it ("[113]").
     -- A client without it falls back to the bags.
@@ -3344,14 +3661,19 @@ local function CraftAction(route, profName)
         local can = info and info.learned and Craftable(recipe) or 0
         local n = math.min(want, can)
         if n > 0 then
+            local _, stations = Requirements(recipe.id)
             return { text = ("Craft %dx %s"):format(n, recipe.name), verb = "Craft", subject = subject,
+                hint = stations[1] and "Work at: " .. table.concat(stations, ", ") or nil,
                 run = function() T.CraftRecipe(recipe.id, n) end }
         end
     end
-    local recipe = step.recipe.recipe
-    local action = Try(recipe, step.crafts, step)
+    local action = Try(recipe, tool and 1 or step.crafts, tool or step)
     -- The step's materials may need crafting first (the shopping list's "Craft ... first").
-    for _, craft in ipairs(route.crafts) do action = action or Try(craft.recipe, craft.count, craft) end
+    for _, craft in ipairs(route.crafts) do
+        if action then break end
+        away = Away(craft.recipe)
+        if not away then action = Try(craft.recipe, craft.count, craft) end
+    end
     if action then return action end
     local info = Ask("recipe details", T.GetRecipeInfo, recipe.id)
     if not (info and info.learned) then return { text = recipe.name .. " isn't learned yet" } end
@@ -3360,7 +3682,9 @@ local function CraftAction(route, profName)
             return { text = ("%s needs %d %s in your bags"):format(recipe.name, reagent.count, ItemName(reagent.id)) }
         end
     end
-    return { text = "You can't craft " .. recipe.name .. " right now" }
+    local _, stations = Requirements(recipe.id)
+    return { text = ("You can't craft %s right now"):format(recipe.name)
+        .. (stations[1] and ". Work at: " .. table.concat(stations, ", ") or "") }
 end
 
 -- The route's next step when nothing can be done here, as an action without run,
@@ -3396,9 +3720,22 @@ local function Guidance(route, profName, crafting)
         return At(route.stuckAt and "Nothing left to do on this route"
             or "Nothing to do: you are at the route's target", "Done")
     end
-    local recipe = step.recipe.recipe
+    if step.recipe.mine then
+        return At(("Mine ore until your skill is %d"):format(step.to), "Mine", "Nothing you can smelt gives a skill-up until then", step)
+    end
+    local input, tool = NextRecipe(route)
+    if not input then
+        if tool.source == "vendor" then return At("Buy " .. tool.name .. " from a merchant", "Buy", merchant, tool) end
+        if tool.source then return AtAuction(tool.name, tool) end
+        return At("Get " .. tool.name, "Get", tool.recipe.name .. " needs it", tool)
+    end
+    if tool and tool.late then
+        return At(("%s needs skill %s first"):format(tool.name, LearnSkill(input)), "Learn",
+            ("Right-click %s to plan without it"):format(step.recipe.recipe.name), tool)
+    end
+    local recipe = input.recipe
     if not Known(recipe) then
-        local learn, input = step.recipe.learnInfo, step.recipe
+        local learn = input.learnInfo
         if learn.source == "trainer" then
             return At((learn.unsure and "See if your trainer teaches %s" or "Learn %s at your trainer"):format(recipe.name), "Learn", trainer, input, "trainer")
         end
@@ -3413,6 +3750,14 @@ local function Guidance(route, profName, crafting)
         if learn.source == "vendor" then return At("Buy " .. item .. " from a merchant", "Buy", merchant, input) end
         return AtAuction(item, input)
     end
+    -- A tool the recipe needs that is in the bank or the mailbox.
+    local function Fetch(recipe, subject)
+        local name, mailed = AwayTool(route, recipe)
+        if mailed then return At("Collect your auction house purchases from the mailbox", "Collect", mail, subject) end
+        return name and At(("Take %s out of your bank"):format(name), "Take", "Go to your bank first", subject)
+    end
+    local fetch = Fetch(recipe, tool or step)
+    if fetch then return fetch end
     local short
     for _, reagent in ipairs(recipe.reagents) do
         if InBags(reagent.id) < reagent.count then short = reagent break end
@@ -3420,8 +3765,8 @@ local function Guidance(route, profName, crafting)
     local open = ("Open %s first"):format(profName)
     if not short then
         -- At this profession's window the button crafts, so the step is blocked by something else (a tool, a forge).
-        if crafting then return At(("Craft %s from the %s window"):format(recipe.name, profName), "Craft", nil, step) end
-        local go = At("Craft " .. recipe.name, "Craft", open, step)
+        if crafting then return At(("Craft %s from the %s window"):format(recipe.name, profName), "Craft", nil, tool or step) end
+        local go = At("Craft " .. recipe.name, "Craft", open, tool or step)
         go.recipe = recipe
         return go
     end
@@ -3444,6 +3789,8 @@ local function Guidance(route, profName, crafting)
     end
     local craft = route.crafts[1]
     if craft then
+        fetch = Fetch(craft.recipe, craft)
+        if fetch then return fetch end
         local go = At(("Craft %dx %s"):format(craft.count, craft.recipe.name), "Craft", open, craft, crafting and "craft")
         go.recipe = craft.recipe
         return go
@@ -3507,7 +3854,7 @@ end
 
 -- What a route row shows, as an action's subject names it.
 local function Subject(entry)
-    return entry.step or entry.input or entry.rank or entry.buy or entry.craft
+    return entry.step or entry.input or entry.rank or entry.buy or entry.craft or entry.tool
 end
 
 -- Lights the row of the step the bar shows, and only that one.

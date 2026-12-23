@@ -132,6 +132,7 @@ local function Same(a, b, where)
 end
 
 local learnedSome = 0
+CP.CRAFT_COST = 0 -- the old planner gave a craft's time no cost
 for case = 1, 300 do
     local recipes = Recipes(math.random(1, 40))
     local skill = 100 + math.random(0, 150)
