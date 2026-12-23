@@ -1,11 +1,12 @@
 -- Run from the addon root: python tools/run-tests.py
 -- Craft Profit's Next step bar and its button (Modules/CraftProfit.lua) in a fake
 -- Forever client: it sits over the list in Level route mode; at a trainer one
--- click learns the next recipe the route needs; at the auction house one click
--- searches for the next shopping-list item still needed, and buying stays within
--- the quantity needed and the route's price; at the profession window one click
--- crafts the next step; elsewhere it is disabled and says where to go. Events
--- never act, and nothing acts in combat.
+-- click learns the next recipe the route needs; at the profession window one click
+-- crafts the next step; when the next step is buying at the auction house one click
+-- makes the route's Auctionator shopping list, with it open or closed, and nothing is
+-- ever searched or bought there; elsewhere it is disabled and says where to go. What
+-- the player buys in Auctionator or the auction house window counts as in the mail.
+-- Events never act, and nothing acts in combat.
 local mock = dofile("tests/mock.lua")
 
 Enum = {}
@@ -67,21 +68,24 @@ C_TradeSkillUI = {
     CraftRecipe = function(...) Call("CraftRecipe", ...) end,
 }
 GetMoney = function() return 5000 end
--- The auction house API (its events register at setup, so it exists before).
-local results, itemResults = {}, {}
-C_AuctionHouse = {
-    MakeItemKey = function(id) return { itemID = id } end,
-    SendSearchQuery = function(key) Call("SendSearchQuery", key.itemID) end,
-    GetNumCommoditySearchResults = function() return #results end,
-    GetCommoditySearchResultInfo = function(_, i) return results[i] end,
-    StartCommoditiesPurchase = function(id, n) Call("StartCommoditiesPurchase", id, n) end,
-    ConfirmCommoditiesPurchase = function(id, n) Call("ConfirmCommoditiesPurchase", id, n) end,
-    GetNumItemSearchResults = function() return #itemResults end,
-    GetItemSearchResultInfo = function(_, i) return itemResults[i] end,
-    PlaceBid = function(id, amount) Call("PlaceBid", id, amount) end,
-}
+-- The auction house API, for the player's own buying: Craft Profit may only watch it, so
+-- any call of it that a player's purchase (Buying) didn't make is an error. Auction 8 is
+-- the plans' listing.
+local buying = false
+local AUCTIONS = { [8] = { itemKey = { itemID = 900 } } }
+C_AuctionHouse = setmetatable({
+    ConfirmCommoditiesPurchase = function() assert(buying, "bought a commodity") end,
+    PlaceBid = function() assert(buying, "placed a bid") end,
+    GetAuctionInfoByID = function(id) return AUCTIONS[id] end,
+}, { __index = function(_, name) error("Craft Profit asked the auction house: " .. name) end })
+local function Buying(name, ...)
+    buying = true
+    C_AuctionHouse[name](...)
+    buying = false
+end
 
 local printed = {}
+local lists = true -- Auctionator's shopping lists can be written to
 local db = { global = { craftProfit = { enabled = true, route = true } },
     char = { craftProfit = { professions = {}, targets = { Blacksmithing = 270 } } }, factionrealm = {} }
 ScarletUI = {
@@ -89,7 +93,8 @@ ScarletUI = {
     db = db,
     GetWoWVersion = function() return "FOREVER" end,
     HasPriceSource = function() return true end,
-    CanMakeShoppingList = function() return false end,
+    CanMakeShoppingList = function() return lists end,
+    MakeShoppingList = function(_, name, items) Call("MakeShoppingList", name, items) end,
     BuyPrice = function(_, id) return AH[id] end,
     VendorPrice = function() end,
     AuctionPrice = function(_, id) return AH[id], 0 end,
@@ -126,6 +131,15 @@ local function Enabled() return button.action.run ~= nil end
 local function Has(text, find) return text:find(find, 1, true) ~= nil end
 -- What the Next step bar shows, with no hover: the step in words, the small line, the
 -- button's label, whether it can act, and the lit row's name (nil: no row lit).
+local MAKE = "Make the Auctionator shopping list \"Scarlet UI: Blacksmithing\""
+-- The list the last call made, as "item xcount" in order.
+local function Made()
+    local call = calls[#calls]
+    assert(call[1] == "MakeShoppingList" and call[2] == "Scarlet UI: Blacksmithing", call[1])
+    local items = {}
+    for i, item in ipairs(call[3]) do items[i] = item.name .. " x" .. item.quantity end
+    return table.concat(items, ", ")
+end
 button.SetEnabled = function(self, on) self.enabled = on end
 local function Bar(say, hint, verb, enabled, row)
     local lit
@@ -149,26 +163,60 @@ for _, f in ipairs(mock.frames) do assert(f.text ~= "Next action", "the old butt
 assert(list.hint.points[1][1] == "TOPLEFT" and list.hint.points[2][1] == "TOPRIGHT", "the hint on the top line")
 assert(list.say.points[1][1] == "BOTTOMLEFT" and list.say.points[2][1] == "BOTTOMRIGHT", "the step on the bottom line")
 local text = Hover()
-assert(Has(text, "Next step") and Has(text, "Does the next thing in the list for wherever you are"), text)
+assert(Has(text, "Next step") and Has(text, "Does the next thing in the list for wherever you are")
+    and Has(text, "makes an Auctionator shopping list of what to buy at the auction house"), text)
 
--- 5. Nothing to do here (the profession window shows, but Iron Mace isn't learned):
--- disabled, saying why and where to go.
-assert(not Enabled())
-assert(Has(text, "Iron Mace isn't learned yet") and Has(text, "Next: Buy Plans: Iron Mace at the auction house"), text)
+-- 3. The next step is buying the plans at the auction house: the button makes the
+-- shopping list, plans included, with the auction house closed or open.
+assert(Enabled() and button.shown and Has(text, "Click: " .. MAKE), text)
+Bar("Buy Plans: Iron Mace at the auction house", MAKE, "Make list", true, "Learn Iron Mace")
+assert(Calls() == 0, "hovering makes nothing")
 Click()
-assert(Calls() == 0)
-Bar("Buy Plans: Iron Mace at the auction house", "Iron Mace isn't learned yet. Go to the auction house first", "Buy", false,
-    "Learn Iron Mace")
+assert(Calls() == 1 and Made() == "Plans: Iron Mace x1, Copper Bar x27", Made())
+local plans = calls[1][3][1]
+assert(plans.maxPrice >= 5000 and plans.maxPrice < 5001, "at most the route's price")
+assert(Has(printed[#printed], "made the Auctionator shopping list \"Scarlet UI: Blacksmithing\" (2 items)"), printed[#printed])
 mock.fire("TRADE_SKILL_CLOSE")
-Bar("Buy Plans: Iron Mace at the auction house", "Go to the auction house first", "Buy", false, "Learn Iron Mace")
--- At the auction house that recipe item is what it searches for.
+Bar("Buy Plans: Iron Mace at the auction house", MAKE, "Make list", true, "Learn Iron Mace")
 mock.fire("AUCTION_HOUSE_SHOW")
-Bar("Buy Plans: Iron Mace at the auction house", "Search the auction house for Plans: Iron Mace (you need 1)", "Search", true,
-    "Learn Iron Mace")
-text = Hover()
-assert(Enabled() and Has(text, "Click: Search the auction house for Plans: Iron Mace (you need 1)"), text)
+Bar("Buy Plans: Iron Mace at the auction house", MAKE, "Make list", true, "Learn Iron Mace")
+assert(Calls() == 1, "opening the auction house makes nothing")
+Click()
+assert(Calls() == 2 and Made() == "Plans: Iron Mace x1, Copper Bar x27", Made())
+-- The bottom right button makes the same list.
+list.export.scripts.OnClick(list.export)
+assert(Calls() == 3 and Made() == "Plans: Iron Mace x1, Copper Bar x27", Made())
+-- The plans bought from their listing wait in the mail: collected first, off the list.
+Buying("PlaceBid", 8, 5000)
+mock.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 7) -- another listing
+assert(db.char.craftProfit.bought[900] == nil)
+mock.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 8)
+mock.wait(1)
+Bar("Collect your auction house purchases from the mailbox", "Go to a mailbox first", "Collect", false, "Learn Iron Mace")
+list.export.scripts.OnClick(list.export)
+assert(Made() == "Copper Bar x27", Made())
+db.char.craftProfit.bought = nil
 mock.fire("AUCTION_HOUSE_CLOSED")
 mock.wait(1)
+calls = {}
+
+-- Without Auctionator's lists: the bar says to buy it, with no button.
+lists = false
+mock.fire("PLAYER_REGEN_ENABLED") -- any event that looks at the bar again
+assert(not button.shown, "no dead button")
+Bar("Buy Plans: Iron Mace at the auction house", "Go to the auction house first", "Make list", false, "Learn Iron Mace")
+Click()
+assert(Calls() == 0)
+mock.fire("AUCTION_HOUSE_SHOW")
+Bar("Buy Plans: Iron Mace at the auction house", "Buy it in the auction house window", "Make list", false, "Learn Iron Mace")
+assert(not button.shown)
+mock.fire("PLAYER_REGEN_DISABLED")
+assert(not button.shown and list.hint.text == "Leave combat first", "nor in combat")
+mock.fire("PLAYER_REGEN_ENABLED")
+lists = true
+mock.fire("AUCTION_HOUSE_CLOSED")
+mock.wait(1)
+assert(button.shown and Enabled(), "back with Auctionator")
 
 -- 2. A trainer that teaches Iron Mace: one click learns it, once.
 IsTradeskillTrainer = function() return true end
@@ -236,68 +284,27 @@ Bar("Craft Iron Mace", "This client can't open recipes. Open Blacksmithing first
 BAGS[100], HELD[100] = 0, 0
 mock.fire("BAG_UPDATE_DELAYED")
 mock.wait(1)
-Bar("Buy 30 Copper Bar at the auction house", "Go to the auction house first", "Buy", false, "Copper Bar")
-BAGS[100], HELD[100] = 3, 3
+Bar("Buy 30 Copper Bar at the auction house", MAKE, "Make list", true, "Copper Bar")
+local before = Calls()
+Click()
+assert(Calls() == before + 1 and Made() == "Copper Bar x30", Made()) -- the learned recipe's plans are off it
+-- In combat: disabled.
+mock.fire("PLAYER_REGEN_DISABLED")
+Bar("Buy 30 Copper Bar at the auction house", "Leave combat first", "Make list", false, "Copper Bar")
+mock.fire("PLAYER_REGEN_ENABLED")
+
+-- The player buys 10 bars in Auctionator or the auction house window, which both confirm
+-- a commodity purchase; only one that went through counts, and only once.
+BAGS[100], HELD[100] = 1, 3 -- one bar in the bags, two in the bank
 mock.fire("BAG_UPDATE_DELAYED")
 mock.wait(1)
-
--- 3. The auction house, commodities: search, then the price, then confirm, never past 27 bars or 50c each.
-mock.fire("AUCTION_HOUSE_SHOW")
-Bar("Buy 27 Copper Bar at the auction house", "Search the auction house for Copper Bar (you need 27)", "Search", true, "Copper Bar")
-text = Hover()
-assert(Enabled() and Has(text, "Click: Search the auction house for Copper Bar (you need 27)"), text)
-Click()
-assert(Calls() == 2 and calls[2][1] == "SendSearchQuery" and calls[2][2] == 100)
-text = Hover()
-assert(not Enabled() and Has(text, "Searching for Copper Bar..."), text)
-Bar("Buy 27 Copper Bar at the auction house", "Searching for Copper Bar...", "Buy", false, "Copper Bar")
--- Dearer than the route's 50c: not bought.
-results = { { unitPrice = 60, quantity = 100 } }
-mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 100)
-text = Hover()
-assert(not Enabled() and Has(text, "above the route's " .. Money(50) .. ": not buying"), text)
--- The cheapest listing (the player's own left out), up to what is needed.
-results = { { unitPrice = 40, quantity = 12, numOwnerItems = 2 }, { unitPrice = 45, quantity = 500 } }
-text = Hover()
-assert(Enabled() and Has(text, "Click: Get the price of 10 Copper Bar"), text)
-Bar("Buy 27 Copper Bar at the auction house", "Get the price of 10 Copper Bar (cheapest " .. Money(40) .. " each)", "Get price", true,
-    "Copper Bar")
-Click()
-assert(Calls() == 3 and calls[3][1] == "StartCommoditiesPurchase" and calls[3][2] == 100 and calls[3][3] == 10)
-text = Hover()
-assert(not Enabled() and Has(text, "Getting the price"), text)
--- No price for it: it offers to ask again, and a price it didn't ask for is ignored.
-mock.fire("COMMODITY_PRICE_UNAVAILABLE")
-mock.fire("COMMODITY_PRICE_UPDATED", 40, 400)
-text = Hover()
-assert(Enabled() and Has(text, "Click: Get the price of 10 Copper Bar"), text)
--- Results for another item (Blizzard's window) end our search too.
-mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 555)
-text = Hover()
-assert(Has(text, "Click: Search the auction house for Copper Bar"), text)
-Click()
-mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 100)
-text = Hover()
-assert(Enabled() and Has(text, "Click: Get the price of 10 Copper Bar"), text)
-Click()
-assert(calls[#calls][1] == "StartCommoditiesPurchase" and calls[#calls][3] == 10)
-mock.fire("COMMODITY_PRICE_UPDATED", 60, 600) -- the price rose past the route's
-text = Hover()
-assert(not Enabled() and Has(text, "not buying"), text)
-mock.fire("COMMODITY_PRICE_UPDATED", 40, 400)
-text = Hover()
-assert(Enabled() and Has(text, "Click: Confirm: buy 10 Copper Bar for " .. Money(400)), text)
-Bar("Confirm: buy 10 Copper Bar for " .. Money(400), "", "Buy", true, "Copper Bar")
-assert(Calls() == 5, "events never buy")
-Click()
-assert(Calls() == 6 and calls[6][1] == "ConfirmCommoditiesPurchase" and calls[6][3] == 10)
+Buying("ConfirmCommoditiesPurchase", 100, 500)
+mock.fire("COMMODITY_PURCHASE_FAILED")
+Buying("ConfirmCommoditiesPurchase", 100, 10)
+assert(not (db.char.craftProfit.bought or {})[100], "asked for, not bought yet")
 mock.fire("COMMODITY_PURCHASE_SUCCEEDED")
-assert(Has(printed[#printed], "bought 10 Copper Bar for " .. Money(400)), printed[#printed])
--- The 10 bought wait in the mailbox: 17 still needed.
-text = Hover()
-assert(Enabled() and Has(text, "for Copper Bar (you need 17)"), text)
--- The shopping list (and so its Auctionator export) counts them as had too, at once
--- (3 in the bank, 10 in the mail): it used to ask for the 10 again until the mail was collected.
+mock.fire("COMMODITY_PURCHASE_SUCCEEDED")
+-- The shopping list counts them as had at once (3 in bags and bank, 10 in the mail).
 mock.wait(1)
 local barRow
 for _, row in ipairs(list.rows) do
@@ -305,36 +312,19 @@ for _, row in ipairs(list.rows) do
 end
 assert(barRow and barRow.entry.buy.buy == 17 and barRow.cols[2].text == "have 13" and barRow.cols[3].text == "buy 17",
     barRow and (tostring(barRow.cols[2].text) .. " " .. barRow.entry.buy.buy))
--- A search whose results come as item listings: the cheapest one that holds no more than needed.
-Click()
-itemResults = {
-    { auctionID = 7, quantity = 20, buyoutAmount = 600 }, -- 30c each, but more than needed
-    { auctionID = 8, quantity = 5, buyoutAmount = 250 },
-    { auctionID = 9, quantity = 5, buyoutAmount = 200 },
-}
-mock.fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 100 })
-text = Hover()
-assert(Enabled() and Has(text, "Click: Buy 5 Copper Bar for " .. Money(200)), text)
-Bar("Buy 5 Copper Bar for " .. Money(200), "", "Buy", true, "Copper Bar")
-Click()
-assert(calls[#calls][1] == "PlaceBid" and calls[#calls][2] == 9 and calls[#calls][3] == 200)
-mock.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 9)
-text = Hover()
-assert(Has(text, "(you need 12)"), text)
-BAGS[100] = 1 -- one bar in the bags, two in the bank
-mock.fire("AUCTION_HOUSE_CLOSED")
-mock.wait(1)
--- Elsewhere: the mailbox first, as the bars wait there.
+-- The mailbox first, as the bars wait there; the bottom right button lists the rest.
 text = Hover()
 assert(not Enabled() and Has(text, "Next: Collect your auction house purchases from the mailbox"), text)
 Bar("Collect your auction house purchases from the mailbox", "Go to a mailbox first", "Collect", false, "Copper Bar")
+list.export.scripts.OnClick(list.export)
+assert(Made() == "Copper Bar x17", Made())
 
 -- 4. Learned, with bars for 3 crafts in the bags: one click crafts 3 (the step wants about 15).
 ironLearned, available, BAGS[100] = true, 3, 6
 mock.fire("TRADE_SKILL_SHOW")
 book.Open()
 mock.wait(1)
-local before = Calls()
+before = Calls()
 Bar("Craft 3x Iron Mace", "", "Craft", true, "Iron Mace")
 text = Hover()
 assert(Enabled() and Has(text, "Click: Craft 3x Iron Mace"), text)
@@ -405,8 +395,7 @@ mock.fire("BAG_UPDATE_DELAYED")
 mock.wait(1)
 Bar("Take Copper Bar out of your bank", "Go to your bank first", "Take", false, "Copper Bar")
 db.global.craftProfit.vendor = nil
--- At the auction house with the profession window open: its reason for not buying, not the
--- window's "needs 2 Copper Bar in your bags", nor to go where the player is.
+-- At the auction house with the profession window open, and after it closes: the list.
 BAGS[100], HELD[100] = 0, 0
 mock.fire("TRADE_SKILL_SHOW")
 book.Open()
@@ -414,19 +403,15 @@ mock.fire("AUCTION_HOUSE_SHOW")
 mock.fire("BAG_UPDATE_DELAYED")
 mock.wait(1)
 local buyBars = "Buy 30 Copper Bar at the auction house"
-Bar(buyBars, "Search the auction house for Copper Bar (you need 30)", "Search", true, "Copper Bar")
-Click()
-results = { { unitPrice = 60, quantity = 100 } }
-mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 100)
-Bar(buyBars, "The cheapest Copper Bar is " .. Money(60) .. " each, above the route's " .. Money(50) .. ": not buying", "Buy", false,
-    "Copper Bar")
-assert(Has(Hover(), "above the route's"))
-results = {}
-mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 100)
-Bar(buyBars, "No Copper Bar for sale right now", "Buy", false, "Copper Bar")
+Bar(buyBars, MAKE, "Make list", true, "Copper Bar")
 mock.fire("AUCTION_HOUSE_CLOSED")
 mock.wait(1)
-Bar(buyBars, "Iron Mace needs 2 Copper Bar in your bags. Go to the auction house first", "Buy", false, "Copper Bar")
+Bar(buyBars, MAKE, "Make list", true, "Copper Bar")
+lists = false
+mock.fire("PLAYER_REGEN_ENABLED")
+Bar(buyBars, "Iron Mace needs 2 Copper Bar in your bags. Go to the auction house first", "Make list", false, "Copper Bar")
+assert(not button.shown)
+lists = true
 mock.fire("TRADE_SKILL_CLOSE")
 BAGS[100], HELD[100] = 1, 1
 db.char.craftProfit.bought = { [100] = { n = 15, held = 1, time = time() } }

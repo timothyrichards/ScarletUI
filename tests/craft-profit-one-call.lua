@@ -3,7 +3,7 @@
 -- calls in one slice. Every call here takes longer than a slice's budget, so each
 -- has to be the only one of its slice, or a loop or a step runs on without a Pause.
 -- Covered: the scan, the route and its Next step bar (materials to craft first, the
--- trainer's services, the auction house's commodity and item listings), the profit
+-- trainer's services, what to buy at the auction house), the profit
 -- list, the profession lists and items not loaded yet. The route, the bar and the
 -- profit list must also read the same as when every call is free.
 -- One group counts as no call: the window check (WINDOW), which reads what the open
@@ -46,7 +46,7 @@ end
 local function Play(each)
     mock.reset()
     ms, cost, slice, crowded, slices, calls = 0, each, nil, {}, 0, {}
-    local held, searched = {}, nil
+    local held = {}
     Enum = {}
     local book = mock.professionsBook()
     SecondsToTime = function(s) return s .. " sec" end
@@ -112,8 +112,7 @@ local function Play(each)
         GetAuctionAgeByItemID = function() return 0 end,
         GetVendorPriceByItemID = function() end,
     } } }
-    -- The trainer teaches one recipe the player can't pay for, and the auction house
-    -- lists the ore as a commodity or an item, each dearer than the route's price.
+    -- The trainer teaches one recipe the player can't pay for.
     IsTradeskillTrainer = function() return true end
     GetNumTrainerServices = function() return 3 end
     GetTrainerServiceInfo = function(i)
@@ -124,19 +123,7 @@ local function Play(each)
     GetTrainerServiceLevelReq = function() return 20 end
     GetMoney = function() return 100 end
     BuyTrainerService = function() end
-    C_AuctionHouse = {
-        MakeItemKey = function(id) searched = id return { itemID = id } end,
-        SendSearchQuery = function() end,
-        IsThrottledMessageSystemReady = function() return true end,
-        GetNumCommoditySearchResults = function() return 3 end,
-        GetCommoditySearchResultInfo = function(_, i) return { quantity = 5, numOwnerItems = i < 3 and 5 or 0, unitPrice = 900 } end,
-        StartCommoditiesPurchase = function() end,
-        ConfirmCommoditiesPurchase = function() end,
-        GetNumItemSearchResults = function() return 3 end,
-        GetItemSearchResultInfo = function(_, i) return { quantity = 1, buyoutAmount = 900 + i, auctionID = i } end,
-        PlaceBid = function() end,
-    }
-    for _, space in ipairs({ C_Item, C_TooltipInfo, C_TradeSkillUI, C_Spell, C_AuctionHouse, Auctionator.API.v1 }) do
+    for _, space in ipairs({ C_Item, C_TooltipInfo, C_TradeSkillUI, C_Spell, Auctionator.API.v1 }) do
         Watched(space, "", Names(space))
     end
     Watched(_G, "", { "GetProfessions", "GetProfessionInfo", "GetNumSkillLines", "GetSkillLineInfo", "IsPlayerSpell",
@@ -193,17 +180,10 @@ local function Play(each)
     assert(#list.route.crafts >= BARS - 1, "the route crafts materials first")
     mock.fire("TRAINER_SHOW")
     Again("trainer")
-    for _, kind in ipairs({ "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED" }) do
-        mock.fire("AUCTION_HOUSE_SHOW")
-        Again("auction house")
-        list.next.scripts.OnClick(list.next)
-        assert(searched, "the button searched the auction house")
-        mock.fire(kind, kind:find("^ITEM") and { itemID = searched } or searched)
-        searched = nil
-        Again(kind)
-        mock.fire("AUCTION_HOUSE_CLOSED")
-        Stop("closed")
-    end
+    mock.fire("AUCTION_HOUSE_SHOW")
+    Again("auction house")
+    mock.fire("AUCTION_HOUSE_CLOSED")
+    Stop("closed")
     ScarletUI.db.global.craftProfit.route, ScarletUI.db.global.craftProfit.showAll = false, true
     mock.fire("AUCTION_HOUSE_CLOSED") -- new prices
     Stop("profit list")
@@ -218,7 +198,7 @@ for _, pair in ipairs(crowded) do
 end
 assert(#crowded == 0, ("two client calls in one slice, %d of %d slices:\n%s"):format(#crowded, slices, table.concat(list, "\n")))
 for name in pairs({ GetRecipeInfo = 1, GetRecipeSchematic = 1, GetCraftableCount = 1, GetTrainerServiceCost = 1, GetMoney = 1,
-    GetTrainerServiceInfo = 1, IsThrottledMessageSystemReady = 1, GetCommoditySearchResultInfo = 1, GetItemSearchResultInfo = 1,
+    GetTrainerServiceInfo = 1,
     GetSkillLineInfo = 1, GetProfessionInfo = 1, RequestLoadItemDataByID = 1, GetAuctionAgeByItemID = 1 }) do
     assert(calls[name], name .. " was never called in a slice: this test no longer covers it")
 end

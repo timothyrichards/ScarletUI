@@ -1960,36 +1960,46 @@ function Refresh()
     if pageList and pageList:IsVisible() then RefreshList(pageList) end
 end
 
+local function ShoppingListName(name) return "Scarlet UI: " .. name end
+
 -- The route's shopping list as Auctionator shopping list "Scarlet UI: <profession>",
 -- for buying on any character (the lists are account-wide). Exporting again replaces
 -- it: the name holds no skill range, as Auctionator's API can't delete the old list.
--- Only what the route buys, each at most at the route's price.
+-- Only what the route buys, each at most at the route's price: first the recipe
+-- items it learns from that the auction house sells, then the materials.
 local function ExportShoppingList(list)
     local name, route = Cache().selected, list.route
     if not (name and route) then return end
     local items, loading, unknown = {}, false, 0
-    for _, buy in ipairs(route.buys) do
-        if buy.buy > 0 then
-            local itemName = ItemInfo(buy.id)
-            if not itemName then ItemName(buy.id) end -- asks the client for it
-            if itemName then
-                -- Auctionator keeps the max in gold (copper / 10000) and multiplies it back, which
-                -- can land a hair under the copper (29 comes back 28.99...) and drop an auction
-                -- at exactly the route's price; half a copper more survives the round trip.
-                items[#items + 1] = { name = itemName, quantity = buy.buy, maxPrice = buy.price and math.ceil(buy.price) + 0.5 }
-            elseif missingItems[buy.id] then
-                unknown = unknown + 1 -- the server doesn't know it: left out, not waited for
-            else
-                loading = true
-            end
+    local function Add(id, quantity, price)
+        local itemName = ItemInfo(id)
+        if not itemName then ItemName(id) end -- asks the client for it
+        if itemName then
+            -- Auctionator keeps the max in gold (copper / 10000) and multiplies it back, which
+            -- can land a hair under the copper (29 comes back 28.99...) and drop an auction
+            -- at exactly the route's price; half a copper more survives the round trip.
+            items[#items + 1] = { name = itemName, quantity = quantity, maxPrice = price and math.ceil(price) + 0.5 }
+        elseif missingItems[id] then
+            unknown = unknown + 1 -- the server doesn't know it: left out, not waited for
+        else
+            loading = true
         end
+    end
+    for _, input in ipairs(route.learn) do
+        local learn = input.learnInfo
+        if learn.source == "AH" and learn.itemID and not Known(input.recipe) and Owned(learn.itemID) == 0 then
+            Add(learn.itemID, 1, learn.cost)
+        end
+    end
+    for _, buy in ipairs(route.buys) do
+        if buy.buy > 0 then Add(buy.id, buy.buy, buy.price) end
     end
     if loading then
         ScarletUI:Print("Craft Profit: item names are still loading. Try again in a moment.")
     elseif #items == 0 then
         ScarletUI:Print("Craft Profit: the route has nothing to buy.")
     else
-        local listName = "Scarlet UI: " .. name
+        local listName = ShoppingListName(name)
         ScarletUI:MakeShoppingList(listName, items)
         ScarletUI:Print(("Craft Profit: made the Auctionator shopping list \"%s\" (%s%s)."):format(listName,
             Plural(#items, "item"), unknown > 0 and ", " .. unknown .. " unknown left out" or ""))
@@ -2524,11 +2534,10 @@ end
 -- Next step --------------------------------------------------------------
 -- The bar over the route: the next step in words, what to do first when it can't
 -- be done from here, and a button named for what its click does. One click does
--- one thing for wherever the player is. At a trainer it learns the next recipe the route needs; at the
--- auction house it searches for the next shopping-list item still needed, then
--- buys from the cheapest listing (never more than needed, never above the
--- route's price; a commodity takes a click to get the price and one to
--- confirm); at the profession window it crafts the next route step. Otherwise
+-- one thing for wherever the player is. At a trainer it learns the next recipe the
+-- route needs; at the profession window it crafts the next route step; when the next
+-- step is to buy at the auction house it makes the route's Auctionator shopping list,
+-- from anywhere (ExportShoppingList), and never searches or buys itself. Otherwise
 -- it is disabled and the bar says where to go. NextAction only reads; the action runs
 -- from the button's OnClick alone, never in combat. Each API is checked before
 -- use: a client without one gets that action disabled with a reason.
@@ -2566,6 +2575,50 @@ local function Bought(id, n)
     Refresh()
 end
 
+-- Purchases are made in Auctionator or the auction house window. Both buy through the
+-- two calls watched here, and the event that says one went through doesn't name the
+-- item (or, for a commodity, anything): it is what the call before it asked for.
+local confirmed -- the commodity purchase last confirmed: { id, n }
+local bids = {} -- item listings bid on: auctionID = item
+local PURCHASE_EVENTS = {
+    COMMODITY_PURCHASE_SUCCEEDED = function()
+        if confirmed then Bought(confirmed.id, confirmed.n) end
+        confirmed = nil
+    end,
+    AUCTION_HOUSE_PURCHASE_COMPLETED = function(auctionID)
+        auctionID = Readable(auctionID)
+        local id = auctionID and bids[auctionID]
+        if not id then return end
+        bids[auctionID] = nil
+        -- ponytail: one a listing; what stacks (every material) sells as a commodity.
+        Bought(id, 1)
+    end,
+}
+
+local function WatchPurchases()
+    local A = C_AuctionHouse
+    if not A then return end
+    if A.ConfirmCommoditiesPurchase then
+        hooksecurefunc(A, "ConfirmCommoditiesPurchase", function(id, n)
+            id, n = Readable(id), Readable(n)
+            confirmed = id and n and { id = id, n = n } or nil
+        end)
+    end
+    if A.PlaceBid and A.GetAuctionInfoByID then
+        hooksecurefunc(A, "PlaceBid", function(auctionID)
+            auctionID = Readable(auctionID)
+            local info = auctionID and Readable(A.GetAuctionInfoByID(auctionID))
+            local key = info and Readable(info.itemKey)
+            if key then bids[auctionID] = Readable(key.itemID) end
+        end)
+    end
+    -- The events come with the API; one this client lacks is left out.
+    local valid = C_EventUtils and C_EventUtils.IsEventValid
+    for event in pairs(PURCHASE_EVENTS) do
+        if not valid or valid(event) then pcall(watcher.RegisterEvent, watcher, event) end
+    end
+end
+
 -- What the route still has to get of a shopping-list item: its whole need less
 -- what bags, bank and mailbox hold now.
 local function StillNeeded(buy)
@@ -2580,8 +2633,8 @@ end
 -- An action is { text, run, verb, say, subject }: text names exactly what run
 -- does, verb is the button's label, say the step in the bar's words where text
 -- isn't (one click of several), and subject what its list row shows (see Subject).
--- Without run, text says why nothing can be done here, or with waiting what the
--- auction house was asked.
+-- Without run, text says why nothing can be done here; with noButton the bar shows
+-- no button at all.
 local function TrainerAction(route, profName)
     if not (IsTradeskillTrainer and Ask("trainer services", IsTradeskillTrainer)) then return nil end
     if not (BuyTrainerService and GetNumTrainerServices and GetTrainerServiceInfo and GetTrainerServiceCost and GetMoney) then
@@ -2630,139 +2683,6 @@ local function TrainerAction(route, profName)
     -- elsewhere: not the trainer the route means, so the bar still says to go to that one.
     return { text = reason or (listed and "Nothing to learn here for the current step")
         or "This trainer teaches nothing the route needs", elsewhere = not (reason or listed) }
-end
-
--- The auction house step under way: id (the item searched), kind ("commodity"
--- or "item", once results came), start (commodities: the count whose price was
--- asked), quote ({ unit, total }), buying ({ n, total, auctionID }) until the
--- purchase succeeds or fails. Search results drop it to a fresh search.
-local ah = {}
-local SORT = { { sortOrder = Enum and Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price or 0, reverseSort = false } }
-
-local function Search(id)
-    ah = { id = id }
-    C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(id), SORT, false)
-end
-
--- The cheapest commodity listing that isn't the player's: unit price and how many.
-local function CheapestCommodity(id)
-    local A = C_AuctionHouse
-    for i = 1, Readable(Ask("auction results", A.GetNumCommoditySearchResults, id)) or 0 do
-        local r = Ask("auction results", A.GetCommoditySearchResultInfo, id, i)
-        local quantity = r and Readable(r.quantity)
-        local free = quantity and quantity - (Readable(r.numOwnerItems) or 0)
-        if free and free > 0 and Readable(r.unitPrice) then return r.unitPrice, free end
-    end
-end
-
--- The item listing with the lowest unit price that holds no more than need and isn't the player's.
--- ponytail: takes buyoutAmount as the listing's whole price (what PlaceBid needs).
-local function CheapestItem(key, need)
-    local A, best = C_AuctionHouse, nil
-    for i = 1, Readable(Ask("auction results", A.GetNumItemSearchResults, key)) or 0 do
-        local r = Ask("auction results", A.GetItemSearchResultInfo, key, i)
-        local quantity, buyout = r and Readable(r.quantity), r and Readable(r.buyoutAmount)
-        if quantity and buyout and quantity > 0 and quantity <= need and not r.containsOwnerItem
-            and (not best or buyout / quantity < best.buyout / best.quantity) then
-            best = { auctionID = r.auctionID, quantity = quantity, buyout = buyout }
-        end
-    end
-    return best
-end
-
-local auctionItem, auctionSubject -- the item AuctionStep's action is about, and its list row
-local function AuctionStep(route)
-    auctionItem, auctionSubject = nil, nil
-    local A = C_AuctionHouse
-    if not (A and A.SendSearchQuery and A.MakeItemKey) then
-        return { text = "This client's auction house can't be searched by add-ons" }
-    end
-    -- First a recipe item the route learns from, not held yet, then the shopping list.
-    local id, need, price, subject, what
-    for _, input in ipairs(route.learn) do
-        local learn = input.learnInfo
-        if learn.source == "AH" and learn.itemID and not Known(input.recipe)
-            and Owned(learn.itemID) == 0 then
-            id, need, price, subject, what = learn.itemID, 1, learn.cost, input, ItemName(learn.itemID)
-            break
-        end
-    end
-    for _, entry in ipairs(id and {} or route.buys) do
-        if entry.buy > 0 and PriceSource(entry.id) ~= "vendor" and StillNeeded(entry) > 0 then
-            id, need, price, subject = entry.id, StillNeeded(entry), entry.price, entry
-            what = need .. " " .. ItemName(id)
-            break
-        end
-    end
-    if not (id and price) then return nil end -- the route buys only what it has a price for
-    auctionItem, auctionSubject = id, subject
-    local name, say = ItemName(id), ("Buy %s at the auction house"):format(what)
-    local function Wait(text) return { text = text, waiting = true, verb = "Buy", say = say, subject = subject } end
-    if ah.buying then return Wait(("Buying %d %s..."):format(ah.buying.n, name)) end
-    if ah.id ~= id or not ah.kind then
-        if ah.id == id then return Wait(("Searching for %s..."):format(name)) end
-        if A.IsThrottledMessageSystemReady and not Ask("auction results", A.IsThrottledMessageSystemReady) then
-            return { text = "The auction house is busy: try again in a moment" }
-        end
-        return { text = ("Search the auction house for %s (you need %d)"):format(name, need),
-            verb = "Search", say = say, subject = subject, run = function() Search(id) end }
-    end
-    local function TooDear(unit)
-        return { text = ("The cheapest %s is %s each, above the route's %s: not buying"):format(name,
-            CraftProfit.Money(unit), CraftProfit.Money(price)) }
-    end
-
-    if ah.kind == "commodity" then
-        if not (A.GetNumCommoditySearchResults and A.GetCommoditySearchResultInfo and A.StartCommoditiesPurchase
-            and A.ConfirmCommoditiesPurchase) then
-            return { text = ("Buy %s in the auction house window: this client doesn't let add-ons buy it"):format(name) }
-        end
-        local unit, free = CheapestCommodity(id)
-        if not unit then return { text = ("No %s for sale right now"):format(name) } end
-        if unit > price then return TooDear(unit) end
-        local n = math.min(need, free)
-        if ah.start == n then
-            if not ah.quote then return Wait(("Getting the price of %d %s..."):format(n, name)) end
-            local total = ah.quote.total
-            if total > math.floor(price * n + 0.5) then
-                return { text = ("%d %s now cost %s, above the route's %s: not buying"):format(n, name,
-                    CraftProfit.Money(total), CraftProfit.Money(price * n)) }
-            end
-            return { text = ("Confirm: buy %d %s for %s"):format(n, name, CraftProfit.Money(total)), verb = "Buy", subject = subject, run = function()
-                ah.buying = { n = n, total = total }
-                A.ConfirmCommoditiesPurchase(id, n)
-            end }
-        end
-        return { text = ("Get the price of %d %s (cheapest %s each)"):format(n, name, CraftProfit.Money(unit)),
-            verb = "Get price", say = say, subject = subject, run = function()
-                ah.start, ah.quote, ah.asked = n, nil, true
-                A.StartCommoditiesPurchase(id, n)
-            end }
-    end
-
-    if not (A.GetNumItemSearchResults and A.GetItemSearchResultInfo and A.PlaceBid) then
-        return { text = ("Buy %s in the auction house window: this client doesn't let add-ons buy it"):format(name) }
-    end
-    local best = CheapestItem(ah.key, need)
-    if not best then return { text = ("No listing of %s holds %d or fewer"):format(name, need) } end
-    if best.buyout / best.quantity > price then return TooDear(best.buyout / best.quantity) end
-    return { text = ("Buy %d %s for %s"):format(best.quantity, name, CraftProfit.Money(best.buyout)), verb = "Buy", subject = subject, run = function()
-        ah.buying = { n = best.quantity, total = best.buyout, auctionID = best.auctionID }
-        A.PlaceBid(best.auctionID, best.buyout)
-    end }
-end
-
--- A reason is only ever about the route's first step: one about a later step's item is left
--- out, kept as why for when it turns out to be the item to buy next.
-local function AuctionAction(route)
-    local action = AuctionStep(route)
-    local step = route.steps[1]
-    if action and not action.run and not action.waiting and auctionItem and step then
-        local first = step.recipe.learnInfo and step.recipe.learnInfo.itemID == auctionItem
-        for _, reagent in ipairs(step.recipe.recipe.reagents) do first = first or reagent.id == auctionItem end
-        if not first then action.text, action.why = nil, action.text end
-    end
-    return action
 end
 
 local function CraftAction(route, profName)
@@ -2816,7 +2736,13 @@ local function Guidance(route, profName, crafting)
     local function At(text, verb, first, subject, place)
         return { text = text, verb = verb, first = first, subject = subject, place = place }
     end
-    local trainer, auction = "Go to your " .. profName .. " trainer first", "Go to the auction house first"
+    -- What Auctionator can't list has no button: the bar just says to buy it.
+    local function AtAuction(what, subject)
+        local go = At(("Buy %s at the auction house"):format(what), "Make list", "Go to the auction house first", subject, "auction")
+        go.noButton = not ScarletUI:CanMakeShoppingList()
+        return go
+    end
+    local trainer = "Go to your " .. profName .. " trainer first"
     local merchant, mail = "Go to a merchant who sells it and buy it there", "Go to a mailbox first"
     if route.atCap then
         return At(("Train the next %s rank at your trainer"):format(profName), "Train", trainer, route.ranks[1], "trainer")
@@ -2840,7 +2766,7 @@ local function Guidance(route, profName, crafting)
             return At("Collect your auction house purchases from the mailbox", "Collect", mail, input)
         end
         if learn.source == "vendor" then return At("Buy " .. item .. " from a merchant", "Buy", merchant, input) end
-        return At(("Buy %s at the auction house"):format(item), "Buy", auction, input, "auction")
+        return AtAuction(item, input)
     end
     local short
     for _, reagent in ipairs(recipe.reagents) do
@@ -2868,7 +2794,7 @@ local function Guidance(route, profName, crafting)
             if PriceSource(buy.id) == "vendor" then
                 return At(("Buy %d %s from a merchant"):format(need, ItemName(buy.id)), "Buy", merchant, buy)
             end
-            return At(("Buy %d %s at the auction house"):format(need, ItemName(buy.id)), "Buy", auction, buy, "auction")
+            return AtAuction(need .. " " .. ItemName(buy.id), buy)
         end
     end
     local craft = route.crafts[1]
@@ -2892,27 +2818,28 @@ function NextAction(list, route)
     end
     if fighting or InCombatLockdown() then
         local go = Guidance(route, name, tradeOpen)
-        return { text = "Leave combat first", say = go.text, verb = go.verb, subject = go.subject }
+        return { text = "Leave combat first", say = go.text, verb = go.verb, subject = go.subject,
+            noButton = go.noButton }
     end
-    -- In route order: crafting serves the first step, so it comes before learning or buying for
-    -- later ones; the first action that can run (or waits for the auction house's answer, so
-    -- the bar stays on its step meanwhile) wins, else the first reason (about the first step).
+    -- In route order: crafting serves the first step, so it comes before learning for later
+    -- ones; the first action that can run wins, else the first reason (about the first step).
     local craft = tradeOpen and not route.atCap and CraftAction(route, name) or nil
     local actions = {}
     actions[#actions + 1] = craft
     local trainer = trainerOpen and TrainerAction(route, name) or nil
     actions[#actions + 1] = trainer
-    local auction = auctionHouseOpen and AuctionAction(route) or nil
-    actions[#actions + 1] = auction
     for _, action in ipairs(actions) do
-        if action.run or action.waiting then return action end
+        if action.run then return action end
     end
     local go = Guidance(route, name, craft ~= nil)
+    if go.place == "auction" and not go.noButton then
+        return { text = ("Make the Auctionator shopping list \"%s\""):format(ShoppingListName(name)), say = go.text,
+            verb = go.verb, subject = go.subject, run = function() ExportShoppingList(list) end }
+    end
     -- In the step's own place that place's reason says it all; elsewhere the first one, then where to go.
     local there = true
     if go.place == "auction" and auctionHouseOpen then
-        go.note = auction and (auction.text or auctionSubject == go.subject and auction.why)
-            or "Buy it in the auction house window"
+        go.note = "Buy it in the auction house window"
     elseif go.place == "trainer" and trainer and not trainer.elsewhere then
         go.note = trainer.text
     else
@@ -2955,6 +2882,7 @@ end
 function ShowNext(list, action)
     local button = list.next
     button.action = action
+    button:SetShown(not action.noButton)
     button:SetEnabled(action.run ~= nil)
     button:SetText(action.verb)
     local say = action.say or action.text
@@ -2965,14 +2893,15 @@ function ShowNext(list, action)
         if list.say:IsTruncated() then list.say:SetFontObject("GameFontHighlight") end -- a long name
     end
     list.hint:SetText(action.hint or action.say and action.text or "")
-    list.hint:SetTextColor(unpack((action.run or action.waiting) and GREY or OLD))
+    list.hint:SetTextColor(unpack(action.run and GREY or OLD))
     list.subject = action.subject
     LightRow(list)
-    if not GameTooltip:IsOwned(button) then return end
+    if action.noButton or not GameTooltip:IsOwned(button) then return end
     GameTooltip:ClearLines()
     GameTooltip:AddLine("Next step")
     GameTooltip:AddLine("Does the next thing in the list for wherever you are: learns at your trainer, "
-        .. "buys at the auction house, crafts at the profession window. One click, one action.", 1, 1, 1, true)
+        .. "crafts at the profession window, or makes an Auctionator shopping list of what to buy at the auction house. "
+        .. "One click, one action.", 1, 1, 1, true)
     if action.run then
         GameTooltip:AddLine("Click: " .. action.text, 0.3, 1, 0.3, true)
     else
@@ -2985,61 +2914,12 @@ end
 -- Works out the next step for the route on screen and shows it.
 function UpdateNext(list)
     nextRun = nextRun + 1
-    if list.next:IsVisible() then ShowNext(list, NextAction(list, list.route)) end
+    if list.bar:IsVisible() then ShowNext(list, NextAction(list, list.route)) end
 end
 
 local function UpdateNextButtons()
     if pageList then UpdateNext(pageList) end
 end
-
--- The auction house's answers to our search and purchase (only state: never an action).
-local AH_EVENTS = {
-    COMMODITY_SEARCH_RESULTS_UPDATED = function(itemID)
-        if itemID ~= ah.id then
-            if not ah.buying then ah = {} end
-        elseif not ah.kind then
-            ah.kind = "commodity"
-        end
-    end,
-    ITEM_SEARCH_RESULTS_UPDATED = function(itemKey)
-        local id = type(itemKey) == "table" and itemKey.itemID
-        if id ~= ah.id then
-            if not ah.buying then ah = {} end
-        elseif not ah.kind then
-            ah.kind, ah.key = "item", itemKey
-        end
-    end,
-    -- Only while our own ask stands; every update counts (a rise must stop the confirm).
-    -- Results for another item (the Blizzard window opening one) end our ask: its quotes would be that item's.
-    COMMODITY_PRICE_UPDATED = function(unit, total)
-        if ah.asked and Readable(unit) and Readable(total) then ah.quote = { unit = unit, total = total } end
-    end,
-    COMMODITY_PRICE_UNAVAILABLE = function()
-        if ah.asked then ah.start, ah.quote, ah.asked = nil, nil, nil end -- offers Get the price again
-    end,
-    COMMODITY_PURCHASE_SUCCEEDED = function()
-        if not ah.buying then return end
-        Bought(ah.id, ah.buying.n)
-        ScarletUI:Print(("Craft Profit bought %d %s for %s. Collect it from your mailbox."):format(ah.buying.n,
-            ItemName(ah.id), CraftProfit.Money(ah.buying.total)))
-        ah = {}
-    end,
-    AUCTION_HOUSE_PURCHASE_COMPLETED = function(auctionID)
-        if not (ah.buying and ah.buying.auctionID == auctionID) then return end
-        Bought(ah.id, ah.buying.n)
-        ScarletUI:Print(("Craft Profit bought %d %s for %s. Collect it from your mailbox."):format(ah.buying.n,
-            ItemName(ah.id), CraftProfit.Money(ah.buying.total)))
-        ah = {}
-    end,
-    COMMODITY_PURCHASE_FAILED = function()
-        if ah.buying then ScarletUI:Print("Craft Profit: the purchase failed, so nothing was bought.") end
-        ah = {}
-    end,
-    AUCTION_HOUSE_SHOW_ERROR = function()
-        if ah.buying then ah = {} end
-    end,
-    AUCTION_HOUSE_THROTTLED_SYSTEM_READY = function() end,
-}
 
 -- Profession window page -------------------------------------------------
 -- Same approach as WhatsTraining's crafting page on Forever: a side tab that covers the
@@ -3286,20 +3166,15 @@ function ScarletUI:SetupCraftProfit()
     end
     local valid = C_EventUtils and C_EventUtils.IsEventValid
     if not valid or valid("NEW_RECIPE_LEARNED") then pcall(watcher.RegisterEvent, watcher, "NEW_RECIPE_LEARNED") end
-    if C_AuctionHouse then -- the events come with the API; one this client lacks is left out
-        for event in pairs(AH_EVENTS) do
-            if not valid or valid(event) then pcall(watcher.RegisterEvent, watcher, event) end
-        end
-    end
+    WatchPurchases()
     watcher:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
     watcher:SetScript("OnEvent", function(_, event, itemID, success, ...)
         if event == "UNIT_SPELLCAST_SUCCEEDED" then
             -- A craft is the cast of its recipe's spell, whose ID is the recipe's.
             local spell = tradeOpen and Readable(...)
             if spell and schematics[spell] then crafts = crafts + 1 end
-        elseif AH_EVENTS[event] then
-            AH_EVENTS[event](itemID, success, ...)
-            UpdateNextButtons()
+        elseif PURCHASE_EVENTS[event] then
+            PURCHASE_EVENTS[event](itemID)
         elseif event == "TRAINER_CLOSED" then
             trainerOpen = nil
             UpdateNextButtons()
@@ -3333,7 +3208,7 @@ function ScarletUI:SetupCraftProfit()
             auctionHouseOpen = true
             UpdateNextButtons()
         elseif event == "AUCTION_HOUSE_CLOSED" then
-            auctionHouseOpen, ah = nil, {}
+            auctionHouseOpen = nil
             Changed() -- the price sources scan at the auction house
             Queue()
         elseif event == "TRADE_SKILL_CLOSE" then

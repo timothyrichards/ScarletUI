@@ -118,34 +118,35 @@ assert(not Has(text, "Fortitude"), text)
 button.scripts.OnClick(button)
 assert(calls[#calls][1] == "CraftRecipe" and calls[#calls][2] == 1 and calls[#calls][3] == n)
 
--- Nothing to craft (no herbs): the reason is about the first step, still not Fortitude.
+-- Nothing to craft (no herbs): the reason is about the first step, still not Fortitude. The herbs
+-- are the auction house's, which without Auctionator's lists has no button, so it is in the bar.
 BAGS[765] = 0
 C_TradeSkillUI.GetCraftableCount = function() return 0 end
-text = Hover()
+Hover()
+text = list.hint.text
 assert(not button.action.run and Has(text, "Elixir of Minor Strength needs 1 Silverleaf in your bags"), text)
 assert(not Has(text, "Fortitude needs skill"), text)
 
 -- At the trainer alone: no reason about a later step either.
 mock.fire("TRADE_SKILL_CLOSE")
-text = Hover()
+text = list.hint.text
 assert(not button.action.run and not Has(text, "Fortitude needs skill")
     and Has(text, "Nothing to learn here for the current step"), text)
 IsTradeskillTrainer = function() return false end
 mock.fire("TRAINER_CLOSED")
 
--- At a busy auction house with herbs and vials for the whole route: the shopping list's next item is Peacebloom,
--- Fortitude's alone, so no reason about it shows.
+-- Herbs and vials for the whole route: the only item left to buy is Peacebloom, Fortitude's
+-- alone, so the bar stays on the first step.
 BAGS[765], BAGS[3371] = 1000, 1000
 mock.fire("BAG_UPDATE_DELAYED")
 mock.wait(1)
-C_AuctionHouse = { MakeItemKey = function(id) return { itemID = id } end, SendSearchQuery = function() end,
-    IsThrottledMessageSystemReady = function() return false end }
 mock.fire("AUCTION_HOUSE_SHOW")
 text = Hover()
-assert(not button.action.run and not Has(text, "busy") and not Has(text, "Peacebloom"), text)
+assert(list.say.text == "Craft Elixir of Minor Strength" and button.shown and not Has(text, "Peacebloom"), list.say.text)
 
 -- Silverleaf now crafted from Peacebloom (as bolts are from cloth), none held: the item to buy is no
--- direct reagent of the first step, yet the auction house's reason about it shows with the window open.
+-- direct reagent of the first step, yet the bar says to buy it, with the window open; there is no
+-- button without Auctionator's lists.
 OUTPUT[3], AH[2447], AH[765] = 765, 1, 100
 BAGS[765], BAGS[2447], BAGS[3371] = 0, 0, 1000
 C_TradeSkillUI.GetAllRecipeIDs = function() return { 1, 2, 3 } end
@@ -164,5 +165,5 @@ mock.fire("BAG_UPDATE_DELAYED")
 mock.wait(1)
 Hover()
 assert(Has(list.say.text, "Peacebloom at the auction house"), list.say.text)
-assert(not button.action.run and list.hint.text == "The auction house is busy: try again in a moment", list.hint.text)
+assert(not button.action.run and not button.shown and list.hint.text == "Buy it in the auction house window", list.hint.text)
 assert(#mock.errors == 0, mock.errors[1])
