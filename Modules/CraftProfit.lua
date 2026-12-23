@@ -1284,16 +1284,49 @@ local function ItemLearnAt(itemID, profName)
     return learnAtByItem[itemID].at or nil, Lacks(learnAtByItem[itemID].needs)
 end
 
--- Whether the player's specializations are others than when last asked, which changes what
--- the route can use.
-local specialized = ""
-local function SpecializationsChanged()
+-- The player's specializations, as text: "" for none.
+local function Specialized()
     local now = {}
     for _, id in ipairs(SPECIALIZATIONS) do if not Lacks(id) then now[#now + 1] = id end end
-    now = table.concat(now, " ")
+    return table.concat(now, " ")
+end
+
+-- Whether they are others than when last asked, which changes what the route can use.
+local specialized = ""
+local function SpecializationsChanged()
+    local now = Specialized()
     if now == specialized then return false end
     specialized = now
     return true
+end
+
+-- The specialization (its spell) whose own trainer teaches a recipe, going by what it makes;
+-- nil for none. For recipes no item teaches: the client doesn't mark these. They turn yellow
+-- past 200 and make a rare weapon or rare leather, mail or plate armor, where other trainers
+-- stop at uncommon; Engineering's carry the Goblins' or Gnomes' name. Compared with the
+-- client tables of build 71542, not in game: this finds all 14, and one that other trainers
+-- teach as well (Feathered Breastplate), which joins once a trainer's list shows it.
+local WEAPON, ARMOR, TRADE_GOODS, RARE = 2, 4, 7, 3 -- item classes, a quality
+local LEATHER, MAIL, PLATE, ELEMENTAL = 2, 3, 4, 10 -- subclasses of armor and of trade goods
+local function TaughtToSpecialists(recipe, yellow)
+    if yellow <= 200 then return nil end
+    for _, id in ipairs({ 20219, 20222 }) do
+        local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
+        local people = name and name:match("^(%S+) ") -- "Goblin Engineer"
+        if people and recipe.name:find(people, 1, true) then return id end
+    end
+    if not recipe.output or (select(3, ItemInfo(recipe.output)) or 0) < RARE then return nil end
+    local class, kind = select(6, C_Item.GetItemInfoInstant(recipe.output))
+    if class == WEAPON then return 9787 end
+    if class ~= ARMOR then return nil end
+    if kind == PLATE then return 9788 end
+    if kind == MAIL then return 10656 end
+    if kind ~= LEATHER then return nil end
+    for _, reagent in ipairs(recipe.reagents) do
+        local goods, sort = select(6, C_Item.GetItemInfoInstant(reagent.id))
+        if goods == TRADE_GOODS and sort == ELEMENTAL then return 10658 end
+    end
+    return 10660
 end
 
 -- How to learn a recipe: { cost, source = "trainer" | "vendor" | "AH", learnAt,
@@ -1309,7 +1342,9 @@ end
 -- yellow at or below doubtUpTo (see DoubtUpTo). The route takes as few unsure ones as it can, only when it would stop short
 -- (JoinUnsure), shows them as "not seen" and says so. A trainer visit's record replaces
 -- all of it. itemOnly: an item teaches it, and none is known by name.
--- lacks: it needs a specialization the player hasn't, by its item or by the trainer's list.
+-- lacks: it needs a specialization the player hasn't, by its item, by the trainer's list, or
+-- by what it makes (TaughtToSpecialists) when no list showed it, or only one a specialist
+-- saw: their own trainer may not say that it teaches nobody else.
 -- A trainer may name a service by what the recipe makes ("Gold Bar" for Smelt Gold):
 -- service is that name, unless the profession has a recipe called so (names).
 local function TaughtByTrainer(id)
@@ -1366,15 +1401,18 @@ local function LearnInfo(profName, recipe, fees, names, doubtUpTo)
         return info
     end
     local byItem = CraftProfit.NotTrainers(recipe.id)
+    local function Specialists()
+        return yellow and not byItem and not info.itemID and TaughtToSpecialists(recipe, yellow) or nil
+    end
     local source
     if record then
-        info.lacks = Lacks(record.needs)
+        info.lacks = Lacks(record.needs or record.specialist and Specialists())
         info.cost, info.source, info.time = record.cost, "trainer", record.time
         info.learnAt = (record.skill or 0) > 0 and record.skill or nil
     elseif packed then
         local taught = Listed("trainerKnown")
         if taught and taught.prof == profName then
-            info.lacks = Lacks(taught.needs)
+            info.lacks = Lacks(taught.needs or taught.specialist and Specialists())
             return Estimate(taught.skill or yellow)
         end
         source = TaughtByTrainer(recipe.id)
@@ -1382,7 +1420,10 @@ local function LearnInfo(profName, recipe, fees, names, doubtUpTo)
             info.itemOnly = true
             return info
         end
-        if not info.itemID and not recipe.extra and yellow > doubtUpTo and source ~= false then
+        -- A specialist's recipe is on no other trainer's list, so a list without it says nothing.
+        local needs = Specialists()
+        info.lacks = Lacks(needs)
+        if not info.itemID and not recipe.extra and (needs or yellow > doubtUpTo) and source ~= false then
             return Estimate(yellow)
         end
     end
@@ -3060,6 +3101,7 @@ local function RecordTrainer()
     if not (IsTradeskillTrainer and IsTradeskillTrainer()) then return end
     local learn, replaced, known = Store("learn"), {}, Store("trainerKnown")
     local nextRank = GetTrainerServiceStepIndex and GetTrainerServiceStepIndex() -- the service that is a rank, not a recipe
+    local specialist = Specialized() ~= "" or nil -- the list may be a specialists' trainer's
     for i = 1, GetNumTrainerServices() do
         local name, kind = GetTrainerServiceInfo(i)
         local prof, rank
@@ -3076,7 +3118,7 @@ local function RecordTrainer()
         end
         if name and kind == "used" then
             -- Known to this character, so without a fee: another one can still learn it here.
-            if prof and not isRank then known[name] = { prof = prof, skill = (rank or 0) > 0 and rank or nil, needs = needs } end
+            if prof and not isRank then known[name] = { prof = prof, skill = (rank or 0) > 0 and rank or nil, needs = needs, specialist = specialist } end
         elseif name then
             if isRank then
                 -- A rank of the profession itself, kept by its skill requirement.
@@ -3084,7 +3126,7 @@ local function RecordTrainer()
                     GetTrainerServiceLevelReq and Rank(GetTrainerServiceLevelReq(i))) end
             else
                 if prof and not learn[name] then replaced[prof] = true end -- was estimated (~), if at all
-                learn[name] = { cost = GetTrainerServiceCost(i) or 0, skill = rank, time = time(), prof = prof, needs = needs }
+                learn[name] = { cost = GetTrainerServiceCost(i) or 0, skill = rank, time = time(), prof = prof, needs = needs, specialist = specialist }
             end
             -- Unavailable services are listed only while that filter is ticked.
             if kind == "unavailable" and prof and not isRank then Store("trainerUnavailable")[prof] = true end

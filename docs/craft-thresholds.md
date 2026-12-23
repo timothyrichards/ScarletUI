@@ -37,8 +37,10 @@ route's estimate from the colours seen.
 
 What a trainer listed wins over both, and a recipe the player knows always stays usable.
 The tables don't say which merchant, quest or drop has an item, nor which recipes only a
-specialization's trainer teaches (14 without an item, such as Blight): before a visit
-those still count as a trainer's. Season of Discovery's recipes, still in the client, are
+specialization's trainer teaches (14 without an item, such as Blight). There is no list of
+those: `TaughtToSpecialists` in `Modules/CraftProfit.lua` tells them by what they make (rare
+gear past skill 200). After a patch, `tests/craft-route-real-recipes.lua` checks it against
+the recipes in its fixture. Season of Discovery's recipes, still in the client, are
 told by their spell ids (400000 to 599999), not by a list.
 
 ## Regenerating after a patch

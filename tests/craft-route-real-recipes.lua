@@ -13,6 +13,17 @@ local SPECS = { [9787] = "Weaponsmith", [9788] = "Armorsmith", [17039] = "Master
     [17041] = "Master Axesmith", [10656] = "Dragonscale Leatherworking", [10658] = "Elemental Leatherworking",
     [10660] = "Tribal Leatherworking", [20219] = "Gnomish Engineer", [20222] = "Goblin Engineer" }
 local MOONCLOTH, IRON_TO_GOLD = 18560, 11479
+-- The recipes without an item that only a specialization's trainer teaches (the route audit of
+-- 2026-12-23): recipe = specialization. The addon ships no such list, it tells them by what they make.
+local SPECIALISTS = {
+    [9954] = 9788, [9974] = 9788, -- Truesilver Gauntlets, Truesilver Breastplate
+    [10003] = 9787, [10007] = 9787, [10011] = 9787, [10015] = 9787, -- The Shatterer, Phantom Blade, Blight, Truesilver Champion
+    [10619] = 10656, [10650] = 10656, [24655] = 10656, -- Dragonscale Gauntlets, Dragonscale Breastplate, Green Dragonscale Gauntlets
+    [10630] = 10658, [10632] = 10658, -- Gauntlets of the Sea, Helm of Fire
+    [10621] = 10660, -- Wolfshead Helm
+    [12715] = 20222, -- Goblin Rocket Fuel Recipe
+}
+local FEATHERED_BREASTPLATE = 10647 -- looks like one of them, but other trainers teach it too
 
 local itemByName = {}
 for id, item in pairs(ITEMS) do itemByName[item[1]] = id end
@@ -41,9 +52,12 @@ local function Load(o)
         GetItemInfo = function(id)
             local item = ITEMS[id]
             if not item then return nil end
-            return item[1], nil, nil, nil, nil, nil, nil, nil, nil, nil, item[2], nil, nil, item[3]
+            return item[1], nil, item[6], nil, nil, nil, nil, nil, nil, nil, item[2], nil, nil, item[3]
         end,
-        GetItemInfoInstant = function(id) return id, nil, nil, nil, 134400 end,
+        GetItemInfoInstant = function(id)
+            local item = ITEMS[id] or {}
+            return id, nil, nil, nil, 134400, item[7], item[8]
+        end,
         GetItemCount = function() return 0 end,
     }
     C_TooltipInfo = { GetItemByID = function(id)
@@ -124,7 +138,7 @@ local function Trainer(line, upTo)
         local services = {}
         for _, r in ipairs(RECIPES[line]) do
             local skill, fee = Taught(r[1])
-            if skill and skill <= upTo and r[6] == 0 then services[#services + 1] = { r[2], skill, fee } end
+            if skill and skill <= upTo and r[6] == 0 and not SPECIALISTS[r[1]] then services[#services + 1] = { r[2], skill, fee } end
         end
         IsTradeskillTrainer = function() return true end
         GetNumTrainerServices = function() return #services end
@@ -196,7 +210,7 @@ local function Check(line, what)
                     assert(not NEVER[name] and not CP.ITEM_TAUGHT[id], name .. " isn't a trainer's: " .. where)
                 end
                 assert(input.grey == real[name], "a dead copy of " .. name .. ": " .. where)
-                assert(not learn.itemID or ITEMS[learn.itemID][5] == 0, name .. " needs a specialization: " .. where)
+                assert(not SPECIALISTS[id] and (not learn.itemID or ITEMS[learn.itemID][5] == 0), name .. " needs a specialization: " .. where)
                 assert(not CP.COOLDOWNS[id], "not learned for a craft a day: " .. where)
             end
         end
@@ -304,6 +318,32 @@ local function Candidates()
     for _, input in ipairs(planned) do has[input.recipe.id] = true end
     return has
 end
+-- A specialist's recipe without an item, with no trainer's list: left out without the
+-- specialization, whatever it costs, and kept with it.
+for _, line in ipairs({ 164, 165, 202 }) do
+    for _, spec in ipairs({ 0, 9787, 9788, 10656, 10658, 10660, 20219, 20222 }) do
+        Load({ line = line, spec = spec })
+        local has, kept = Candidates(), 0
+        for _, r in ipairs(RECIPES[line]) do
+            local needs = SPECIALISTS[r[1]] or r[1] == FEATHERED_BREASTPLATE and 10660
+            if needs then
+                local priced = true
+                for i = 7, #r, 2 do priced = priced and ScarletUI:BuyPrice(r[i]) ~= nil end
+                assert(not has[r[1]] or needs == spec, r[2] .. " needs a specialization")
+                assert(has[r[1]] or needs ~= spec or not priced, r[2] .. " stays for one who has its specialization")
+                if has[r[1]] then kept = kept + 1 end
+            end
+        end
+        local own = spec == 20222 and 202 or spec >= 10656 and spec <= 10660 and 165 or (spec == 9787 or spec == 9788) and 164
+        assert((kept > 0) == (own == line), PROFESSIONS[line] .. " " .. spec .. ": " .. kept)
+    end
+end
+-- After another trainer's full list: a specialist's recipe missing from it isn't in doubt, and
+-- one that only looks like a specialist's is shown to be everybody's.
+Load({ line = 164, spec = 9788, trainer = Trainer(164, 300) })
+assert(Candidates()[9954] and not Candidates()[10011], "the armorsmith's own, not the weaponsmith's")
+Load({ line = 165, trainer = Trainer(165, 300) })
+assert(Candidates()[FEATHERED_BREASTPLATE] and not Candidates()[10650], "a trainer's list shows Feathered Breastplate")
 -- A specialist's recipe without an item, on a trainer's list that asks for an ability. The
 -- list keeps which specialization it is, and each build asks whether the player has it.
 local TRUESILVER_GAUNTLETS = 9954
@@ -343,6 +383,14 @@ Visit("used", "Armorsmith", 9788)
 assert(db.global.craftProfit.trainerKnown["Truesilver Gauntlets"].needs == 9788)
 Learn(nil)
 assert(not Candidates()[TRUESILVER_GAUNTLETS], "known to another character only: left out")
+-- Their trainer may not say that it teaches nobody else: what a specialist saw there still
+-- isn't the other character's.
+for _, kind in ipairs({ "used", "available" }) do
+    Visit(kind, "Journeyman Riding", 9788)
+    assert(Candidates()[TRUESILVER_GAUNTLETS], "kept for the specialist")
+    Learn(nil)
+    assert(not Candidates()[TRUESILVER_GAUNTLETS], "a specialist's trainer showed it (" .. kind .. "): left out")
+end
 -- An unmet ability that isn't a specialization hides nothing.
 Visit("unavailable", "Journeyman Riding")
 assert(db.global.craftProfit.learn["Truesilver Gauntlets"].needs == nil)

@@ -1,9 +1,10 @@
 -- Recipes, reagents and items from Blizzard's client tables (SkillLineAbility, SpellReagents,
--- SpellEffect, ItemSparse; Forever build 1.60.1.71542, CSV from wago.tools), for
+-- SpellEffect, Item, ItemSparse; Forever build 1.60.1.71542, CSV from wago.tools), for
 -- tests/craft-route-real-recipes.lua. Made by a throwaway script: every recipe no item
 -- teaches, and the item-taught ones a route used to plan. Prices are made up from the vendor
 -- price. By skill line: { spell, name, product, yield, recipe item, 1 = known from the start,
--- reagent, count, ... }; items: { name, vendor price, 1 = binds on pickup, skill, specialization }.
+-- reagent, count, ... }; items: { name, vendor price, 1 = binds on pickup, skill, specialization,
+-- quality, class, subclass }.
 local R, I = {}, {}
 R[129] = {
 {3275,"Linen Bandage",1251,1,0,1,2589,1},
@@ -683,339 +684,339 @@ R[333] = {
 {1248497,"Enchant Bracer - Agility",0,1,249488,0,11137,1},
 {1248745,"Orb of Mystic Insight",249394,1,249484,0,10978,2,11082,2,10940,5},
 }
-I[118]={"Minor Healing Potion",5,0,0,0} I[159]={"Refreshing Spring Water",1,0,0,0} I[728]={"Recipe: Westfall Stew",50,0,75,0}
-I[729]={"Stringy Vulture Meat",17,0,0,0} I[730]={"Murloc Eye",16,0,0,0} I[731]={"Goretusk Snout",27,0,0,0}
-I[733]={"Westfall Stew",100,0,0,0} I[765]={"Silverleaf",10,0,0,0} I[769]={"Chunk of Boar Meat",3,0,0,0}
-I[774]={"Malachite",15,0,0,0} I[783]={"Light Hide",50,0,0,0} I[785]={"Mageroyal",20,0,0,0}
-I[818]={"Tigerseye",100,0,0,0} I[858]={"Lesser Healing Potion",25,0,0,0} I[929]={"Healing Potion",75,0,0,0}
-I[1206]={"Moss Agate",400,0,0,0} I[1210]={"Shadowgem",250,0,0,0} I[1251]={"Linen Bandage",10,0,1,0}
-I[1288]={"Large Venom Sac",185,0,0,0} I[1468]={"Murloc Fin",28,0,0,0} I[1475]={"Small Venom Sac",82,0,0,0}
-I[1529]={"Jade",700,0,0,0} I[1705]={"Lesser Moonstone",600,0,0,0} I[1710]={"Greater Healing Potion",125,0,0,0}
-I[2300]={"Embossed Leather Vest",192,0,0,0} I[2302]={"Handstitched Leather Boots",29,0,0,0} I[2303]={"Handstitched Leather Pants",71,0,0,0}
-I[2304]={"Light Armor Kit",15,0,0,0} I[2307]={"Fine Leather Boots",195,0,0,0} I[2308]={"Fine Leather Cloak",267,0,0,0}
-I[2309]={"Embossed Leather Boots",217,0,0,0} I[2310]={"Embossed Leather Cloak",112,0,0,0} I[2312]={"Fine Leather Gloves",181,0,0,0}
-I[2313]={"Medium Armor Kit",200,0,0,0} I[2314]={"Toughened Leather Armor",743,0,0,0} I[2315]={"Gray Leather Boots",307,0,0,0}
-I[2316]={"Dark Leather Cloak",408,0,0,0} I[2318]={"Light Leather",15,0,0,0} I[2319]={"Medium Leather",50,0,0,0}
-I[2320]={"Coarse Thread",2,0,0,0} I[2321]={"Fine Thread",25,0,0,0} I[2324]={"Bleach",6,0,0,0}
-I[2325]={"Black Dye",250,0,0,0} I[2406]={"Pattern: Fine Leather Boots",25,0,65,0} I[2447]={"Peacebloom",10,0,0,0}
-I[2449]={"Earthroot",20,0,0,0} I[2450]={"Briarthorn",25,0,0,0} I[2452]={"Swiftthistle",15,0,0,0}
-I[2453]={"Bruiseweed",25,0,0,0} I[2454]={"Elixir of Minor Strength",20,0,0,0} I[2455]={"Minor Mana Potion",10,0,0,0}
-I[2456]={"Minor Rejuvenation Potion",15,0,0,0} I[2457]={"Elixir of Minor Agility",15,0,0,0} I[2553]={"Recipe: Elixir of Minor Agility",25,0,50,0}
-I[2568]={"Brown Linen Vest",31,0,0,0} I[2569]={"Linen Boots",87,0,0,0} I[2570]={"Linen Cloak",11,0,0,0}
-I[2572]={"Red Linen Robe",99,0,0,0} I[2575]={"Red Linen Shirt",25,0,0,0} I[2576]={"White Linen Shirt",75,0,0,0}
-I[2577]={"Blue Linen Shirt",75,0,0,0} I[2578]={"Barbaric Linen Vest",224,0,0,0} I[2579]={"Green Linen Shirt",37,0,0,0}
-I[2580]={"Reinforced Linen Cape",67,0,0,0} I[2581]={"Heavy Linen Bandage",20,0,20,0} I[2582]={"Green Woolen Vest",216,0,0,0}
-I[2583]={"Woolen Boots",359,0,0,0} I[2584]={"Woolen Cape",142,0,0,0} I[2587]={"Gray Woolen Shirt",200,0,0,0}
-I[2589]={"Linen Cloth",13,0,0,0} I[2592]={"Wool Cloth",33,0,0,0} I[2594]={"Flagon of Dwarven Honeymead",375,0,0,0}
-I[2598]={"Pattern: Red Linen Robe",30,0,25,0} I[2604]={"Red Dye",12,0,0,0} I[2605]={"Green Dye",25,0,0,0}
-I[2672]={"Stringy Wolf Meat",4,0,0,0} I[2673]={"Coyote Meat",10,0,0,0} I[2674]={"Crawler Meat",12,0,0,0}
-I[2675]={"Crawler Claw",11,0,0,0} I[2677]={"Boar Ribs",15,0,0,0} I[2678]={"Mild Spices",1,0,0,0}
-I[2679]={"Charred Wolf Meat",5,0,0,0} I[2680]={"Spiced Wolf Meat",10,0,0,0} I[2681]={"Roasted Boar Meat",6,0,0,0}
-I[2682]={"Cooked Crab Claw",25,0,0,0} I[2683]={"Crab Cake",25,0,0,0} I[2684]={"Coyote Steak",20,0,0,0}
-I[2685]={"Succulent Pork Ribs",75,0,0,0} I[2686]={"Thunder Ale",12,0,0,0} I[2687]={"Dry Pork Ribs",25,0,0,0}
-I[2692]={"Hot Spices",10,0,0,0} I[2698]={"Recipe: Cooked Crab Claw",100,0,85,0} I[2700]={"Recipe: Succulent Pork Ribs",100,0,110,0}
-I[2723]={"Bottle of Dalaran Noir",12,0,0,0} I[2772]={"Iron Ore",150,0,0,0} I[2835]={"Rough Stone",2,0,0,0}
-I[2836]={"Coarse Stone",15,0,0,0} I[2838]={"Heavy Stone",60,0,0,0} I[2840]={"Copper Bar",10,0,0,0}
-I[2841]={"Bronze Bar",50,0,0,0} I[2842]={"Silver Bar",100,0,0,0} I[2844]={"Copper Mace",106,0,0,0}
-I[2845]={"Copper Axe",109,0,0,0} I[2847]={"Copper Shortsword",110,0,0,0} I[2848]={"Bronze Mace",898,0,0,0}
-I[2849]={"Bronze Axe",917,0,0,0} I[2850]={"Bronze Shortsword",1136,0,0,0} I[2851]={"Copper Chain Belt",56,0,0,0}
-I[2852]={"Copper Chain Pants",67,0,0,0} I[2853]={"Copper Bracers",17,0,0,0} I[2854]={"Runed Copper Bracers",225,0,0,0}
-I[2857]={"Runed Copper Belt",198,0,0,0} I[2862]={"Rough Sharpening Stone",3,0,0,0} I[2863]={"Coarse Sharpening Stone",10,0,0,0}
-I[2864]={"Runed Copper Breastplate",630,0,0,0} I[2865]={"Rough Bronze Leggings",577,0,0,0} I[2866]={"Rough Bronze Cuirass",601,0,0,0}
-I[2867]={"Rough Bronze Bracers",317,0,0,0} I[2868]={"Patterned Bronze Bracers",507,0,0,0} I[2869]={"Silvered Bronze Breastplate",1831,0,0,0}
-I[2870]={"Shining Silver Breastplate",2935,0,0,0} I[2871]={"Heavy Sharpening Stone",40,0,0,0} I[2880]={"Weak Flux",25,0,0,0}
-I[2881]={"Plans: Runed Copper Breastplate",150,0,55,0} I[2882]={"Plans: Silvered Bronze Shoulders",300,0,100,0} I[2934]={"Ruined Leather Scraps",7,0,0,0}
-I[2996]={"Bolt of Linen Cloth",40,0,0,0} I[2997]={"Bolt of Woolen Cloth",100,0,0,0} I[3030]={"Razor Arrow",75,0,0,0}
-I[3173]={"Bear Meat",15,0,0,0} I[3174]={"Spider Ichor",16,0,0,0} I[3182]={"Spider's Silk",387,0,0,0}
-I[3239]={"Rough Weightstone",3,0,0,0} I[3240]={"Coarse Weightstone",10,0,0,0} I[3241]={"Heavy Weightstone",40,0,0,0}
-I[3355]={"Wild Steelbloom",50,0,0,0} I[3356]={"Kingsblood",30,0,0,0} I[3357]={"Liferoot",75,0,0,0}
-I[3358]={"Khadgar's Whisker",175,0,0,0} I[3369]={"Grave Moss",25,0,0,0} I[3371]={"Empty Vial",1,0,0,0}
-I[3372]={"Leaded Vial",10,0,0,0} I[3382]={"Minor Troll's Blood Elixir",10,0,0,0} I[3383]={"Elixir of Wisdom",100,0,0,0}
-I[3385]={"Lesser Mana Potion",30,0,0,0} I[3386]={"Potion of Poison Cleansing",35,0,0,0} I[3387]={"Limited Invulnerability Potion",30,0,0,0}
-I[3388]={"Lesser Troll's Blood Elixir",40,0,0,0} I[3389]={"Elixir of Lesser Defense",40,0,0,0} I[3390]={"Elixir of Lesser Agility",35,0,0,0}
-I[3391]={"Elixir of Ogre Strength",20,0,0,0} I[3394]={"Recipe: Potion of Poison Cleansing",250,0,120,0} I[3395]={"Recipe: Limited Invulnerability Potion",250,0,250,0}
-I[3396]={"Recipe: Elixir of Lesser Agility",250,0,140,0} I[3466]={"Strong Flux",500,0,0,0} I[3469]={"Copper Chain Boots",49,0,0,0}
-I[3470]={"Rough Grinding Stone",5,0,0,0} I[3471]={"Copper Chain Vest",142,0,0,0} I[3472]={"Runed Copper Gauntlets",71,0,0,0}
-I[3473]={"Runed Copper Pants",299,0,0,0} I[3478]={"Coarse Grinding Stone",10,0,0,0} I[3480]={"Rough Bronze Shoulders",532,0,0,0}
-I[3481]={"Silvered Bronze Shoulders",916,0,0,0} I[3482]={"Silvered Bronze Boots",918,0,0,0} I[3483]={"Silvered Bronze Gauntlets",965,0,0,0}
-I[3486]={"Heavy Grinding Stone",100,0,0,0} I[3487]={"Heavy Copper Broadsword",1135,0,0,0} I[3488]={"Copper Battle Axe",480,0,0,0}
-I[3489]={"Thick War Axe",715,0,0,0} I[3491]={"Heavy Bronze Mace",2741,0,0,0} I[3530]={"Wool Bandage",28,0,50,0}
-I[3531]={"Heavy Wool Bandage",57,0,75,0} I[3575]={"Iron Bar",200,0,0,0} I[3577]={"Gold Bar",600,0,0,0}
-I[3609]={"Plans: Copper Chain Vest",25,0,30,0} I[3665]={"Curiously Tasty Omelet",150,0,0,0} I[3682]={"Recipe: Curiously Tasty Omelet",400,0,130,0}
-I[3685]={"Raptor Egg",71,0,0,0} I[3712]={"Turtle Meat",87,0,0,0} I[3713]={"Soothing Spices",40,0,0,0}
-I[3719]={"Hillman's Cloak",1027,0,0,0} I[3728]={"Tasty Lion Steak",300,0,0,0} I[3729]={"Soothing Turtle Bisque",300,0,0,0}
-I[3731]={"Lion Meat",55,0,0,0} I[3736]={"Recipe: Tasty Lion Steak",500,0,150,0} I[3737]={"Recipe: Soothing Turtle Bisque",550,0,175,0}
-I[3818]={"Fadeleaf",125,0,0,0} I[3819]={"Wintersbite",100,0,0,0} I[3820]={"Stranglekelp",100,0,0,0}
-I[3821]={"Goldthorn",150,0,0,0} I[3823]={"Lesser Invisibility Potion",100,0,0,0} I[3824]={"Shadow Oil",150,0,0,0}
-I[3825]={"Elixir of Lesser Fortitude",110,0,0,0} I[3826]={"Troll's Blood Elixir",105,0,0,0} I[3827]={"Mana Potion",120,0,0,0}
-I[3829]={"Frost Oil",150,0,0,0} I[3830]={"Recipe: Elixir of Lesser Fortitude",500,0,175,0} I[3831]={"Recipe: Troll's Blood Elixir",550,0,180,0}
-I[3835]={"Green Iron Bracers",1106,0,0,0} I[3836]={"Green Iron Helm",3053,0,0,0} I[3842]={"Green Iron Leggings",2906,0,0,0}
-I[3844]={"Green Iron Hauberk",5658,0,0,0} I[3845]={"Golden Scale Cuirass",6558,0,0,0} I[3848]={"Big Bronze Knife",915,0,0,0}
-I[3858]={"Mithril Ore",250,0,0,0} I[3859]={"Steel Bar",60,0,0,0} I[3860]={"Mithril Bar",400,0,0,0}
-I[3864]={"Citrine",800,0,0,0} I[3873]={"Plans: Golden Scale Cuirass",1100,0,170,0} I[3928]={"Superior Healing Potion",250,0,0,0}
-I[4231]={"Cured Light Hide",110,0,0,0} I[4232]={"Medium Hide",125,0,0,0} I[4233]={"Cured Medium Hide",200,0,0,0}
-I[4234]={"Heavy Leather",150,0,0,0} I[4235]={"Heavy Hide",200,0,0,0} I[4236]={"Cured Heavy Hide",225,0,0,0}
-I[4237]={"Handstitched Leather Belt",34,0,0,0} I[4238]={"Linen Bag",200,0,0,0} I[4239]={"Embossed Leather Gloves",71,0,0,0}
-I[4240]={"Woolen Bag",300,0,0,0} I[4242]={"Embossed Leather Pants",347,0,0,0} I[4243]={"Fine Leather Tunic",461,0,0,0}
-I[4245]={"Small Silk Pack",2000,0,0,0} I[4246]={"Fine Leather Belt",125,0,0,0} I[4247]={"Hillman's Leather Gloves",1049,0,0,0}
-I[4248]={"Dark Leather Gloves",791,0,0,0} I[4249]={"Dark Leather Belt",703,0,0,0} I[4251]={"Hillman's Shoulders",659,0,0,0}
-I[4253]={"Toughened Leather Gloves",962,0,0,0} I[4254]={"Barbaric Gloves",1071,0,0,0} I[4255]={"Green Leather Armor",2366,0,0,0}
-I[4256]={"Guardian Armor",3477,0,0,0} I[4257]={"Green Leather Belt",1311,0,0,0} I[4258]={"Guardian Belt",1592,0,0,0}
-I[4259]={"Green Leather Bracers",1934,0,0,0} I[4260]={"Guardian Leather Bracers",2559,0,0,0} I[4265]={"Heavy Armor Kit",650,0,0,0}
-I[4289]={"Salt",12,0,0,0} I[4291]={"Silken Thread",125,0,0,0} I[4297]={"Pattern: Barbaric Gloves",500,0,125,0}
-I[4298]={"Pattern: Guardian Belt",162,0,145,0} I[4299]={"Pattern: Guardian Armor",500,0,150,0} I[4300]={"Pattern: Guardian Leather Bracers",700,0,170,0}
-I[4304]={"Thick Leather",300,0,0,0} I[4305]={"Bolt of Silk Cloth",600,0,0,0} I[4306]={"Silk Cloth",150,0,0,0}
-I[4307]={"Heavy Linen Gloves",29,0,0,0} I[4308]={"Green Linen Bracers",45,0,0,0} I[4309]={"Handstitched Linen Britches",226,0,0,0}
-I[4310]={"Heavy Woolen Gloves",180,0,0,0} I[4312]={"Soft-soled Linen Boots",237,0,0,0} I[4314]={"Double-Stitched Woolen Shoulders",331,0,0,0}
-I[4316]={"Heavy Woolen Pants",743,0,0,0} I[4318]={"Gloves of Meditation",610,0,0,0} I[4320]={"Spidersilk Boots",979,0,0,0}
-I[4321]={"Spider Silk Slippers",1120,0,0,0} I[4323]={"Shadow Hood",1999,0,0,0} I[4324]={"Azure Silk Vest",1874,0,0,0}
-I[4326]={"Long Silken Cloak",2496,0,0,0} I[4330]={"Stylish Red Shirt",250,0,0,0} I[4334]={"Formal White Shirt",550,0,0,0}
-I[4338]={"Mageweave Cloth",250,0,0,0} I[4339]={"Bolt of Mageweave",1250,0,0,0} I[4340]={"Gray Dye",87,0,0,0}
-I[4343]={"Brown Linen Pants",60,0,0,0} I[4344]={"Brown Linen Shirt",11,0,0,0} I[4350]={"Pattern: Spider Silk Slippers",200,0,115,0}
-I[4351]={"Pattern: Shadow Hood",225,0,135,0} I[4357]={"Rough Blasting Powder",4,0,0,0} I[4358]={"Rough Dynamite",30,0,1,0}
-I[4359]={"Handful of Copper Bolts",12,0,0,0} I[4360]={"Rough Copper Bomb",60,0,30,0} I[4361]={"Copper Tube",120,0,0,0}
-I[4362]={"Rough Boomstick",187,0,0,0} I[4363]={"Copper Modulator",50,0,0,0} I[4364]={"Coarse Blasting Powder",12,0,0,0}
-I[4365]={"Coarse Dynamite",75,0,75,0} I[4366]={"Target Dummy",75,0,85,0} I[4367]={"Small Seaforium Charge",150,0,100,0}
-I[4368]={"Flying Tiger Goggles",408,0,100,0} I[4369]={"Deadly Blunderbuss",790,0,0,0} I[4370]={"Large Copper Bomb",175,0,105,0}
-I[4371]={"Bronze Tube",200,0,0,0} I[4374]={"Small Bronze Bomb",200,0,120,0} I[4375]={"Whirring Bronze Gizmo",115,0,0,0}
-I[4377]={"Heavy Blasting Powder",150,0,0,0} I[4378]={"Heavy Dynamite",350,0,125,0} I[4379]={"Silver-plated Shotgun",2357,0,0,0}
-I[4380]={"Big Bronze Bomb",500,0,140,0} I[4382]={"Bronze Framework",600,0,0,0} I[4384]={"Explosive Sheep",1000,0,150,0}
-I[4385]={"Green Tinted Goggles",1410,0,150,0} I[4387]={"Iron Strut",400,0,0,0} I[4389]={"Gyrochronatom",750,0,0,0}
-I[4390]={"Iron Grenade",125,0,175,0} I[4391]={"Compact Harvest Reaper Kit",4000,0,175,0} I[4392]={"Advanced Target Dummy",2500,0,185,0}
-I[4394]={"Big Iron Bomb",750,0,190,0} I[4398]={"Large Seaforium Charge",900,0,200,0} I[4399]={"Wooden Stock",50,0,0,0}
-I[4400]={"Heavy Stock",500,0,0,0} I[4401]={"Mechanical Squirrel Box",100,0,0,0} I[4402]={"Small Flame Sac",250,0,0,0}
-I[4404]={"Silver Contact",25,0,0,0} I[4405]={"Crude Scope",125,0,0,0} I[4406]={"Standard Scope",600,0,0,0}
-I[4408]={"Schematic: Mechanical Squirrel",162,0,75,0} I[4409]={"Schematic: Small Seaforium Charge",200,0,100,0} I[4417]={"Schematic: Large Seaforium Charge",675,0,200,0}
-I[4470]={"Simple Wood",9,0,0,0} I[4536]={"Shiny Red Apple",1,0,0,0} I[4592]={"Longjaw Mud Snapper",1,0,0,0}
-I[4594]={"Rockscale Cod",6,0,0,0} I[4603]={"Raw Spotted Yellowtail",4,0,0,0} I[4611]={"Blue Pearl",50,0,0,0}
-I[4623]={"Lesser Stoneshield Potion",375,0,0,0} I[4624]={"Recipe: Lesser Stoneshield Potion",550,0,215,0} I[4625]={"Firebloom",250,0,0,0}
-I[4852]={"Flash Bomb",300,0,0,0} I[5081]={"Kodo Hide Bag",250,0,0,0} I[5082]={"Thin Kodo Leather",25,0,0,0}
-I[5083]={"Pattern: Kodo Hide Bag",50,0,35,0} I[5116]={"Long Tail Feather",303,0,0,0} I[5465]={"Small Spider Leg",3,0,0,0}
-I[5470]={"Thunder Lizard Tail",28,0,0,0} I[5471]={"Stag Meat",30,0,0,0} I[5472]={"Kaldorei Spider Kabob",10,0,0,0}
-I[5479]={"Crispy Lizard Tail",125,0,0,0} I[5480]={"Lean Venison",95,0,0,0} I[5482]={"Recipe: Kaldorei Spider Kabob",10,0,10,0}
-I[5488]={"Recipe: Crispy Lizard Tail",100,0,100,0} I[5489]={"Recipe: Lean Venison",300,1,110,0} I[5498]={"Small Lustrous Pearl",200,0,0,0}
-I[5500]={"Iridescent Pearl",750,0,0,0} I[5503]={"Clam Meat",16,0,0,0} I[5504]={"Tangy Clam Meat",22,0,0,0}
-I[5507]={"Ornate Spyglass",600,0,0,0} I[5525]={"Boiled Clams",20,0,0,0} I[5527]={"Goblin Deviled Clams",95,0,0,0}
-I[5540]={"Pearl-handled Dagger",2107,0,0,0} I[5541]={"Iridescent Hammer",3693,0,0,0} I[5542]={"Pearl-clasped Cloak",370,0,0,0}
-I[5543]={"Plans: Iridescent Hammer",450,0,115,0} I[5578]={"Plans: Silvered Bronze Breastplate",300,0,105,0} I[5631]={"Rage Potion",30,0,0,0}
-I[5633]={"Great Rage Potion",150,0,0,0} I[5634]={"Free Action Potion",75,0,0,0} I[5635]={"Sharp Claw",45,0,0,0}
-I[5637]={"Large Fang",75,0,0,0} I[5640]={"Recipe: Rage Potion",25,0,60,0} I[5642]={"Recipe: Free Action Potion",450,0,150,0}
-I[5643]={"Recipe: Great Rage Potion",500,0,175,0} I[5739]={"Barbaric Harness",2738,0,0,0} I[5763]={"Red Woolen Bag",700,0,0,0}
-I[5766]={"Lesser Wizard's Robe",1338,0,0,0} I[5772]={"Pattern: Red Woolen Bag",125,0,90,0} I[5957]={"Handstitched Leather Vest",40,0,0,0}
-I[5961]={"Dark Leather Pants",1089,0,0,0} I[5962]={"Guardian Pants",2794,0,0,0} I[5963]={"Barbaric Leggings",3151,0,0,0}
-I[5964]={"Barbaric Shoulders",2609,0,0,0} I[5966]={"Guardian Gloves",1374,0,0,0} I[5973]={"Pattern: Barbaric Leggings",162,1,145,0}
-I[5996]={"Draught of Water Breathing",95,0,0,0} I[5997]={"Elixir of Minor Defense",5,0,0,0} I[6037]={"Truesilver Bar",1250,0,0,0}
-I[6040]={"Golden Scale Bracers",1315,0,0,0} I[6041]={"Steel Weapon Chain",1500,0,190,0} I[6042]={"Iron Shield Spike",250,0,150,0}
-I[6043]={"Iron Counterweight",500,0,165,0} I[6044]={"Plans: Iron Shield Spike",450,0,125,0} I[6045]={"Plans: Iron Counterweight",650,0,140,0}
-I[6046]={"Plans: Steel Weapon Chain",950,0,165,0} I[6048]={"Shadow Protection Potion",100,0,0,0} I[6052]={"Nature Protection Potion",300,0,0,0}
-I[6054]={"Recipe: Shadow Protection Potion",225,1,135,0} I[6057]={"Recipe: Nature Protection Potion",500,1,190,0} I[6149]={"Greater Mana Potion",120,0,0,0}
-I[6214]={"Heavy Copper Maul",466,0,0,0} I[6217]={"Copper Rod",24,0,0,0} I[6218]={"Runed Copper Rod",24,1,0,0}
-I[6219]={"Arclight Spanner",144,0,50,0} I[6238]={"Brown Linen Robe",98,0,0,0} I[6241]={"White Linen Robe",99,0,0,0}
-I[6242]={"Blue Linen Robe",243,0,0,0} I[6260]={"Blue Dye",12,0,0,0} I[6261]={"Orange Dye",250,0,0,0}
-I[6272]={"Pattern: Blue Linen Robe",75,0,45,0} I[6289]={"Raw Longjaw Mud Snapper",1,0,0,0} I[6328]={"Recipe: Longjaw Mud Snapper",100,0,50,0}
-I[6338]={"Silver Rod",125,0,0,0} I[6339]={"Runed Silver Rod",24,1,0,0} I[6344]={"Formula: Enchant Bracer - Minor Spirit",100,0,60,0}
-I[6346]={"Formula: Enchant Chest - Lesser Intellect",100,0,80,0} I[6348]={"Formula: Enchant Weapon - Minor Beastslayer",125,0,90,0} I[6350]={"Rough Bronze Boots",295,0,0,0}
-I[6358]={"Oily Blackmouth",4,0,0,0} I[6359]={"Firefin Snapper",5,0,0,0} I[6362]={"Raw Rockscale Cod",4,0,0,0}
-I[6369]={"Recipe: Rockscale Cod",550,0,175,0} I[6370]={"Blackmouth Oil",10,0,0,0} I[6371]={"Fire Oil",12,0,0,0}
-I[6372]={"Swim Speed Potion",35,0,0,0} I[6373]={"Elixir of Fire Power",35,0,0,0} I[6375]={"Formula: Enchant Bracer - Lesser Spirit",250,0,120,0}
-I[6384]={"Stylish Blue Shirt",250,0,0,0} I[6390]={"Pattern: Stylish Blue Shirt",150,0,95,0} I[6450]={"Silk Bandage",200,0,100,0}
-I[6451]={"Heavy Silk Bandage",400,0,125,0} I[6452]={"Anti-Venom",28,0,0,0} I[6453]={"Strong Anti-Venom",62,0,0,0}
-I[6454]={"Manual: Strong Anti-Venom",225,0,130,0} I[6522]={"Deviate Fish",4,0,0,0} I[6530]={"Nightcrawlers",25,0,50,0}
-I[6533]={"Aquadynamic Fish Attractor",62,0,100,0} I[6662]={"Elixir of Giant Growth",95,0,0,0} I[6663]={"Recipe: Elixir of Giant Growth",150,0,90,0}
-I[6672]={"Schematic: Flash Bomb",500,0,185,0} I[6712]={"Practice Lock",12,0,0,0} I[6731]={"Ironforge Breastplate",690,0,0,0}
-I[6735]={"Plans: Ironforge Breastplate",150,0,100,0} I[6786]={"Simple Dress",59,0,0,0} I[6787]={"White Woolen Dress",466,0,0,0}
-I[6795]={"White Swashbuckler's Shirt",500,0,0,0} I[6796]={"Red Swashbuckler's Shirt",750,0,0,0} I[6887]={"Spotted Yellowtail",5,0,0,0}
-I[6890]={"Smoked Bear Meat",6,0,0,0} I[6892]={"Recipe: Smoked Bear Meat",62,0,40,0} I[7026]={"Linen Belt",22,0,0,0}
-I[7046]={"Azure Silk Pants",1494,0,0,0} I[7048]={"Azure Silk Hood",745,0,0,0} I[7050]={"Silk Headband",999,0,0,0}
-I[7051]={"Earthen Vest",2696,0,0,0} I[7052]={"Azure Silk Belt",1488,0,0,0} I[7053]={"Azure Silk Cloak",2240,0,0,0}
-I[7054]={"Robe of Power",4700,1,0,0} I[7055]={"Crimson Silk Belt",1503,0,0,0} I[7057]={"Green Silken Shoulders",2323,0,0,0}
-I[7058]={"Crimson Silk Vest",2052,0,0,0} I[7062]={"Crimson Silk Pantaloons",2430,0,0,0} I[7064]={"Crimson Silk Gloves",2569,0,0,0}
-I[7067]={"Elemental Earth",400,0,0,0} I[7068]={"Elemental Fire",400,0,0,0} I[7069]={"Elemental Air",400,0,0,0}
-I[7070]={"Elemental Water",400,0,0,0} I[7071]={"Iron Buckle",100,0,0,0} I[7075]={"Core of Earth",400,0,0,0}
-I[7076]={"Essence of Earth",400,0,0,0} I[7077]={"Heart of Fire",400,0,0,0} I[7078]={"Essence of Fire",400,0,0,0}
-I[7079]={"Globe of Water",400,0,0,0} I[7080]={"Essence of Water",400,0,0,0} I[7081]={"Breath of Wind",400,0,0,0}
-I[7089]={"Pattern: Azure Silk Cloak",375,1,140,0} I[7166]={"Copper Dagger",194,0,0,0} I[7189]={"Goblin Rocket Boots",4712,0,225,0}
-I[7191]={"Fused Wiring",0,0,0,0} I[7192]={"Schematic: Goblin Rocket Boots",300,0,130,0} I[7276]={"Handstitched Leather Cloak",34,0,0,0}
-I[7277]={"Handstitched Leather Bracers",28,0,0,0} I[7278]={"Light Leather Quiver",25,0,0,0} I[7279]={"Small Leather Ammo Pouch",25,0,0,0}
-I[7281]={"Light Leather Bracers",84,0,0,0} I[7282]={"Light Leather Pants",599,0,0,0} I[7285]={"Nimble Leather Gloves",588,0,0,0}
-I[7348]={"Fletcher's Gloves",690,0,0,0} I[7360]={"Pattern: Dark Leather Gloves",400,0,95,0} I[7371]={"Heavy Quiver",500,0,0,0}
-I[7372]={"Heavy Leather Ammo Pouch",500,0,0,0} I[7374]={"Dusky Leather Armor",3760,0,0,0} I[7375]={"Green Whelp Armor",3773,0,0,0}
-I[7377]={"Frost Leather Cloak",2269,0,0,0} I[7378]={"Dusky Bracers",2146,0,0,0} I[7387]={"Dusky Belt",2587,0,0,0}
-I[7392]={"Green Whelp Scale",200,0,0,0} I[7450]={"Pattern: Green Whelp Armor",500,0,150,0} I[7909]={"Aquamarine",1000,0,0,0}
-I[7910]={"Star Ruby",5000,0,0,0} I[7912]={"Solid Stone",100,0,0,0} I[7918]={"Heavy Mithril Shoulder",3701,0,0,0}
-I[7919]={"Heavy Mithril Gauntlet",2476,0,0,0} I[7920]={"Mithril Plate Pants",8053,0,0,0} I[7922]={"Steel Plate Helm",1944,0,0,0}
-I[7930]={"Heavy Mithril Breastplate",7045,0,0,0} I[7931]={"Mithril Coif",7955,0,0,0} I[7933]={"Heavy Mithril Boots",5769,0,0,0}
-I[7938]={"Truesilver Gauntlets",4028,0,0,0} I[7939]={"Truesilver Breastplate",10899,0,0,0} I[7941]={"Heavy Mithril Axe",12520,0,0,0}
-I[7942]={"Blue Glittering Axe",14659,0,0,0} I[7944]={"Dazzling Mithril Rapier",14671,0,0,0} I[7945]={"Big Black Mace",17291,0,0,0}
-I[7946]={"Runed Mithril Hammer",14460,0,0,0} I[7954]={"The Shatterer",23159,0,0,0} I[7955]={"Copper Claymore",241,0,0,0}
-I[7956]={"Bronze Warhammer",1544,0,0,0} I[7957]={"Bronze Greatsword",2205,0,0,0} I[7958]={"Bronze Battle Axe",2435,0,0,0}
-I[7959]={"Blight",33857,0,0,0} I[7960]={"Truesilver Champion",38548,0,0,0} I[7961]={"Phantom Blade",25508,0,0,0}
-I[7963]={"Steel Breastplate",5615,0,0,0} I[7964]={"Solid Sharpening Stone",40,0,0,0} I[7965]={"Solid Weightstone",40,0,0,0}
-I[7966]={"Solid Grinding Stone",200,0,0,0} I[7969]={"Mithril Spurs",250,0,215,0} I[7971]={"Black Pearl",1000,0,0,0}
-I[7972]={"Ichor of Undeath",400,0,0,0} I[7989]={"Plans: Mithril Spurs",2500,0,210,0} I[7992]={"Plans: Blue Glittering Axe",2000,0,195,0}
-I[7993]={"Plans: Dazzling Mithril Rapier",2500,0,215,0} I[8028]={"Plans: Runed Mithril Hammer",2500,0,220,0} I[8067]={"Crafted Light Shot",2,0,0,0}
-I[8068]={"Crafted Heavy Shot",12,0,0,0} I[8069]={"Crafted Solid Shot",75,0,0,0} I[8146]={"Wicked Claw",500,0,0,0}
-I[8150]={"Deeprock Salt",250,0,0,0} I[8151]={"Flask of Mojo",250,0,0,0} I[8153]={"Wildvine",5,0,0,0}
-I[8154]={"Scorpid Scale",250,0,0,0} I[8165]={"Worn Dragonscale",500,0,0,0} I[8167]={"Turtle Scale",100,0,0,0}
-I[8168]={"Jet Black Feather",100,0,0,0} I[8169]={"Thick Hide",500,0,0,0} I[8170]={"Rugged Leather",500,0,0,0}
-I[8171]={"Rugged Hide",500,0,0,0} I[8172]={"Cured Thick Hide",500,0,0,0} I[8173]={"Thick Armor Kit",1000,0,0,0}
-I[8175]={"Nightscape Tunic",3881,0,0,0} I[8176]={"Nightscape Headband",2922,0,0,0} I[8185]={"Turtle Scale Leggings",10952,0,0,0}
-I[8189]={"Turtle Scale Breastplate",7567,0,0,0} I[8191]={"Turtle Scale Helm",7780,0,0,0} I[8193]={"Nightscape Pants",8708,0,0,0}
-I[8195]={"Nightscape Cloak",5263,0,0,0} I[8197]={"Nightscape Boots",7158,0,0,0} I[8198]={"Turtle Scale Bracers",4013,0,0,0}
-I[8200]={"Big Voodoo Robe",7275,0,0,0} I[8206]={"Tough Scorpid Leggings",12704,0,0,0} I[8209]={"Tough Scorpid Boots",8375,0,0,0}
-I[8211]={"Wild Leather Vest",8002,0,0,0} I[8212]={"Wild Leather Leggings",11585,0,0,0} I[8213]={"Wild Leather Boots",8150,0,0,0}
-I[8214]={"Wild Leather Helmet",6230,0,0,0} I[8217]={"Quickdraw Quiver",1000,0,0,0} I[8218]={"Thick Leather Ammo Pouch",1000,0,0,0}
-I[8343]={"Heavy Silken Thread",500,0,0,0} I[8345]={"Wolfshead Helm",7421,0,0,0} I[8346]={"Gauntlets of the Sea",5363,0,0,0}
-I[8347]={"Dragonscale Gauntlets",5979,0,0,0} I[8348]={"Helm of Fire",10819,0,0,0} I[8349]={"Feathered Breastplate",14478,0,0,0}
-I[8367]={"Dragonscale Breastplate",18455,0,0,0} I[8368]={"Thick Wolfhide",1000,0,0,0} I[8386]={"Pattern: Big Voodoo Robe",1000,0,190,0}
-I[8388]={"Pattern: Nightscape Cloak",1250,0,205,0} I[8399]={"Pattern: Tough Scorpid Boots",1250,0,210,0} I[8401]={"Pattern: Tough Scorpid Leggings",1375,0,220,0}
-I[8404]={"Pattern: Wild Leather Vest",0,1,200,0} I[8405]={"Pattern: Wild Leather Helmet",0,1,200,0} I[8406]={"Pattern: Wild Leather Boots",0,1,220,0}
-I[8407]={"Pattern: Wild Leather Leggings",0,1,225,0} I[8545]={"Heavy Mageweave Bandage",600,0,175,0} I[8827]={"Draught of Water Walking",125,0,0,0}
-I[8831]={"Purple Lotus",300,0,0,0} I[8836]={"Arthas' Tears",95,0,0,0} I[8838]={"Sungrass",60,0,0,0}
-I[8839]={"Blindweed",375,0,0,0} I[8845]={"Ghost Mushroom",375,0,0,0} I[8846]={"Gromsblood",250,0,0,0}
-I[8925]={"Crystal Vial",125,0,0,0} I[8949]={"Elixir of Agility",200,0,0,0} I[8951]={"Elixir of Defense",200,0,0,0}
-I[8956]={"Oil of Immolation",200,0,0,0} I[8957]={"Spinefin Halibut",200,0,0,0} I[8959]={"Raw Spinefin Halibut",160,0,0,0}
-I[9030]={"Restorative Potion",200,0,0,0} I[9060]={"Inlaid Mithril Cylinder",1000,0,0,0} I[9061]={"Goblin Rocket Fuel",250,0,0,0}
-I[9149]={"Philosopher's Stone",250,1,0,0} I[9154]={"Draught of Detect Undead",300,0,0,0} I[9155]={"Arcane Elixir",400,0,0,0}
-I[9172]={"Invisibility Potion",500,0,0,0} I[9179]={"Elixir of Greater Intellect",1000,0,0,0} I[9187]={"Elixir of Greater Agility",600,0,0,0}
-I[9206]={"Elixir of Greater Strength",700,0,0,0} I[9224]={"Potion of Demon Slaying",700,0,0,0} I[9233]={"Draught of Detect Demon",500,0,0,0}
-I[9260]={"Volatile Rum",400,0,0,0} I[9262]={"Black Vitriol",1000,0,0,0} I[9295]={"Recipe: Invisibility Potion",2000,0,235,0}
-I[9303]={"Recipe: Philosopher's Stone",2000,0,225,0} I[9998]={"Black Mageweave Vest",4815,0,0,0} I[9999]={"Black Mageweave Leggings",4832,0,0,0}
-I[10001]={"Black Mageweave Robe",5257,0,0,0} I[10002]={"Shadoweave Pants",5276,0,0,0} I[10003]={"Black Mageweave Gloves",2859,0,0,0}
-I[10004]={"Shadoweave Robe",5738,0,0,0} I[10007]={"Red Mageweave Vest",5799,0,0,0} I[10008]={"White Bandit Mask",3492,0,0,0}
-I[10019]={"Dreamweave Gloves",3944,0,0,0} I[10021]={"Dreamweave Vest",7946,0,0,0} I[10023]={"Shadoweave Gloves",3334,0,0,0}
-I[10024]={"Black Mageweave Headband",5421,0,0,0} I[10026]={"Black Mageweave Boots",5459,0,0,0} I[10027]={"Black Mageweave Shoulders",5479,0,0,0}
-I[10028]={"Shadoweave Shoulders",5938,0,0,0} I[10029]={"Red Mageweave Shoulders",5391,0,0,0} I[10031]={"Shadoweave Boots",6030,0,0,0}
-I[10033]={"Red Mageweave Headband",6075,0,0,0} I[10035]={"Tuxedo Pants",1735,0,0,0} I[10041]={"Dreamweave Circlet",8593,0,0,0}
-I[10042]={"Cindercloth Robe",6644,0,0,0} I[10044]={"Cindercloth Boots",6765,0,0,0} I[10045]={"Simple Linen Pants",23,0,0,0}
-I[10046]={"Simple Linen Boots",32,0,0,0} I[10047]={"Simple Kilt",164,0,0,0} I[10048]={"Colorful Kilt",935,0,0,0}
-I[10050]={"Mageweave Bag",2500,0,0,0} I[10051]={"Red Mageweave Bag",2500,0,0,0} I[10053]={"Simple Black Dress",4499,0,0,0}
-I[10056]={"Orange Mageweave Shirt",1500,0,0,0} I[10285]={"Shadow Silk",1000,0,0,0} I[10286]={"Heart of the Wild",400,0,0,0}
-I[10300]={"Pattern: Red Mageweave Vest",1250,0,180,0} I[10301]={"Pattern: White Bandit Mask",1250,0,180,0} I[10315]={"Pattern: Red Mageweave Shoulders",1750,0,195,0}
-I[10316]={"Pattern: Colorful Kilt",200,0,70,0} I[10320]={"Pattern: Red Mageweave Headband",1750,0,200,0} I[10323]={"Pattern: Tuxedo Pants",1125,0,140,0}
-I[10421]={"Rough Copper Vest",32,0,0,0} I[10423]={"Silvered Bronze Leggings",2366,0,0,0} I[10424]={"Plans: Silvered Bronze Leggings",750,0,130,0}
-I[10498]={"Gyromatic Micro-Adjustor",16,0,0,0} I[10500]={"Fire Goggles",3478,0,205,0} I[10501]={"Catseye Ultra Goggles",4398,0,220,0}
-I[10503]={"Rose Colored Goggles",5169,0,230,0} I[10504]={"Green Lens",7770,0,245,0} I[10505]={"Solid Blasting Powder",250,0,0,0}
-I[10507]={"Solid Dynamite",350,0,175,0} I[10508]={"Mithril Blunderbuss",8958,0,0,0} I[10512]={"Hi-Impact Mithril Slugs",2,0,0,0}
-I[10513]={"Mithril Gyro-Shot",5,0,0,0} I[10514]={"Mithril Frag Bomb",750,0,205,0} I[10546]={"Deadly Scope",1500,0,0,0}
-I[10548]={"Sniper Scope",2500,0,0,0} I[10558]={"Gold Power Core",250,0,0,0} I[10559]={"Mithril Tube",750,0,0,0}
-I[10560]={"Unstable Trigger",1000,0,0,0} I[10561]={"Mithril Casing",1000,0,0,0} I[10562]={"Hi-Explosive Bomb",750,0,235,0}
-I[10576]={"Mithril Mechanical Dragonling",6000,0,250,0} I[10577]={"Goblin Mortar",2000,0,205,0} I[10579]={"Explosive Arrow",75,0,0,0}
-I[10586]={"The Big One",750,0,225,0} I[10592]={"Catseye Draught",150,0,0,0} I[10603]={"Schematic: Catseye Ultra Goggles",825,0,220,0}
-I[10608]={"Schematic: Sniper Scope",950,0,240,0} I[10609]={"Schematic: Mithril Mechanical Dragonling",1000,0,250,0} I[10620]={"Thorium Ore",250,0,0,0}
-I[10644]={"Recipe: Goblin Rocket Fuel",500,0,210,0} I[10647]={"Engineer's Ink",500,0,0,0} I[10648]={"Blank Parchment",125,0,0,0}
-I[10713]={"Plans: Inlaid Mithril Cylinder",500,0,200,0} I[10719]={"Mobile Alarm",1500,0,205,0} I[10841]={"Goldthorn Tea",85,0,0,0}
-I[10938]={"Lesser Magic Essence",1,0,0,0} I[10939]={"Greater Magic Essence",1,0,0,0} I[10940]={"Strange Dust",1,0,0,0}
-I[10978]={"Small Glimmering Shard",1,0,0,0} I[10998]={"Lesser Astral Essence",1,0,0,0} I[11082]={"Greater Astral Essence",1,0,0,0}
-I[11083]={"Soul Dust",1,0,0,0} I[11084]={"Large Glimmering Shard",1,0,0,0} I[11098]={"Formula: Enchant Cloak - Lesser Shadow Resistance",500,0,135,0}
-I[11101]={"Formula: Enchant Bracer - Lesser Strength",625,0,140,0} I[11128]={"Golden Rod",500,0,0,0} I[11130]={"Runed Golden Rod",500,1,0,0}
-I[11134]={"Lesser Mystic Essence",1,0,0,0} I[11135]={"Greater Mystic Essence",1,0,0,0} I[11137]={"Vision Dust",1,0,0,0}
-I[11138]={"Small Glowing Shard",1,0,0,0} I[11139]={"Large Glowing Shard",1,0,0,0} I[11144]={"Truesilver Rod",1000,0,0,0}
-I[11145]={"Runed Truesilver Rod",1250,1,0,0} I[11150]={"Formula: Enchant Gloves - Mining",750,0,145,0} I[11164]={"Formula: Enchant Weapon - Lesser Beastslayer",750,0,175,0}
-I[11167]={"Formula: Enchant Boots - Lesser Spirit",1000,0,190,0} I[11174]={"Lesser Nether Essence",1,0,0,0} I[11175]={"Greater Nether Essence",1,0,0,0}
-I[11176]={"Dream Dust",1,0,0,0} I[11177]={"Small Radiant Shard",1,0,0,0} I[11178]={"Large Radiant Shard",1,0,0,0}
-I[11202]={"Formula: Enchant Shield - Stamina",1100,0,210,0} I[11208]={"Formula: Enchant Weapon - Demonslaying",1350,0,230,0} I[11223]={"Formula: Enchant Bracer - Deflection",1450,0,235,0}
-I[11225]={"Formula: Enchant Bracer - Greater Stamina",1550,0,245,0} I[11226]={"Formula: Enchant Gloves - Riding Skill",1550,0,250,0} I[11287]={"Lesser Magic Wand",110,0,0,0}
-I[11288]={"Greater Magic Wand",200,0,0,0} I[11289]={"Lesser Mystic Wand",450,0,0,0} I[11291]={"Star Wood",1125,0,0,0}
-I[11371]={"Dark Iron Bar",600,0,0,0} I[11590]={"Mechanical Repair Kit",250,0,200,0} I[11604]={"Dark Iron Plate",19428,1,0,0}
-I[11608]={"Dark Iron Pulverizer",45760,0,0,0} I[11610]={"Plans: Dark Iron Pulverizer",3000,0,240,9787} I[11612]={"Plans: Dark Iron Plate",3000,0,260,9788}
-I[12037]={"Mystery Meat",87,0,0,0} I[12190]={"Dreamless Sleep Potion",250,0,0,0} I[12202]={"Tiger Meat",87,0,0,0}
-I[12205]={"White Spider Meat",112,0,0,0} I[12207]={"Giant Egg",150,0,0,0} I[12212]={"Jungle Stew",300,0,0,0}
-I[12217]={"Dragonbreath Chili",300,0,0,0} I[12231]={"Recipe: Jungle Stew",750,1,175,0} I[12239]={"Recipe: Dragonbreath Chili",1750,0,200,0}
-I[12259]={"Glinting Steel Dagger",8072,0,0,0} I[12359]={"Thorium Bar",600,0,0,0} I[12360]={"Arcanite Bar",5000,0,0,0}
-I[12361]={"Blue Sapphire",7000,0,0,0} I[12364]={"Huge Emerald",10000,0,0,0} I[12365]={"Dense Stone",250,0,0,0}
-I[12404]={"Dense Sharpening Stone",75,0,0,0} I[12415]={"Radiant Breastplate",17003,0,0,0} I[12416]={"Radiant Belt",7595,0,0,0}
-I[12417]={"Radiant Circlet",17034,0,0,0} I[12419]={"Radiant Boots",16421,0,0,0} I[12422]={"Imperial Plate Chest",16204,0,0,0}
-I[12643]={"Dense Weightstone",75,0,0,0} I[12644]={"Dense Grinding Stone",200,0,0,0} I[12645]={"Thorium Shield Spike",500,0,250,0}
-I[12655]={"Enchanted Thorium Bar",500,0,0,0} I[12685]={"Plans: Radiant Belt",3000,0,235,0} I[12689]={"Plans: Radiant Breastplate",3500,0,245,0}
-I[12692]={"Plans: Thorium Shield Spike",4000,0,250,0} I[12697]={"Plans: Radiant Boots",5500,0,265,0} I[12702]={"Plans: Radiant Circlet",6250,0,270,0}
-I[12705]={"Plans: Imperial Plate Chest",7500,1,275,0} I[12764]={"Thorium Greatsword",23534,0,0,0} I[12774]={"Dawn's Edge",36044,0,0,0}
-I[12777]={"Blazing Rapier",38648,0,0,0} I[12781]={"Serenity",42721,0,0,0} I[12792]={"Volcanic Hammer",39255,0,0,0}
-I[12799]={"Large Opal",7000,0,0,0} I[12800]={"Azerothian Diamond",10000,0,0,0} I[12803]={"Living Essence",500,0,0,0}
-I[12804]={"Powerful Mojo",2000,0,0,0} I[12808]={"Essence of Undeath",1000,0,0,0} I[12810]={"Enchanted Leather",500,0,0,0}
-I[12821]={"Plans: Dawn's Edge",4000,0,250,17041} I[12825]={"Plans: Blazing Rapier",5000,0,255,17039} I[12827]={"Plans: Serenity",5000,0,260,17040}
-I[12828]={"Plans: Volcanic Hammer",5500,0,265,0} I[13422]={"Stonescale Eel",10,0,0,0} I[13423]={"Stonescale Oil",125,0,0,0}
-I[13445]={"Elixir of Greater Defense",500,0,0,0} I[13446]={"Major Healing Potion",1000,0,0,0} I[13447]={"Elixir of the Sages",1250,0,0,0}
-I[13455]={"Greater Stoneshield Potion",750,0,0,0} I[13463]={"Dreamfoil",100,0,0,0} I[13464]={"Golden Sansam",100,0,0,0}
-I[13466]={"Plaguebloom",250,0,0,0} I[13479]={"Recipe: Elixir of the Sages",3500,0,270,0} I[13490]={"Recipe: Greater Stoneshield Potion",4000,0,280,0}
-I[13755]={"Raw Winter Squid",7,0,0,0} I[13759]={"Raw Nightfin Snapper",10,0,0,0} I[13856]={"Runecloth Belt",5112,0,0,0}
-I[13869]={"Frostweave Tunic",9702,0,0,0} I[13870]={"Frostweave Gloves",5471,0,0,0} I[13928]={"Grilled Squid",8,0,0,0}
-I[13931]={"Nightfin Soup",12,0,0,0} I[13939]={"Recipe: Spotted Yellowtail",4000,0,225,0} I[13942]={"Recipe: Grilled Squid",4000,0,240,0}
-I[13945]={"Recipe: Nightfin Soup",5000,0,250,0} I[14043]={"Cindercloth Gloves",5955,0,0,0} I[14044]={"Cindercloth Cloak",9503,0,0,0}
-I[14047]={"Runecloth",400,0,0,0} I[14048]={"Bolt of Runecloth",2000,0,0,0} I[14103]={"Brightcloth Cloak",9716,0,0,0}
-I[14137]={"Mooncloth Leggings",18113,0,0,0} I[14138]={"Mooncloth Vest",20042,0,0,0} I[14139]={"Mooncloth Shoulders",15840,0,0,0}
-I[14140]={"Mooncloth Circlet",16693,0,0,0} I[14227]={"Ironweb Spider Silk",2500,0,0,0} I[14256]={"Felcloth",2000,0,0,0}
-I[14341]={"Rune Thread",1250,0,0,0} I[14342]={"Mooncloth",4000,0,0,0} I[14343]={"Small Brilliant Shard",1,0,0,0}
-I[14466]={"Pattern: Frostweave Tunic",3000,0,210,0} I[14474]={"Pattern: Frostweave Gloves",3000,0,215,0} I[14476]={"Pattern: Cindercloth Gloves",3500,0,225,0}
-I[14482]={"Pattern: Cindercloth Cloak",4000,0,230,0} I[14484]={"Pattern: Brightcloth Cloak",4000,0,230,0} I[14497]={"Pattern: Mooncloth Leggings",5500,0,245,0}
-I[14501]={"Pattern: Mooncloth Vest",7500,0,270,0} I[14507]={"Pattern: Mooncloth Shoulders",10000,0,275,0} I[14509]={"Pattern: Mooncloth Circlet",15000,0,280,0}
-I[14526]={"Pattern: Mooncloth",5000,1,230,0} I[14529]={"Runecloth Bandage",500,0,200,0} I[14530]={"Heavy Runecloth Bandage",1000,0,225,0}
-I[15045]={"Green Dragonscale Breastplate",19938,0,0,0} I[15053]={"Volcanic Breastplate",9501,0,0,0} I[15054]={"Volcanic Leggings",8007,0,0,0}
-I[15060]={"Living Leggings",21277,0,0,0} I[15069]={"Frostsaber Leggings",17012,0,0,0} I[15070]={"Frostsaber Gloves",9504,0,0,0}
-I[15071]={"Frostsaber Boots",11443,0,0,0} I[15073]={"Chimeric Boots",11530,0,0,0} I[15076]={"Heavy Scorpid Vest",16604,0,0,0}
-I[15078]={"Heavy Scorpid Gauntlet",9649,0,0,0} I[15082]={"Heavy Scorpid Belt",10375,0,0,0} I[15086]={"Wicked Leather Headband",13154,0,0,0}
-I[15095]={"Runic Leather Pants",20885,0,0,0} I[15407]={"Cured Rugged Hide",500,0,0,0} I[15408]={"Heavy Scorpid Scale",500,0,0,0}
-I[15409]={"Refined Deeprock Salt",1000,0,0,0} I[15412]={"Green Dragonscale",500,0,0,0} I[15422]={"Frostsaber Leather",500,0,0,0}
-I[15423]={"Chimera Leather",500,0,0,0} I[15564]={"Rugged Armor Kit",1000,0,0,0} I[15726]={"Pattern: Green Dragonscale Breastplate",3000,0,235,10656}
-I[15727]={"Pattern: Heavy Scorpid Vest",3000,0,240,0} I[15732]={"Pattern: Volcanic Leggings",3500,0,245,10658} I[15737]={"Pattern: Chimeric Boots",4000,0,250,10660}
-I[15738]={"Pattern: Heavy Scorpid Gauntlets",4000,0,250,0} I[15740]={"Pattern: Frostsaber Boots",4000,1,250,10660} I[15743]={"Pattern: Heavy Scorpid Belt",5000,0,255,0}
-I[15744]={"Pattern: Wicked Leather Headband",5000,0,255,0} I[15747]={"Pattern: Frostsaber Leggings",5000,0,260,10660} I[15749]={"Pattern: Volcanic Breastplate",5000,0,260,10658}
-I[15752]={"Pattern: Living Leggings",5000,0,260,10658} I[15761]={"Pattern: Frostsaber Gloves",6250,0,270,10660} I[15765]={"Pattern: Runic Leather Pants",7500,0,275,0}
-I[15802]={"Mooncloth Boots",11648,0,0,0} I[15846]={"Salt Shaker",7500,0,250,0} I[15869]={"Silver Skeleton Key",50,0,75,0}
-I[15870]={"Golden Skeleton Key",300,0,125,0} I[15871]={"Truesilver Skeleton Key",625,0,175,0} I[15872]={"Arcanite Skeleton Key",625,0,250,0}
-I[15992]={"Dense Blasting Powder",250,0,0,0} I[15994]={"Thorium Widget",2500,0,0,0} I[15996]={"Lifelike Mechanical Toad",2500,0,0,0}
-I[16000]={"Thorium Tube",3750,0,0,0} I[16004]={"Dark Iron Rifle",29152,0,0,0} I[16042]={"Schematic: Thorium Widget",3000,0,260,0}
-I[16044]={"Schematic: Lifelike Mechanical Toad",4000,0,265,0} I[16047]={"Schematic: Thorium Tube",4000,1,275,0} I[16048]={"Schematic: Dark Iron Rifle",4000,0,275,0}
-I[16112]={"Manual: Heavy Silk Bandage",550,0,180,0} I[16202]={"Lesser Eternal Essence",1,0,0,0} I[16203]={"Greater Eternal Essence",1,0,0,0}
-I[16204]={"Illusion Dust",1,0,0,0} I[16206]={"Arcanite Rod",1000,0,0,0} I[16214]={"Formula: Enchant Bracer - Greater Intellect",3000,0,255,0}
-I[16217]={"Formula: Enchant Shield - Greater Stamina",3000,1,265,0} I[16220]={"Formula: Enchant Boots - Spirit",4000,0,275,0} I[17010]={"Fiery Core",2000,0,0,0}
-I[17011]={"Lava Core",2000,0,0,0} I[17014]={"Dark Iron Bracers",12637,0,0,0} I[17051]={"Plans: Dark Iron Bracers",17500,1,270,9788}
-I[17222]={"Spider Sausage",300,0,0,0} I[17704]={"Edge of Winter",9178,0,0,0} I[17706]={"Plans: Edge of Winter",950,0,165,0}
-I[17708]={"Elixir of Frost Power",35,0,0,0} I[17709]={"Recipe: Elixir of Frost Power",500,0,190,0} I[18240]={"Ogre Tannin",0,1,0,0}
-I[18258]={"Gordok Ogre Suit",0,0,0,0} I[18262]={"Elemental Sharpening Stone",1250,0,0,0} I[18264]={"Plans: Elemental Sharpening Stone",25000,1,300,0}
-I[18294]={"Draught of Greater Water Breathing",250,0,0,0} I[18408]={"Inferno Gloves",11178,0,0,0} I[18416]={"Pattern: Inferno Gloves",10000,1,280,0}
-I[18587]={"Goblin Jumper Cables XL",2000,0,265,0} I[18631]={"Truesilver Transformer",3000,0,0,0} I[18641]={"Dense Dynamite",500,0,250,0}
-I[18653]={"Schematic: Goblin Jumper Cables XL",4000,0,265,20222} I[18984]={"Dimensional Ripper - Everlook",5000,0,260,20222} I[18986]={"Ultrasafe Transporter: Gadgetzan",5000,0,260,20219}
-I[20002]={"Greater Dreamless Sleep Potion",1000,0,0,0} I[20296]={"Green Dragonscale Gauntlets",12590,0,0,0} I[21571]={"Blue Rocket Cluster",25,0,0,0}
-I[21714]={"Large Blue Rocket Cluster",50,0,0,0} I[21730]={"Schematic: Blue Rocket Cluster",875,1,225,0} I[21733]={"Schematic: Large Blue Rocket Cluster",4000,1,275,0}
-I[34085]={"Red Winter Clothes",7,0,0,0} I[34086]={"Winter Boots",1,0,0,0} I[34262]={"Pattern: Winter Boots",1250,1,285,0}
-I[34319]={"Pattern: Red Winter Clothes",1250,1,250,0} I[211845]={"Blackfathom Sharpening Stone",125,0,0,0} I[215366]={"Invoker's Cord",864,0,0,0}
-I[215369]={"Pattern: Invoker's Cord",175,0,150,0} I[217251]={"Pattern: Crimson Silk Shoulders",350,0,190,0} I[217260]={"Pattern: Big Voodoo Mask",1000,0,220,0}
-I[217262]={"Pattern: Big Voodoo Robe",1000,0,215,0} I[217264]={"Pattern: Guardian Leather Bracers",700,0,195,0} I[217266]={"Pattern: Guardian Belt",162,0,170,0}
-I[217270]={"Turtle Scale Gloves",3477,0,0,0} I[217271]={"Pattern: Turtle Scale Gloves",875,0,205,0} I[217278]={"Plans: Golden Scale Cuirass",1100,0,195,0}
-I[217280]={"Plans: Golden Scale Coif",1100,0,190,0} I[217286]={"Plans: Golden Scale Leggings",800,0,170,0} I[217287]={"Greater Mystic Wand",600,0,0,0}
-I[227900]={"Pattern: Living Green Dragonscale Leggings",3500,0,270,10656} I[227908]={"Pattern: Masterwork Volcanic Leggings",3500,0,270,10658} I[228980]={"Conductive Shield Coating",400,0,0,0}
-I[228981]={"Formula: Conductive Shield Coating",5000,1,275,0} I[238301]={"Pattern: Scarlet Augur's Cuffs",0,0,250,0} I[247239]={"Lesser Discolored Healing Potion",25,0,0,0}
-I[247240]={"Discolored Healing Potion",75,0,0,0} I[247241]={"Greater Discolored Healing Potion",125,0,0,0} I[247242]={"Superior Discolored Healing Potion",250,0,0,0}
-I[247754]={"Minor Arcane Elixir",5,0,0,0} I[247755]={"Elixir of Minor Force",25,0,0,0} I[247786]={"Mote of Magic",1,0,0,0}
-I[247789]={"Novice's Practice Wand",5,0,0,0} I[248824]={"Fel Hide",750,0,0,0} I[249274]={"Stranglevine",250,0,0,0}
-I[249391]={"Pyrite",100,0,0,0} I[249394]={"Orb of Mystic Insight",499,1,0,0} I[249399]={"Frilled Lichen",30,0,0,0}
-I[249409]={"Cerulean Dye",75,0,0,0} I[249410]={"Sulfuric Acid",125,0,0,0} I[249424]={"Rosecap",95,0,0,0}
-I[249425]={"Bauxite",250,0,0,0} I[249429]={"Pristine Scale",375,0,0,0} I[249430]={"Magenta Dye",250,0,0,0}
-I[249431]={"Viridian Dye",375,0,0,0} I[249432]={"Sandpaper",250,0,0,0} I[249484]={"Formula: Orb of Mystic Insight",700,1,140,0}
-I[249488]={"Formula: Enchant Bracer - Agility",2000,0,190,0} I[250541]={"Shining Mithril Pauldrons",8704,0,0,0} I[250542]={"Shining Mithril Boots",8110,0,0,0}
-I[250606]={"Iron Morningstar",9416,0,0,0} I[251393]={"Plans: Shining Mithril Pauldrons",2000,1,195,0} I[251394]={"Plans: Shining Mithril Boots",2000,1,200,0}
-I[251458]={"Plans: Iron Morningstar",1200,1,165,0} I[252452]={"Mystic Heavy Armor Kit",0,0,0,0} I[252463]={"Forceful Thick Armor Kit",0,0,0,0}
-I[252488]={"Forceful Rugged Armor Kit",0,0,0,0} I[252559]={"Blue Suede Bracers",0,0,0,0} I[252575]={"Charged Scorpid Belt",0,0,0,0}
-I[252811]={"Pattern: Mystic Heavy Armor Kit",500,0,135,0} I[252834]={"Pattern: Forceful Thick Armor Kit",925,1,185,0} I[252888]={"Pattern: Blue Suede Bracers",7500,0,275,0}
-I[252909]={"Pattern: Charged Scorpid Belt",3000,0,230,0} I[252942]={"Pattern: Forceful Rugged Armor Kit",1375,0,235,0} I[253999]={"Earthen Leggings",2990,0,0,0}
-I[254000]={"Pattern: Earthen Leggings",275,0,140,0} I[254019]={"Earthen Silk Cuffs",2279,0,0,0} I[254020]={"Pattern: Earthen Silk Cuffs",375,0,165,0}
-I[254131]={"Earthenweave Cuffs",8536,0,0,0} I[254132]={"Pattern: Earthenweave Cuffs",7500,0,255,0} I[254137]={"Earthenweave Crown",12426,0,0,0}
-I[254138]={"Pattern: Earthenweave Crown",7500,0,260,0} I[255007]={"Golem Isospring",22,0,0,0} I[255645]={"Swollen Venom Sac",370,0,0,0}
-I[255715]={"Potent Anti-Venom",125,0,0,0} I[255716]={"Simple Poultice",28,0,0,0} I[255717]={"Clever Poultice",62,0,0,0}
-I[255719]={"Powerful Poultice",500,0,0,0} I[255720]={"Woolen Tourniquet",50,0,0,0} I[255721]={"Leather Tourniquet",125,0,0,0}
-I[255722]={"Surgical Tourniquet",500,0,0,0} I[255723]={"Manual: Greater Healing Potion",400,0,155,0} I[255724]={"Manual: Clever Poultice",425,0,140,0}
-I[255725]={"Manual: Superior Healing Potion",1375,0,215,0} I[255726]={"Manual: Leather Tourniquet",1250,0,200,0} I[255728]={"Manual: Potent Anti-Venom",1600,0,215,0}
-I[255729]={"Manual: Major Healing Potion",20000,0,275,0} I[255730]={"Manual: Surgical Tourniquet",22500,0,265,0} I[255731]={"Manual: Powerful Poultice",25000,0,280,0}
-I[260784]={"SAF-T Tabs",4,0,0,0} I[260793]={"SAF-T Copper Bomb",60,0,0,0} I[260796]={"No Slip SAF-T Padding",200,0,0,0}
-I[260797]={"SAF-T Bronze Bomb",200,0,0,0} I[260799]={"SAF-T Bell",250,0,0,0} I[260800]={"Shafety Sheep",1000,0,0,0}
-I[260808]={"EZ-Thro Tru-Trigger",1100,0,0,0} I[260809]={"Tru-Trigger Frag Bomb",750,0,0,0} I[260815]={"EZ-Thro Shell",2000,0,0,0}
-I[260816]={"EZ-Thro Thorium Grenade",1500,0,0,0} I[264203]={"Schematic: SAF-T Copper Bomb",275,0,55,0} I[264207]={"Schematic: SAF-T Bronze Bomb",375,0,145,0}
-I[264209]={"Schematic: SAF-T Bell",875,0,175,0} I[264210]={"Schematic: Shafety Sheep",500,0,175,0} I[264218]={"Schematic: EZ-Thro Tru-Trigger",950,0,240,0}
-I[264219]={"Schematic: Tru-Trigger Frag Bomb",950,0,240,0} I[264226]={"Schematic: EZ-Thro Thorium Grenade",5000,0,285,0} I[274976]={"Plain Ol' Paletusk",75,0,0,0}
-I[274977]={"Recipe: Plain Ol' Paletusk",500,1,185,0} I[275585]={"Pattern: Swarmtender's Footpads",18750,1,295,0} I[275609]={"Swarmtender's Footpads",13774,0,0,0}
-I[277132]={"Harvester Override Signalcaster",200,1,65,0} I[277470]={"Schematic: Harvester Override Signalcaster",300,1,65,0} I[279944]={"Sharpening Wheel",1250,0,20,0}
-I[279950]={"Reagent Bot",1250,0,20,0} I[279956]={"Mana Well",1250,0,20,0} I[279968]={"First Aid Kit",1250,0,20,0}
-I[279972]={"Faction Banner",1250,0,20,0} I[279973]={"Faction Banner",1250,0,20,0} I[279976]={"Enchanted Lute",1250,0,20,0}
-I[279978]={"Camp Tent",1250,0,20,0} I[279981]={"Basic Campfire Kit",1250,0,1,0}
+I[118]={"Minor Healing Potion",5,0,0,0,1,0,1} I[159]={"Refreshing Spring Water",1,0,0,0,1,0,5} I[728]={"Recipe: Westfall Stew",50,0,75,0,1,9,5}
+I[729]={"Stringy Vulture Meat",17,0,0,0,1,7,8} I[730]={"Murloc Eye",16,0,0,0,1,7,8} I[731]={"Goretusk Snout",27,0,0,0,1,7,8}
+I[733]={"Westfall Stew",100,0,0,0,1,0,5} I[765]={"Silverleaf",10,0,0,0,1,7,9} I[769]={"Chunk of Boar Meat",3,0,0,0,1,7,8}
+I[774]={"Malachite",15,0,0,0,2,7,11} I[783]={"Light Hide",50,0,0,0,1,7,6} I[785]={"Mageroyal",20,0,0,0,1,7,9}
+I[818]={"Tigerseye",100,0,0,0,2,7,11} I[858]={"Lesser Healing Potion",25,0,0,0,1,0,1} I[929]={"Healing Potion",75,0,0,0,1,0,1}
+I[1206]={"Moss Agate",400,0,0,0,2,7,11} I[1210]={"Shadowgem",250,0,0,0,2,7,11} I[1251]={"Linen Bandage",10,0,1,0,1,0,7}
+I[1288]={"Large Venom Sac",185,0,0,0,1,7,11} I[1468]={"Murloc Fin",28,0,0,0,1,7,8} I[1475]={"Small Venom Sac",82,0,0,0,1,7,11}
+I[1529]={"Jade",700,0,0,0,2,7,11} I[1705]={"Lesser Moonstone",600,0,0,0,2,7,11} I[1710]={"Greater Healing Potion",125,0,0,0,1,0,1}
+I[2300]={"Embossed Leather Vest",192,0,0,0,2,4,2} I[2302]={"Handstitched Leather Boots",29,0,0,0,1,4,2} I[2303]={"Handstitched Leather Pants",71,0,0,0,2,4,2}
+I[2304]={"Light Armor Kit",15,0,0,0,1,0,6} I[2307]={"Fine Leather Boots",195,0,0,0,2,4,2} I[2308]={"Fine Leather Cloak",267,0,0,0,2,4,1}
+I[2309]={"Embossed Leather Boots",217,0,0,0,2,4,2} I[2310]={"Embossed Leather Cloak",112,0,0,0,2,4,1} I[2312]={"Fine Leather Gloves",181,0,0,0,2,4,2}
+I[2313]={"Medium Armor Kit",200,0,0,0,1,0,6} I[2314]={"Toughened Leather Armor",743,0,0,0,2,4,2} I[2315]={"Gray Leather Boots",307,0,0,0,2,4,2}
+I[2316]={"Dark Leather Cloak",408,0,0,0,2,4,1} I[2318]={"Light Leather",15,0,0,0,1,7,6} I[2319]={"Medium Leather",50,0,0,0,1,7,6}
+I[2320]={"Coarse Thread",2,0,0,0,1,7,5} I[2321]={"Fine Thread",25,0,0,0,1,7,5} I[2324]={"Bleach",6,0,0,0,1,7,11}
+I[2325]={"Black Dye",250,0,0,0,1,7,11} I[2406]={"Pattern: Fine Leather Boots",25,0,65,0,2,9,1} I[2447]={"Peacebloom",10,0,0,0,1,7,9}
+I[2449]={"Earthroot",20,0,0,0,1,7,9} I[2450]={"Briarthorn",25,0,0,0,1,7,9} I[2452]={"Swiftthistle",15,0,0,0,1,7,9}
+I[2453]={"Bruiseweed",25,0,0,0,1,7,9} I[2454]={"Elixir of Minor Strength",20,0,0,0,1,0,2} I[2455]={"Minor Mana Potion",10,0,0,0,1,0,1}
+I[2456]={"Minor Rejuvenation Potion",15,0,0,0,1,0,1} I[2457]={"Elixir of Minor Agility",15,0,0,0,1,0,2} I[2553]={"Recipe: Elixir of Minor Agility",25,0,50,0,2,9,6}
+I[2568]={"Brown Linen Vest",31,0,0,0,1,4,1} I[2569]={"Linen Boots",87,0,0,0,2,4,1} I[2570]={"Linen Cloak",11,0,0,0,1,4,1}
+I[2572]={"Red Linen Robe",99,0,0,0,2,4,1} I[2575]={"Red Linen Shirt",25,0,0,0,1,4,0} I[2576]={"White Linen Shirt",75,0,0,0,1,4,0}
+I[2577]={"Blue Linen Shirt",75,0,0,0,1,4,0} I[2578]={"Barbaric Linen Vest",224,0,0,0,2,4,1} I[2579]={"Green Linen Shirt",37,0,0,0,1,4,0}
+I[2580]={"Reinforced Linen Cape",67,0,0,0,2,4,1} I[2581]={"Heavy Linen Bandage",20,0,20,0,1,0,7} I[2582]={"Green Woolen Vest",216,0,0,0,2,4,1}
+I[2583]={"Woolen Boots",359,0,0,0,2,4,1} I[2584]={"Woolen Cape",142,0,0,0,2,4,1} I[2587]={"Gray Woolen Shirt",200,0,0,0,1,4,0}
+I[2589]={"Linen Cloth",13,0,0,0,1,7,5} I[2592]={"Wool Cloth",33,0,0,0,1,7,5} I[2594]={"Flagon of Dwarven Honeymead",375,0,0,0,1,0,5}
+I[2598]={"Pattern: Red Linen Robe",30,0,25,0,2,9,2} I[2604]={"Red Dye",12,0,0,0,1,7,11} I[2605]={"Green Dye",25,0,0,0,1,7,11}
+I[2672]={"Stringy Wolf Meat",4,0,0,0,1,7,8} I[2673]={"Coyote Meat",10,0,0,0,1,7,8} I[2674]={"Crawler Meat",12,0,0,0,1,7,8}
+I[2675]={"Crawler Claw",11,0,0,0,1,7,8} I[2677]={"Boar Ribs",15,0,0,0,1,7,8} I[2678]={"Mild Spices",1,0,0,0,1,7,11}
+I[2679]={"Charred Wolf Meat",5,0,0,0,1,0,5} I[2680]={"Spiced Wolf Meat",10,0,0,0,1,0,5} I[2681]={"Roasted Boar Meat",6,0,0,0,1,0,5}
+I[2682]={"Cooked Crab Claw",25,0,0,0,1,0,5} I[2683]={"Crab Cake",25,0,0,0,1,0,5} I[2684]={"Coyote Steak",20,0,0,0,1,0,5}
+I[2685]={"Succulent Pork Ribs",75,0,0,0,1,0,5} I[2686]={"Thunder Ale",12,0,0,0,1,0,5} I[2687]={"Dry Pork Ribs",25,0,0,0,1,0,5}
+I[2692]={"Hot Spices",10,0,0,0,1,7,11} I[2698]={"Recipe: Cooked Crab Claw",100,0,85,0,1,9,5} I[2700]={"Recipe: Succulent Pork Ribs",100,0,110,0,1,9,5}
+I[2723]={"Bottle of Dalaran Noir",12,0,0,0,1,0,5} I[2772]={"Iron Ore",150,0,0,0,1,7,7} I[2835]={"Rough Stone",2,0,0,0,1,7,7}
+I[2836]={"Coarse Stone",15,0,0,0,1,7,7} I[2838]={"Heavy Stone",60,0,0,0,1,7,7} I[2840]={"Copper Bar",10,0,0,0,1,7,7}
+I[2841]={"Bronze Bar",50,0,0,0,1,7,7} I[2842]={"Silver Bar",100,0,0,0,2,7,7} I[2844]={"Copper Mace",106,0,0,0,1,2,4}
+I[2845]={"Copper Axe",109,0,0,0,1,2,0} I[2847]={"Copper Shortsword",110,0,0,0,2,2,7} I[2848]={"Bronze Mace",898,0,0,0,2,2,4}
+I[2849]={"Bronze Axe",917,0,0,0,2,2,0} I[2850]={"Bronze Shortsword",1136,0,0,0,2,2,7} I[2851]={"Copper Chain Belt",56,0,0,0,2,4,3}
+I[2852]={"Copper Chain Pants",67,0,0,0,2,4,3} I[2853]={"Copper Bracers",17,0,0,0,1,4,3} I[2854]={"Runed Copper Bracers",225,0,0,0,2,4,3}
+I[2857]={"Runed Copper Belt",198,0,0,0,2,4,3} I[2862]={"Rough Sharpening Stone",3,0,0,0,1,0,8} I[2863]={"Coarse Sharpening Stone",10,0,0,0,1,0,8}
+I[2864]={"Runed Copper Breastplate",630,0,0,0,2,4,3} I[2865]={"Rough Bronze Leggings",577,0,0,0,2,4,3} I[2866]={"Rough Bronze Cuirass",601,0,0,0,2,4,3}
+I[2867]={"Rough Bronze Bracers",317,0,0,0,2,4,3} I[2868]={"Patterned Bronze Bracers",507,0,0,0,2,4,3} I[2869]={"Silvered Bronze Breastplate",1831,0,0,0,2,4,3}
+I[2870]={"Shining Silver Breastplate",2935,0,0,0,3,4,3} I[2871]={"Heavy Sharpening Stone",40,0,0,0,1,0,8} I[2880]={"Weak Flux",25,0,0,0,1,7,11}
+I[2881]={"Plans: Runed Copper Breastplate",150,0,55,0,2,9,4} I[2882]={"Plans: Silvered Bronze Shoulders",300,0,100,0,2,9,4} I[2934]={"Ruined Leather Scraps",7,0,0,0,1,7,6}
+I[2996]={"Bolt of Linen Cloth",40,0,0,0,1,7,5} I[2997]={"Bolt of Woolen Cloth",100,0,0,0,1,7,5} I[3030]={"Razor Arrow",75,0,0,0,1,6,2}
+I[3173]={"Bear Meat",15,0,0,0,1,7,8} I[3174]={"Spider Ichor",16,0,0,0,1,7,8} I[3182]={"Spider's Silk",387,0,0,0,1,7,5}
+I[3239]={"Rough Weightstone",3,0,0,0,1,0,8} I[3240]={"Coarse Weightstone",10,0,0,0,1,0,8} I[3241]={"Heavy Weightstone",40,0,0,0,1,0,8}
+I[3355]={"Wild Steelbloom",50,0,0,0,1,7,9} I[3356]={"Kingsblood",30,0,0,0,1,7,9} I[3357]={"Liferoot",75,0,0,0,1,7,9}
+I[3358]={"Khadgar's Whisker",175,0,0,0,1,7,9} I[3369]={"Grave Moss",25,0,0,0,1,7,9} I[3371]={"Empty Vial",1,0,0,0,1,7,11}
+I[3372]={"Leaded Vial",10,0,0,0,1,7,11} I[3382]={"Minor Troll's Blood Elixir",10,0,0,0,1,0,2} I[3383]={"Elixir of Wisdom",100,0,0,0,1,0,2}
+I[3385]={"Lesser Mana Potion",30,0,0,0,1,0,1} I[3386]={"Potion of Poison Cleansing",35,0,0,0,1,0,2} I[3387]={"Limited Invulnerability Potion",30,0,0,0,1,0,1}
+I[3388]={"Lesser Troll's Blood Elixir",40,0,0,0,1,0,2} I[3389]={"Elixir of Lesser Defense",40,0,0,0,1,0,2} I[3390]={"Elixir of Lesser Agility",35,0,0,0,1,0,2}
+I[3391]={"Elixir of Ogre Strength",20,0,0,0,1,0,2} I[3394]={"Recipe: Potion of Poison Cleansing",250,0,120,0,1,9,6} I[3395]={"Recipe: Limited Invulnerability Potion",250,0,250,0,2,9,6}
+I[3396]={"Recipe: Elixir of Lesser Agility",250,0,140,0,2,9,6} I[3466]={"Strong Flux",500,0,0,0,1,7,11} I[3469]={"Copper Chain Boots",49,0,0,0,2,4,3}
+I[3470]={"Rough Grinding Stone",5,0,0,0,1,7,7} I[3471]={"Copper Chain Vest",142,0,0,0,2,4,3} I[3472]={"Runed Copper Gauntlets",71,0,0,0,2,4,3}
+I[3473]={"Runed Copper Pants",299,0,0,0,2,4,3} I[3478]={"Coarse Grinding Stone",10,0,0,0,1,7,7} I[3480]={"Rough Bronze Shoulders",532,0,0,0,2,4,3}
+I[3481]={"Silvered Bronze Shoulders",916,0,0,0,2,4,3} I[3482]={"Silvered Bronze Boots",918,0,0,0,2,4,3} I[3483]={"Silvered Bronze Gauntlets",965,0,0,0,2,4,3}
+I[3486]={"Heavy Grinding Stone",100,0,0,0,1,7,7} I[3487]={"Heavy Copper Broadsword",1135,0,0,0,2,2,8} I[3488]={"Copper Battle Axe",480,0,0,0,2,2,1}
+I[3489]={"Thick War Axe",715,0,0,0,2,2,0} I[3491]={"Heavy Bronze Mace",2741,0,0,0,2,2,4} I[3530]={"Wool Bandage",28,0,50,0,1,0,7}
+I[3531]={"Heavy Wool Bandage",57,0,75,0,1,0,7} I[3575]={"Iron Bar",200,0,0,0,1,7,7} I[3577]={"Gold Bar",600,0,0,0,2,7,7}
+I[3609]={"Plans: Copper Chain Vest",25,0,30,0,2,9,4} I[3665]={"Curiously Tasty Omelet",150,0,0,0,1,0,5} I[3682]={"Recipe: Curiously Tasty Omelet",400,0,130,0,1,9,5}
+I[3685]={"Raptor Egg",71,0,0,0,1,7,8} I[3712]={"Turtle Meat",87,0,0,0,1,7,8} I[3713]={"Soothing Spices",40,0,0,0,1,7,11}
+I[3719]={"Hillman's Cloak",1027,0,0,0,2,4,1} I[3728]={"Tasty Lion Steak",300,0,0,0,1,0,5} I[3729]={"Soothing Turtle Bisque",300,0,0,0,1,0,5}
+I[3731]={"Lion Meat",55,0,0,0,1,7,8} I[3736]={"Recipe: Tasty Lion Steak",500,0,150,0,1,9,5} I[3737]={"Recipe: Soothing Turtle Bisque",550,0,175,0,1,9,5}
+I[3818]={"Fadeleaf",125,0,0,0,1,7,9} I[3819]={"Wintersbite",100,0,0,0,1,7,9} I[3820]={"Stranglekelp",100,0,0,0,1,7,9}
+I[3821]={"Goldthorn",150,0,0,0,1,7,9} I[3823]={"Lesser Invisibility Potion",100,0,0,0,1,0,1} I[3824]={"Shadow Oil",150,0,0,0,1,0,8}
+I[3825]={"Elixir of Lesser Fortitude",110,0,0,0,1,0,2} I[3826]={"Troll's Blood Elixir",105,0,0,0,1,0,2} I[3827]={"Mana Potion",120,0,0,0,1,0,1}
+I[3829]={"Frost Oil",150,0,0,0,1,0,8} I[3830]={"Recipe: Elixir of Lesser Fortitude",500,0,175,0,1,9,6} I[3831]={"Recipe: Troll's Blood Elixir",550,0,180,0,1,9,6}
+I[3835]={"Green Iron Bracers",1106,0,0,0,2,4,3} I[3836]={"Green Iron Helm",3053,0,0,0,2,4,3} I[3842]={"Green Iron Leggings",2906,0,0,0,2,4,3}
+I[3844]={"Green Iron Hauberk",5658,0,0,0,3,4,3} I[3845]={"Golden Scale Cuirass",6558,0,0,0,2,4,3} I[3848]={"Big Bronze Knife",915,0,0,0,2,2,15}
+I[3858]={"Mithril Ore",250,0,0,0,1,7,7} I[3859]={"Steel Bar",60,0,0,0,1,7,7} I[3860]={"Mithril Bar",400,0,0,0,1,7,7}
+I[3864]={"Citrine",800,0,0,0,2,7,11} I[3873]={"Plans: Golden Scale Cuirass",1100,0,170,0,2,9,4} I[3928]={"Superior Healing Potion",250,0,0,0,1,0,1}
+I[4231]={"Cured Light Hide",110,0,0,0,1,7,6} I[4232]={"Medium Hide",125,0,0,0,1,7,6} I[4233]={"Cured Medium Hide",200,0,0,0,1,7,6}
+I[4234]={"Heavy Leather",150,0,0,0,1,7,6} I[4235]={"Heavy Hide",200,0,0,0,1,7,6} I[4236]={"Cured Heavy Hide",225,0,0,0,1,7,6}
+I[4237]={"Handstitched Leather Belt",34,0,0,0,2,4,2} I[4238]={"Linen Bag",200,0,0,0,1,1,0} I[4239]={"Embossed Leather Gloves",71,0,0,0,2,4,2}
+I[4240]={"Woolen Bag",300,0,0,0,1,1,0} I[4242]={"Embossed Leather Pants",347,0,0,0,2,4,2} I[4243]={"Fine Leather Tunic",461,0,0,0,2,4,2}
+I[4245]={"Small Silk Pack",2000,0,0,0,1,1,0} I[4246]={"Fine Leather Belt",125,0,0,0,2,4,2} I[4247]={"Hillman's Leather Gloves",1049,0,0,0,2,4,2}
+I[4248]={"Dark Leather Gloves",791,0,0,0,2,4,2} I[4249]={"Dark Leather Belt",703,0,0,0,2,4,2} I[4251]={"Hillman's Shoulders",659,0,0,0,2,4,2}
+I[4253]={"Toughened Leather Gloves",962,0,0,0,3,4,2} I[4254]={"Barbaric Gloves",1071,0,0,0,2,4,2} I[4255]={"Green Leather Armor",2366,0,0,0,2,4,2}
+I[4256]={"Guardian Armor",3477,0,0,0,2,4,2} I[4257]={"Green Leather Belt",1311,0,0,0,2,4,2} I[4258]={"Guardian Belt",1592,0,0,0,2,4,2}
+I[4259]={"Green Leather Bracers",1934,0,0,0,2,4,2} I[4260]={"Guardian Leather Bracers",2559,0,0,0,2,4,2} I[4265]={"Heavy Armor Kit",650,0,0,0,1,0,6}
+I[4289]={"Salt",12,0,0,0,1,7,6} I[4291]={"Silken Thread",125,0,0,0,1,7,5} I[4297]={"Pattern: Barbaric Gloves",500,0,125,0,2,9,1}
+I[4298]={"Pattern: Guardian Belt",162,0,145,0,3,9,1} I[4299]={"Pattern: Guardian Armor",500,0,150,0,2,9,1} I[4300]={"Pattern: Guardian Leather Bracers",700,0,170,0,2,9,1}
+I[4304]={"Thick Leather",300,0,0,0,1,7,6} I[4305]={"Bolt of Silk Cloth",600,0,0,0,1,7,5} I[4306]={"Silk Cloth",150,0,0,0,1,7,5}
+I[4307]={"Heavy Linen Gloves",29,0,0,0,2,4,1} I[4308]={"Green Linen Bracers",45,0,0,0,2,4,1} I[4309]={"Handstitched Linen Britches",226,0,0,0,2,4,1}
+I[4310]={"Heavy Woolen Gloves",180,0,0,0,2,4,1} I[4312]={"Soft-soled Linen Boots",237,0,0,0,2,4,1} I[4314]={"Double-Stitched Woolen Shoulders",331,0,0,0,2,4,1}
+I[4316]={"Heavy Woolen Pants",743,0,0,0,2,4,1} I[4318]={"Gloves of Meditation",610,0,0,0,2,4,1} I[4320]={"Spidersilk Boots",979,0,0,0,3,4,1}
+I[4321]={"Spider Silk Slippers",1120,0,0,0,2,4,1} I[4323]={"Shadow Hood",1999,0,0,0,2,4,1} I[4324]={"Azure Silk Vest",1874,0,0,0,2,4,1}
+I[4326]={"Long Silken Cloak",2496,0,0,0,2,4,1} I[4330]={"Stylish Red Shirt",250,0,0,0,1,4,0} I[4334]={"Formal White Shirt",550,0,0,0,1,4,0}
+I[4338]={"Mageweave Cloth",250,0,0,0,1,7,5} I[4339]={"Bolt of Mageweave",1250,0,0,0,1,7,5} I[4340]={"Gray Dye",87,0,0,0,1,7,11}
+I[4343]={"Brown Linen Pants",60,0,0,0,2,4,1} I[4344]={"Brown Linen Shirt",11,0,0,0,1,4,0} I[4350]={"Pattern: Spider Silk Slippers",200,0,115,0,2,9,2}
+I[4351]={"Pattern: Shadow Hood",225,0,135,0,2,9,2} I[4357]={"Rough Blasting Powder",4,0,0,0,1,7,1} I[4358]={"Rough Dynamite",30,0,1,0,1,0,0}
+I[4359]={"Handful of Copper Bolts",12,0,0,0,1,7,1} I[4360]={"Rough Copper Bomb",60,0,30,0,1,0,0} I[4361]={"Copper Tube",120,0,0,0,1,7,1}
+I[4362]={"Rough Boomstick",187,0,0,0,2,2,3} I[4363]={"Copper Modulator",50,0,0,0,1,7,1} I[4364]={"Coarse Blasting Powder",12,0,0,0,1,7,1}
+I[4365]={"Coarse Dynamite",75,0,75,0,1,0,0} I[4366]={"Target Dummy",75,0,85,0,1,0,14} I[4367]={"Small Seaforium Charge",150,0,100,0,1,0,0}
+I[4368]={"Flying Tiger Goggles",408,0,100,0,2,4,1} I[4369]={"Deadly Blunderbuss",790,0,0,0,2,2,3} I[4370]={"Large Copper Bomb",175,0,105,0,1,0,0}
+I[4371]={"Bronze Tube",200,0,0,0,1,7,1} I[4374]={"Small Bronze Bomb",200,0,120,0,1,0,0} I[4375]={"Whirring Bronze Gizmo",115,0,0,0,1,7,1}
+I[4377]={"Heavy Blasting Powder",150,0,0,0,1,7,1} I[4378]={"Heavy Dynamite",350,0,125,0,1,0,0} I[4379]={"Silver-plated Shotgun",2357,0,0,0,2,2,3}
+I[4380]={"Big Bronze Bomb",500,0,140,0,1,0,0} I[4382]={"Bronze Framework",600,0,0,0,1,7,1} I[4384]={"Explosive Sheep",1000,0,150,0,1,0,0}
+I[4385]={"Green Tinted Goggles",1410,0,150,0,2,4,1} I[4387]={"Iron Strut",400,0,0,0,1,7,1} I[4389]={"Gyrochronatom",750,0,0,0,1,7,1}
+I[4390]={"Iron Grenade",125,0,175,0,1,0,0} I[4391]={"Compact Harvest Reaper Kit",4000,0,175,0,1,0,14} I[4392]={"Advanced Target Dummy",2500,0,185,0,1,0,14}
+I[4394]={"Big Iron Bomb",750,0,190,0,1,0,0} I[4398]={"Large Seaforium Charge",900,0,200,0,1,0,0} I[4399]={"Wooden Stock",50,0,0,0,1,7,1}
+I[4400]={"Heavy Stock",500,0,0,0,1,7,1} I[4401]={"Mechanical Squirrel Box",100,0,0,0,1,15,2} I[4402]={"Small Flame Sac",250,0,0,0,1,7,11}
+I[4404]={"Silver Contact",25,0,0,0,1,7,1} I[4405]={"Crude Scope",125,0,0,0,1,0,14} I[4406]={"Standard Scope",600,0,0,0,1,0,14}
+I[4408]={"Schematic: Mechanical Squirrel",162,0,75,0,2,9,3} I[4409]={"Schematic: Small Seaforium Charge",200,0,100,0,2,9,3} I[4417]={"Schematic: Large Seaforium Charge",675,0,200,0,2,9,3}
+I[4470]={"Simple Wood",9,0,0,0,1,7,11} I[4536]={"Shiny Red Apple",1,0,0,0,1,0,5} I[4592]={"Longjaw Mud Snapper",1,0,0,0,1,0,5}
+I[4594]={"Rockscale Cod",6,0,0,0,1,0,5} I[4603]={"Raw Spotted Yellowtail",4,0,0,0,1,7,8} I[4611]={"Blue Pearl",50,0,0,0,1,7,11}
+I[4623]={"Lesser Stoneshield Potion",375,0,0,0,1,0,1} I[4624]={"Recipe: Lesser Stoneshield Potion",550,0,215,0,1,9,6} I[4625]={"Firebloom",250,0,0,0,1,7,9}
+I[4852]={"Flash Bomb",300,0,0,0,1,0,0} I[5081]={"Kodo Hide Bag",250,0,0,0,1,1,0} I[5082]={"Thin Kodo Leather",25,0,0,0,1,7,6}
+I[5083]={"Pattern: Kodo Hide Bag",50,0,35,0,2,9,1} I[5116]={"Long Tail Feather",303,0,0,0,1,7,6} I[5465]={"Small Spider Leg",3,0,0,0,1,7,8}
+I[5470]={"Thunder Lizard Tail",28,0,0,0,1,7,8} I[5471]={"Stag Meat",30,0,0,0,1,7,8} I[5472]={"Kaldorei Spider Kabob",10,0,0,0,1,0,5}
+I[5479]={"Crispy Lizard Tail",125,0,0,0,1,0,5} I[5480]={"Lean Venison",95,0,0,0,1,0,5} I[5482]={"Recipe: Kaldorei Spider Kabob",10,0,10,0,1,9,5}
+I[5488]={"Recipe: Crispy Lizard Tail",100,0,100,0,1,9,5} I[5489]={"Recipe: Lean Venison",300,1,110,0,1,9,5} I[5498]={"Small Lustrous Pearl",200,0,0,0,2,7,11}
+I[5500]={"Iridescent Pearl",750,0,0,0,2,7,11} I[5503]={"Clam Meat",16,0,0,0,1,7,8} I[5504]={"Tangy Clam Meat",22,0,0,0,1,7,8}
+I[5507]={"Ornate Spyglass",600,0,0,0,1,0,14} I[5525]={"Boiled Clams",20,0,0,0,1,0,5} I[5527]={"Goblin Deviled Clams",95,0,0,0,1,0,5}
+I[5540]={"Pearl-handled Dagger",2107,0,0,0,2,2,15} I[5541]={"Iridescent Hammer",3693,0,0,0,2,2,4} I[5542]={"Pearl-clasped Cloak",370,0,0,0,2,4,1}
+I[5543]={"Plans: Iridescent Hammer",450,0,115,0,2,9,4} I[5578]={"Plans: Silvered Bronze Breastplate",300,0,105,0,2,9,4} I[5631]={"Rage Potion",30,0,0,0,1,0,1}
+I[5633]={"Great Rage Potion",150,0,0,0,1,0,1} I[5634]={"Free Action Potion",75,0,0,0,1,0,1} I[5635]={"Sharp Claw",45,0,0,0,1,7,11}
+I[5637]={"Large Fang",75,0,0,0,1,7,11} I[5640]={"Recipe: Rage Potion",25,0,60,0,1,9,6} I[5642]={"Recipe: Free Action Potion",450,0,150,0,1,9,6}
+I[5643]={"Recipe: Great Rage Potion",500,0,175,0,1,9,6} I[5739]={"Barbaric Harness",2738,0,0,0,2,4,2} I[5763]={"Red Woolen Bag",700,0,0,0,1,1,0}
+I[5766]={"Lesser Wizard's Robe",1338,0,0,0,2,4,1} I[5772]={"Pattern: Red Woolen Bag",125,0,90,0,1,9,2} I[5957]={"Handstitched Leather Vest",40,0,0,0,2,4,2}
+I[5961]={"Dark Leather Pants",1089,0,0,0,2,4,2} I[5962]={"Guardian Pants",2794,0,0,0,2,4,2} I[5963]={"Barbaric Leggings",3151,0,0,0,2,4,2}
+I[5964]={"Barbaric Shoulders",2609,0,0,0,2,4,2} I[5966]={"Guardian Gloves",1374,0,0,0,2,4,2} I[5973]={"Pattern: Barbaric Leggings",162,1,145,0,1,9,1}
+I[5996]={"Draught of Water Breathing",95,0,0,0,1,0,2} I[5997]={"Elixir of Minor Defense",5,0,0,0,1,0,2} I[6037]={"Truesilver Bar",1250,0,0,0,2,7,7}
+I[6040]={"Golden Scale Bracers",1315,0,0,0,2,4,3} I[6041]={"Steel Weapon Chain",1500,0,190,0,1,0,6} I[6042]={"Iron Shield Spike",250,0,150,0,1,0,6}
+I[6043]={"Iron Counterweight",500,0,165,0,1,0,6} I[6044]={"Plans: Iron Shield Spike",450,0,125,0,2,9,4} I[6045]={"Plans: Iron Counterweight",650,0,140,0,2,9,4}
+I[6046]={"Plans: Steel Weapon Chain",950,0,165,0,2,9,4} I[6048]={"Shadow Protection Potion",100,0,0,0,1,0,1} I[6052]={"Nature Protection Potion",300,0,0,0,1,0,1}
+I[6054]={"Recipe: Shadow Protection Potion",225,1,135,0,1,9,6} I[6057]={"Recipe: Nature Protection Potion",500,1,190,0,1,9,6} I[6149]={"Greater Mana Potion",120,0,0,0,1,0,1}
+I[6214]={"Heavy Copper Maul",466,0,0,0,2,2,5} I[6217]={"Copper Rod",24,0,0,0,1,7,12} I[6218]={"Runed Copper Rod",24,1,0,0,1,7,12}
+I[6219]={"Arclight Spanner",144,0,50,0,1,2,14} I[6238]={"Brown Linen Robe",98,0,0,0,2,4,1} I[6241]={"White Linen Robe",99,0,0,0,2,4,1}
+I[6242]={"Blue Linen Robe",243,0,0,0,2,4,1} I[6260]={"Blue Dye",12,0,0,0,1,7,11} I[6261]={"Orange Dye",250,0,0,0,1,7,11}
+I[6272]={"Pattern: Blue Linen Robe",75,0,45,0,1,9,2} I[6289]={"Raw Longjaw Mud Snapper",1,0,0,0,1,7,8} I[6328]={"Recipe: Longjaw Mud Snapper",100,0,50,0,1,9,5}
+I[6338]={"Silver Rod",125,0,0,0,1,7,12} I[6339]={"Runed Silver Rod",24,1,0,0,1,7,12} I[6344]={"Formula: Enchant Bracer - Minor Spirit",100,0,60,0,2,9,8}
+I[6346]={"Formula: Enchant Chest - Lesser Intellect",100,0,80,0,2,9,8} I[6348]={"Formula: Enchant Weapon - Minor Beastslayer",125,0,90,0,2,9,8} I[6350]={"Rough Bronze Boots",295,0,0,0,2,4,3}
+I[6358]={"Oily Blackmouth",4,0,0,0,1,7,11} I[6359]={"Firefin Snapper",5,0,0,0,1,7,11} I[6362]={"Raw Rockscale Cod",4,0,0,0,1,7,8}
+I[6369]={"Recipe: Rockscale Cod",550,0,175,0,1,9,5} I[6370]={"Blackmouth Oil",10,0,0,0,1,7,11} I[6371]={"Fire Oil",12,0,0,0,1,7,11}
+I[6372]={"Swim Speed Potion",35,0,0,0,1,0,1} I[6373]={"Elixir of Fire Power",35,0,0,0,1,0,2} I[6375]={"Formula: Enchant Bracer - Lesser Spirit",250,0,120,0,2,9,8}
+I[6384]={"Stylish Blue Shirt",250,0,0,0,1,4,0} I[6390]={"Pattern: Stylish Blue Shirt",150,0,95,0,2,9,2} I[6450]={"Silk Bandage",200,0,100,0,1,0,7}
+I[6451]={"Heavy Silk Bandage",400,0,125,0,1,0,7} I[6452]={"Anti-Venom",28,0,0,0,1,0,8} I[6453]={"Strong Anti-Venom",62,0,0,0,1,0,8}
+I[6454]={"Manual: Strong Anti-Venom",225,0,130,0,2,9,7} I[6522]={"Deviate Fish",4,0,0,0,1,0,5} I[6530]={"Nightcrawlers",25,0,50,0,1,0,8}
+I[6533]={"Aquadynamic Fish Attractor",62,0,100,0,1,0,14} I[6662]={"Elixir of Giant Growth",95,0,0,0,1,0,2} I[6663]={"Recipe: Elixir of Giant Growth",150,0,90,0,2,9,6}
+I[6672]={"Schematic: Flash Bomb",500,0,185,0,2,9,3} I[6712]={"Practice Lock",12,0,0,0,1,15,0} I[6731]={"Ironforge Breastplate",690,0,0,0,2,4,3}
+I[6735]={"Plans: Ironforge Breastplate",150,0,100,0,2,9,4} I[6786]={"Simple Dress",59,0,0,0,1,4,1} I[6787]={"White Woolen Dress",466,0,0,0,2,4,1}
+I[6795]={"White Swashbuckler's Shirt",500,0,0,0,1,4,0} I[6796]={"Red Swashbuckler's Shirt",750,0,0,0,1,4,0} I[6887]={"Spotted Yellowtail",5,0,0,0,1,0,5}
+I[6890]={"Smoked Bear Meat",6,0,0,0,1,0,5} I[6892]={"Recipe: Smoked Bear Meat",62,0,40,0,1,9,5} I[7026]={"Linen Belt",22,0,0,0,1,4,1}
+I[7046]={"Azure Silk Pants",1494,0,0,0,2,4,1} I[7048]={"Azure Silk Hood",745,0,0,0,2,4,1} I[7050]={"Silk Headband",999,0,0,0,2,4,1}
+I[7051]={"Earthen Vest",2696,0,0,0,2,4,1} I[7052]={"Azure Silk Belt",1488,0,0,0,2,4,1} I[7053]={"Azure Silk Cloak",2240,0,0,0,2,4,1}
+I[7054]={"Robe of Power",4700,1,0,0,3,4,1} I[7055]={"Crimson Silk Belt",1503,0,0,0,2,4,1} I[7057]={"Green Silken Shoulders",2323,0,0,0,2,4,1}
+I[7058]={"Crimson Silk Vest",2052,0,0,0,2,4,1} I[7062]={"Crimson Silk Pantaloons",2430,0,0,0,2,4,1} I[7064]={"Crimson Silk Gloves",2569,0,0,0,2,4,1}
+I[7067]={"Elemental Earth",400,0,0,0,1,7,10} I[7068]={"Elemental Fire",400,0,0,0,1,7,10} I[7069]={"Elemental Air",400,0,0,0,1,7,10}
+I[7070]={"Elemental Water",400,0,0,0,1,7,10} I[7071]={"Iron Buckle",100,0,0,0,1,7,1} I[7075]={"Core of Earth",400,0,0,0,1,7,10}
+I[7076]={"Essence of Earth",400,0,0,0,2,7,10} I[7077]={"Heart of Fire",400,0,0,0,1,7,10} I[7078]={"Essence of Fire",400,0,0,0,2,7,10}
+I[7079]={"Globe of Water",400,0,0,0,1,7,10} I[7080]={"Essence of Water",400,0,0,0,2,7,10} I[7081]={"Breath of Wind",400,0,0,0,1,7,10}
+I[7089]={"Pattern: Azure Silk Cloak",375,1,140,0,1,9,2} I[7166]={"Copper Dagger",194,0,0,0,2,2,15} I[7189]={"Goblin Rocket Boots",4712,0,225,0,2,4,1}
+I[7191]={"Fused Wiring",0,0,0,0,1,7,1} I[7192]={"Schematic: Goblin Rocket Boots",300,0,130,0,2,9,3} I[7276]={"Handstitched Leather Cloak",34,0,0,0,1,4,1}
+I[7277]={"Handstitched Leather Bracers",28,0,0,0,1,4,2} I[7278]={"Light Leather Quiver",25,0,0,0,1,11,2} I[7279]={"Small Leather Ammo Pouch",25,0,0,0,1,11,3}
+I[7281]={"Light Leather Bracers",84,0,0,0,2,4,2} I[7282]={"Light Leather Pants",599,0,0,0,2,4,2} I[7285]={"Nimble Leather Gloves",588,0,0,0,2,4,2}
+I[7348]={"Fletcher's Gloves",690,0,0,0,2,4,2} I[7360]={"Pattern: Dark Leather Gloves",400,0,95,0,2,9,1} I[7371]={"Heavy Quiver",500,0,0,0,2,11,2}
+I[7372]={"Heavy Leather Ammo Pouch",500,0,0,0,2,11,3} I[7374]={"Dusky Leather Armor",3760,0,0,0,2,4,2} I[7375]={"Green Whelp Armor",3773,0,0,0,2,4,2}
+I[7377]={"Frost Leather Cloak",2269,0,0,0,2,4,1} I[7378]={"Dusky Bracers",2146,0,0,0,2,4,2} I[7387]={"Dusky Belt",2587,0,0,0,2,4,2}
+I[7392]={"Green Whelp Scale",200,0,0,0,1,7,6} I[7450]={"Pattern: Green Whelp Armor",500,0,150,0,2,9,1} I[7909]={"Aquamarine",1000,0,0,0,2,7,11}
+I[7910]={"Star Ruby",5000,0,0,0,2,7,11} I[7912]={"Solid Stone",100,0,0,0,1,7,7} I[7918]={"Heavy Mithril Shoulder",3701,0,0,0,2,4,4}
+I[7919]={"Heavy Mithril Gauntlet",2476,0,0,0,2,4,4} I[7920]={"Mithril Plate Pants",8053,0,0,0,2,4,3} I[7922]={"Steel Plate Helm",1944,0,0,0,2,4,4}
+I[7930]={"Heavy Mithril Breastplate",7045,0,0,0,2,4,4} I[7931]={"Mithril Coif",7955,0,0,0,2,4,3} I[7933]={"Heavy Mithril Boots",5769,0,0,0,2,4,4}
+I[7938]={"Truesilver Gauntlets",4028,0,0,0,3,4,4} I[7939]={"Truesilver Breastplate",10899,0,0,0,3,4,4} I[7941]={"Heavy Mithril Axe",12520,0,0,0,2,2,0}
+I[7942]={"Blue Glittering Axe",14659,0,0,0,2,2,0} I[7944]={"Dazzling Mithril Rapier",14671,0,0,0,2,2,7} I[7945]={"Big Black Mace",17291,0,0,0,2,2,4}
+I[7946]={"Runed Mithril Hammer",14460,0,0,0,2,2,4} I[7954]={"The Shatterer",23159,0,0,0,3,2,4} I[7955]={"Copper Claymore",241,0,0,0,2,2,8}
+I[7956]={"Bronze Warhammer",1544,0,0,0,2,2,5} I[7957]={"Bronze Greatsword",2205,0,0,0,2,2,8} I[7958]={"Bronze Battle Axe",2435,0,0,0,2,2,1}
+I[7959]={"Blight",33857,0,0,0,3,2,6} I[7960]={"Truesilver Champion",38548,0,0,0,3,2,8} I[7961]={"Phantom Blade",25508,0,0,0,3,2,7}
+I[7963]={"Steel Breastplate",5615,0,0,0,2,4,3} I[7964]={"Solid Sharpening Stone",40,0,0,0,1,0,8} I[7965]={"Solid Weightstone",40,0,0,0,1,0,8}
+I[7966]={"Solid Grinding Stone",200,0,0,0,1,7,7} I[7969]={"Mithril Spurs",250,0,215,0,2,0,6} I[7971]={"Black Pearl",1000,0,0,0,2,7,11}
+I[7972]={"Ichor of Undeath",400,0,0,0,1,7,10} I[7989]={"Plans: Mithril Spurs",2500,0,210,0,2,9,4} I[7992]={"Plans: Blue Glittering Axe",2000,0,195,0,2,9,4}
+I[7993]={"Plans: Dazzling Mithril Rapier",2500,0,215,0,2,9,4} I[8028]={"Plans: Runed Mithril Hammer",2500,0,220,0,3,9,4} I[8067]={"Crafted Light Shot",2,0,0,0,1,6,3}
+I[8068]={"Crafted Heavy Shot",12,0,0,0,1,6,3} I[8069]={"Crafted Solid Shot",75,0,0,0,1,6,3} I[8146]={"Wicked Claw",500,0,0,0,1,7,11}
+I[8150]={"Deeprock Salt",250,0,0,0,1,7,6} I[8151]={"Flask of Mojo",250,0,0,0,1,7,11} I[8153]={"Wildvine",5,0,0,0,1,7,9}
+I[8154]={"Scorpid Scale",250,0,0,0,1,7,6} I[8165]={"Worn Dragonscale",500,0,0,0,1,7,6} I[8167]={"Turtle Scale",100,0,0,0,1,7,6}
+I[8168]={"Jet Black Feather",100,0,0,0,1,7,6} I[8169]={"Thick Hide",500,0,0,0,1,7,6} I[8170]={"Rugged Leather",500,0,0,0,1,7,6}
+I[8171]={"Rugged Hide",500,0,0,0,1,7,6} I[8172]={"Cured Thick Hide",500,0,0,0,1,7,6} I[8173]={"Thick Armor Kit",1000,0,0,0,1,0,6}
+I[8175]={"Nightscape Tunic",3881,0,0,0,2,4,2} I[8176]={"Nightscape Headband",2922,0,0,0,2,4,2} I[8185]={"Turtle Scale Leggings",10952,0,0,0,2,4,3}
+I[8189]={"Turtle Scale Breastplate",7567,0,0,0,2,4,3} I[8191]={"Turtle Scale Helm",7780,0,0,0,2,4,3} I[8193]={"Nightscape Pants",8708,0,0,0,2,4,2}
+I[8195]={"Nightscape Cloak",5263,0,0,0,2,4,1} I[8197]={"Nightscape Boots",7158,0,0,0,2,4,2} I[8198]={"Turtle Scale Bracers",4013,0,0,0,2,4,3}
+I[8200]={"Big Voodoo Robe",7275,0,0,0,2,4,2} I[8206]={"Tough Scorpid Leggings",12704,0,0,0,2,4,3} I[8209]={"Tough Scorpid Boots",8375,0,0,0,2,4,3}
+I[8211]={"Wild Leather Vest",8002,0,0,0,2,4,2} I[8212]={"Wild Leather Leggings",11585,0,0,0,2,4,2} I[8213]={"Wild Leather Boots",8150,0,0,0,2,4,2}
+I[8214]={"Wild Leather Helmet",6230,0,0,0,2,4,2} I[8217]={"Quickdraw Quiver",1000,0,0,0,2,11,2} I[8218]={"Thick Leather Ammo Pouch",1000,0,0,0,2,11,3}
+I[8343]={"Heavy Silken Thread",500,0,0,0,1,7,5} I[8345]={"Wolfshead Helm",7421,0,0,0,3,4,2} I[8346]={"Gauntlets of the Sea",5363,0,0,0,3,4,2}
+I[8347]={"Dragonscale Gauntlets",5979,0,0,0,3,4,3} I[8348]={"Helm of Fire",10819,0,0,0,3,4,2} I[8349]={"Feathered Breastplate",14478,0,0,0,3,4,2}
+I[8367]={"Dragonscale Breastplate",18455,0,0,0,3,4,3} I[8368]={"Thick Wolfhide",1000,0,0,0,1,7,6} I[8386]={"Pattern: Big Voodoo Robe",1000,0,190,0,2,9,1}
+I[8388]={"Pattern: Nightscape Cloak",1250,0,205,0,2,9,1} I[8399]={"Pattern: Tough Scorpid Boots",1250,0,210,0,2,9,1} I[8401]={"Pattern: Tough Scorpid Leggings",1375,0,220,0,2,9,1}
+I[8404]={"Pattern: Wild Leather Vest",0,1,200,0,2,9,1} I[8405]={"Pattern: Wild Leather Helmet",0,1,200,0,2,9,1} I[8406]={"Pattern: Wild Leather Boots",0,1,220,0,2,9,1}
+I[8407]={"Pattern: Wild Leather Leggings",0,1,225,0,2,9,1} I[8545]={"Heavy Mageweave Bandage",600,0,175,0,1,0,7} I[8827]={"Draught of Water Walking",125,0,0,0,1,0,2}
+I[8831]={"Purple Lotus",300,0,0,0,1,7,9} I[8836]={"Arthas' Tears",95,0,0,0,1,7,9} I[8838]={"Sungrass",60,0,0,0,1,7,9}
+I[8839]={"Blindweed",375,0,0,0,1,7,9} I[8845]={"Ghost Mushroom",375,0,0,0,1,7,9} I[8846]={"Gromsblood",250,0,0,0,1,7,9}
+I[8925]={"Crystal Vial",125,0,0,0,1,7,11} I[8949]={"Elixir of Agility",200,0,0,0,1,0,2} I[8951]={"Elixir of Defense",200,0,0,0,1,0,2}
+I[8956]={"Oil of Immolation",200,0,0,0,1,0,8} I[8957]={"Spinefin Halibut",200,0,0,0,1,0,5} I[8959]={"Raw Spinefin Halibut",160,0,0,0,1,7,8}
+I[9030]={"Restorative Potion",200,0,0,0,1,0,1} I[9060]={"Inlaid Mithril Cylinder",1000,0,0,0,1,7,1} I[9061]={"Goblin Rocket Fuel",250,0,0,0,1,7,1}
+I[9149]={"Philosopher's Stone",250,1,0,0,1,4,0} I[9154]={"Draught of Detect Undead",300,0,0,0,1,0,2} I[9155]={"Arcane Elixir",400,0,0,0,1,0,2}
+I[9172]={"Invisibility Potion",500,0,0,0,1,0,1} I[9179]={"Elixir of Greater Intellect",1000,0,0,0,1,0,2} I[9187]={"Elixir of Greater Agility",600,0,0,0,1,0,2}
+I[9206]={"Elixir of Greater Strength",700,0,0,0,1,0,2} I[9224]={"Potion of Demon Slaying",700,0,0,0,1,0,2} I[9233]={"Draught of Detect Demon",500,0,0,0,1,0,2}
+I[9260]={"Volatile Rum",400,0,0,0,1,0,1} I[9262]={"Black Vitriol",1000,0,0,0,1,7,11} I[9295]={"Recipe: Invisibility Potion",2000,0,235,0,2,9,6}
+I[9303]={"Recipe: Philosopher's Stone",2000,0,225,0,1,9,6} I[9998]={"Black Mageweave Vest",4815,0,0,0,2,4,1} I[9999]={"Black Mageweave Leggings",4832,0,0,0,2,4,1}
+I[10001]={"Black Mageweave Robe",5257,0,0,0,2,4,1} I[10002]={"Shadoweave Pants",5276,0,0,0,2,4,1} I[10003]={"Black Mageweave Gloves",2859,0,0,0,2,4,1}
+I[10004]={"Shadoweave Robe",5738,0,0,0,2,4,1} I[10007]={"Red Mageweave Vest",5799,0,0,0,2,4,1} I[10008]={"White Bandit Mask",3492,0,0,0,2,4,1}
+I[10019]={"Dreamweave Gloves",3944,0,0,0,3,4,1} I[10021]={"Dreamweave Vest",7946,0,0,0,3,4,1} I[10023]={"Shadoweave Gloves",3334,0,0,0,2,4,1}
+I[10024]={"Black Mageweave Headband",5421,0,0,0,2,4,1} I[10026]={"Black Mageweave Boots",5459,0,0,0,2,4,1} I[10027]={"Black Mageweave Shoulders",5479,0,0,0,2,4,1}
+I[10028]={"Shadoweave Shoulders",5938,0,0,0,2,4,1} I[10029]={"Red Mageweave Shoulders",5391,0,0,0,2,4,1} I[10031]={"Shadoweave Boots",6030,0,0,0,2,4,1}
+I[10033]={"Red Mageweave Headband",6075,0,0,0,2,4,1} I[10035]={"Tuxedo Pants",1735,0,0,0,1,4,1} I[10041]={"Dreamweave Circlet",8593,0,0,0,3,4,1}
+I[10042]={"Cindercloth Robe",6644,0,0,0,2,4,1} I[10044]={"Cindercloth Boots",6765,0,0,0,2,4,1} I[10045]={"Simple Linen Pants",23,0,0,0,1,4,1}
+I[10046]={"Simple Linen Boots",32,0,0,0,1,4,1} I[10047]={"Simple Kilt",164,0,0,0,2,4,1} I[10048]={"Colorful Kilt",935,0,0,0,2,4,1}
+I[10050]={"Mageweave Bag",2500,0,0,0,1,1,0} I[10051]={"Red Mageweave Bag",2500,0,0,0,1,1,0} I[10053]={"Simple Black Dress",4499,0,0,0,1,4,1}
+I[10056]={"Orange Mageweave Shirt",1500,0,0,0,1,4,0} I[10285]={"Shadow Silk",1000,0,0,0,1,7,5} I[10286]={"Heart of the Wild",400,0,0,0,1,7,10}
+I[10300]={"Pattern: Red Mageweave Vest",1250,0,180,0,2,9,2} I[10301]={"Pattern: White Bandit Mask",1250,0,180,0,2,9,2} I[10315]={"Pattern: Red Mageweave Shoulders",1750,0,195,0,2,9,2}
+I[10316]={"Pattern: Colorful Kilt",200,0,70,0,2,9,2} I[10320]={"Pattern: Red Mageweave Headband",1750,0,200,0,2,9,2} I[10323]={"Pattern: Tuxedo Pants",1125,0,140,0,1,9,2}
+I[10421]={"Rough Copper Vest",32,0,0,0,2,4,3} I[10423]={"Silvered Bronze Leggings",2366,0,0,0,2,4,3} I[10424]={"Plans: Silvered Bronze Leggings",750,0,130,0,2,9,4}
+I[10498]={"Gyromatic Micro-Adjustor",16,0,0,0,1,7,1} I[10500]={"Fire Goggles",3478,0,205,0,2,4,1} I[10501]={"Catseye Ultra Goggles",4398,0,220,0,2,4,1}
+I[10503]={"Rose Colored Goggles",5169,0,230,0,2,4,1} I[10504]={"Green Lens",7770,0,245,0,3,4,1} I[10505]={"Solid Blasting Powder",250,0,0,0,1,7,1}
+I[10507]={"Solid Dynamite",350,0,175,0,1,0,0} I[10508]={"Mithril Blunderbuss",8958,0,0,0,2,2,3} I[10512]={"Hi-Impact Mithril Slugs",2,0,0,0,2,6,3}
+I[10513]={"Mithril Gyro-Shot",5,0,0,0,2,6,3} I[10514]={"Mithril Frag Bomb",750,0,205,0,1,0,0} I[10546]={"Deadly Scope",1500,0,0,0,1,0,14}
+I[10548]={"Sniper Scope",2500,0,0,0,1,0,14} I[10558]={"Gold Power Core",250,0,0,0,1,7,1} I[10559]={"Mithril Tube",750,0,0,0,1,7,1}
+I[10560]={"Unstable Trigger",1000,0,0,0,1,7,1} I[10561]={"Mithril Casing",1000,0,0,0,1,7,1} I[10562]={"Hi-Explosive Bomb",750,0,235,0,1,0,0}
+I[10576]={"Mithril Mechanical Dragonling",6000,0,250,0,1,4,0} I[10577]={"Goblin Mortar",2000,0,205,0,1,4,0} I[10579]={"Explosive Arrow",75,0,0,0,3,6,2}
+I[10586]={"The Big One",750,0,225,0,1,0,0} I[10592]={"Catseye Draught",150,0,0,0,1,0,2} I[10603]={"Schematic: Catseye Ultra Goggles",825,0,220,0,2,9,3}
+I[10608]={"Schematic: Sniper Scope",950,0,240,0,3,9,3} I[10609]={"Schematic: Mithril Mechanical Dragonling",1000,0,250,0,1,9,3} I[10620]={"Thorium Ore",250,0,0,0,1,7,7}
+I[10644]={"Recipe: Goblin Rocket Fuel",500,0,210,0,1,9,6} I[10647]={"Engineer's Ink",500,0,0,0,1,7,1} I[10648]={"Blank Parchment",125,0,0,0,1,7,11}
+I[10713]={"Plans: Inlaid Mithril Cylinder",500,0,200,0,1,9,4} I[10719]={"Mobile Alarm",1500,0,205,0,1,0,14} I[10841]={"Goldthorn Tea",85,0,0,0,1,0,5}
+I[10938]={"Lesser Magic Essence",1,0,0,0,2,7,12} I[10939]={"Greater Magic Essence",1,0,0,0,2,7,12} I[10940]={"Strange Dust",1,0,0,0,1,7,12}
+I[10978]={"Small Glimmering Shard",1,0,0,0,3,7,12} I[10998]={"Lesser Astral Essence",1,0,0,0,2,7,12} I[11082]={"Greater Astral Essence",1,0,0,0,2,7,12}
+I[11083]={"Soul Dust",1,0,0,0,1,7,12} I[11084]={"Large Glimmering Shard",1,0,0,0,3,7,12} I[11098]={"Formula: Enchant Cloak - Lesser Shadow Resistance",500,0,135,0,2,9,8}
+I[11101]={"Formula: Enchant Bracer - Lesser Strength",625,0,140,0,2,9,8} I[11128]={"Golden Rod",500,0,0,0,1,7,12} I[11130]={"Runed Golden Rod",500,1,0,0,1,7,12}
+I[11134]={"Lesser Mystic Essence",1,0,0,0,2,7,12} I[11135]={"Greater Mystic Essence",1,0,0,0,2,7,12} I[11137]={"Vision Dust",1,0,0,0,1,7,12}
+I[11138]={"Small Glowing Shard",1,0,0,0,3,7,12} I[11139]={"Large Glowing Shard",1,0,0,0,3,7,12} I[11144]={"Truesilver Rod",1000,0,0,0,1,7,12}
+I[11145]={"Runed Truesilver Rod",1250,1,0,0,1,7,12} I[11150]={"Formula: Enchant Gloves - Mining",750,0,145,0,2,9,8} I[11164]={"Formula: Enchant Weapon - Lesser Beastslayer",750,0,175,0,2,9,8}
+I[11167]={"Formula: Enchant Boots - Lesser Spirit",1000,0,190,0,2,9,8} I[11174]={"Lesser Nether Essence",1,0,0,0,2,7,12} I[11175]={"Greater Nether Essence",1,0,0,0,2,7,12}
+I[11176]={"Dream Dust",1,0,0,0,1,7,12} I[11177]={"Small Radiant Shard",1,0,0,0,3,7,12} I[11178]={"Large Radiant Shard",1,0,0,0,3,7,12}
+I[11202]={"Formula: Enchant Shield - Stamina",1100,0,210,0,2,9,8} I[11208]={"Formula: Enchant Weapon - Demonslaying",1350,0,230,0,2,9,8} I[11223]={"Formula: Enchant Bracer - Deflection",1450,0,235,0,2,9,8}
+I[11225]={"Formula: Enchant Bracer - Greater Stamina",1550,0,245,0,2,9,8} I[11226]={"Formula: Enchant Gloves - Riding Skill",1550,0,250,0,2,9,8} I[11287]={"Lesser Magic Wand",110,0,0,0,2,2,19}
+I[11288]={"Greater Magic Wand",200,0,0,0,2,2,19} I[11289]={"Lesser Mystic Wand",450,0,0,0,2,2,19} I[11291]={"Star Wood",1125,0,0,0,1,7,11}
+I[11371]={"Dark Iron Bar",600,0,0,0,1,7,7} I[11590]={"Mechanical Repair Kit",250,0,200,0,1,0,14} I[11604]={"Dark Iron Plate",19428,1,0,0,3,4,4}
+I[11608]={"Dark Iron Pulverizer",45760,0,0,0,3,2,5} I[11610]={"Plans: Dark Iron Pulverizer",3000,0,240,9787,3,9,4} I[11612]={"Plans: Dark Iron Plate",3000,0,260,9788,3,9,4}
+I[12037]={"Mystery Meat",87,0,0,0,1,7,8} I[12190]={"Dreamless Sleep Potion",250,0,0,0,1,0,1} I[12202]={"Tiger Meat",87,0,0,0,1,7,8}
+I[12205]={"White Spider Meat",112,0,0,0,1,7,8} I[12207]={"Giant Egg",150,0,0,0,1,7,8} I[12212]={"Jungle Stew",300,0,0,0,1,0,5}
+I[12217]={"Dragonbreath Chili",300,0,0,0,1,0,5} I[12231]={"Recipe: Jungle Stew",750,1,175,0,1,9,5} I[12239]={"Recipe: Dragonbreath Chili",1750,0,200,0,1,9,5}
+I[12259]={"Glinting Steel Dagger",8072,0,0,0,2,2,15} I[12359]={"Thorium Bar",600,0,0,0,1,7,7} I[12360]={"Arcanite Bar",5000,0,0,0,2,7,7}
+I[12361]={"Blue Sapphire",7000,0,0,0,2,7,11} I[12364]={"Huge Emerald",10000,0,0,0,2,7,11} I[12365]={"Dense Stone",250,0,0,0,1,7,7}
+I[12404]={"Dense Sharpening Stone",75,0,0,0,1,0,8} I[12415]={"Radiant Breastplate",17003,0,0,0,2,4,3} I[12416]={"Radiant Belt",7595,0,0,0,2,4,3}
+I[12417]={"Radiant Circlet",17034,0,0,0,2,4,3} I[12419]={"Radiant Boots",16421,0,0,0,2,4,3} I[12422]={"Imperial Plate Chest",16204,0,0,0,2,4,4}
+I[12643]={"Dense Weightstone",75,0,0,0,1,0,8} I[12644]={"Dense Grinding Stone",200,0,0,0,1,7,7} I[12645]={"Thorium Shield Spike",500,0,250,0,2,0,6}
+I[12655]={"Enchanted Thorium Bar",500,0,0,0,1,7,7} I[12685]={"Plans: Radiant Belt",3000,0,235,0,2,9,4} I[12689]={"Plans: Radiant Breastplate",3500,0,245,0,2,9,4}
+I[12692]={"Plans: Thorium Shield Spike",4000,0,250,0,2,9,4} I[12697]={"Plans: Radiant Boots",5500,0,265,0,2,9,4} I[12702]={"Plans: Radiant Circlet",6250,0,270,0,2,9,4}
+I[12705]={"Plans: Imperial Plate Chest",7500,1,275,0,2,9,4} I[12764]={"Thorium Greatsword",23534,0,0,0,2,2,8} I[12774]={"Dawn's Edge",36044,0,0,0,3,2,0}
+I[12777]={"Blazing Rapier",38648,0,0,0,3,2,7} I[12781]={"Serenity",42721,0,0,0,3,2,4} I[12792]={"Volcanic Hammer",39255,0,0,0,2,2,4}
+I[12799]={"Large Opal",7000,0,0,0,2,7,11} I[12800]={"Azerothian Diamond",10000,0,0,0,2,7,11} I[12803]={"Living Essence",500,0,0,0,2,7,10}
+I[12804]={"Powerful Mojo",2000,0,0,0,1,7,11} I[12808]={"Essence of Undeath",1000,0,0,0,2,7,10} I[12810]={"Enchanted Leather",500,0,0,0,1,7,6}
+I[12821]={"Plans: Dawn's Edge",4000,0,250,17041,3,9,4} I[12825]={"Plans: Blazing Rapier",5000,0,255,17039,2,9,4} I[12827]={"Plans: Serenity",5000,0,260,17040,2,9,4}
+I[12828]={"Plans: Volcanic Hammer",5500,0,265,0,2,9,4} I[13422]={"Stonescale Eel",10,0,0,0,1,7,11} I[13423]={"Stonescale Oil",125,0,0,0,1,7,11}
+I[13445]={"Elixir of Greater Defense",500,0,0,0,1,0,2} I[13446]={"Major Healing Potion",1000,0,0,0,1,0,1} I[13447]={"Elixir of the Sages",1250,0,0,0,1,0,2}
+I[13455]={"Greater Stoneshield Potion",750,0,0,0,1,0,1} I[13463]={"Dreamfoil",100,0,0,0,1,7,9} I[13464]={"Golden Sansam",100,0,0,0,1,7,9}
+I[13466]={"Plaguebloom",250,0,0,0,1,7,9} I[13479]={"Recipe: Elixir of the Sages",3500,0,270,0,2,9,6} I[13490]={"Recipe: Greater Stoneshield Potion",4000,0,280,0,2,9,6}
+I[13755]={"Raw Winter Squid",7,0,0,0,1,0,5} I[13759]={"Raw Nightfin Snapper",10,0,0,0,1,7,8} I[13856]={"Runecloth Belt",5112,0,0,0,2,4,1}
+I[13869]={"Frostweave Tunic",9702,0,0,0,2,4,1} I[13870]={"Frostweave Gloves",5471,0,0,0,2,4,1} I[13928]={"Grilled Squid",8,0,0,0,1,0,5}
+I[13931]={"Nightfin Soup",12,0,0,0,1,0,5} I[13939]={"Recipe: Spotted Yellowtail",4000,0,225,0,1,9,5} I[13942]={"Recipe: Grilled Squid",4000,0,240,0,1,9,5}
+I[13945]={"Recipe: Nightfin Soup",5000,0,250,0,1,9,5} I[14043]={"Cindercloth Gloves",5955,0,0,0,2,4,1} I[14044]={"Cindercloth Cloak",9503,0,0,0,2,4,1}
+I[14047]={"Runecloth",400,0,0,0,1,7,5} I[14048]={"Bolt of Runecloth",2000,0,0,0,1,7,5} I[14103]={"Brightcloth Cloak",9716,0,0,0,2,4,1}
+I[14137]={"Mooncloth Leggings",18113,0,0,0,3,4,1} I[14138]={"Mooncloth Vest",20042,0,0,0,3,4,1} I[14139]={"Mooncloth Shoulders",15840,0,0,0,3,4,1}
+I[14140]={"Mooncloth Circlet",16693,0,0,0,3,4,1} I[14227]={"Ironweb Spider Silk",2500,0,0,0,1,7,5} I[14256]={"Felcloth",2000,0,0,0,1,7,5}
+I[14341]={"Rune Thread",1250,0,0,0,1,7,5} I[14342]={"Mooncloth",4000,0,0,0,1,7,5} I[14343]={"Small Brilliant Shard",1,0,0,0,3,7,12}
+I[14466]={"Pattern: Frostweave Tunic",3000,0,210,0,2,9,2} I[14474]={"Pattern: Frostweave Gloves",3000,0,215,0,2,9,2} I[14476]={"Pattern: Cindercloth Gloves",3500,0,225,0,2,9,2}
+I[14482]={"Pattern: Cindercloth Cloak",4000,0,230,0,2,9,2} I[14484]={"Pattern: Brightcloth Cloak",4000,0,230,0,2,9,2} I[14497]={"Pattern: Mooncloth Leggings",5500,0,245,0,3,9,2}
+I[14501]={"Pattern: Mooncloth Vest",7500,0,270,0,3,9,2} I[14507]={"Pattern: Mooncloth Shoulders",10000,0,275,0,3,9,2} I[14509]={"Pattern: Mooncloth Circlet",15000,0,280,0,3,9,2}
+I[14526]={"Pattern: Mooncloth",5000,1,230,0,1,9,2} I[14529]={"Runecloth Bandage",500,0,200,0,1,0,7} I[14530]={"Heavy Runecloth Bandage",1000,0,225,0,1,0,7}
+I[15045]={"Green Dragonscale Breastplate",19938,0,0,0,3,4,3} I[15053]={"Volcanic Breastplate",9501,0,0,0,2,4,2} I[15054]={"Volcanic Leggings",8007,0,0,0,2,4,2}
+I[15060]={"Living Leggings",21277,0,0,0,3,4,2} I[15069]={"Frostsaber Leggings",17012,0,0,0,2,4,2} I[15070]={"Frostsaber Gloves",9504,0,0,0,2,4,2}
+I[15071]={"Frostsaber Boots",11443,0,0,0,2,4,2} I[15073]={"Chimeric Boots",11530,0,0,0,2,4,2} I[15076]={"Heavy Scorpid Vest",16604,0,0,0,2,4,3}
+I[15078]={"Heavy Scorpid Gauntlet",9649,0,0,0,2,4,3} I[15082]={"Heavy Scorpid Belt",10375,0,0,0,2,4,3} I[15086]={"Wicked Leather Headband",13154,0,0,0,2,4,2}
+I[15095]={"Runic Leather Pants",20885,0,0,0,2,4,2} I[15407]={"Cured Rugged Hide",500,0,0,0,1,7,6} I[15408]={"Heavy Scorpid Scale",500,0,0,0,1,7,6}
+I[15409]={"Refined Deeprock Salt",1000,0,0,0,1,7,6} I[15412]={"Green Dragonscale",500,0,0,0,1,7,6} I[15422]={"Frostsaber Leather",500,0,0,0,1,7,6}
+I[15423]={"Chimera Leather",500,0,0,0,1,7,6} I[15564]={"Rugged Armor Kit",1000,0,0,0,1,0,6} I[15726]={"Pattern: Green Dragonscale Breastplate",3000,0,235,10656,1,9,1}
+I[15727]={"Pattern: Heavy Scorpid Vest",3000,0,240,0,2,9,1} I[15732]={"Pattern: Volcanic Leggings",3500,0,245,10658,2,9,1} I[15737]={"Pattern: Chimeric Boots",4000,0,250,10660,2,9,1}
+I[15738]={"Pattern: Heavy Scorpid Gauntlets",4000,0,250,0,2,9,1} I[15740]={"Pattern: Frostsaber Boots",4000,1,250,10660,1,9,1} I[15743]={"Pattern: Heavy Scorpid Belt",5000,0,255,0,2,9,1}
+I[15744]={"Pattern: Wicked Leather Headband",5000,0,255,0,2,9,1} I[15747]={"Pattern: Frostsaber Leggings",5000,0,260,10660,2,9,1} I[15749]={"Pattern: Volcanic Breastplate",5000,0,260,10658,2,9,1}
+I[15752]={"Pattern: Living Leggings",5000,0,260,10658,3,9,1} I[15761]={"Pattern: Frostsaber Gloves",6250,0,270,10660,2,9,1} I[15765]={"Pattern: Runic Leather Pants",7500,0,275,0,2,9,1}
+I[15802]={"Mooncloth Boots",11648,0,0,0,3,4,1} I[15846]={"Salt Shaker",7500,0,250,0,1,0,14} I[15869]={"Silver Skeleton Key",50,0,75,0,2,0,8}
+I[15870]={"Golden Skeleton Key",300,0,125,0,2,0,8} I[15871]={"Truesilver Skeleton Key",625,0,175,0,2,0,8} I[15872]={"Arcanite Skeleton Key",625,0,250,0,2,0,8}
+I[15992]={"Dense Blasting Powder",250,0,0,0,1,7,1} I[15994]={"Thorium Widget",2500,0,0,0,1,7,1} I[15996]={"Lifelike Mechanical Toad",2500,0,0,0,1,15,2}
+I[16000]={"Thorium Tube",3750,0,0,0,1,7,1} I[16004]={"Dark Iron Rifle",29152,0,0,0,3,2,3} I[16042]={"Schematic: Thorium Widget",3000,0,260,0,1,9,3}
+I[16044]={"Schematic: Lifelike Mechanical Toad",4000,0,265,0,2,9,3} I[16047]={"Schematic: Thorium Tube",4000,1,275,0,1,9,3} I[16048]={"Schematic: Dark Iron Rifle",4000,0,275,0,2,9,3}
+I[16112]={"Manual: Heavy Silk Bandage",550,0,180,0,1,9,7} I[16202]={"Lesser Eternal Essence",1,0,0,0,2,7,12} I[16203]={"Greater Eternal Essence",1,0,0,0,2,7,12}
+I[16204]={"Illusion Dust",1,0,0,0,1,7,12} I[16206]={"Arcanite Rod",1000,0,0,0,1,7,12} I[16214]={"Formula: Enchant Bracer - Greater Intellect",3000,0,255,0,2,9,8}
+I[16217]={"Formula: Enchant Shield - Greater Stamina",3000,1,265,0,1,9,8} I[16220]={"Formula: Enchant Boots - Spirit",4000,0,275,0,2,9,8} I[17010]={"Fiery Core",2000,0,0,0,3,7,11}
+I[17011]={"Lava Core",2000,0,0,0,3,7,11} I[17014]={"Dark Iron Bracers",12637,0,0,0,4,4,4} I[17051]={"Plans: Dark Iron Bracers",17500,1,270,9788,3,9,4}
+I[17222]={"Spider Sausage",300,0,0,0,1,0,5} I[17704]={"Edge of Winter",9178,0,0,0,2,2,0} I[17706]={"Plans: Edge of Winter",950,0,165,0,2,9,4}
+I[17708]={"Elixir of Frost Power",35,0,0,0,1,0,2} I[17709]={"Recipe: Elixir of Frost Power",500,0,190,0,1,9,6} I[18240]={"Ogre Tannin",0,1,0,0,2,7,11}
+I[18258]={"Gordok Ogre Suit",0,0,0,0,2,12,0} I[18262]={"Elemental Sharpening Stone",1250,0,0,0,2,0,8} I[18264]={"Plans: Elemental Sharpening Stone",25000,1,300,0,3,9,4}
+I[18294]={"Draught of Greater Water Breathing",250,0,0,0,1,0,2} I[18408]={"Inferno Gloves",11178,0,0,0,3,4,1} I[18416]={"Pattern: Inferno Gloves",10000,1,280,0,3,9,2}
+I[18587]={"Goblin Jumper Cables XL",2000,0,265,0,1,4,0} I[18631]={"Truesilver Transformer",3000,0,0,0,1,7,1} I[18641]={"Dense Dynamite",500,0,250,0,1,0,0}
+I[18653]={"Schematic: Goblin Jumper Cables XL",4000,0,265,20222,2,9,3} I[18984]={"Dimensional Ripper - Everlook",5000,0,260,20222,2,15,4} I[18986]={"Ultrasafe Transporter: Gadgetzan",5000,0,260,20219,2,15,4}
+I[20002]={"Greater Dreamless Sleep Potion",1000,0,0,0,1,0,1} I[20296]={"Green Dragonscale Gauntlets",12590,0,0,0,3,4,3} I[21571]={"Blue Rocket Cluster",25,0,0,0,1,15,3}
+I[21714]={"Large Blue Rocket Cluster",50,0,0,0,1,15,3} I[21730]={"Schematic: Blue Rocket Cluster",875,1,225,0,2,9,3} I[21733]={"Schematic: Large Blue Rocket Cluster",4000,1,275,0,2,9,3}
+I[34085]={"Red Winter Clothes",7,0,0,0,1,4,5} I[34086]={"Winter Boots",1,0,0,0,1,4,5} I[34262]={"Pattern: Winter Boots",1250,1,285,0,2,9,1}
+I[34319]={"Pattern: Red Winter Clothes",1250,1,250,0,2,9,2} I[211845]={"Blackfathom Sharpening Stone",125,0,0,0,2,7,11} I[215366]={"Invoker's Cord",864,0,0,0,2,4,1}
+I[215369]={"Pattern: Invoker's Cord",175,0,150,0,2,9,2} I[217251]={"Pattern: Crimson Silk Shoulders",350,0,190,0,2,9,2} I[217260]={"Pattern: Big Voodoo Mask",1000,0,220,0,2,9,1}
+I[217262]={"Pattern: Big Voodoo Robe",1000,0,215,0,2,9,1} I[217264]={"Pattern: Guardian Leather Bracers",700,0,195,0,2,9,1} I[217266]={"Pattern: Guardian Belt",162,0,170,0,3,9,1}
+I[217270]={"Turtle Scale Gloves",3477,0,0,0,2,4,3} I[217271]={"Pattern: Turtle Scale Gloves",875,0,205,0,1,9,1} I[217278]={"Plans: Golden Scale Cuirass",1100,0,195,0,2,9,4}
+I[217280]={"Plans: Golden Scale Coif",1100,0,190,0,1,9,4} I[217286]={"Plans: Golden Scale Leggings",800,0,170,0,2,9,4} I[217287]={"Greater Mystic Wand",600,0,0,0,2,2,19}
+I[227900]={"Pattern: Living Green Dragonscale Leggings",3500,0,270,10656,3,9,1} I[227908]={"Pattern: Masterwork Volcanic Leggings",3500,0,270,10658,2,9,1} I[228980]={"Conductive Shield Coating",400,0,0,0,1,0,15}
+I[228981]={"Formula: Conductive Shield Coating",5000,1,275,0,1,9,8} I[238301]={"Pattern: Scarlet Augur's Cuffs",0,0,250,0,3,9,2} I[247239]={"Lesser Discolored Healing Potion",25,0,0,0,1,0,1}
+I[247240]={"Discolored Healing Potion",75,0,0,0,1,0,1} I[247241]={"Greater Discolored Healing Potion",125,0,0,0,1,0,1} I[247242]={"Superior Discolored Healing Potion",250,0,0,0,1,0,1}
+I[247754]={"Minor Arcane Elixir",5,0,0,0,1,0,2} I[247755]={"Elixir of Minor Force",25,0,0,0,1,0,2} I[247786]={"Mote of Magic",1,0,0,0,1,7,12}
+I[247789]={"Novice's Practice Wand",5,0,0,0,1,2,19} I[248824]={"Fel Hide",750,0,0,0,1,7,6} I[249274]={"Stranglevine",250,0,0,0,2,7,9}
+I[249391]={"Pyrite",100,0,0,0,2,7,7} I[249394]={"Orb of Mystic Insight",499,1,0,0,3,4,0} I[249399]={"Frilled Lichen",30,0,0,0,2,7,9}
+I[249409]={"Cerulean Dye",75,0,0,0,2,7,11} I[249410]={"Sulfuric Acid",125,0,0,0,2,7,11} I[249424]={"Rosecap",95,0,0,0,2,7,9}
+I[249425]={"Bauxite",250,0,0,0,2,7,7} I[249429]={"Pristine Scale",375,0,0,0,2,7,6} I[249430]={"Magenta Dye",250,0,0,0,2,7,11}
+I[249431]={"Viridian Dye",375,0,0,0,2,7,11} I[249432]={"Sandpaper",250,0,0,0,2,7,1} I[249484]={"Formula: Orb of Mystic Insight",700,1,140,0,3,9,8}
+I[249488]={"Formula: Enchant Bracer - Agility",2000,0,190,0,2,9,8} I[250541]={"Shining Mithril Pauldrons",8704,0,0,0,2,4,4} I[250542]={"Shining Mithril Boots",8110,0,0,0,2,4,4}
+I[250606]={"Iron Morningstar",9416,0,0,0,2,2,4} I[251393]={"Plans: Shining Mithril Pauldrons",2000,1,195,0,2,9,4} I[251394]={"Plans: Shining Mithril Boots",2000,1,200,0,2,9,4}
+I[251458]={"Plans: Iron Morningstar",1200,1,165,0,2,9,4} I[252452]={"Mystic Heavy Armor Kit",0,0,0,0,2,0,6} I[252463]={"Forceful Thick Armor Kit",0,0,0,0,2,0,6}
+I[252488]={"Forceful Rugged Armor Kit",0,0,0,0,2,0,6} I[252559]={"Blue Suede Bracers",0,0,0,0,2,4,2} I[252575]={"Charged Scorpid Belt",0,0,0,0,2,4,3}
+I[252811]={"Pattern: Mystic Heavy Armor Kit",500,0,135,0,2,9,1} I[252834]={"Pattern: Forceful Thick Armor Kit",925,1,185,0,2,9,1} I[252888]={"Pattern: Blue Suede Bracers",7500,0,275,0,2,9,1}
+I[252909]={"Pattern: Charged Scorpid Belt",3000,0,230,0,2,9,1} I[252942]={"Pattern: Forceful Rugged Armor Kit",1375,0,235,0,2,9,1} I[253999]={"Earthen Leggings",2990,0,0,0,2,4,1}
+I[254000]={"Pattern: Earthen Leggings",275,0,140,0,2,9,2} I[254019]={"Earthen Silk Cuffs",2279,0,0,0,2,4,1} I[254020]={"Pattern: Earthen Silk Cuffs",375,0,165,0,2,9,2}
+I[254131]={"Earthenweave Cuffs",8536,0,0,0,2,4,1} I[254132]={"Pattern: Earthenweave Cuffs",7500,0,255,0,2,9,2} I[254137]={"Earthenweave Crown",12426,0,0,0,2,4,1}
+I[254138]={"Pattern: Earthenweave Crown",7500,0,260,0,2,9,2} I[255007]={"Golem Isospring",22,0,0,0,1,7,1} I[255645]={"Swollen Venom Sac",370,0,0,0,1,7,11}
+I[255715]={"Potent Anti-Venom",125,0,0,0,1,7,11} I[255716]={"Simple Poultice",28,0,0,0,1,7,11} I[255717]={"Clever Poultice",62,0,0,0,1,7,11}
+I[255719]={"Powerful Poultice",500,0,0,0,1,7,11} I[255720]={"Woolen Tourniquet",50,0,0,0,1,7,11} I[255721]={"Leather Tourniquet",125,0,0,0,1,7,11}
+I[255722]={"Surgical Tourniquet",500,0,0,0,1,7,11} I[255723]={"Manual: Greater Healing Potion",400,0,155,0,2,9,7} I[255724]={"Manual: Clever Poultice",425,0,140,0,2,9,7}
+I[255725]={"Manual: Superior Healing Potion",1375,0,215,0,2,9,7} I[255726]={"Manual: Leather Tourniquet",1250,0,200,0,2,9,7} I[255728]={"Manual: Potent Anti-Venom",1600,0,215,0,2,9,7}
+I[255729]={"Manual: Major Healing Potion",20000,0,275,0,2,9,7} I[255730]={"Manual: Surgical Tourniquet",22500,0,265,0,2,9,7} I[255731]={"Manual: Powerful Poultice",25000,0,280,0,2,9,7}
+I[260784]={"SAF-T Tabs",4,0,0,0,1,7,1} I[260793]={"SAF-T Copper Bomb",60,0,0,0,1,0,0} I[260796]={"No Slip SAF-T Padding",200,0,0,0,1,7,1}
+I[260797]={"SAF-T Bronze Bomb",200,0,0,0,1,0,0} I[260799]={"SAF-T Bell",250,0,0,0,1,7,1} I[260800]={"Shafety Sheep",1000,0,0,0,1,0,0}
+I[260808]={"EZ-Thro Tru-Trigger",1100,0,0,0,1,7,1} I[260809]={"Tru-Trigger Frag Bomb",750,0,0,0,1,0,0} I[260815]={"EZ-Thro Shell",2000,0,0,0,1,7,1}
+I[260816]={"EZ-Thro Thorium Grenade",1500,0,0,0,1,0,0} I[264203]={"Schematic: SAF-T Copper Bomb",275,0,55,0,1,9,3} I[264207]={"Schematic: SAF-T Bronze Bomb",375,0,145,0,1,9,3}
+I[264209]={"Schematic: SAF-T Bell",875,0,175,0,1,9,3} I[264210]={"Schematic: Shafety Sheep",500,0,175,0,1,9,3} I[264218]={"Schematic: EZ-Thro Tru-Trigger",950,0,240,0,1,9,3}
+I[264219]={"Schematic: Tru-Trigger Frag Bomb",950,0,240,0,1,9,3} I[264226]={"Schematic: EZ-Thro Thorium Grenade",5000,0,285,0,1,9,3} I[274976]={"Plain Ol' Paletusk",75,0,0,0,1,0,5}
+I[274977]={"Recipe: Plain Ol' Paletusk",500,1,185,0,1,9,5} I[275585]={"Pattern: Swarmtender's Footpads",18750,1,295,0,3,9,2} I[275609]={"Swarmtender's Footpads",13774,0,0,0,3,4,1}
+I[277132]={"Harvester Override Signalcaster",200,1,65,0,2,0,14} I[277470]={"Schematic: Harvester Override Signalcaster",300,1,65,0,1,9,3} I[279944]={"Sharpening Wheel",1250,0,20,0,1,0,8}
+I[279950]={"Reagent Bot",1250,0,20,0,1,0,8} I[279956]={"Mana Well",1250,0,20,0,1,0,8} I[279968]={"First Aid Kit",1250,0,20,0,1,0,8}
+I[279972]={"Faction Banner",1250,0,20,0,1,0,8} I[279973]={"Faction Banner",1250,0,20,0,1,0,8} I[279976]={"Enchanted Lute",1250,0,20,0,1,0,8}
+I[279978]={"Camp Tent",1250,0,20,0,1,0,8} I[279981]={"Basic Campfire Kit",1250,0,1,0,1,0,8}
 return R, I
