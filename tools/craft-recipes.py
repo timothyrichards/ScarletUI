@@ -11,7 +11,9 @@ Regenerate after each Forever patch, with tools/craft-thresholds.py:
   2. Download https://wago.tools/db2/<table>/csv?build=<build> for each table in TABLES into
      a new, empty folder outside the repo, as <table>.csv. Don't commit the CSVs.
   3. python -I tools/craft-recipes.py <that folder> <build>
-  4. Run python tools/run-tests.py and commit the Lua file.
+  4. Run python tools/run-tests.py craft-thresholds craft-route-real-recipes
+     craft-route-replay craft-route-tools-and-limits craft-route-trainer-recipes
+     and commit the Lua file.
 
 Standard library only.
 """

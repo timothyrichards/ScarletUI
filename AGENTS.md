@@ -224,18 +224,20 @@ registered in its tables. Blizzard's frames therefore don't snap to our boxes.
 
 ## Development and checks
 
-While coding, run only the related test files, by name. Run the full suite once
-before merging. Each file gets a fresh Lua 5.1 state:
+Argus runs the full suite (`python tools/run-tests.py`) itself, once for each change,
+after the review. While working, a coder runs only the tests for what it changed, by
+name. A reviewer runs none of the suite. No other session runs the full suite either,
+except for a release (see Releasing). To run single tests:
 
 ```sh
 python tools/run-tests.py cvars welcome   # tests/cvars.lua and tests/welcome.lua
-python tools/run-tests.py                 # every test
 ```
 
-It exits non-zero and names the failing files if any test fails, and runs nothing
-if a name matches no test file. It needs Python's
-`lupa` package (there is no standalone Lua on the dev PC) and the gitignored `Libs/`
-folder; in a worktree, copy `Libs` from the main checkout.
+Each file gets a fresh Lua 5.1 state. The command exits non-zero and names the failing
+files if any test fails or can't run, and runs nothing if a name matches no test file.
+It needs Python's `lupa` package (there is no standalone Lua on the dev PC) and the
+gitignored `Libs/` folder. A worktree without `Libs` reads the main checkout's in place:
+don't copy or link it.
 The tests use WoW API mocks; they do not prove in-game rendering or protected API
 behavior. After changes, verify every TOC entry exists and run `git diff --check`.
 No session can run the game, so never claim an in-game check. List what the owner
@@ -315,9 +317,9 @@ Don't ask the owner first: in this repo this overrides any general "ask before
 merging" rule. If Argus holds the merge, wait for its go-ahead.
 
 1. Update your branch from `master` and resolve any conflicts.
-2. Run the tests again only if step 1 brought in changes or no QA run passed on
-   your branch. A failure that also happens on `master` without your change doesn't
-   block the merge; mention it in your report.
+2. If step 1 brought in changes that touch yours, run the tests for what you changed
+   again, by name. Argus runs the full suite. A failure that also happens on `master`
+   without your change doesn't block the merge; mention it in your report.
 3. Merge into `master`. Never push.
 4. Say in your report what players would notice, or that they would notice nothing.
    Merging doesn't release: no version bump, tag or What's New entry.
@@ -371,7 +373,7 @@ when the coordinator tells your session to. One session then does the whole batc
 The version is `## Version: MAJOR.MINOR.PATCH`, identical in all five TOCs
 (`tests/toc-version.lua` checks) and shown in the settings window's title bar. Only
 `release.py` changes it. The script refuses a dirty tree or a branch other than
-`master`, runs the tests, bumps the latest `v*` tag, rewrites the TOCs, commits them,
+`master`, runs the full suite, bumps the latest `v*` tag, rewrites the TOCs, commits them,
 and creates an annotated tag (CurseForge packages a pushed annotated tag as a
 Release, anything else as an Alpha). It never pushes; never push tags yourself either.
 
