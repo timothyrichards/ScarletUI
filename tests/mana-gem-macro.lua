@@ -82,7 +82,10 @@ local function Load(client, class, level)
     return s
 end
 local NONE = '/run print("Scarlet UI: no mana potion or mana gem in your bags.")'
-local SEQ = "/castsequence reset=combat "
+-- The macro for a sequence of steps: its first one out of combat, all in combat.
+local function Seq(steps)
+    return "/use [nocombat] " .. steps:match("^[^,]+") .. "\n/castsequence [combat] reset=combat " .. steps
+end
 
 for _, client in ipairs(mock.CLIENTS) do
     local mage = Load(client, "MAGE")
@@ -90,7 +93,7 @@ for _, client in ipairs(mock.CLIENTS) do
     mage.Bags({ POTION, 5 }, { LESSER, 5 })
     mage.Is("/use item:13444", client .. " mage without a gem: the plain macro")
     mage.Bags({ POTION, 1 }, { RUBY, 1 })
-    mage.Is(SEQ .. "item:8008,item:13444", client .. " mage with a gem: gem, then potion")
+    mage.Is(Seq("item:8008,item:13444"), client .. " mage with a gem: gem, then potion")
     mage.Bags({ RUBY, 1 })
     mage.Is("/use item:8008", client .. " mage with a gem alone")
 
@@ -105,15 +108,15 @@ end
 -- the best potion only.
 local s = Load("VANILLA", "MAGE", 50)
 s.Bags({ AGATE, 1 }, { RUBY, 1 }, { CITRINE, 1 }, { LESSER, 9 }, { MAJOR_REJUV, 1 }, { POTION, 3 })
-s.Is(SEQ .. "item:8007,item:13444,item:5514,item:13444,item:13444", "level 50: Citrine is the best gem")
+s.Is(Seq("item:8007,item:13444,item:5514,item:13444,item:13444"), "level 50: Citrine is the best gem")
 mock.fire("PLAYER_LEVEL_UP", 58)
-s.Is(SEQ .. "item:8008,item:13444,item:8007,item:13444,item:5514,item:13444", "level 58: Ruby is the best gem")
+s.Is(Seq("item:8008,item:13444,item:8007,item:13444,item:5514,item:13444"), "level 58: Ruby is the best gem")
 
 -- Conjured or used up: written again out of combat, after combat when in it.
 s = Load("FOREVER", "MAGE")
 s.Bags({ POTION, 2 })
 s.Bags({ POTION, 2 }, { RUBY, 1 })
-s.Is(SEQ .. "item:8008,item:13444,item:13444", "a conjured gem joins")
+s.Is(Seq("item:8008,item:13444,item:13444"), "a conjured gem joins")
 local writes = s.writes
 mock.combat(true)
 s.Bags({ POTION, 2 })
@@ -126,48 +129,112 @@ s.Is("/use item:13444", "a used gem leaves after combat")
 s = Load("TBC", "MAGE", 70)
 s.cooldowns[EMERALD] = { GetTime(), 120 }
 s.Bags({ EMERALD, 1, 2 }, { POTION, 2 })
-s.Is(SEQ .. "item:13444,item:22044,item:13444,item:22044", "gem on cooldown: potion first")
+s.Is(Seq("item:13444,item:22044,item:13444,item:22044"), "gem on cooldown: potion first")
 mock.wait(121)
-s.Is(SEQ .. "item:22044,item:13444,item:22044,item:13444", "gem ready again: gem first")
+s.Is(Seq("item:22044,item:13444,item:22044,item:13444"), "gem ready again: gem first")
 -- That timer falling due in combat waits for its end.
 s.cooldowns[EMERALD] = { GetTime(), 120 }
 s.Bags({ EMERALD, 1, 1 }, { POTION, 1 })
-s.Is(SEQ .. "item:13444,item:22044", "gem on cooldown again")
+s.Is(Seq("item:13444,item:22044"), "gem on cooldown again")
 mock.combat(true)
 mock.wait(121)
-s.Is(SEQ .. "item:13444,item:22044", "unchanged in combat")
+s.Is(Seq("item:13444,item:22044"), "unchanged in combat")
 mock.combat(false)
 mock.fire("PLAYER_REGEN_ENABLED")
-s.Is(SEQ .. "item:22044,item:13444", "gem first after combat")
+s.Is(Seq("item:22044,item:13444"), "gem first after combat")
 -- The potion cooling down longer than the gem: gem first.
 s.cooldowns = { [EMERALD] = { GetTime(), 30 }, [POTION] = { GetTime(), 90 } }
 s.Bags({ EMERALD, 1, 2 }, { POTION, 1 })
-s.Is(SEQ .. "item:22044,item:13444,item:22044", "both on cooldown: the sooner one first")
+s.Is(Seq("item:22044,item:13444,item:22044"), "both on cooldown: the sooner one first")
 
 -- Unreadable cooldowns count as ready.
 s = Load("FOREVER", "MAGE")
 s.cooldowns[RUBY] = { mock.SECRET, mock.SECRET }
 s.Bags({ RUBY, 1 }, { POTION, 1 })
-s.Is(SEQ .. "item:8008,item:13444", "secret cooldown")
+s.Is(Seq("item:8008,item:13444"), "secret cooldown")
 
 -- Mists and Retail: the potion isn't ready again before the gem's next charges.
 for _, client in ipairs({ "MOP", "RETAIL" }) do
     s = Load(client, "MAGE", 90)
     s.Bags({ GEM, 1, 3 }, { POTION, 3 })
-    s.Is(SEQ .. "item:36799,item:13444,item:36799,item:36799,item:13444,item:13444", client .. " one potion, then the gem's charges")
+    s.Is(Seq("item:36799,item:13444,item:36799,item:36799,item:13444,item:13444"), client .. " one potion, then the gem's charges")
     s.Bags({ GEM, 1, 3 })
     s.Is("/use item:36799", client .. " a gem's charges alone need no sequence")
 end
 
 -- A big stack stays under a macro's 255 characters (EditMacro above checks).
 s.Bags({ GEM, 1, 10 }, { POTION, 200 })
-assert(select(2, s.Body():gsub("item:", "")) == 12, s.Body())
+assert(select(2, s.Body():match("reset=combat (.*)"):gsub("item:", "")) == 12, s.Body())
 
 -- A gem whose text doesn't hold the client's word for mana still counts.
 s = Load("VANILLA", "MAGE")
 s.text = "Use: Восполнение 1000 - 1200 ед. маны."
 s.Bags({ RUBY, 1 })
 s.Is("/use item:8008", "a gem in another client language")
+
+-- Presses, played as the client does (Blizzard's CastSequenceManager.lua): a
+-- sequence's place is kept by its text, moves on when its step is used, and is
+-- cleared by reset=combat only when combat ends.
+s = Load("VANILLA", "MAGE")
+local places = {}
+local function Press()
+    local used
+    for line in s.Body():gmatch("[^\n]+") do
+        local command, rest = line:match("^/(%a+) (.*)")
+        local want, args = (rest or ""):match("^%[(%a+)%] (.*)")
+        if command and (not want or (want == "combat") == InCombatLockdown()) then
+            args = args or rest
+            local id
+            if command == "castsequence" then
+                local steps = {}
+                for step in args:gmatch("item:(%d+)") do steps[#steps + 1] = tonumber(step) end
+                local place = places[args] or 1
+                id = steps[place]
+                local cd = s.cooldowns[id]
+                if C_Item.GetItemCount(id) > 0 and not (cd and cd[1] + cd[2] > GetTime()) then
+                    places[args] = place < #steps and place + 1 or nil
+                else
+                    id = nil
+                end
+            else
+                id = tonumber(args:match("item:(%d+)"))
+            end
+            if id then
+                assert(not used, "one press used two items")
+                used = id
+            end
+        end
+    end
+    if used then
+        s.cooldowns[used] = { GetTime(), 120 }
+        for i, slot in ipairs(s.bags) do
+            if slot[1] == used then
+                slot[2] = slot[2] - 1
+                if slot[2] == 0 then table.remove(s.bags, i) end
+                break
+            end
+        end
+        mock.fire("BAG_UPDATE_DELAYED")
+    end
+    return used
+end
+s.Bags({ RUBY, 1 }, { POTION, 3 })
+local first = s.Body()
+assert(Press() == RUBY, "out of combat the gem is used")
+s.Bags({ POTION, 3 }, { RUBY, 1 }) -- conjured again
+mock.wait(121)
+assert(s.Body() == first, "the macro is back to the same text")
+for fight = 1, 2 do
+    mock.combat(true)
+    assert(Press() == RUBY, "fight " .. fight .. " starts on the gem")
+    assert(Press() == POTION, "fight " .. fight .. ": then the potion")
+    assert(Press() == nil, "fight " .. fight .. ": both on cooldown")
+    mock.combat(false)
+    places = {}
+    mock.fire("PLAYER_REGEN_ENABLED")
+    s.Bags({ POTION, 3 }, { RUBY, 1 })
+    mock.wait(121)
+end
 
 mock.reset()
 print("PASS: a mage's SUI Mana takes mana gems and the best potion in turn, gem first unless it is on cooldown; no gem or another class keeps the plain macro; never written in combat")

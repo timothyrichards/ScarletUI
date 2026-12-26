@@ -94,7 +94,10 @@ for _, id in ipairs({
 --   potion 5 min.
 -- Two /use lines would therefore spend both on one press, so the macro is a
 -- /castsequence: gem first (free to conjure again), then the potion while the
--- gem cools down.
+-- gem cools down. The sequence runs only in combat: the client keeps its place
+-- by its text and reset=combat clears that only when combat ends, so a press
+-- before a fight would make the fight start past the gem. Out of combat a plain
+-- /use takes the first step, and the bag change then rewrites the macro.
 local GEMS = {}
 for _, id in ipairs({ 5514, 5513, 8007, 8008, 22044, 33312, 36799, 81901 }) do GEMS[id] = true end
 local MAX_STEPS = 12 -- keeps the macro under its 255 characters
@@ -250,7 +253,7 @@ function Macros.GemBody(gems, potion, potionFirst, slowPotion)
         mixed = mixed or steps[#steps] ~= steps[1]
     end
     if not mixed then return "#showtooltip\n/use " .. steps[1] end
-    return "#showtooltip\n/castsequence reset=combat " .. table.concat(steps, ",")
+    return ("#showtooltip\n/use [nocombat] %s\n/castsequence [combat] reset=combat %s"):format(steps[1], table.concat(steps, ","))
 end
 
 -- The bodies of all the macros for a list of bag items.
