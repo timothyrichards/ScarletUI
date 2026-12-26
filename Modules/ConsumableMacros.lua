@@ -4,7 +4,8 @@
 --   SUI Food     the best food
 --   SUI Water    the best drink
 --   SUI Health   the best healthstone or healing potion, never food
---   SUI Mana     the best mana potion or mana gem, never drink
+--   SUI Mana     the best mana potion, never drink; a mage's mana gems and the
+--                potion in turn, one per press (see GEMS)
 --   SUI Bandage  the best bandage, on yourself (its own switch)
 --
 -- Best means conjured first, then the most health (or mana) restored, then the
@@ -79,6 +80,27 @@ for _, id in ipairs({
     9421, 19012, 19013, 22103, 22104, 22105, 36889, 36890, 36891, 36892, 36893, 36894,
     224464,
 }) do HEALTHSTONES[id] = true end
+
+-- Mana gems: Agate, Jade, Citrine, Ruby (every client), Emerald (from TBC),
+-- Sapphire, Mana Gem and Brilliant Mana Gem (Mists and Retail).
+-- Source of the IDs and cooldowns: the client tables ItemSparse, ItemEffect,
+-- SpellCooldowns and SpellCategory of Era 1.15.9.71313, Forever 1.60.1.71619, TBC 2.5.6.71321,
+-- Mists 5.5.4.71317 and Retail 12.1.7.71586, CSV from wago.tools. Not checked in game.
+--   A gem never shares a cooldown with a potion: potions are category 4, gems
+--   1153 (Era, Forever, TBC; healthstones too) or 100 (Mists, Retail). All
+--   gems share one cooldown.
+--   Era, Forever, TBC: both 2 min. Mists: gem 2 min, potion 1 min but counted
+--   from the end of combat (category flag 4), so one a fight. Retail: gem 90 sec,
+--   potion 5 min.
+-- Two /use lines would therefore spend both on one press, so the macro is a
+-- /castsequence: gem first (free to conjure again), then the potion while the
+-- gem cools down. The sequence runs only in combat: the client keeps its place
+-- by its text and reset=combat clears that only when combat ends, so a press
+-- before a fight would make the fight start past the gem. Out of combat a plain
+-- /use takes the first step, and the bag change then rewrites the macro.
+local GEMS = {}
+for _, id in ipairs({ 5514, 5513, 8007, 8008, 22044, 33312, 36799, 81901 }) do GEMS[id] = true end
+local MAX_STEPS = 12 -- keeps the macro under its 255 characters
 
 -- stat: what the item restores (heal: a bandage's); food: food and drink
 -- (true) or everything else (false); none: what the macro says when the bags
@@ -193,6 +215,47 @@ function Macros.Body(spec, item)
     return ('#showtooltip\n/run print("Scarlet UI: no %s in your bags.")'):format(spec.none)
 end
 
+-- A mage's mana gems among `items`, best first, and the best other mana item
+-- (nil if none).
+function Macros.GemsAndPotion(items)
+    local gems, others = {}, {}
+    for _, item in ipairs(items) do
+        local list = GEMS[item.id] and gems or others
+        list[#list + 1] = item
+    end
+    table.sort(gems, Better("mana"))
+    return gems, Macros.Best(others, "mana", false)
+end
+
+-- SUI Mana's text for a mage with gems. The sequence has a step for every
+-- charge and potion carried, as a step whose item is gone would block the
+-- button for the rest of the fight. Gem and potion take turns; with
+-- `slowPotion` (Mists, Retail) the later potions come after the last gem, since
+-- the potion isn't ready again before then. `potionFirst`: the gem is the one
+-- still on cooldown.
+function Macros.GemBody(gems, potion, potionFirst, slowPotion)
+    local charges, steps = {}, {}
+    for _, gem in ipairs(gems) do
+        for _ = 1, math.min(gem.count, MAX_STEPS) do charges[#charges + 1] = gem.id end
+    end
+    local gem, potions, mixed = 1, potion and potion.count or 0, false
+    local usePotion = potionFirst and potions > 0
+    while #steps < MAX_STEPS and (charges[gem] or potions > 0) do
+        if usePotion then
+            steps[#steps + 1] = "item:" .. potion.id
+            potions = potions - 1
+            usePotion = not charges[gem]
+        else
+            steps[#steps + 1] = "item:" .. charges[gem]
+            gem = gem + 1
+            usePotion = potions > 0 and (not slowPotion or potions == potion.count) or not charges[gem]
+        end
+        mixed = mixed or steps[#steps] ~= steps[1]
+    end
+    if not mixed then return "#showtooltip\n/use " .. steps[1] end
+    return ("#showtooltip\n/use [nocombat] %s\n/castsequence [combat] reset=combat %s"):format(steps[1], table.concat(steps, ","))
+end
+
 -- The bodies of all the macros for a list of bag items.
 function Macros.Bodies(items)
     local bodies = {}
@@ -205,6 +268,7 @@ end
 -- Everything below talks to the game.
 local GetItemInfo = C_Item and C_Item.GetItemInfo or GetItemInfo
 local GetItemInfoInstant = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+local GetItemCount = C_Item and C_Item.GetItemCount or GetItemCount
 local GetItemSpell = C_Item and C_Item.GetItemSpell or GetItemSpell
 
 local function Readable(text)
@@ -294,7 +358,8 @@ local function Info(itemID)
     local info = {
         food = food,
         health = Macros.Health(use, itemID),
-        mana = Macros.Amount(use, MANA or "mana") or 0,
+        -- A gem counts in any client language, as a healthstone does.
+        mana = Macros.Amount(use, MANA or "mana") or GEMS[itemID] and math.max(1, Macros.Largest(use)) or 0,
         conjured = conjured,
         level = level or 0,
     }
@@ -415,6 +480,37 @@ local function Write(name, body, option)
     end
 end
 
+-- Seconds until an item's cooldown ends; 0 when ready or unreadable.
+local function Cooldown(itemID)
+    local start, duration = C_Container.GetItemCooldown(itemID)
+    if not start or issecretvalue and (issecretvalue(start) or issecretvalue(duration)) then return 0 end
+    return start > 0 and math.max(0, start + duration - GetTime()) or 0
+end
+
+-- SUI Mana's text for a mage carrying a gem; nil for everyone else, whose
+-- macro is the plain one.
+local cooling = false
+local function MageMana(items)
+    if select(2, UnitClass("player")) ~= "MAGE" then return end
+    local gems, potion = Macros.GemsAndPotion(items)
+    if not gems[1] then return end
+    for _, gem in ipairs(gems) do
+        gem.count = GetItemCount(gem.id, false, true) or gem.count -- with charges
+    end
+    local wait = potion and Cooldown(gems[1].id) or 0
+    local potionFirst = wait > 0 and wait > Cooldown(potion.id)
+    -- Back to the gem first once it is ready.
+    if potionFirst and not cooling then
+        cooling = true
+        C_Timer.After(wait + 0.5, function()
+            cooling = false
+            ScarletUI:UpdateConsumableMacros()
+        end)
+    end
+    local interface = select(4, GetBuildInfo())
+    return Macros.GemBody(gems, potion, potionFirst, interface >= 30000)
+end
+
 local pending, ready, retries, retrying = false, false, 0, false
 function ScarletUI:UpdateConsumableMacros()
     local db = self.db.global
@@ -426,6 +522,7 @@ function ScarletUI:UpdateConsumableMacros()
     pending = false
     local items, loading = BagItems()
     local bodies = Macros.Bodies(items)
+    if db.consumableMacros then bodies["SUI Mana"] = MageMana(items) or bodies["SUI Mana"] end
     for _, spec in ipairs(Macros.MACROS) do
         if db[spec.option.key] then Write(spec.name, bodies[spec.name], spec.option) end
     end

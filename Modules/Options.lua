@@ -646,7 +646,7 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
             },
             consumableMacros = Toggle(database, "consumableMacros", {
                 name = "Consumable Macros",
-                desc = "Keep account-wide macros SUI Food, SUI Water, SUI Health and SUI Mana on your best items.",
+                desc = "Keep account-wide macros SUI Food, SUI Water, SUI Health and SUI Mana on your best items. A mage's SUI Mana uses mana gems and potions in turn.",
                 width = 1.5,
                 order = 3,
             }, function() self:UpdateConsumableMacros() end),
