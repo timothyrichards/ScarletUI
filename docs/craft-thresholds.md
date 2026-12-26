@@ -53,4 +53,5 @@ told by their spell ids (400000 to 599999), not by a list.
    ItemEffect, SpellEffect and SpellCooldowns. Don't commit the CSVs.
 3. `python -I tools/craft-thresholds.py <folder>/SkillLineAbility.csv <build>` and
    `python -I tools/craft-recipes.py <folder> <build>`
-4. Update the build above, run `python tools/run-tests.py`, and commit.
+4. Update the build above, run the tests that use the data, and commit:
+   `python tools/run-tests.py craft-thresholds craft-route-real-recipes craft-route-replay craft-route-tools-and-limits craft-route-trainer-recipes`

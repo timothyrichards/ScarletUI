@@ -10,7 +10,9 @@ Regenerate after each Forever patch:
   2. Download https://wago.tools/db2/SkillLineAbility/csv?build=<build> into a new,
      empty folder outside the repo (no sign-in needed). Don't commit the CSV.
   3. python -I tools/craft-thresholds.py <path to the CSV> <build>
-  4. Run python tools/run-tests.py and commit the Lua file.
+  4. Run python tools/run-tests.py craft-thresholds craft-route-real-recipes
+     craft-route-replay craft-route-tools-and-limits craft-route-trainer-recipes
+     and commit the Lua file.
 
 Standard library only.
 """
