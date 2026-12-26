@@ -81,6 +81,7 @@ C_Container = {
 }
 local level, combat = 50, false
 UnitLevel = function() return level end
+UnitClass = function() return "Warrior", "WARRIOR" end
 -- The Classic skill list: { name, header, expanded, rank }.
 local skills = { { "Secondary Skills", true, true }, { "First Aid", false, nil, 210 } }
 GetNumSkillLines = function() return #skills end
