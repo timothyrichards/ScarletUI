@@ -97,6 +97,11 @@ ScarletUI.defaults = {
         chiliReminderModule = {
             enabled = true,
         },
+        -- The stat drinks; `item` is the one last picked, `carried` once it took the
+        -- pick and switch it had on the other consumables' icon.
+        drinkReminderModule = {
+            enabled = true,
+        },
         -- The other consumables' one icon; `carried` as for the chili.
         otherConsumablesModule = {
             enabled = true,
@@ -118,7 +123,7 @@ ScarletUI.defaults = {
             healthstone = true,
             soulstone = true,
         },
-        -- Minutes left under which a food, weapon, flask, elixir, chili or other consumable buff shows its
+        -- Minutes left under which a food, weapon, flask, elixir, chili, drink or other consumable buff shows its
         -- reminder again (Reminders.lua LowLeft); 0 is off.
         reminderLowMinutes = 10,
         -- The edge of the reminders bar that stays still: CENTER, LEFT or RIGHT.

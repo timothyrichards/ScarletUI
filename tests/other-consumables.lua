@@ -8,7 +8,7 @@ local JUJU_POWER, JUJU_MIGHT, JUJU_GUILE, FIREWATER, DISTILLED = 12451, 12460, 1
 local ROIDS, SCORPOK, CORTEX, SPIRIT_ZANZA, SHEEN = 8410, 8412, 8423, 20079, 20080
 local ARTHAS, BLACK_LABEL, GROG, STR_IV, STR_III = 9088, 21151, 18269, 10310, 4426
 local GIANTS, MONGOOSE, TITANS, CHILI, FOOD = 9206, 13452, 13510, 12217, 5000
-local FRUITCAKE, STONESHIELD, FLURRY = 21215, 13455, 12450 -- holiday food, short potion, 20 seconds
+local FRUITCAKE, STONESHIELD, FLURRY, ROOT = 21215, 13455, 12450, 5206 -- holiday food, short potion, 20 seconds, Bogling Root
 -- { use spell, subclass, required level, class, buff's length }
 local ITEMS = {
     [5001] = { 5001, 5, 1, 0, 900 }, [5002] = { 5002, 5, 1, 0, 900 }, -- more food
@@ -20,7 +20,7 @@ local ITEMS = {
     [STR_IV] = { 12179, 4, 55, 0, 1800 }, [STR_III] = { 8120, 4, 40, 0, 1800 },
     [GIANTS] = { 11405, 2, 38, 0, 3600 }, [MONGOOSE] = { 17538, 2, 46, 0, 3600 }, [TITANS] = { 17626, 3, 50, 0, 7200 },
     [CHILI] = { 15852, 5, 25, 0, 600 }, [FOOD] = { 5000, 5, 1, 0, 900 },
-    [FRUITCAKE] = { 25990, 5, 1, 0, 900 }, [STONESHIELD] = { 17540, 1, 46, 0, 120 }, [FLURRY] = { 16322, 0, 0, 12, 20 },
+    [FRUITCAKE] = { 25990, 5, 1, 0, 900 }, [STONESHIELD] = { 17540, 1, 46, 0, 120 }, [FLURRY] = { 16322, 0, 0, 12, 20 }, [ROOT] = { 5665, 0, 0, 0, 600 },
 }
 
 for _, client in ipairs(mock.CLIENTS) do
@@ -127,8 +127,8 @@ for _, client in ipairs(mock.CLIENTS) do
     Exclusive(SPIRIT_ZANZA, SHEEN, "Zanza")
     Exclusive(JUJU_POWER, STR_IV, "juju and scroll")
     Exclusive(STR_IV, STR_III, "ranks of a scroll")
-    if client ~= "MOP" and client ~= "RETAIL" then Exclusive(BLACK_LABEL, GROG, "stamina drinks")
-    else Bags(BLACK_LABEL); Up(); Asks(nil, "plain alcohol here") end
+    Bags(BLACK_LABEL, GROG); Up(); Asks(nil, "drinks have their own icon")
+    Bags(BLACK_LABEL, GROG, SHEEN); Asks(SHEEN, "beside drinks"); Lists(SHEEN)
     -- Different groups are asked for one after the other.
     Bags(JUJU_POWER, ROIDS); Up({ [JUJU_POWER] = 1800 })
     Asks(not later and ROIDS or nil, "R.O.I.D.S. beside Juju Power")
@@ -201,7 +201,7 @@ for _, client in ipairs(mock.CLIENTS) do
     Up()
     if client ~= "VANILLA" then Bags(GIANTS, MONGOOSE, ARTHAS); Placed(elixir, 3) end
     Bags(FOOD, 5001, 5002); Placed(food, 3)
-    Bags(JUJU_POWER, JUJU_MIGHT, JUJU_GUILE, FIREWATER, DISTILLED, ROIDS, SCORPOK, CORTEX, SPIRIT_ZANZA, SHEEN, ARTHAS, GROG)
+    Bags(JUJU_POWER, JUJU_MIGHT, JUJU_GUILE, FIREWATER, DISTILLED, ROIDS, SCORPOK, CORTEX, SPIRIT_ZANZA, SHEEN, ARTHAS, ROOT)
     Placed(other, 12, true)
 
     -- Refused for a stronger buff: left out until that ends.
