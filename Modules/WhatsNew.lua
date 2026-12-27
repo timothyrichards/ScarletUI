@@ -29,6 +29,17 @@ local function CraftProfit(self) return self.craftProfitSupported end
 -- the page it doesn't show. A feature may also have `shown(self)`, for one only
 -- some clients have.
 local NOTES = {
+    { version = "1.69.0", feature = "Other consumables: one reminder icon for the jujus, Zanza potions, rums and scrolls in your bags. Its switch is in the Reminders settings.", page = "remindersSettings" },
+    { version = "1.69.0", feature = "Dragonbreath Chili: a reminder icon appears when you carry it and lack its buff; right-click it to eat. Its switch is in the Reminders settings.", page = "remindersSettings" },
+    { version = "1.69.0", fix = "Reminder icon lists show the time left on each buff you already have.", page = "remindersSettings" },
+    { version = "1.69.0", fix = "Consumable Macros: a mage's SUI Mana macro uses mana gems and potions in turn, one per press.", page = "remindersSettings" },
+    { version = "1.69.0", fix = "Craft Profit: Make list, by the Level route's next step, makes an Auctionator shopping list instead of buying for you." },
+    { version = "1.69.0", fix = "Craft Profit: the Level route plans only recipes your character can get." },
+    { version = "1.69.0", fix = "Craft Profit: the Level route no longer stops short because a trainer visit missed some recipes." },
+    { version = "1.69.0", fix = "Craft Profit: the Level route lists the tools you need, and covers Mining levels that smelting can't." },
+    { version = "1.69.0", fix = "Craft Profit: Fast no longer overspends to save a few crafts, and the Level route reuses what you made in earlier steps." },
+    { version = "1.69.0", fix = "Moonwells on World Map: only characters with Tailoring see the pins.", page = "generalSettings.interface.leveling" },
+    { version = "1.69.0", fix = "The Rested XP window's border no longer covers its round icon.", page = "generalSettings.interface.leveling" },
     { version = "1.68.0", feature = "Hunter aspects: when no aspect is up, a reminder icon appears; click it to cast one. Its switch, Hunter Aspect, is in the Reminders settings.", page = "remindersSettings", shown = function(self) return self:GetWoWVersion() ~= "RETAIL" end },
     { version = "1.68.0", fix = "Elixir and flask reminders leave out the ones a stronger buff blocks, until that buff ends.", page = "remindersSettings" },
     { version = "1.68.0", fix = "Hunter Dead Zone (Forever): a target at bow range no longer shows as Melee.", page = "generalSettings.interface.combat" },
