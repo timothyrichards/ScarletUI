@@ -530,7 +530,7 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
         desc = "Icons for missing buffs, and macros for your best food, drink, and potions.",
         type = "group",
         hidden = function()
-            return not (self.xpFoodFrame or self.weaponReminderFrame or self.flaskReminderFrame or self.elixirReminderFrame or self.chiliReminderFrame or self.otherConsumablesFrame or self.campReminderFrames
+            return not (self.xpFoodFrame or self.weaponReminderFrame or self.flaskReminderFrame or self.elixirReminderFrame or self.chiliReminderFrame or self.drinkReminderFrame or self.otherConsumablesFrame or self.campReminderFrames
                 or self.classBuffFrames or self.conjureFrames or self.warlockStoneFrames)
         end,
         order = order,
@@ -584,9 +584,16 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
                 width = 1.5,
                 order = 1.6,
             }, function() self:UpdateChiliReminder() end),
+            drinks = Toggle(database.drinkReminderModule, "enabled", {
+                name = "Stat Drinks",
+                desc = "Show an icon while you carry a rum, Gordok Green Grog or Kreeg's Stout Beatdown and no such drink is active.",
+                hidden = function() return not self.drinkReminderFrame end,
+                width = 1.5,
+                order = 1.65,
+            }, function() self:UpdateDrinkReminder() end),
             otherConsumables = Toggle(database.otherConsumablesModule, "enabled", {
                 name = "Other Consumables",
-                desc = "Show one icon for the jujus, Zanza potions, Blasted Lands buffs, rums and scrolls you carry whose buff you lack.",
+                desc = "Show one icon for the jujus, Zanza potions, Blasted Lands buffs and scrolls you carry whose buff you lack.",
                 hidden = function() return not self.otherConsumablesFrame end,
                 width = 1.5,
                 order = 1.7,
@@ -622,13 +629,13 @@ function ScarletUI:GetRemindersSettingsPage(database, order)
                 width = 1.5,
                 order = 0.2,
                 hidden = function()
-                    return not (self.xpFoodFrame or self.weaponReminderFrame or self.flaskReminderFrame or self.elixirReminderFrame or self.chiliReminderFrame or self.otherConsumablesFrame)
+                    return not (self.xpFoodFrame or self.weaponReminderFrame or self.flaskReminderFrame or self.elixirReminderFrame or self.chiliReminderFrame or self.drinkReminderFrame or self.otherConsumablesFrame)
                 end,
                 get = function(_) return database.reminderLowMinutes end,
                 set = function(_, val)
                     database.reminderLowMinutes = val
                     -- pairs: the icons this client lacks are holes.
-                    for _, icon in pairs({ self.xpFoodFrame, self.weaponReminderFrame, self.flaskReminderFrame, self.elixirReminderFrame, self.chiliReminderFrame, self.otherConsumablesFrame }) do
+                    for _, icon in pairs({ self.xpFoodFrame, self.weaponReminderFrame, self.flaskReminderFrame, self.elixirReminderFrame, self.chiliReminderFrame, self.drinkReminderFrame, self.otherConsumablesFrame }) do
                         icon.Update()
                     end
                 end,

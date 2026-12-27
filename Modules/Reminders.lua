@@ -29,12 +29,15 @@
 -- Dragonbreath Chili, every client: a food whose buff is its own, neither Well
 -- Fed nor an elixir's, so it has its own icon beside them.
 --
--- Other consumables, every client: one icon for the jujus, Zanza potions, Blasted
--- Lands buffs, stat rums, scrolls and the like in the bags (see OTHERS). It asks
--- for one at a time, never for one whose buff another replaces; its list holds
--- all of them, buff up or not, and a click there uses one.
+-- Stat drinks, every client: the rums, Gordok Green Grog and the like in the bags.
+-- They replace each other, so the icon asks for one, and only while none is up.
 --
--- Food, weapon enhancements, flasks, elixirs, the chili and the other consumables
+-- Other consumables, every client: one icon for the jujus, Zanza potions, Blasted
+-- Lands buffs, scrolls and the like in the bags (see OTHERS). It asks
+-- for one at a time, never for one whose buff another replaces; its list holds
+-- all of them, buff up or not, and a click there uses one. So does the drinks'.
+--
+-- Food, weapon enhancements, flasks, elixirs, the chili, drinks and the other consumables
 -- also show again out of combat while their buff is up but low (see LowLeft), with the time left on the icon.
 --
 -- In an icon's open list every choice whose buff is up shows its time left the
@@ -1488,7 +1491,8 @@ end
 --   blasted  the Blasted Lands five: one at a time, beside elixirs and jujus (raidfold).
 --   drink    the stat drinks: one at a time (raidfold, Nostalrius' forum), beside
 --            food. Kreeg's Stout Beatdown may stack with the others, unconfirmed:
---            asking for one drink only is the safe side.
+--            asking for one drink only is the safe side. They have their own icon
+--            (SetupDrinkReminder); the other groups share one.
 -- From TBC on the spell texts call most of these Battle or Guardian Elixirs: see KINDS.
 -- Not known: whether a Zanza potion or a drink stacks with a scroll of the same stat
 -- (counted as yes), and a single resistance with an all-resistance flask (as no).
@@ -1624,6 +1628,109 @@ local function BuffGroups()
     return groups
 end
 
+-- The usable OTHERS in the bags, in their order: only the drinks, or all but them.
+-- `loading` is filled with the items whose data is still loading.
+local function OtherItems(drinks, loading)
+    wipe(loading)
+    local level, missing = UnitLevel("player"), NOT_THERE[ScarletUI:GetWoWVersion()] or {}
+    return (FindItems(function(itemID)
+        local info = OTHERS[itemID]
+        if not info or missing[itemID] or (info.group == "drink") ~= drinks then return end
+        local name, _, _, _, required = GetItemInfo(itemID)
+        if not name then loading[itemID] = true end
+        return name and (required or 0) <= level and -info.order
+    end))
+end
+
+local function UseOnSelf(itemID) return "/use [@player] item:" .. itemID end
+
+-- The seconds left on an OTHERS item's buff, by the buff's own spell: ranks of a
+-- scroll share its name.
+local function OtherTimeLeft(itemID)
+    return (AuraLeft(C_UnitAuras.GetPlayerAuraBySpellID(OTHERS[itemID].spell)))
+end
+
+function ScarletUI:SetupDrinkReminder()
+    -- Drinks were on the other consumables' icon: its pick and its switch carry
+    -- over once, with what the switch goes back to while the page is off.
+    local settings, shared = self.db.global.drinkReminderModule, self.db.global.otherConsumablesModule
+    if not settings.carried then
+        settings.item, shared.items.drink = shared.items.drink, nil
+        if not shared.enabled then
+            local masters = self.db.global.settingsMasters
+            local restore = masters and masters.remindersSettings
+            if restore then restore.drinks = restore.otherConsumables end
+            settings.enabled = false
+        end
+    end
+    FollowPage(settings, "drinks")
+    if self.drinkReminderFrame then
+        -- Setup reruns after a settings reset.
+        self:PlaceDrinkReminder()
+        self:UpdateDrinkReminder()
+        return
+    end
+    if not (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID and C_UnitAuras.GetAuraDataByIndex) then return end
+
+    local loading = {} -- items whose data was loading at the last look
+    local icon = CreateReminder({
+        name = "ScarletUIDrinkReminder",
+        label = "Drink",
+        hint = "Right-click to drink, left-click to choose.",
+        pickHint = "Click to drink.",
+        Settings = function() return self.db.global.drinkReminderModule end,
+        Picture = function() return ItemTexture(21151) end, -- Rumsey Rum Black Label
+        Find = function(settings, Recheck)
+            -- As for elixirs: Forever can answer a plain nil once combat starts.
+            if issecretvalue and UnitAffectingCombat("player") then return end
+            local items = OtherItems(true, loading)
+            if #items == 0 then return end
+            local buffs = PlayerBuffs()
+            if not buffs then return end
+            for _, itemID in ipairs(items) do
+                if buffs[OTHERS[itemID].spell] then refused[itemID] = nil end
+            end
+            -- Any drink up and not low will do, in the bags or not.
+            local low
+            for _, info in pairs(OTHERS) do
+                local aura = info.group == "drink" and buffs[info.spell]
+                if aura then
+                    local left = AuraLow(aura, Recheck)
+                    if not left then return items end
+                    low = left
+                end
+            end
+            -- Not refused first, then the one picked, then the strongest.
+            local shown, best
+            for index, itemID in ipairs(items) do
+                local info = OTHERS[itemID]
+                if not Blocked(info, buffs[info.spell]) then
+                    local rank = index + (settings.item ~= itemID and 1000 or 0) + (refused[itemID] and 2000 or 0)
+                    if not best or rank < best then shown, best = itemID, rank end
+                end
+            end
+            return items, shown, shown and UseOnSelf(shown), nil, nil, low
+        end,
+        TimeLeft = OtherTimeLeft,
+        Use = UseOnSelf,
+        -- The one used is asked for next time.
+        Pick = function(settings, itemID) settings.item = itemID end,
+        events = { "PLAYER_LEVEL_UP", "GET_ITEM_INFO_RECEIVED", "UI_ERROR_MESSAGE" },
+        unitEvents = { "UNIT_AURA", "UNIT_SPELLCAST_FAILED" },
+        OnEvent = function(event, arg, message, spellID)
+            if event == "GET_ITEM_INFO_RECEIVED" then return IsSecret(arg) or not loading[arg] end
+            if event == "UI_ERROR_MESSAGE" or event == "UNIT_SPELLCAST_FAILED" then
+                return OnUseFailed(OTHERS, event, message, spellID)
+            end
+        end,
+    })
+    self.drinkReminderFrame = icon
+    function self:PlaceDrinkReminder() icon.Place() end
+    function self:UpdateDrinkReminder() icon.Update() end
+    icon.Place()
+    icon.Update()
+end
+
 function ScarletUI:SetupOtherConsumables()
     FollowPage(self.db.global.otherConsumablesModule, "otherConsumables")
     if self.otherConsumablesFrame then
@@ -1635,8 +1742,7 @@ function ScarletUI:SetupOtherConsumables()
     if not (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID and C_UnitAuras.GetAuraDataByIndex) then return end
 
     local groups, exclusive = BuffGroups(), FlasksReplaceElixirs()
-    local missing = NOT_THERE[self:GetWoWVersion()] or {}
-    -- Items whose data was loading at the last look: these, and the drink icons'.
+    -- Items whose data was loading at the last look: these, and the flask and elixir icons'.
     local loading, drinkLoading = {}, { [true] = {}, [false] = {} }
     local function Mark(set, spellID, drink)
         for _, group in ipairs(groups[spellID] or drink and exclusive and BOTH or {}) do set[group] = true end
@@ -1647,7 +1753,6 @@ function ScarletUI:SetupOtherConsumables()
         end
         return false
     end
-    local function Use(itemID) return "/use [@player] item:" .. itemID end
 
     local icon = CreateReminder({
         name = "ScarletUIOtherConsumables",
@@ -1659,15 +1764,7 @@ function ScarletUI:SetupOtherConsumables()
         Find = function(settings, Recheck)
             -- As for elixirs: Forever can answer a plain nil once combat starts.
             if issecretvalue and UnitAffectingCombat("player") then return end
-            wipe(loading)
-            local level = UnitLevel("player")
-            local items = FindItems(function(itemID)
-                local info = OTHERS[itemID]
-                if not info or missing[itemID] then return end
-                local name, _, _, _, required = GetItemInfo(itemID)
-                if not name then loading[itemID] = true end
-                return name and (required or 0) <= level and -info.order
-            end)
+            local items = OtherItems(false, loading)
             if #items == 0 then return end
             local buffs = PlayerBuffs()
             if not buffs then return end
@@ -1702,11 +1799,10 @@ function ScarletUI:SetupOtherConsumables()
                     if not best or rank < best then shown, best, low = itemID, rank, left end
                 end
             end
-            return items, shown, shown and Use(shown), nil, nil, low or nil
+            return items, shown, shown and UseOnSelf(shown), nil, nil, low or nil
         end,
-        -- By the buff's own spell: ranks of a scroll share its name.
-        TimeLeft = function(itemID) return (AuraLeft(C_UnitAuras.GetPlayerAuraBySpellID(OTHERS[itemID].spell))) end,
-        Use = Use,
+        TimeLeft = OtherTimeLeft,
+        Use = UseOnSelf,
         -- The one used is asked for next time over the rest of its group.
         Pick = function(settings, itemID) settings.items[OTHERS[itemID].group] = itemID end,
         events = { "PLAYER_LEVEL_UP", "GET_ITEM_INFO_RECEIVED", "UI_ERROR_MESSAGE" },
