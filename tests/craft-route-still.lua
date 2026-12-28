@@ -193,7 +193,7 @@ for _, order in ipairs({ "bags first", "skill first" }) do
         local was, now = Names(pages[1]), Names(pages[#pages])
         assert(#was == 6, #was .. " steps on screen")
         Check(table.concat(was, ",") == table.concat(now, ","), what .. ": the steps' rows changed places")
-        Check(pages[#pages]:find(up and "201-212" or "200-212", 1, true) and pages[#pages]:find("Craft 11x Sword 1", 1, true),
+        Check(pages[#pages]:find(up and "201-212" or "200-212", 1, true) and pages[#pages]:find("Craft 11 of about 1", 1, true),
             what .. ": the first step and the bar are up to date")
         Check(not pages[#pages]:find(NOTE, 1, true), what .. ": no note, the route stands")
     end
@@ -313,7 +313,7 @@ for _, run in ipairs({ { 150, 4, true }, { 150, 4, false }, { 400, 2, true } }) 
     mock.wait(20)
     Check(not list.job, what .. ": it settles")
     local settled = table.concat(Page(), "\n")
-    Check(settled:find("Craft 4x Sword 1", 1, true) and settled:find(up and "208-" or "200-", 1, true),
+    Check(settled:find("Craft 4 of about ", 1, true) and settled:find(up and "208-" or "200-", 1, true),
         what .. ": it ends on what the player has", settled)
     -- What the player picks doesn't wait for a build under way.
     HELD[1001] = 3

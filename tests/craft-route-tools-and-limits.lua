@@ -226,7 +226,7 @@ for _, visit in ipairs({ true, false }) do
             for _, reagent in ipairs(tool.input.reagents) do cost = cost + ITEMS[reagent.id][3] * reagent.count end
             for _, need in ipairs(C_TradeSkillUI.GetRecipeRequirements(after.entry.recipe.id)) do needs = needs or need.name == tool.name end
             assert(needs, after.name.text .. " needs " .. tool.name)
-            assert(math.abs(tool.cost - cost) < 1 and row.cols[4].text == CP.Money(tool.cost), row.cols[4].text)
+            assert(math.abs(tool.cost - cost) < 1 and row.cols[4].text == CP.Paid(tool.cost), row.cols[4].text)
             assert(tool.input.learned or tool.input.learnAt <= tool.step.from, "it can be learned by then")
         end
         assert(Buy("Silver Rod").buy == 1 and Buy("Iridescent Pearl").buy >= 1, "its materials are on the shopping list")
@@ -236,7 +236,7 @@ end
 Load({ line = 333, visit = true })
 local rod = Row("Make Runed Silver Rod")
 assert(Tip(rod):find("needs this tool, and you have none in your bags or bank", 1, true), Tip(rod))
-assert(Tip(rod):find("1x Silver Rod", 1, true), Tip(rod))
+assert(Tip(rod):find("1 Silver Rod", 1, true), Tip(rod))
 -- One held, in the bags or the bank, isn't listed; a better one stands in for it.
 Load({ line = 333, visit = true, held = { [SILVER] = 1 } })
 assert(not Names("tool"):find("Silver Rod, ", 1, true) and Row("Make Runed Golden Rod"), Names("tool"))
@@ -265,7 +265,7 @@ end
 FromHere({})
 assert(Rows()[1].name.text == "Make Runed Silver Rod" and list.say.text:find("^Buy 1 "), list.say.text)
 FromHere({ held = materials, craftable = 9 })
-assert(list.say.text == "Craft 1x Runed Silver Rod" and list.next.action.run, list.say.text .. tostring(list.hint.text) .. tostring(list.next.enabled))
+assert(list.say.text == "Craft 1 Runed Silver Rod" and list.next.action.run, list.say.text .. tostring(list.hint.text) .. tostring(list.next.enabled))
 local name = FromHere({ bank = { [SILVER] = 1 }, craftable = 9 })
 assert(not Row("Make Runed Silver Rod") and list.say.text == "Take Runed Silver Rod out of your bank" and not list.next.action.run, list.say.text)
 assert(list.hint.text:find(name .. " needs Runed Silver Rod in your bags", 1, true), list.hint.text)
@@ -304,11 +304,11 @@ for _, r in ipairs(RECIPES[333]) do
     if r[2] == "Runed Copper Rod" or r[1] == SILVER_RECIPE then for i = 8, #r, 2 do both[r[i]] = (both[r[i]] or 0) + r[i + 1] end end
 end
 FromHere({ needs = Nested, held = both, craftable = 9 })
-assert(list.say.text == "Craft 1x Runed Copper Rod" and list.next.action.run, list.say.text)
+assert(list.say.text == "Craft 1 Runed Copper Rod" and list.next.action.run, list.say.text)
 both[COPPER] = 1
 FromHere({ needs = Nested, held = both, craftable = 9 })
 assert(Names("tool") == "Make Runed Silver Rod" and Rows()[1].name.text == "Work at: Anvil", Names("tool"))
-assert(list.say.text == "Craft 1x Runed Silver Rod" and list.hint.text == "Work at: Anvil", list.say.text .. tostring(list.hint.text))
+assert(list.say.text == "Craft 1 Runed Silver Rod" and list.hint.text == "Work at: Anvil", list.say.text .. tostring(list.hint.text))
 FromHere({ needs = Nested, held = both }) -- the game says none can be made
 assert(not list.next.action.run and list.hint.text:find("You can't craft Runed Silver Rod right now. Work at: Anvil", 1, true), list.hint.text)
 
@@ -322,7 +322,7 @@ for _, nested in ipairs({ false, true }) do
         return nested and { { name = "Runed Golden Rod", type = 1, met = false } } or {}
     end })
     local late = "needs skill " .. TRUE_RECIPE[5][1]
-    local row = Row("Make Runed Truesilver Rod (" .. late .. ")")
+    local row = Row(("Make Runed Truesilver Rod (skill %s)"):format(TRUE_RECIPE[5][1]))
     assert(TRUE_RECIPE[5][1] > 175 and row and row.entry.tool.late, Names("tool"))
     assert(Tip(row):find("Right-click " .. first .. " to plan without it", 1, true), Tip(row))
     assert(list.say.text == "Runed Truesilver Rod " .. late .. " first" and not list.next.action.run, list.say.text)
@@ -360,19 +360,19 @@ end
 HELD[KIT] = 1
 mock.fire("BAG_UPDATE_DELAYED")
 mock.wait(2)
-assert(list.say.text == "Craft 5x Bolt of Runecloth" and list.next.action.run, list.say.text)
+assert(list.say.text:find("^Craft 5 of %d+ Bolt of Runecloth$") and list.next.action.run, list.say.text)
 
 -- One no recipe here makes is bought, or named without a price.
 local TINDER = "Flint and Tinder"
 local function Needs() return { { name = "Cooking Fire", type = 0, met = false }, { name = TINDER, type = 1, met = false } } end
 Load({ line = 185, needs = Needs })
 local tinder, i = Row("Buy " .. TINDER)
-assert(tinder and tinder.cols[4].text == CP.Money(263) and select(2, Row(list.route.steps[1].recipe.recipe.name)) > i, Names("tool"))
+assert(tinder and tinder.cols[4].text == CP.Paid(263) and select(2, Row(list.route.steps[1].recipe.recipe.name)) > i, Names("tool"))
 assert(#RowsOf("tool") == 1 and Buy(TINDER).buy == 1, "listed once, before the first step")
 assert(list.say.text == "Buy " .. TINDER .. " at the auction house", list.say.text)
 Load({ line = 185, needs = Needs, price = { [idByName[TINDER]] = false } })
 tinder = Row("Get " .. TINDER)
-assert(tinder and tinder.cols[4].text == "cost ?" and Tip(tinder):find("Nothing seen so far sells it", 1, true))
+assert(tinder and tinder.cols[4].text == "price unknown" and Tip(tinder):find("Nothing seen so far sells it", 1, true))
 assert(list.say.text == "Get " .. TINDER, list.say.text)
 Load({ line = 185, needs = Needs, bank = { [idByName[TINDER]] = 1 } })
 assert(#RowsOf("tool") == 0, "one in the bank")
@@ -383,7 +383,7 @@ assert(Tip(RowsOf("step")[1]):find("Needs: Cooking Fire, Flint and Tinder", 1, t
 local all = {}
 for i, r in ipairs(RECIPES[185]) do all[i] = r[1] end
 Load({ line = 185, needs = Needs, craftable = 5, held = { [idByName[TINDER]] = 1 }, known = all })
-assert(list.next.text == "Craft" and list.hint.text == "Work at: Cooking Fire", list.hint.text)
+assert(list.next.text == "Craft" and list.hint.text:find("^Work at: Cooking Fire%. For the other %d+: buy "), list.hint.text)
 -- The game says it's met, whatever the bags hold (a Gnomish Army Knife).
 Load({ line = 185, needs = function() return { { name = TINDER, type = 1, met = true } } end })
 assert(#RowsOf("tool") == 0)
@@ -512,7 +512,7 @@ for _, s in ipairs(route.steps) do
 end
 assert(reusedSome, "Tailoring makes bolts for later steps")
 for _, buy in ipairs(route.buys) do
-    if #route.crafts == 0 and need[buy.id] then assert(buy.buy <= need[buy.id], ITEMS[buy.id][1] .. " bought again: " .. buy.buy) end
+    if #route.crafts == 0 and need[buy.id] then assert(buy.buy - buy.buySpare <= need[buy.id], ITEMS[buy.id][1] .. " bought again: " .. buy.buy) end
 end
 assert(math.abs(route.total - Sums(route)) < 1e-3)
 local keep = Row("Keep what you make: later steps use some of it")

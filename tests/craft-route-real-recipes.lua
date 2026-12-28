@@ -169,6 +169,14 @@ local function RealCost(route)
     end
     return cost
 end
+-- What the route shows it costs, with the trainers' real fees.
+local function InAll(route)
+    local cost = route.total
+    for _, input in ipairs(route.learn) do
+        if input.learnInfo.source == "trainer" then cost = cost + select(2, Taught(input.recipe.id)) - input.learnCost end
+    end
+    return cost
+end
 
 local function Rows()
     local rows = {}
@@ -187,7 +195,7 @@ local function Uses(route, name)
 end
 
 -- 1. The audit's routes ---------------------------------------------------
--- What the audit of 2026-12-23 found planned as "trainer ~" with no visit.
+-- What the audit of 2026-12-23 found planned as "trainer" (a guess) with no visit.
 local NEVER = {}
 for name in ([[Wild Leather Vest|Wild Leather Boots|Wild Leather Leggings|Blackfathom Sharpening Stone|Rough Bronze Bracers
 |Iron Morningstar|Shining Mithril Pauldrons|Shining Mithril Boots|Thorium Greatsword|Elemental Sharpening Stone|Black Mageweave Vest
@@ -231,6 +239,8 @@ for line in pairs(PROFESSIONS) do
         Load({ line = line, trainer = Trainer(line, upTo) })
         Check(line, "a trainer up to " .. upTo)
         local cost, was = RealCost(list.route.cheapRoute), none[line].Cheap[1]
+        -- Fast stands in for a Cheap that costs more in all: what its steps make for later ones counts there.
+        if list.route.cheapRoute == list.route.fastRoute then cost = InAll(list.route.cheapRoute) end
         assert(cost <= was + math.abs(was) * 0.02, ("%s, a trainer up to %d: Cheap costs %d, not %d without the visit")
             :format(PROFESSIONS[line], upTo, cost, was))
         local fast = RealCost(list.route.fastRoute) + CP.FAST_CAP * list.route.fastRoute.skillCrafts
@@ -425,7 +435,7 @@ end
 Load({ line = 129, skill = 150 })
 local ranks = Ranks()
 assert(#ranks == 2 and ranks[1].name.text == "Read Expert First Aid - Under Wraps" and ranks[1].cols[2].text == "book", ranks[1].name.text)
-assert(ranks[1].cols[4].text == "~" .. CP.Money(10000), ranks[1].cols[4].text)
+assert(ranks[1].cols[4].text == CP.Paid(10000, true), ranks[1].cols[4].text)
 assert(Tip(ranks[1]):find("Sold by Deneb Walker", 1, true) and Tip(ranks[1]):find("Needs skill 125", 1, true), Tip(ranks[1]))
 assert(ranks[2].name.text == "Quest: Triage (level 35)" and ranks[2].cols[2].text == "quest", ranks[2].name.text)
 assert(Tip(ranks[2]):find("Needs skill 225", 1, true) and Tip(ranks[2]):find("Needs character level 35", 1, true), Tip(ranks[2]))
@@ -467,13 +477,13 @@ for _, step in ipairs({ 3, false }) do -- found by its name where the client doe
     Load({ line = 164, skill = 75 })
     assert(Ranks()[1].name.text == "Train Journeyman Blacksmithing")
     OpenTrainer(step or nil)
-    assert(list.say.text == "Train the next Blacksmithing rank for " .. CP.Money(500), list.say.text)
+    assert(list.say.text == "Train the next Blacksmithing rank for " .. CP.Gold(500), list.say.text)
     list.next.scripts.OnClick(list.next)
     assert(bought == 3)
     local saved = db.global.craftProfit
     assert(saved.ranks.Blacksmithing[50] == 500 and saved.ranks.Blacksmithing[125] == 5000)
     assert(not saved.learn["Journeyman Blacksmith"] and not saved.learn["Expert Blacksmith"] and saved.learn["Heavy Sharpening Stone"])
-    assert(Ranks()[1].cols[4].text == CP.Money(500) and Ranks()[2].cols[4].text == CP.Money(5000), "the trainer's own fees")
+    assert(Ranks()[1].cols[4].text == CP.Paid(500) and Ranks()[2].cols[4].text == CP.Paid(5000), "the trainer's own fees")
     assert(Tip(Ranks()[2]):find("Needs character level 20", 1, true), Tip(Ranks()[2]))
 end
 -- Below the level: the row and the bar say which.

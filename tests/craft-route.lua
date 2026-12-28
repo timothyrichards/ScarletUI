@@ -293,7 +293,7 @@ assert(not list.footer.shown and not list.bar.shown and not list.target.shown an
 db.char.craftProfit.targets = { Blacksmithing = 270 }
 OtherTab()
 assert(db.global.craftProfit.route and list.footer.shown and list.bar.shown and list.target.shown and not list.showAll.shown)
-assert(list.headers[1].text == "Step" and list.headers[5].text == "Cost")
+assert(list.headers[1].text == "Step" and list.headers[5].text == "Gold")
 for _, header in ipairs(list.headers) do -- no sorting in the route
     assert(not header.arrow.shown and not header.button.shown)
 end
@@ -303,20 +303,20 @@ rows = Rows()
 assert(rows[1].entry.kind == "learn" and rows[1].name.text == "Learn Iron Mace", rows[1].name.text)
 assert(rows[1].cols[2].text == "AH 1d" and rows[1].cols[2].textColor[1] == 1 and rows[1].cols[2].textColor[2] == 0.5,
     "an old AH recipe price shows its age in days, flagged")
-assert(rows[1].cols[3].text == "at 250" and rows[1].cols[4].text == CP.Money(5000))
+assert(rows[1].cols[3].text == "at 250" and rows[1].cols[4].text == CP.Paid(5000))
 assert(rows[2].entry.kind == "step" and rows[2].name.text == "Iron Mace" and rows[2].cols[2].text == "255-270")
-assert(rows[2].cols[3].text == "~15")
+assert(rows[2].cols[3].text == "15")
 -- No auction sale assumed: each mace counts at the 10c a vendor pays, not 95s. The 3
 -- bars held are free: only the 27 bought cost.
-assert(rows[2].cols[4].text == CP.Money(15 * (100 - 10) - 3 * 50), rows[2].cols[4].text)
+assert(rows[2].cols[4].text == CP.Paid(15 * (100 - 10) - 3 * 50), rows[2].cols[4].text)
 assert(rows[3].entry.kind == "heading")
 -- 30 bars needed, 3 held: buy 27.
 assert(rows[4].entry.kind == "buy" and rows[4].cols[2].text == "have 3" and rows[4].cols[3].text == "buy 27")
-assert(rows[4].cols[4].text == CP.Money(1350))
-assert(list.choices[1].text.text:find(CP.Money(1350 - 150 + 5000), 1, true), list.choices[1].text.text)
+assert(rows[4].cols[4].text == CP.Paid(1350))
+assert(list.choices[1].text.text:find(CP.Paid(1350 - 150 + 5000), 1, true), list.choices[1].text.text)
 -- The footer's one line: shopping list + recipe, then what vendors pay for the 15 maces.
 local function Plain(text) return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
-assert(Plain(list.total.text) == Plain("Spend now " .. CP.Money(1350 + 5000) .. ", then vendors pay back " .. CP.Money(150)),
+assert(Plain(list.total.text) == "You pay 63s 50c first. Vendors then pay you 1s 50c.",
     list.total.text)
 local function Notes()
     local notes = {}
@@ -329,9 +329,9 @@ end
 assert(list.notes == nil)
 local notes = Notes()
 -- No trainer visit is on record yet, so one hint to open it.
-local TRAINER_HINT = "Open your trainer with Unavailable ticked for its recipes"
+local TRAINER_HINT = "See your trainer, with Unavailable ticked, to add its recipes"
 assert(#notes == 2 and notes[1].name.text == TRAINER_HINT, notes[1].name.text)
-assert(notes[2].name.text == "Craft counts (~) are estimates" and rows[#rows] == notes[2])
+assert(notes[2].name.text == "Some craft counts are rough guesses" and rows[#rows] == notes[2])
 -- What is made always counts at what a vendor pays; no auction sales box.
 assert(list.auction == nil)
 for _, f in ipairs(mock.frames) do assert(f.text ~= "Count auction sales") end
@@ -346,7 +346,7 @@ mock.fire("TRAINER_SHOW")
 mock.wait(1)
 assert(db.global.craftProfit.learn["Iron Mace"].cost == 2000 and not db.global.craftProfit.learn["Copper Mace"])
 rows = Rows()
-assert(rows[1].cols[2].text == "trainer" and rows[1].cols[4].text == CP.Money(2000))
+assert(rows[1].cols[2].text == "trainer" and rows[1].cols[4].text == CP.Paid(2000))
 -- It listed an unavailable recipe, so Unavailable was ticked: the hint is gone for good.
 assert(db.global.craftProfit.trainerUnavailable.Blacksmithing)
 for _, row in ipairs(Notes()) do assert(row.name.text ~= TRAINER_HINT) end
@@ -488,7 +488,7 @@ mock.wait(1)
 
 -- No note about the unpriced materials or their recipes, and no trainer hint (visited).
 notes = Notes()
-assert(#notes == 1 and notes[1].name.text == "Craft counts (~) are estimates", notes[1].name.text)
+assert(#notes == 1 and notes[1].name.text == "Some craft counts are rough guesses", notes[1].name.text)
 for _, row in ipairs(Rows()) do
     for _, word in ipairs({ "Lava", "Fire Belt", "Bound", "Ghost", "Dream", "Mystery", "Far Helm", "Ore Helm", "Rune Plate" }) do
         assert(not row.name.text:find(word, 1, true), row.name.text)
@@ -503,7 +503,7 @@ for _, row in ipairs(Rows()) do
     if row.entry.kind == "buy" and row.name.text == "Frozen Rune" then runeRow = row end
 end
 assert(runeCrafts > 0 and runeCrafts <= 10, runeCrafts)
-assert(runeRow and runeRow.entry.buy.held == runeCrafts and runeRow.entry.buy.buy == 0)
+assert(runeRow and runeRow.entry.buy.held - runeRow.entry.buy.spare == runeCrafts and runeRow.entry.buy.buy == 0)
 -- Their tooltips say the runes are held, with no word about their price (the
 -- product's sale price still shows).
 local function NoPriceWords()
@@ -515,7 +515,7 @@ end
 for _, row in ipairs(Rows()) do
     if row.entry.kind == "step" and row.name.text == "Rune Helm" then
         row.scripts.OnEnter(row)
-        assert(TipHas("1x Frozen Rune  |cff999999held|r: held"), table.concat(tip, " / "))
+        assert(TipHas("1 Frozen Rune  |cff999999you have it|r: "), table.concat(tip, " / "))
         NoPriceWords()
     end
 end
@@ -543,11 +543,11 @@ end
 -- Mining and Herbalism have no recipe the route can use, so no estimated yellow and no estimates note.
 assert(#seen == 1 + 5 + 2, table.concat(seen, " | "))
 -- Mining: the rank-cap note and the open-the-window note (Smelt Ghost wasn't read) still show.
-assert(seen[2] == "At this rank's cap: train the next rank to go higher", seen[2])
+assert(seen[2] == "Your rank ends at this skill: train the next rank to go on", seen[2])
 assert(seen[3] == "Open this profession's window so the route can read it", seen[3])
 -- Herbalism, stuck at 100 with nothing to name.
-assert(seen[7] == "Stops at 100: a trainer may teach what goes on", seen[7])
-assert(seen[8] == "The game lists no unlearned recipes: known ones only", seen[8])
+assert(seen[7] == "Stops at 100: a trainer may teach what comes next", seen[7])
+assert(seen[8] == "Only recipes you know: the game lists no others here", seen[8])
 
 -- A rescan reads each recipe's schematic once a session: the next list update
 -- (SPELLS_CHANGED: a recipe may have changed, so it does read them) gives the
@@ -604,35 +604,35 @@ local function NoteTexts()
 end
 local steps = Steps()
 assert(#steps == 1 and steps[1].name.text == "Copper Mace" and steps[1].cols[2].text == "255-270", #steps)
-assert(steps[1].cols[3].text == "~15" and steps[1].entry.step.recipe.exact == true)
+assert(steps[1].cols[3].text == "15" and steps[1].entry.step.recipe.exact == true)
 assert(steps[1].entry.step.recipe.yellow == 280 and steps[1].entry.step.recipe.grey == 300)
 steps[1].scripts.OnEnter(steps[1])
-assert(TipHas("Skill-up chance 100% at 255. Yellow at 280, grey at 300."))
+assert(TipHas("100% chance of a point at skill 255. Turns yellow at 280, grey at 300."))
 -- The footer's tooltip keeps the other sums.
 list.footer.scripts.OnEnter(list.footer)
-for _, sum in ipairs({ { "Materials", list.route.materials }, { "Recipes", list.route.recipesCost },
-    { "Sold to vendor", -list.route.sales }, { "In all", list.route.total } }) do
-    assert(TipHas(sum[1] .. ": " .. CP.Money(sum[2])), table.concat(tip, " / "))
+for _, sum in ipairs({ { "You pay for materials", list.route.materials }, { "You pay for recipes and ranks", list.route.recipesCost },
+    { "Vendors pay you", list.route.sales }, { "In all you pay", list.route.total } }) do
+    assert(TipHas(sum[1] .. ": " .. CP.Gold(sum[2])), table.concat(tip, " / "))
 end
-assert(NoteTexts()["Craft counts (~) are estimates"])
+assert(NoteTexts()["Some craft counts are rough guesses"])
 -- Both in the table: no estimates note.
 CP.THRESHOLDS = { [1] = 280300, [2] = 285300 }
 OtherTab(); OtherTab()
-assert(not NoteTexts()["Craft counts (~) are estimates"])
+assert(not NoteTexts()["Some craft counts are rough guesses"])
 -- No table (any client but Forever, or a recipe new since it was built): the colour estimate as before.
 CP.THRESHOLDS = nil
 OtherTab(); OtherTab()
 steps = Steps()
 assert(steps[1].name.text == "Iron Mace" and steps[1].entry.step.recipe.exact == false)
-assert(steps[1].entry.step.recipe.yellow == 275 and NoteTexts()["Craft counts (~) are estimates"])
+assert(steps[1].entry.step.recipe.yellow == 275 and NoteTexts()["Some craft counts are rough guesses"])
 steps[1].scripts.OnEnter(steps[1])
-assert(TipHas("Skill-up chance 100% at 255. Estimated yellow at 275, grey at 300."))
+assert(TipHas("100% chance of a point at skill 255. Turns yellow at about 275, grey at 300."))
 
 -- Trainer recipes no trainer has shown ------------------------------------
 -- 40 Steel Mace is unlearned, taught by no item the add-on knows, and in the shipped
 -- table (yellow 258, grey 300). With the table the route plans it without a trainer
 -- visit: skill 258 (its yellow) and fee 2000 (Iron Mace's, the trainer recipe seen
--- nearest in skill), both marked ~.
+-- nearest in skill), both marked about.
 EXTRA[40] = { "Steel Mace", { 100 }, learned = false }
 C_TradeSkillUI.GetAllRecipeIDs = function() return { 1, 2, 40 } end
 mock.fire("TRADE_SKILL_LIST_UPDATE")
@@ -640,8 +640,8 @@ mock.wait(1)
 db.char.craftProfit.targets.Blacksmithing = 300
 db.char.craftProfit.skip = { [2] = true } -- leave Iron Mace out
 db.global.craftProfit.trainerUnavailable = {}
-local HINT = "Open your trainer with Unavailable ticked for its recipes"
-local ESTIMATES = "Skills and fees (~) are estimates until a trainer visit"
+local HINT = "See your trainer, with Unavailable ticked, to add its recipes"
+local ESTIMATES = '"About" skills and prices are guesses: see your trainer before you buy'
 local function Redraw() OtherTab(); OtherTab() end
 local function LearnRow(name)
     for _, row in ipairs(Rows()) do
@@ -659,19 +659,19 @@ Redraw()
 local steel = LearnRow("Steel Mace")
 assert(steel, "planned without a trainer visit")
 -- It turns yellow at 258; trainers teach Blacksmithing's about 25 before that.
-assert(steel.cols[2].text == "trainer" and steel.cols[3].text == "at ~233" and steel.cols[4].text == "~" .. CP.Money(2000),
+assert(steel.cols[2].text == "trainer" and steel.cols[3].text == "at about 233" and steel.cols[4].text == CP.Paid(2000, true),
     steel.cols[3].text .. " " .. steel.cols[4].text)
 assert(NoteTexts()[ESTIMATES] and not NoteTexts()[HINT], "the route plans without the visit: no hint")
 steel.scripts.OnEnter(steel)
-assert(TipHas("Trainer fee: about " .. CP.Money(2000)) and TipHas("Needs skill about 233"))
-assert(TipHas("Skill and fee are estimates until you visit your trainer."))
+assert(TipHas("Trainer fee: " .. CP.Paid(2000, true)) and TipHas("Needs skill about 233"))
+assert(TipHas("Skill and price are guesses until you see your trainer."))
 
 -- No trainer fee recorded for the profession: the fee shows as unknown and counts 0.
 local ironRecord = db.global.craftProfit.learn["Iron Mace"]
 db.global.craftProfit.learn["Iron Mace"] = nil
 Redraw()
 steel = LearnRow("Steel Mace")
-assert(steel and steel.cols[4].text == "fee ?" and steel.entry.input.learnCost == 0)
+assert(steel and steel.cols[4].text == "price unknown" and steel.entry.input.learnCost == 0)
 db.global.craftProfit.learn["Iron Mace"] = ironRecord
 
 -- A readable source text that names no trainer leaves it out, as before (no hint: the
@@ -724,10 +724,10 @@ GetTrainerServiceCost = function() return 3000 end
 mock.fire("TRAINER_SHOW")
 mock.wait(1)
 steel = LearnRow("Steel Mace")
-assert(steel and steel.cols[3].text == "at 255" and steel.cols[4].text == CP.Money(3000), steel and steel.cols[3].text)
+assert(steel and steel.cols[3].text == "at 255" and steel.cols[4].text == CP.Paid(3000), steel and steel.cols[3].text)
 assert(not NoteTexts()[ESTIMATES])
 -- Steel Mace now starts at 255, not ~258: the plan changed, and a note says why.
-local VISIT = "Route changed: your trainer showed exact skills for estimated (~) recipes"
+local VISIT = "Route changed: your trainer showed the real skills and prices"
 assert(NoteTexts()[VISIT], "the visit's exact skills changed the plan")
 -- Another visit records nothing new: the note stays while the plan does.
 mock.fire("TRAINER_SHOW")
@@ -798,17 +798,17 @@ bs.skill, bs.max = 225, 225
 Redraw()
 local rank = RankRows()[1]
 assert(#RankRows() == 1 and rank.name.text == "Train Artisan Blacksmithing", rank and rank.name.text)
--- No trainer showed a rank fee yet: Classic's Artisan fee, marked ~.
-assert(rank.cols[2].text == "trainer" and rank.cols[3].text == "at 225" and rank.cols[4].text == "~" .. CP.Money(50000))
+-- No trainer showed a rank fee yet: Classic's Artisan fee, marked about.
+assert(rank.cols[2].text == "trainer" and rank.cols[3].text == "at 225" and rank.cols[4].text == CP.Paid(50000, true))
 assert(Rows()[1] == rank, "at the cap the rank comes first")
-assert(not NoteTexts()["At this rank's cap: train the next rank to go higher"])
+assert(not NoteTexts()["Your rank ends at this skill: train the next rank to go on"])
 steps = Steps()
 local first
 for i, row in ipairs(Rows()) do if row.entry.kind == "step" then first = first or i end end
 assert(Rows()[first - 1] == rank and steps[1].cols[2].text == "225-" .. steps[1].entry.step.to)
-assert(steps[#steps].entry.step.to == 300 and steps[1].cols[3].text:sub(1, 1) == "~")
+assert(steps[#steps].entry.step.to == 300 and tonumber((steps[1].cols[3].text:gsub("^about ", ""))))
 rank.scripts.OnEnter(rank)
-assert(TipHas("Trainer fee: about " .. CP.Money(50000)))
+assert(TipHas("Trainer fee: " .. CP.Paid(50000, true)))
 -- Next step: train the rank, not craft past the cap.
 GetMoney = function() return 1e6 end
 local trained
@@ -824,15 +824,15 @@ db.char.craftProfit.targets.Blacksmithing = 225
 Redraw()
 steps = Steps()
 assert(#RankRows() == 1 and steps[#steps].entry.step.to == 300, steps[#steps].entry.step.to)
--- Another profession's rank at this cap estimates the fee, marked ~ and counted.
+-- Another profession's rank at this cap guesses the fee, marked about, and counted.
 local total = list.choices[1].text.text
 db.global.craftProfit.ranks = { Engineering = { [200] = 40000 } }
 Redraw()
 assert(list.choices[1].text.text ~= total)
 rank = RankRows()[1]
-assert(rank.cols[4].text == "~" .. CP.Money(40000) and rank.cols[4].textColor[2] == 0.5, rank.cols[4].text)
+assert(rank.cols[4].text == CP.Paid(40000, true) and rank.cols[4].textColor[2] == 0.5, rank.cols[4].text)
 rank.scripts.OnEnter(rank)
-assert(TipHas("Trainer fee: about " .. CP.Money(40000)))
+assert(TipHas("Trainer fee: " .. CP.Paid(40000, true)))
 -- At the trainer the rank isn't available yet: the note says why.
 GetNumTrainerServices = function() return 1 end
 GetTrainerServiceInfo = function() return "Blacksmithing", "unavailable" end
@@ -851,9 +851,9 @@ mock.fire("TRAINER_SHOW")
 mock.wait(1)
 assert(db.global.craftProfit.ranks.Blacksmithing[200] == 50000 and not db.global.craftProfit.learn.Blacksmithing)
 rank = RankRows()[1]
-assert(rank.cols[4].text == CP.Money(50000) and rank.cols[4].textColor[2] == 1, "the profession's own fee: exact")
+assert(rank.cols[4].text == CP.Paid(50000) and rank.cols[4].textColor[2] == 1, "the profession's own fee: exact")
 list.next.scripts.OnEnter(list.next)
-assert(list.next.action.text == "Train the next Blacksmithing rank for " .. CP.Money(50000), list.next.action.text)
+assert(list.next.action.text == "Train the next Blacksmithing rank for " .. CP.Gold(50000), list.next.action.text)
 assert(list.say.text == list.next.action.text and list.hint.text == "" and list.next.text == "Train" and rank.next.shown)
 list.next.scripts.OnClick(list.next)
 assert(trained == 1)

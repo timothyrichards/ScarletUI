@@ -113,7 +113,7 @@ assert(#steps >= 2 and steps[1].recipe.recipe.name == "Elixir of Minor Strength"
 -- by the later step's trainer reason.
 local text = Hover()
 local n = math.min(steps[1].crafts, 85)
-assert(button.action.run and Has(text, ("Click: Craft %dx Elixir of Minor Strength"):format(n)), text)
+assert(button.action.run and Has(text, ("Click: Craft %d Elixir of Minor Strength"):format(n)), text)
 assert(not Has(text, "Fortitude"), text)
 button.scripts.OnClick(button)
 assert(calls[#calls][1] == "CraftRecipe" and calls[#calls][2] == 1 and calls[#calls][3] == n)
@@ -136,13 +136,19 @@ IsTradeskillTrainer = function() return false end
 mock.fire("TRAINER_CLOSED")
 
 -- Herbs and vials for the whole route: the only item left to buy is Peacebloom, Fortitude's
--- alone, so the bar stays on the first step.
+-- alone. At the auction house the bar says so, as the player would have to come back for it;
+-- anywhere else it stays on the first step.
 BAGS[765], BAGS[3371] = 1000, 1000
 mock.fire("BAG_UPDATE_DELAYED")
 mock.wait(1)
 mock.fire("AUCTION_HOUSE_SHOW")
 text = Hover()
-assert(list.say.text == "Craft Elixir of Minor Strength" and button.shown and not Has(text, "Peacebloom"), list.say.text)
+assert(Has(list.say.text, "Peacebloom at the auction house") and list.hint.text == "Buy it in the auction house window", list.say.text)
+mock.fire("AUCTION_HOUSE_CLOSED")
+mock.wait(1)
+text = Hover()
+assert(list.say.text == ("Craft %d Elixir of Minor Strength"):format(steps[1].crafts) and button.shown and not Has(text, "Peacebloom"), list.say.text)
+mock.fire("AUCTION_HOUSE_SHOW")
 
 -- Silverleaf now crafted from Peacebloom (as bolts are from cloth), none held: the item to buy is no
 -- direct reagent of the first step, yet the bar says to buy it, with the window open; there is no

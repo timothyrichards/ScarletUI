@@ -5,7 +5,8 @@
 -- * the profit list (every sort, Show all on and off) and the Level route show
 --   the same rows, texts, colours and order as v1.47.1 drew in this client
 --   (recorded in tests/fixtures/craft-profit-build-v1.47.1.lua), also when the
---   build runs over many frames;
+--   build runs over many frames; the route's words have changed since, its numbers not
+--   (see Plain);
 -- * a refresh with nothing changed reads no prices and touches no row;
 -- * one change (a craft: several TRADE_SKILL_LIST_UPDATEs and a bag update,
 --   plus items other add-ons load) gives one build.
@@ -123,6 +124,7 @@ local function Load(source, budget)
     assert(loadstring(source, "CraftProfit.lua"))()
     if budget then ScarletUI.CraftProfit.BUDGET = budget end
     ScarletUI.CraftProfit.CRAFT_COST = 0 -- v1.47.1 gave a craft's time no cost
+    ScarletUI.CraftProfit.ENOUGH = 0 -- and bought no spare materials
     ScarletUI:SetupCraftProfit()
     book.Open()
     mock.fire("TRADE_SKILL_SHOW")
@@ -150,6 +152,21 @@ local function Totals(route)
         Money(route.spend + route.recipesCost), Money(route.materials), Money(route.recipesCost), Money(-route.sales))
 end
 
+-- The route's rows in v1.47.1's words: "earns 1s" was "-1s", "about 18" and "18" were "~18".
+local NOTES = {
+    ["The skill where 26 recipes turn grey is a rough guess"] = "Grey levels of 26 recipes are rough guesses",
+    ["See your trainer, with Unavailable ticked, to add its recipes"] = "Open your trainer with Unavailable ticked for its recipes",
+    ["Some craft counts are rough guesses"] = "Craft counts (~) are estimates",
+}
+local function Plain(text, column)
+    text = tostring(text)
+    if column == 3 and text:find("^%a*%s?%d+$") and not text:find("^buy") then return "~" .. text:gsub("^about ", "") end
+    if text == "enough" then return "" end
+    return (text:gsub("^earns ", "-"):gsub("^costs nothing$", "0|cffeda55fc|r"):gsub("^costs ", ""))
+end
+-- Units that say zero, which the route now leaves out.
+local function NoZeros(line) return (line:gsub(" 0|cff%x+[sc]|r", "")) end
+
 -- Every shown row's texts and colours, in order, and the route's totals.
 local function Snapshot(list)
     local out = {}
@@ -157,13 +174,15 @@ local function Snapshot(list)
     for _, row in ipairs(list.rows) do
         -- v1.47.1 ended a route that stops short without a word; that row is checked below.
         if row.shown and not row.name.text:find("^Stops at") then
-            local line = { tostring(row.icon.file), row.name.text, Color(row.name.textColor) }
-            for c = 1, 4 do line[#line + 1] = tostring(row.cols[c].text) .. "|" .. Color(row.cols[c].textColor) end
+            local line = { tostring(row.icon.file), NOTES[row.name.text] or row.name.text, Color(row.name.textColor) }
+            for c = 1, 4 do
+                line[#line + 1] = (list.route and Plain(row.cols[c].text, c) or tostring(row.cols[c].text)) .. "|" .. Color(row.cols[c].textColor)
+            end
             out[#out + 1] = table.concat(line, " / ")
         end
     end
     out[#out + 1] = Totals(list.route)
-    out[#out + 1] = table.concat({ list.headers[1].text, list.headers[2].text, list.headers[5].text }, ",")
+    out[#out + 1] = table.concat({ list.headers[1].text, list.headers[2].text, (list.headers[5].text:gsub("Gold", "Cost")) }, ",")
     return out
 end
 
@@ -197,7 +216,7 @@ local BUILD_FRAME_MS = 1.5
 
 local function Same(a, b, label)
     for i = 1, math.max(#a, #b) do
-        assert(a[i] == b[i], ("%s, line %d:\n  v1.47.1: %s\n  now:     %s"):format(label, i, tostring(a[i]), tostring(b[i])))
+        assert(NoZeros(tostring(a[i])) == NoZeros(tostring(b[i])), ("%s, line %d:\n  v1.47.1: %s\n  now:     %s"):format(label, i, tostring(a[i]), tostring(b[i])))
     end
 end
 
