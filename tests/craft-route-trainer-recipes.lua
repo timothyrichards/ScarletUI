@@ -190,7 +190,13 @@ local function Reaches(what, unsure)
     for _, buy in ipairs(list.route.buys) do
         if buy.id == LINEN_CLOTH then linen = buy.buy - buy.buySpare elseif buy.id == WOOL_CLOTH then wool = buy.buy - buy.buySpare end
     end
-    assert(linen > 0 and linen < 12 and wool > 70, what .. ": linen " .. linen .. ", wool " .. wool)
+    -- What a recipe no trainer has shown needs isn't on the list to buy: it waits, and still counts.
+    local waits, listed = 0, wool
+    for _, item in ipairs(list.route.later) do if item.id == WOOL_CLOTH then waits = item.count end end
+    assert(linen > 0 and linen < 12 and listed + waits > 70, what .. ": linen " .. linen .. ", wool " .. listed .. " and later " .. waits)
+    local unseen = {}
+    for _, input in ipairs(list.route.learn) do unseen[input.unseen and 1 or 2] = true end
+    assert((waits > 0) == (unseen[1] or false) and (listed > 0) == (unseen[2] or false), what .. ": only what a trainer has shown is bought")
     assert(list.route.total == list.route.materials - list.route.sales + list.route.recipesCost)
     local notice = Notice()
     if unsure then
@@ -205,17 +211,18 @@ end
 Load({})
 Reaches("nothing seen")
 -- At the owner's prices that day (linen 20c, wool 2s) Fast moves at 80 too. Cheap stays on
--- linen while a point from it costs less, each craft's time counted, to 83, and then goes the same way to 150.
+-- linen while a point from it costs less than a quarter more, each craft's time counted, to 88 (no trainer
+-- has shown the bandage), and then goes the same way to 150.
 Load({ ah = { [LINEN_CLOTH] = 20, [WOOL_CLOTH] = 200, [SILK_CLOTH] = 300 },
     saved = Mark() })
 assert(Plan(list.route.fastRoute) == "Heavy Linen Bandage 78-80, Wool Bandage 80-115, Heavy Wool Bandage 115-150", Plan(list.route.fastRoute))
-assert(Plan(list.route.cheapRoute) == "Heavy Linen Bandage 78-83, Wool Bandage 83-115, Heavy Wool Bandage 115-150", Plan(list.route.cheapRoute))
+assert(Plan(list.route.cheapRoute) == "Heavy Linen Bandage 78-88, Wool Bandage 88-115, Heavy Wool Bandage 115-150", Plan(list.route.cheapRoute))
 
 -- 2. The owner's case. A visit listed something above the skill but not Wool Bandage: that
 -- hid every recipe of the profession no trainer had recorded, for good and for every character.
 Load({ saved = Mark() })
 Reaches("an earlier visit's mark", "Wool Bandage")
-assert(Row("Learn Wool Bandage").cols[2].text == "unsure", "says it isn't certain")
+assert(Row("Learn Wool Bandage").cols[2].text == "not seen", "says it isn't certain")
 assert(Tip(Row("Learn Wool Bandage")):find("No trainer visit has shown this recipe", 1, true))
 assert(Tip(Row("Learn Wool Bandage")):find("Without it the route would stop at 100", 1, true))
 do -- Heavy Wool Bandage only saves crafts, and its row says how many
@@ -244,7 +251,7 @@ assert(not Tip(Notice()):find("Open your", 1, true), "the player has read that l
 -- doubt, so the owner's case is planned as before the visit.
 Load({ saved = Mark(), listed = true })
 Reaches("a list that lacked many")
-assert(Row("Learn Wool Bandage").cols[2].text == "trainer" and Row("Learn Heavy Wool Bandage").cols[2].text == "trainer")
+assert(Row("Learn Wool Bandage").cols[2].text == "not seen" and Row("Learn Heavy Wool Bandage").cols[2].text == "not seen")
 Load({})
 Visit({ { "Elixir Bandage", "unavailable", 79, 100 } })
 Reaches("a trainer that stops below Wool Bandage")
@@ -318,7 +325,7 @@ end
 local DROP = { [LINEN] = RECIPES[LINEN], [HEAVY_LINEN] = RECIPES[HEAVY_LINEN], [WOOL] = RECIPES[WOOL] }
 Load({ recipes = DROP, target = 120 })
 Visit({ { "Journeyman First Aid", "unavailable", 50, 500 }, { "Heavy Wool Bandage", "unavailable", 115, 1000 } })
-assert(Row("Learn Wool Bandage").cols[2].text == "unsure" and not list.route.stuckAt)
+assert(Row("Learn Wool Bandage").cols[2].text == "not seen" and not list.route.stuckAt)
 assert(Notice().name.text == "Past 100 you need Wool Bandage: check that a trainer teaches it", Notice().name.text)
 -- When it stops short even so, both lines show.
 Load({ recipes = DROP, target = 151, saved = Mark() })
@@ -355,7 +362,7 @@ Load({ recipes = FULL, learned = { [HEAVY_LINEN] = true }, skill = 135, target =
 assert(list.route.stuckAt == 135 and not Row("Learn Strong Anti-Venom"), Plan(list.route))
 Load({ recipes = FULL, learned = { [HEAVY_LINEN] = true }, skill = 135, target = 150, ah = { [WOOL_CLOTH] = 10 }, saved = Mark() })
 local heavy = Row("Learn Heavy Wool Bandage")
-assert(heavy and heavy.cols[2].text == "unsure" and Notice().name.text == "Past 135 you need Heavy Wool Bandage: check that a trainer teaches it")
+assert(heavy and heavy.cols[2].text == "not seen" and Notice().name.text == "Past 135 you need Heavy Wool Bandage: check that a trainer teaches it")
 assert(not Tip(heavy):find("Trainer fee", 1, true) and Tip(heavy):find("Price, if a trainer teaches it", 1, true), Tip(heavy))
 
 -- 10. A route that reaches its target stays as it was; when a recipe a trainer may teach would

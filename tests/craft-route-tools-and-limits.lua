@@ -229,7 +229,12 @@ for _, visit in ipairs({ true, false }) do
             assert(math.abs(tool.cost - cost) < 1 and row.cols[4].text == CP.Paid(tool.cost), row.cols[4].text)
             assert(tool.input.learned or tool.input.learnAt <= tool.step.from, "it can be learned by then")
         end
-        assert(Buy("Silver Rod").buy == 1 and Buy("Iridescent Pearl").buy >= 1, "its materials are on the shopping list")
+        -- Its materials are on the shopping list once a trainer has shown its recipe.
+        if visit then
+            assert(Buy("Silver Rod").buy == 1 and Buy("Iridescent Pearl").buy >= 1)
+        else
+            assert(not Buy("Silver Rod") and not Buy("Iridescent Pearl"))
+        end
         assert(math.abs(list.route.total - Sums(list.route)) < 1e-3)
     end
 end
@@ -462,17 +467,19 @@ local function JoinsAt()
 end
 for line, name in pairs(PROFESSIONS) do
     Load({ line = line })
-    local at, off, yellowOff, n = JoinsAt(), 0, 0, 0
+    local at, early, off, yellowOff, n = JoinsAt(), 0, 0, 0, 0
     for _, r in ipairs(RECIPES[line]) do
         local real = r[5] ~= true and r[5][2] and r[5][1]
         if real and at[r[1]] then
             n, off = n + 1, off + math.abs(at[r[1]] - real)
             yellowOff = yellowOff + math.abs(CP.YellowGrey(r[1]) - real)
+            if at[r[1]] < real then early = early + 1 end
         end
     end
-    assert(n > 5 and off / n <= 10, ("%s: %.1f off on average, %d recipes"):format(name, off / n, n))
+    -- Seldom too early (see craft-route-unseen-recipes.lua), and no later than that takes.
+    assert(n > 5 and early <= n / 10 and off / n <= 15, ("%s: %d too early, %.1f off on average, %d recipes"):format(name, early, off / n, n))
     if CP.TAUGHT_BEFORE_YELLOW[name] then
-        assert(off < yellowOff / 2, ("%s: %d off, at the yellow skill %d"):format(name, off, yellowOff))
+        assert(off < yellowOff, ("%s: %d off, at the yellow skill %d"):format(name, off, yellowOff))
     end
     Load({ line = line, visit = true })
     at, n = JoinsAt(), 0

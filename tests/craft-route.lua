@@ -639,7 +639,7 @@ mock.fire("TRADE_SKILL_LIST_UPDATE")
 mock.wait(1)
 db.char.craftProfit.targets.Blacksmithing = 300
 db.char.craftProfit.skip = { [2] = true } -- leave Iron Mace out
-db.global.craftProfit.trainerUnavailable = {}
+db.global.craftProfit.trainerUnavailable, db.char.craftProfit.trainerLists = {}, nil
 local HINT = "See your trainer, with Unavailable ticked, to add its recipes"
 local ESTIMATES = '"About" skills and prices are guesses: see your trainer before you buy'
 local function Redraw() OtherTab(); OtherTab() end
@@ -658,12 +658,12 @@ CP.THRESHOLDS = { [1] = 280300, [2] = 285300, [40] = 258300 }
 Redraw()
 local steel = LearnRow("Steel Mace")
 assert(steel, "planned without a trainer visit")
--- It turns yellow at 258; trainers teach Blacksmithing's about 25 before that.
-assert(steel.cols[2].text == "trainer" and steel.cols[3].text == "at about 233" and steel.cols[4].text == CP.Paid(2000, true),
+-- It turns yellow at 258: safe to say it can be learned by then. No trainer has shown it.
+assert(steel.cols[2].text == "not seen" and steel.cols[3].text == "at about 258" and steel.cols[4].text == CP.Paid(2000, true),
     steel.cols[3].text .. " " .. steel.cols[4].text)
 assert(NoteTexts()[ESTIMATES] and not NoteTexts()[HINT], "the route plans without the visit: no hint")
 steel.scripts.OnEnter(steel)
-assert(TipHas("Trainer fee: " .. CP.Paid(2000, true)) and TipHas("Needs skill about 233"))
+assert(TipHas("Trainer fee: " .. CP.Paid(2000, true)) and TipHas("Needs skill about 258"))
 assert(TipHas("Skill and price are guesses until you see your trainer."))
 
 -- No trainer fee recorded for the profession: the fee shows as unknown and counts 0.

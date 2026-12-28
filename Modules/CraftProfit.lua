@@ -6,7 +6,8 @@
 -- Its Level route mode plans the cheapest way to a target skill: which recipes
 -- to craft over which skill ranges, including recipes not learned yet (their
 -- price from a trainer or merchant seen, else the recipe item's auction price;
--- on Forever, trainer recipes not seen yet count with an estimated skill and fee; what
+-- on Forever, trainer recipes not seen yet count with a guessed skill and fee, a safe one, and
+-- only where they pay well, with nothing bought for them yet: CraftProfit.Unseen; what
 -- an item teaches never passes for one: Modules/CraftProfitRecipes.lua),
 -- the tools and stations the crafts need, mining where nothing smelts (Mining), and a
 -- shopping list less what the character holds and what earlier steps make, with spare
@@ -278,14 +279,42 @@ function CraftProfit.CooldownCrafts(id, running)
     return (hours <= 2 and 2 or 1) - (running and 1 or 0), hours
 end
 
--- Hand-kept: how far below its yellow skill a trainer teaches a recipe, the middle value of
--- each profession's trainer recipes in the route audit of 2026-12-23 (What's Training's real
--- skills against Blizzard's yellow ones). Professions not named: 0, the middle value there.
--- Only a guess until a trainer shows the recipe's real skill. Not checked in game.
-CraftProfit.TAUGHT_BEFORE_YELLOW = { Alchemy = 15, Blacksmithing = 25, Leatherworking = 20, Tailoring = 20,
-    Enchanting = 20, Cooking = 40 }
+-- Hand-kept: how far below its yellow skill nearly every trainer recipe of a profession can
+-- be learned, so that a guess is seldom too early: at most one in ten of the trainer recipes of
+-- the route audit of 2026-12-23 (real skills against Blizzard's yellow ones) is taught later.
+-- Professions not named: 0. Only a guess until a trainer shows the recipe's real skill; nil for a
+-- recipe already yellow at skill 1, which tells nothing. Not checked in game.
+CraftProfit.TAUGHT_BEFORE_YELLOW = { Tailoring = 5, Enchanting = 20, Cooking = 40 }
 function CraftProfit.TrainerSkill(profName, yellow)
+    if yellow <= 1 then return nil end
     return math.max(1, yellow - (CraftProfit.TAUGHT_BEFORE_YELLOW[profName] or 0))
+end
+
+-- A recipe no trainer has shown may be taught by none the player can find, so a point from it counts
+-- as this much dearer when the route picks: one the player knows, was shown or can buy wins while it
+-- costs up to a quarter more. No cost or total returned holds it.
+CraftProfit.UNSEEN = 1.25
+
+-- What the full lists this character read say about a recipe none of them had, learned at about
+-- learnAt: "new" when it read none, "higher" when it needs more than they teach, else "other". Also how many.
+-- lists: CharStore("trainerLists")[profession] = { [trainer] = the highest skill on their list }.
+function CraftProfit.Unseen(lists, learnAt)
+    local count, highest = 0, 0
+    for _, skill in pairs(lists or {}) do count, highest = count + 1, math.max(highest, skill) end
+    return count == 0 and "new" or learnAt > highest and "higher" or "other", count
+end
+
+-- Whether a visit to the player's trainer may still replace a guess: not once their whole list lacks the recipe.
+function CraftProfit.TrainerTells(learn)
+    return learn.estimated and (learn.unseen or "new") == "new" or false
+end
+
+-- What Unseen says in the player's words (learn: LearnInfo's result).
+function CraftProfit.NotTaught(learn)
+    if learn.unseen == "new" then return "No trainer has shown you this recipe yet" end
+    return (learn.visited == 1 and "Your trainer doesn't teach this. " or ("The %d trainers you visited don't teach this. "):format(learn.visited))
+        .. (learn.unseen == "higher" and ("A higher trainer does, usually from skill %d"):format(learn.learnAt)
+            or "Another trainer may, or none does")
 end
 
 -- Whether a recipe source text (C_TradeSkillUI.GetRecipeSourceText) names a
@@ -483,13 +512,14 @@ local NONE = {} -- for a recipe without limits: never written
 local MINE = { mine = true, learned = true, cost = 0, value = 0, reagents = NONE, recipe = { id = 0, name = "Mine ore", reagents = NONE } }
 
 -- What a point from a recipe costs at a skill, a craft's time (copper) counted; nil when
--- it gives none there. cost: what a craft costs, when not the recipe's own.
+-- it gives none there. cost: what a craft costs, when not the recipe's own. unseen (no trainer has
+-- shown the recipe): it counts as dearer (UNSEEN).
 local function PerLevel(r, s, time, cost)
     if not r.learned and s < r.learnAt then return nil end
     local chance = CraftProfit.SkillUpChance(s, r.yellow, r.grey)
     if chance <= 0 then return nil end
     local ups = s < r.yellow and math.max(r.skillUps or 1, 1) or 1
-    return (math.max(0, (cost or r.cost) - r.value) + time) / (chance * ups), chance, ups
+    return (math.max(0, (cost or r.cost) - r.value) + time) * (r.unseen and CraftProfit.UNSEEN or 1) / (chance * ups), chance, ups
 end
 
 local function CraftTime(fast) return fast and CraftProfit.FAST_CAP or CraftProfit.CRAFT_COST end
@@ -781,10 +811,11 @@ function CraftProfit.Reserve(steps, via, held, again)
         for id in pairs(need) do need[id] = 0 end
         for i, step in ipairs(steps) do
             local r, crafts = step.recipe, Crafts(i, step)
-            for _, reagent in ipairs(r.reagents) do Take(reagent.id, reagent.count * crafts, 0) end
+            -- A recipe no trainer has shown waits: nothing is bought for it, and it gets what the others leave (see Shopping).
+            for _, reagent in ipairs(r.unseen and NONE or r.reagents) do Take(reagent.id, reagent.count * crafts, 0) end
             if r.output and used[r.output] then
                 stock[r.output] = (stock[r.output] or held(r.output) or 0) + math.floor(crafts * (r.yield or 1))
-                made[r.output] = r
+                made[r.output] = not r.unseen and r or nil
             end
         end
     end
@@ -843,14 +874,19 @@ end
 -- { reagents, output (made from them), item (else bought) }; Left(id) is what is left of an item by
 -- then, and by is the step or tool the craft is for.
 -- reserve: the spare materials to have besides (see Reserve), held ones first. With stocked, the
--- player bought them once: then used ones are only bought again when the steps' own need is short.
+-- player bought them once: then used ones are only bought again when the steps' own need is short. had
+-- ([item] = true), when given, is all they were bought of: other items are new, and each counts by itself.
+-- A step or tool whose recipe no trainer has shown (unseen) waits: what it still needs isn't to be
+-- bought yet, and what the player holds goes to the other steps first.
 -- Returns buys = { { id, held, made, buy, spare, buySpare, price, cost } } in first-needed order
 -- (made: by earlier steps; held and buy count the spare ones, buySpare of them still to buy; price
 -- per unit and cost nil when unpriced), crafts = { { recipe, count } },
 -- spend, the priced buys' total, and reused = { { id, count, by } }: products an earlier step
 -- made, and the step or tool that uses them. Then whether the steps' own need is short, what of
--- spend is for spares, and what is bought for each step or tool: { [step or tool] = copper }.
-function CraftProfit.Shopping(steps, buy, via, held, tools, reserve, stocked)
+-- spend is for spares, and what is bought for each step or tool: { [step or tool] = copper }. Last
+-- what waits, as { { id, count, cost } }, and the priced ones' total, less what only the spares' holding on
+-- to held material adds: spares are in no sum but spend.
+function CraftProfit.Shopping(steps, buy, via, held, tools, reserve, stocked, had)
     local left, made, buys, byID, crafts, craftsByRecipe, reused, paid = {}, {}, {}, {}, {}, {}, {}, {}
     local function Left(id)
         if left[id] == nil then left[id] = held(id) or 0 end
@@ -860,20 +896,63 @@ function CraftProfit.Shopping(steps, buy, via, held, tools, reserve, stocked)
         Left(id)
         local entry = byID[id]
         if not entry then
-            entry = { id = id, held = 0, made = 0, buy = 0, spare = 0, buySpare = 0 }
+            entry = { id = id, held = 0, made = 0, buy = 0, spare = 0, buySpare = 0, later = 0, heldLater = 0, displaced = 0 }
             byID[id] = entry
             buys[#buys + 1] = entry
         end
         return entry
     end
+    -- What the steps that don't wait take of what is held and of what earlier steps made, by item: played
+    -- out on its own first, so a step that waits leaves it alone, crafted materials too.
+    -- ponytail: without their tools' materials (what those lack is handed back below), and a step that waits also leaves
+    -- alone what a later step will make in time, so what waits can be a little too much, never what is to be bought.
+    local own, waiting = {}, false
+    for _, step in ipairs(steps) do waiting = waiting or step.recipe.unseen end
+    if waiting then
+        local has = {}
+        local function Has(id)
+            if not has[id] then has[id], own[id] = { held = held(id) or 0, made = 0 }, { held = 0, made = 0 } end
+            return has[id]
+        end
+        local function Take(id, n, depth)
+            local stock = Has(id)
+            for _, pile in ipairs({ "held", "made" }) do
+                local take = math.min(stock[pile], n)
+                stock[pile], own[id][pile], n = stock[pile] - take, own[id][pile] + take, n - take
+            end
+            local recipe = n > 0 and depth < 3 and via(id)
+            if not recipe then return end
+            local times = math.ceil(n / (recipe.yield or 1) - 1e-9)
+            stock.held = stock.held + times * (recipe.yield or 1) - n
+            for _, reagent in ipairs(recipe.reagents) do Take(reagent.id, reagent.count * times, depth + 1) end
+        end
+        for _, step in ipairs(steps) do
+            Pause("shopping list")
+            local r = step.recipe
+            for _, reagent in ipairs(r.unseen and NONE or r.reagents) do Take(reagent.id, reagent.count * step.crafts, 0) end
+            if r.output then
+                local stock = Has(r.output)
+                stock.made = stock.made + math.floor(step.crafts * (r.yield or 1))
+            end
+        end
+    end
+    -- How much of n a step may take from a pile that holds have.
+    local function Share(id, pile, have, n, waits)
+        local mine = own[id]
+        if waits then return math.min(math.max(have - (mine and mine[pile] or 0), 0), n) end
+        local take = math.min(have, n)
+        if mine then mine[pile] = math.max(mine[pile] - take, 0) end
+        return take
+    end
     local Craft
     local function Need(id, n, depth, step, by)
-        local entry = Entry(id)
-        local take = math.min(left[id], n)
-        left[id], entry.held, n = left[id] - take, entry.held + take, n - take
-        take = math.min(made[id] or 0, n)
+        local entry, waits = Entry(id), step.recipe.unseen or by.input and by.input.unseen
+        local take = Share(id, "held", left[id], n, waits)
+        local pile = waits and "heldLater" or "held"
+        left[id], entry[pile], n = left[id] - take, entry[pile] + take, n - take
+        take = Share(id, "made", made[id] or 0, n, waits)
         if take > 0 then
-            made[id], entry.made, n = made[id] - take, entry.made + take, n - take
+            made[id], entry.made, n = made[id] - take, entry.made + (waits and 0 or take), n - take
             reused[#reused + 1] = { id = id, count = take, by = by }
         end
         if n <= 0 then return end
@@ -882,15 +961,16 @@ function CraftProfit.Shopping(steps, buy, via, held, tools, reserve, stocked)
             local times = math.ceil(n / (recipe.yield or 1) - 1e-9)
             left[id] = left[id] + times * (recipe.yield or 1) - n -- spare output serves later needs
             local craft = craftsByRecipe[recipe]
-            if not craft then
+            if not craft and not waits then
                 craft = { recipe = recipe, count = 0 }
                 craftsByRecipe[recipe] = craft
                 crafts[#crafts + 1] = craft
             end
-            craft.count = craft.count + times
+            if not waits then craft.count = craft.count + times end
             Craft(recipe, times, depth + 1, step, by)
         else
-            entry.buy = entry.buy + n
+            pile = waits and "later" or "buy"
+            entry[pile] = entry[pile] + n
             paid[by] = (paid[by] or 0) + n * (buy(id) or 0)
         end
     end
@@ -914,17 +994,26 @@ function CraftProfit.Shopping(steps, buy, via, held, tools, reserve, stocked)
         end
     end
     local short, spares = false, {}
-    for _, entry in ipairs(buys) do short = short or entry.buy > 0 end
+    for _, entry in ipairs(buys) do
+        local first = math.min(entry.buy, entry.heldLater)
+        entry.buy, entry.later, entry.held, entry.heldLater = entry.buy - first, entry.later + first, entry.held + first, entry.heldLater - first
+        short = short or entry.buy > 0
+    end
     for id in pairs(reserve or NONE) do spares[#spares + 1] = id end
     table.sort(spares)
     for _, id in ipairs(spares) do
         local entry, n = Entry(id), reserve[id]
         local take = math.min(left[id], n)
         left[id], entry.held = left[id] - take, entry.held + take
-        if stocked and not short or not buy(id) then n = take end -- without a price nobody sells it
+        local first = math.min(entry.heldLater, n - take) -- before what waits, like the steps' own need
+        entry.heldLater, entry.later, entry.held, take = entry.heldLater - first, entry.later + first, entry.held + first, take + first
+        entry.displaced = first
+        local bought = stocked and not short
+        if stocked and had then bought = had[id] and entry.buy == 0 end
+        if bought or not buy(id) then n = take end -- without a price nobody sells it
         entry.spare, entry.buySpare, entry.buy = n, n - take, entry.buy + n - take
     end
-    local spend, spareSpend, list = 0, 0, {}
+    local spend, spareSpend, list, later, laterSpend = 0, 0, {}, {}, 0
     for _, entry in ipairs(buys) do
         Pause("shopping list")
         if entry.buy > 0 then
@@ -933,8 +1022,13 @@ function CraftProfit.Shopping(steps, buy, via, held, tools, reserve, stocked)
             spend, spareSpend = spend + (entry.cost or 0), spareSpend + (price or 0) * entry.buySpare
         end
         if entry.buy > 0 or entry.held > 0 then list[#list + 1] = entry end
+        if entry.later > 0 then
+            local price = buy(entry.id)
+            later[#later + 1] = { id = entry.id, count = entry.later, cost = price and price * entry.later }
+            laterSpend = laterSpend + (price or 0) * (entry.later - entry.displaced)
+        end
     end
-    return list, crafts, spend, reused, short, spareSpend, paid
+    return list, crafts, spend, reused, short, spareSpend, paid, later, laterSpend
 end
 
 local ICON = "Interface\\Icons\\INV_Misc_Coin_01"
@@ -1115,6 +1209,40 @@ local function Readable(value)
     if value ~= nil and not (issecretvalue and issecretvalue(value)) then return value end
 end
 
+-- The profession of the trainer whose window is open, for a list that shows none of its services: the one
+-- whose recipes they (who) showed before, else the character's own one their title names ("Expert Tailor").
+-- ponytail: English titles, told as in IsRankService; elsewhere such a first visit says nothing.
+function CraftProfit.TrainerOf(who)
+    for prof, lists in pairs(who and CharStore("trainerLists") or NONE) do if lists[who] then return prof end end
+    for _, key in ipairs(who and { "learn", "trainerKnown" } or NONE) do
+        for _, record in pairs(Store(key)) do if record.who == who and record.prof then return record.prof end end
+    end
+    local unit = C_TooltipInfo and C_TooltipInfo.GetUnit and C_TooltipInfo.GetUnit("npc")
+    local title = unit and unit.lines and unit.lines[2] and Readable(unit.lines[2].leftText)
+    for word in (type(title) == "string" and title or ""):gmatch("%a+") do
+        for prof in pairs(Cache().professions) do if word:sub(1, 3) == prof:sub(1, 3) then return prof end end
+    end
+end
+
+-- The highest skill on a trainer's list, never lower than on an earlier visit: known recipes drop off it (its
+-- Already Known box). listed: the highest shown now. Else what they showed before, else, with nothing to
+-- go by, what a trainer asks for the recipes this character knows, as it is those the list hides.
+function CraftProfit.ListTop(prof, who, listed)
+    local lists = CharStore("trainerLists")[prof]
+    local top = math.max(listed, lists and lists[who or "?"] or 0)
+    for _, key in ipairs(who and { "learn", "trainerKnown" } or NONE) do
+        for _, record in pairs(Store(key)) do
+            if record.who == who and record.prof == prof then top = math.max(top, record.skill or 0) end
+        end
+    end
+    local saved = top == 0 and Cache().professions[prof]
+    for _, r in ipairs(saved and saved.recipes or NONE) do
+        local yellow = r.learned ~= false and not CraftProfit.NotTrainers(r.id) and CraftProfit.YellowGrey(r.id)
+        if yellow then top = math.max(top, CraftProfit.TrainerSkill(prof, yellow) or 0) end
+    end
+    return top
+end
+
 -- A skill rank to keep, or nil when it isn't a plain number (secret on Forever).
 local function Rank(value)
     if type(value) == "number" and not (issecretvalue and issecretvalue(value)) then return value end
@@ -1192,7 +1320,7 @@ local function SyncProfessions()
         if live.known[name] then
             prof.header = live.under[name] or prof.header
         elseif not prof.unlisted and not MaybeHidden(prof, live) then
-            cache.professions[name] = nil
+            cache.professions[name], CharStore("trainerLists")[name] = nil, nil
             if scanned == name then scanned = nil end
             changed = true
         end
@@ -1393,6 +1521,9 @@ local function ShowRouteTooltip(row)
             GameTooltip:AddDoubleLine(learn.unsure and "Price, if a trainer teaches it" or "Trainer fee", learn.feeUnknown and "not known yet" or CraftProfit.Paid(learn.cost, true),
                 1, 1, 1, 1, 1, 1)
             GameTooltip:AddLine("Skill and price are guesses until you see your trainer.", unpack(OLD))
+            if learn.unseen then
+                GameTooltip:AddLine(CraftProfit.NotTaught(learn) .. ". Don't buy materials for it yet.", OLD[1], OLD[2], OLD[3], true)
+            end
             local without = learn.unsure and entry.route.without and entry.route.without[input]
             if without then
                 GameTooltip:AddLine("No trainer visit has shown this recipe, so it may not be taught. "
@@ -1403,7 +1534,7 @@ local function ShowRouteTooltip(row)
             end
         elseif learn.source == "trainer" then
             GameTooltip:AddDoubleLine("Trainer fee", CraftProfit.Paid(learn.cost), 1, 1, 1, 1, 1, 1)
-            GameTooltip:AddLine(("Seen at a trainer %s ago"):format(SecondsToTime(math.max(time() - learn.time, 1))),
+            GameTooltip:AddLine(("Seen at %s %s ago"):format(learn.who or "a trainer", SecondsToTime(math.max(time() - learn.time, 1))),
                 unpack(GREY))
         else
             GameTooltip:AddDoubleLine((learn.source == "vendor" and "Merchant price of " or "Auction price of ")
@@ -1664,7 +1795,8 @@ local function TaughtToSpecialists(recipe, yellow)
 end
 
 -- How to learn a recipe: { cost, source = "trainer" | "vendor" | "AH", learnAt,
--- itemID, time (trainer), days, old (AH), estimated, feeUnknown, unsure, service, lacks, itemOnly };
+-- itemID, time and who (trainer), days, old (AH), estimated, feeUnknown, unseen, visited, unsure, service,
+-- lacks, itemOnly };
 -- cost nil when nothing is known.
 -- A recipe in the shipped table (Forever) counts as a trainer recipe with an
 -- estimated skill (TrainerSkill, unless a trainer showed it) and fee (the
@@ -1672,6 +1804,8 @@ end
 --   a trainer listed it to a character who knew it (trainerKnown), or
 --   no item teaches it (NotTrainers, or one known by name), its source text doesn't say
 --   otherwise (on Forever that text is always nil), and it isn't in doubt.
+-- Until a trainer has shown it, it is unseen (see CraftProfit.Unseen; visited: how many full lists lack
+-- it): the route leans on it only where that saves a good deal, and its materials aren't bought yet.
 -- In doubt (unsure) is one the trainers' lists should have shown and didn't: it turns
 -- yellow at or below doubtUpTo (see DoubtUpTo). The route takes as few unsure ones as it can, only when it would stop short
 -- (JoinUnsure), shows them as "not seen" and says so. A trainer visit's record replaces
@@ -1726,7 +1860,7 @@ local function LearnInfo(profName, recipe, fees, names, doubtUpTo)
     local record = Listed("learn")
     local packed = CraftProfit.THRESHOLDS and CraftProfit.THRESHOLDS[recipe.id]
     local yellow = packed and math.floor(packed / 1000)
-    local guess = yellow and CraftProfit.TrainerSkill(profName, yellow) -- the skill a trainer asks for
+    local guess = yellow and CraftProfit.TrainerSkill(profName, yellow) or nil -- the skill a trainer asks for
     local function Estimate(at)
         if fees[at] == nil then fees[at] = CraftProfit.NearestFee(Store("learn"), profName, at) or false end
         local fee = fees[at] or nil
@@ -1735,6 +1869,10 @@ local function LearnInfo(profName, recipe, fees, names, doubtUpTo)
         info.days, info.old = nil, nil
         return info
     end
+    local function EstimateUnseen()
+        info.unseen, info.visited = CraftProfit.Unseen(CharStore("trainerLists")[profName], guess)
+        return Estimate(guess)
+    end
     local byItem = CraftProfit.NotTrainers(recipe.id)
     local function Specialists()
         return yellow and not byItem and not info.itemID and TaughtToSpecialists(recipe, yellow) or nil
@@ -1742,13 +1880,14 @@ local function LearnInfo(profName, recipe, fees, names, doubtUpTo)
     local source
     if record then
         info.lacks = Lacks(record.needs or record.specialist and Specialists())
-        info.cost, info.source, info.time = record.cost, "trainer", record.time
+        info.cost, info.source, info.time, info.who = record.cost, "trainer", record.time, record.who
         info.learnAt = (record.skill or 0) > 0 and record.skill or nil
     elseif packed then
         local taught = Listed("trainerKnown")
         if taught and taught.prof == profName then
             info.lacks = Lacks(taught.needs or taught.specialist and Specialists())
-            return Estimate(taught.skill or guess)
+            info.who = taught.who
+            if taught.skill or guess then return Estimate(taught.skill or guess) end
         end
         source = TaughtByTrainer(recipe.id)
         if source == nil and byItem and not info.itemID then
@@ -1758,8 +1897,8 @@ local function LearnInfo(profName, recipe, fees, names, doubtUpTo)
         -- A specialist's recipe is on no other trainer's list, so a list without it says nothing.
         local needs = Specialists()
         info.lacks = Lacks(needs)
-        if not info.itemID and not recipe.extra and (needs or yellow > doubtUpTo) and source ~= false then
-            return Estimate(guess)
+        if guess and not info.itemID and not recipe.extra and (needs or yellow > doubtUpTo) and source ~= false then
+            return EstimateUnseen()
         end
     end
     if info.itemID then
@@ -1781,9 +1920,9 @@ local function LearnInfo(profName, recipe, fees, names, doubtUpTo)
     if record then
         -- The trainer gave no skill: the estimate stands in for it.
         if guess and not info.learnAt then info.learnAt, info.estimated = guess, true end
-    elseif packed and not (info.cost and info.learnAt) and (source or source == nil and not info.itemID) then
+    elseif guess and not (info.cost and info.learnAt) and (source or source == nil and not info.itemID) then
         info.unsure = not source -- the source text says trainer: sure
-        return Estimate(guess)
+        return EstimateUnseen()
     end
     return info
 end
@@ -1877,8 +2016,9 @@ end
 
 -- The route a character bought for, by profession: CharStore("kept")[name] = { plan (as BuildRoute
 -- writes it), fast (its choice), make (by material: the recipe ID it was to be made with, or false when
--- it was to be bought), time, got (something was bought, not only listed), stocked (all of it, spares
--- included), again (that ran out: see Reserve) }. BuildRoute stays on it for the skills it covers and
+-- it was to be bought), waits (what Unseen said of each recipe no trainer had shown), time, got (something was
+-- bought, not only listed), stocked (all of it, spares included), had (while some recipe waits for a trainer,
+-- what that was: { items, recipes }, by ID), again (that ran out: see Reserve) }. BuildRoute stays on it for the skills it covers and
 -- makes or buys each material as then, whatever prices and bags do since, so neither bad luck nor a
 -- price sends the player back to buy other things. A plan only put on an Auctionator list holds for a day. A click on its line in the list lets go of it (Row).
 -- KeepRoute saves the last plan built as that route.
@@ -1888,8 +2028,8 @@ function CraftProfit.KeepRoute(got)
     if not last then return end
     local was = kept[last.name]
     if was and was.fast ~= last.fast then was = nil end
-    kept[last.name] = { plan = last.plan, fast = last.fast, make = last.make, time = time(), got = got or was and was.got or nil,
-        stocked = was and was.stocked or nil, again = was and was.again or nil }
+    kept[last.name] = { plan = last.plan, fast = last.fast, make = last.make, waits = last.waits, time = time(), got = got or was and was.got or nil,
+        stocked = was and was.stocked or nil, had = was and was.had or nil, again = was and was.again or nil }
 end
 
 -- The kept route of a profession as { [skill] = recipe ID } from this skill on, and its record; nil for none.
@@ -2340,7 +2480,7 @@ local function BuildRoute(name, prof, target)
                 into[#into + 1] = {
                     recipe = r, reagents = r.reagents, output = r.output, yield = r.yield, learned = learned, grey = grey, yellow = yellow, exact = exact,
                     cost = cost, value = value, skillUps = r.skillUps, limits = limits, prices = prices,
-                    learnAt = learn.learnAt, learnCost = learn.cost, learnInfo = learn,
+                    learnAt = learn.learnAt, learnCost = learn.cost, learnInfo = learn, unseen = learn.unseen,
                 }
             end
         end
@@ -2355,25 +2495,23 @@ local function BuildRoute(name, prof, target)
     local routes, stopped = {}, {}
     -- What was bought for one of them keeps that one as it was (see KeepRoute).
     local keptIDs, kept = CraftProfit.KeptRoute(name, skill)
-    local keep, keptUnsure = {}, {}
+    -- A recipe no trainer has shown keeps its levels only while no visit has said more about it: nothing
+    -- was bought for it (see Shopping).
+    local keep = {}
     if kept then
         local byID = {}
         for _, input in ipairs(inputs) do byID[input.recipe.id] = input end
-        for _, input in ipairs(maybe) do byID[input.recipe.id] = input end
         for s, id in pairs(keptIDs) do
-            keep[s] = byID[id]
-            if keep[s] and not keep[s].learned and keep[s].learnInfo.unsure then keptUnsure[keep[s]] = true end
+            local input = byID[id]
+            if input and (not input.unseen or kept.waits and kept.waits[id] == input.unseen) then keep[s] = input end
         end
         if not next(keep) then kept = nil end
     end
     local function PlanWith(more, f)
-        local all, stays, has = {}, kept and kept.fast == f, {}
+        local all = {}
         for _, input in ipairs(inputs) do all[#all + 1] = input end
-        for _, input in ipairs(more) do all[#all + 1], has[input] = input, true end
-        for _, input in ipairs(maybe) do
-            if stays and keptUnsure[input] and not has[input] then all[#all + 1] = input end
-        end
-        return CraftProfit.Route(skill, target, all, stock, breaks, f, mine, nil, stays and keep or nil)
+        for _, input in ipairs(more) do all[#all + 1] = input end
+        return CraftProfit.Route(skill, target, all, stock, breaks, f, mine, nil, kept and kept.fast == f and keep or nil)
     end
     for _, f in ipairs({ false, true }) do
         routes[f] = PlanWith(NONE, f)
@@ -2391,7 +2529,7 @@ local function BuildRoute(name, prof, target)
                 local learn = knows[r] and NONE or LearnInfo(name, r, fees, names, doubtUpTo)
                 if not knows[r] and (not (learn.cost and learn.learnAt) or learn.lacks or learn.unsure) then return nil, r end
                 return { recipe = r, reagents = r.reagents, learned = knows[r], learnAt = learn.learnAt, learnCost = learn.cost,
-                    learnInfo = learn }, r
+                    learnInfo = learn, unseen = learn.unseen }, r
             end
         end
     end
@@ -2419,21 +2557,32 @@ local function BuildRoute(name, prof, target)
                 if recipe.id == how then return recipe end
             end
         end
+        -- A recipe that joined since everything was bought, such as one a trainer has shown by now, still
+        -- needs its materials: nothing ran out.
+        local had, joined = stays and kept.had or nil, false
+        for _, step in ipairs(had and r.steps or NONE) do
+            joined = joined or not step.recipe.unseen and not had.recipes[step.recipe.recipe.id]
+        end
         local paid
         local function Shop()
-            r.buys, r.crafts, r.spend, reused, short, r.spareSpend, paid = CraftProfit.Shopping(r.steps, RouteBuy, r.via, Had,
+            r.buys, r.crafts, r.spend, reused, short, r.spareSpend, paid, r.later, r.laterSpend = CraftProfit.Shopping(r.steps, RouteBuy, r.via, Had,
                 FindTools(r, prof.recipes, RecipeFor, Had, unitCost),
-                CraftProfit.Reserve(r.steps, r.via, Had, stays and kept.again), stays and kept.stocked)
+                CraftProfit.Reserve(r.steps, r.via, Had, stays and kept.again), stays and kept.stocked, had and had.items)
         end
         Shop()
-        if stays and kept.stocked and short and not kept.again then
+        if stays and kept.stocked and short and not kept.again and not joined then
             kept.again = true
             Shop()
         end
         if stays and kept.got then
             local all = not short
             for _, buy in ipairs(r.buys) do all = all and buy.buy == 0 end
-            kept.stocked = all or not short and kept.stocked or nil
+            if all then
+                kept.had = r.later[1] and { items = {}, recipes = {} } or nil
+                for _, buy in ipairs(kept.had and r.buys or NONE) do kept.had.items[buy.id] = true end
+                for _, step in ipairs(kept.had and r.steps or NONE) do kept.had.recipes[step.recipe.recipe.id] = not step.recipe.unseen or nil end
+            end
+            kept.stocked = all or (joined or not short) and kept.stocked or nil
         end
         -- A row's gold is what the list buys for it, less what vendors pay for what it makes: the
         -- rows and fees add up to the total.
@@ -2453,8 +2602,8 @@ local function BuildRoute(name, prof, target)
             r.keep[use.id] = (r.keep[use.id] or 0) + use.count
         end
         -- In all, from here on: what the usual crafts still need bought, as on the shopping list,
-        -- so that it is the sum of what the footer names.
-        r.materials = r.spend - r.spareSpend
+        -- and what waits for a trainer, so that it is the sum of what the footer names.
+        r.materials = r.spend - r.spareSpend + r.laterSpend
         r.unknown, r.todo = CraftProfit.Unknown(r)
         r.total = r.materials - r.sales + r.recipesCost
     end
@@ -2502,6 +2651,10 @@ local function BuildRoute(name, prof, target)
         if id then wants[id] = Owned(id) end
     end
     lastPlan.wants = wants
+    for _, input in ipairs(route.learn) do
+        lastPlan.waits = lastPlan.waits or {}
+        lastPlan.waits[input.recipe.id] = input.unseen
+    end
     -- Whether the visit changed the plan is decided once, at the first build
     -- after it; the note lasts while the plan stays as the visit left it, so a
     -- later change (materials bought, a scan, the target) never blames the trainer.
@@ -2556,7 +2709,7 @@ local function BuildRoute(name, prof, target)
             .. "them, with their price and skill. It lists them only while Unavailable is ticked. One visit is enough.")
     end
     for _, input in ipairs(route.learn) do
-        if input.learnInfo.estimated then
+        if CraftProfit.TrainerTells(input.learnInfo) then
             Note("\"About\" skills and prices are guesses: see your trainer before you buy",
                 "You haven't seen these recipes at a trainer yet, so the route guesses the skill they need and what they cost. "
                 .. "Visit your trainer once to see the real ones: the route and its shopping list may change then.")
@@ -2610,9 +2763,9 @@ function CraftProfit.Unknown(route)
 end
 
 -- What the route takes now and gives back later. line: for the line under the list, which has no room
--- for the spares beside what has no known price.
+-- for the spares beside what has no known price or what waits for a trainer.
 function CraftProfit.FooterText(route, line)
-    local first, spare = route.spend + route.recipesCost, route.spareSpend or 0
+    local first, spare, later = route.spend + route.recipesCost, route.spareSpend or 0, route.laterSpend or 0
     local kind = route.unknown and next(route.unknown)
     if kind then kind = (next(route.unknown, kind) and "things" or kind) .. " with no known price" end
     local text
@@ -2623,7 +2776,14 @@ function CraftProfit.FooterText(route, line)
     else
         text = kind and ("You still pay for %s."):format(kind) or route.todo and "You pay nothing first." or "You have all it needs."
     end
-    return text .. (route.sales >= 0.5 and (" Vendors then pay you %s."):format(CraftProfit.Gold(route.sales)) or "")
+    -- The line's words are fewer with a third amount in it.
+    local short = line and later >= 0.5
+    if short and first >= 0.5 then
+        text = ("You pay %s first, later %s%s."):format(CraftProfit.Gold(first), CraftProfit.Gold(later), kind and " and " .. kind or "")
+    elseif later >= 0.5 then
+        text = text .. (short and " Later %s more." or " Later about %s more, for recipes no trainer has shown you yet."):format(CraftProfit.Gold(later))
+    end
+    return text .. (route.sales >= 0.5 and (short and " Vendors pay you %s." or " Vendors then pay you %s."):format(CraftProfit.Gold(route.sales)) or "")
 end
 
 local function StepColor(input, s)
@@ -2644,12 +2804,18 @@ local function RouteEntries()
         if item.kind == "learn" then
             local input = item.input
             local learn = input.learnInfo
-            local source = learn.source == "AH" and "AH " .. AgeText(learn.days) or learn.unsure and "unsure" or SourceText(learn.source)
+            local source = learn.source == "AH" and "AH " .. AgeText(learn.days) or learn.unseen and "not seen"
+                or SourceText(learn.source)
             Add({ kind = "learn", input = input, route = route, recipe = input.recipe, icon = input.recipe.icon,
                 name = "Learn " .. input.recipe.name, color = { 1, 0.82, 0 },
                 cols = { source, "at " .. LearnSkill(input),
                     learn.feeUnknown and "price unknown" or CraftProfit.Paid(learn.cost, learn.estimated) },
-                colors = { learn.old and OLD or GREY, learn.estimated and OLD or nil, learn.estimated and OLD or nil } })
+                colors = { (learn.old or learn.unseen) and OLD or GREY, learn.estimated and OLD or nil, learn.estimated and OLD or nil } })
+            if learn.unseen and learn.unseen ~= "new" then
+                Add({ kind = "note", name = CraftProfit.NotTaught(learn), color = OLD, tip = "You read the whole list of what "
+                    .. "your trainer teaches, and this recipe isn't on it. Once another trainer shows it, the route takes the real skill and price. "
+                    .. "Right-click the line above to plan without it." })
+            end
         elseif item.kind == "rank" then
             local rank = item.rank
             local named, source = CraftProfit.RANKS[rank.to], rank.source
@@ -2704,6 +2870,21 @@ local function RouteEntries()
                 (buy.buy > 0 and "buy " .. buy.buy or "enough") .. (buy.spare > 0 and (" (%d spare)"):format(buy.spare) or ""),
                 buy.buy > 0 and (buy.cost and CraftProfit.Paid(buy.cost) or "price unknown") or nil },
             colors = { GREY, nil, old and OLD or nil } })
+    end
+    if route.later[1] then
+        local waits, seen = {}, {}
+        for _, step in ipairs(route.steps) do
+            local id = step.recipe.recipe.id
+            if step.recipe.unseen and not seen[id] then seen[id], waits[#waits + 1] = true, step.recipe.recipe.name end
+        end
+        Add({ kind = "note", color = OLD, name = #waits == 1 and ("Buy nothing for %s yet: no trainer has shown it to you"):format(waits[1])
+            or "Buy nothing yet for the recipes no trainer has shown you", tip = function()
+                GameTooltip:AddLine("Once a trainer shows them, the shopping list asks for what they need, now about:", 1, 1, 1, true)
+                for _, item in ipairs(route.later) do
+                    GameTooltip:AddDoubleLine(("%d %s"):format(item.count, ItemName(item.id)), item.cost and CraftProfit.Paid(item.cost) or "price unknown",
+                        1, 1, 1, 1, 1, 1)
+                end
+            end })
     end
     for _, craft in ipairs(route.crafts) do
         Add({ kind = "craft", craft = craft, recipe = craft.recipe, icon = craft.recipe.icon,
@@ -3756,12 +3937,19 @@ end
 -- What trainers and merchants show: learning costs and the skill each recipe
 -- needs, merchant prices, and which item teaches which recipe. Read only: the
 -- trainer's filters are left as the player set them, so recipes above the
--- current skill are seen only while its Unavailable filter is ticked.
+-- current skill are seen only while its Unavailable filter is ticked. Which trainers' whole
+-- lists this character read is kept apart, with the highest skill on each: see CraftProfit.Unseen.
 local function RecordTrainer()
     if not (IsTradeskillTrainer and IsTradeskillTrainer()) then return end
     local learn, replaced, known = Store("learn"), {}, Store("trainerKnown")
     local nextRank = GetTrainerServiceStepIndex and GetTrainerServiceStepIndex() -- the service that is a rank, not a recipe
     local specialist = Specialized() ~= "" or nil -- the list may be a specialists' trainer's
+    -- With both boxes ticked the list is all this trainer teaches, but for what this character knows. A client
+    -- that doesn't tell: when it lists something this character can't learn yet.
+    local Ticked, highest, more = GetTrainerServiceTypeFilter, {}, {}
+    local all = Ticked and Ticked("available") and Ticked("unavailable") or false
+    local who, zone = UnitName and Readable(UnitName("npc")), GetRealZoneText and Readable(GetRealZoneText())
+    who = who and zone and zone ~= "" and who .. " in " .. zone or who
     for i = 1, GetNumTrainerServices() do
         local name, kind = GetTrainerServiceInfo(i)
         local prof, rank
@@ -3778,7 +3966,7 @@ local function RecordTrainer()
         end
         if name and kind == "used" then
             -- Known to this character, so without a fee: another one can still learn it here.
-            if prof and not isRank then known[name] = { prof = prof, skill = (rank or 0) > 0 and rank or nil, needs = needs, specialist = specialist } end
+            if prof and not isRank then known[name] = { prof = prof, skill = (rank or 0) > 0 and rank or nil, needs = needs, specialist = specialist, who = who } end
         elseif name then
             if isRank then
                 -- A rank of the profession itself, kept by its skill requirement.
@@ -3786,10 +3974,21 @@ local function RecordTrainer()
                     GetTrainerServiceLevelReq and Rank(GetTrainerServiceLevelReq(i))) end
             else
                 if prof and not learn[name] then replaced[prof] = true end -- was estimated (~), if at all
-                learn[name] = { cost = GetTrainerServiceCost(i) or 0, skill = rank, time = time(), prof = prof, needs = needs, specialist = specialist }
+                learn[name] = { cost = GetTrainerServiceCost(i) or 0, skill = rank, time = time(), prof = prof, needs = needs, specialist = specialist, who = who }
             end
             -- Unavailable services are listed only while that filter is ticked.
-            if kind == "unavailable" and prof and not isRank then Store("trainerUnavailable")[prof] = true end
+            if kind == "unavailable" and prof and not isRank then Store("trainerUnavailable")[prof], more[prof] = true, true end
+        end
+        if name and prof then highest[prof] = math.max(highest[prof] or 0, not isRank and rank or 0) end
+    end
+    -- A character who knows all this trainer teaches sees an empty list, or only the next rank.
+    local taught = all and not next(highest) and CraftProfit.TrainerOf(who)
+    if taught then highest[taught] = 0 end
+    for prof, skill in pairs(highest) do
+        if all or not Ticked and more[prof] then
+            local lists = CharStore("trainerLists")
+            lists[prof] = lists[prof] or {}
+            lists[prof][who or "?"] = CraftProfit.ListTop(prof, who, skill)
         end
     end
     -- The route's note on a plan changed by this visit compares with the plan before it.
@@ -4188,7 +4387,14 @@ local function Guidance(route, profName, crafting)
     if not Known(recipe) then
         local learn = input.learnInfo
         if learn.source == "trainer" then
-            return At((learn.unsure and "See if your trainer teaches %s" or "Learn %s at your trainer"):format(recipe.name), "Learn", trainer, input, "trainer")
+            if learn.unseen and learn.unseen ~= "new" then
+                return At(("Find %s %s trainer for %s"):format(learn.unseen == "higher" and "a higher" or "another", profName, recipe.name), "Learn",
+                    CraftProfit.NotTaught(learn), input, "trainer")
+            end
+            local go = At((learn.unseen and "See if your trainer teaches %s" or "Learn %s at your trainer"):format(recipe.name), "Learn", trainer, input, "trainer")
+            -- Not every trainer has it: the one who showed it does.
+            if learn.who then go.first = "Go to a trainer who teaches it first, such as " .. learn.who end
+            return go
         end
         local item = learn.itemID and ItemName(learn.itemID) or recipe.name
         if learn.itemID and Held(learn.itemID) > 0 then
@@ -4314,7 +4520,7 @@ function NextAction(list, route)
     -- Guessed skills may change the route at the first trainer visit, and with it what to buy.
     local guess = false
     if go.place == "auction" and not (route.kept and route.kept.got) and not Store("trainerUnavailable")[name] then
-        for _, input in ipairs(route.learn) do guess = guess or input.learnInfo.estimated end
+        for _, input in ipairs(route.learn) do guess = guess or CraftProfit.TrainerTells(input.learnInfo) end
     end
     if go.place == "auction" and not go.noButton then
         return { text = ("Make the Auctionator shopping list \"%s\""):format(ShoppingListName(name)), say = go.text,
