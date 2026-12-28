@@ -310,6 +310,16 @@ do
     assert(Plain(CP.Paid(4500, true)) == "costs about 45s", "a guessed fee")
     assert(Plain(CP.FooterText({ spend = 100000, spareSpend = 20000, recipesCost = 5000, sales = 300000 }))
         == "You pay 10g 50s first, 2g of it for spare materials. Vendors then pay you 30g.")
+    -- What has no known price is named, on the line under the list instead of the spares.
+    local route = { spend = 154600, spareSpend = 7600, recipesCost = 0, sales = 167100, unknown = { recipes = true }, todo = true }
+    assert(Plain(CP.FooterText(route)) == "You pay 15g 46s first, 76s of it for spare materials, plus recipes with no known price. "
+        .. "Vendors then pay you 16g 71s.")
+    assert(Plain(CP.FooterText(route, true)) == "You pay 15g 46s first, plus recipes with no known price. Vendors then pay you 16g 71s.")
+    route.unknown.materials = true
+    assert(Plain(CP.FooterText(route, true)):find("plus things with no known price.", 1, true))
+    route = { spend = 0, spareSpend = 0, recipesCost = 0, sales = 0, unknown = { recipes = true }, todo = true }
+    assert(CP.FooterText(route) == "You still pay for recipes with no known price.")
+    assert(CP.FooterText({ spend = 0, spareSpend = 0, recipesCost = 0, sales = 0, todo = true }) == "You pay nothing first.")
     assert(Plain(CP.FooterText({ spend = 0, spareSpend = 0, recipesCost = 0, sales = 0 })) == "You have all it needs.")
 end
 -- Everything on the screen and in its tooltips, before and after shopping.
@@ -330,6 +340,18 @@ local function Screen(where)
         Column(row.cols[4].text, where .. ", " .. row.name.text)
         if row.scripts.OnEnter then InWords(Tip(row), where) end
     end
+    -- The rows add up to what the choice says: steps, tools and fees (a copper each for rounding).
+    local route, sum = list.route, 0
+    for _, row in ipairs(Rows()) do
+        local e = row.entry
+        sum = sum + (e.step and e.kind == "step" and e.step.cost or e.kind == "tool" and e.tool.cost
+            or e.kind == "learn" and e.input.learnCost or e.kind == "rank" and e.rank.cost or 0)
+    end
+    assert(math.abs(sum - route.total) <= #route.buys + 1, ("%s: the rows add up to %d, the total is %d"):format(where, sum, route.total))
+    -- The footer never leaves out what has no known price.
+    local unknown = false
+    for _, row in ipairs(Rows()) do unknown = unknown or Plain(row.cols[4].text) == "price unknown" end
+    assert(Has(list.total.text, "no known price") == unknown and Has(Tip(list.footer), "no known price") == unknown, where .. ": " .. list.total.text)
 end
 for _, fast in ipairs({ true, false }) do
     Owner({ fast = fast })
@@ -342,6 +364,11 @@ for _, fast in ipairs({ true, false }) do
     assert(tip:find("In all it earns [%dgs ]+%. That comes from selling what you make to a vendor%. You pay [%dgs ]+ first"), tip)
     Shop({})
     Screen("after shopping")
+    -- Bought, the trainer never seen: the fees are still to pay.
+    assert(Has(list.total.text, "You still pay for recipes with no known price. Vendors then pay you"), list.total.text)
+    Train()
+    Screen("after shopping and the trainer")
+    assert(Has(list.total.text, "You pay ") and list.route.recipesCost > 0, list.total.text)
 end
 
 -- 2. The two routes compared -------------------------------------------------
@@ -451,6 +478,51 @@ do
     assert(text == "Craft 2 of 3 Black Mageweave Leggings" and more() == "For the last one: buy 10 Mageweave Cloth", text .. " / " .. more())
 end
 
+-- What a later step needs besides materials is named too, while the player is where it is sold.
+do
+    Load({ line = 129, skill = 150, max = 225, target = 225 })
+    local input
+    for _, learn in ipairs(list.route.learn) do if learn.learnInfo.source == "AH" then input = input or learn end end
+    assert(input and list.route.steps[1].recipe ~= input, "a later step's manual is sold at the auction house")
+    local manual = input.learnInfo.itemID
+    mock.fire("AUCTION_HOUSE_SHOW")
+    mock.wait(1)
+    for _ = 1, 5 do
+        for _, buy in ipairs(list.route.buys) do HELD[buy.id] = (HELD[buy.id] or 0) + buy.buy end
+        Settle()
+    end
+    assert(Has(list.say.text, ("Buy %s at the auction house"):format(ITEMS[manual][1])), list.say.text)
+    assert(list.subject == input or list.subject.recipe.id == input.recipe.id)
+    -- The same at a merchant who sells it.
+    mock.fire("AUCTION_HOUSE_CLOSED")
+    MerchantFrame = mock.Frame("Frame")
+    GetMerchantNumItems, GetMerchantItemID = function() return 1 end, function() return manual end
+    C_MerchantFrame = { GetItemInfo = function() return { name = ITEMS[manual][1], price = 100, stackCount = 1 } end }
+    mock.fire("MERCHANT_SHOW")
+    mock.wait(1)
+    assert(Has(list.say.text, ("Buy %s from this merchant"):format(ITEMS[manual][1])), list.say.text)
+    for _, learn in ipairs(list.route.learn) do
+        if learn.learnInfo.itemID then HELD[learn.learnInfo.itemID] = 1 end
+    end
+    Settle()
+    assert(not Has(list.say.text, "Buy "), list.say.text)
+    mock.fire("MERCHANT_CLOSED")
+    -- A tool for a later step.
+    Load({ line = 185, skill = 1, max = 75, target = 300 })
+    local tool
+    for _, buy in ipairs(list.route.buys) do if ITEMS[buy.id][1] == "Flint and Tinder" then tool = buy end end
+    assert(tool and tool.buy == 1, "a tool to buy is on the shopping list")
+    mock.fire("AUCTION_HOUSE_SHOW")
+    mock.wait(1)
+    for _ = 1, 5 do
+        for _, buy in ipairs(list.route.buys) do
+            if ITEMS[buy.id][1] ~= "Flint and Tinder" then HELD[buy.id] = (HELD[buy.id] or 0) + buy.buy end
+        end
+        Settle()
+    end
+    assert(Has(list.say.text, "Flint and Tinder at the auction house"), list.say.text)
+end
+
 -- 5. From the first shopping trip to 225 with good, usual and bad luck -------
 -- Every chance a quarter better, as it is, or a fifth worse; a sure craft stays sure.
 -- before: the trips to the auction house the module needed at commit ab15079 ("Merge branch
@@ -483,16 +555,56 @@ for _, choice in ipairs({
         end
     end
 end
--- Prices moving don't move it either; a click on its line lets go, and only then.
+-- Prices moving don't move it either, nor whether a bolt is made or bought; a click on its line lets
+-- go, and only then.
+local function PricesTo(prices)
+    for name, price in pairs(prices) do PRICE[idByName[name]] = price end
+    mock.fire("AUCTION_HOUSE_SHOW") -- reads the prices again
+    Settle()
+    mock.fire("AUCTION_HOUSE_CLOSED")
+    Settle()
+end
+local function NothingToBuy(where)
+    for _, buy in ipairs(list.route.buys) do
+        assert(buy.buy == 0, ("%s: buy %d %s"):format(where, buy.buy, ITEMS[buy.id][1]))
+    end
+    assert(not Has(list.hint.text, "buy ") and not Has(list.say.text, "Buy "), where .. ": " .. list.say.text .. " / " .. list.hint.text)
+end
+for _, fast in ipairs({ true, false }) do
+    Owner({ fast = fast })
+    mock.fire("AUCTION_HOUSE_SHOW")
+    Train()
+    Shop({})
+    local was = Order()
+    for _, prices in ipairs({
+        { ["Mageweave Cloth"] = 260 }, { ["Mageweave Cloth"] = 300 }, { ["Mageweave Cloth"] = 9000, ["Runecloth"] = 5000 },
+        { ["Mageweave Cloth"] = 240, ["Bolt of Mageweave"] = 100, ["Bolt of Runecloth"] = 100 },
+    }) do
+        PricesTo(prices)
+        assert(Order() == was, Order() .. " / " .. was)
+        NothingToBuy("cloth at " .. (prices["Mageweave Cloth"]))
+        assert(Has(list.hint.text, "make "), list.hint.text)
+    end
+    -- And further along the route.
+    HELD[idByName["Bolt of Mageweave"]] = HELD[idByName["Bolt of Mageweave"]] + 10
+    HELD[idByName["Mageweave Cloth"]] = HELD[idByName["Mageweave Cloth"]] - 50
+    PricesTo({ ["Mageweave Cloth"] = 300, ["Bolt of Mageweave"] = 1400 })
+    NothingToBuy("some bolts made")
+end
+do
+    -- The other way round: bolts were the cheaper buy, and stay it when cloth gets cheap.
+    Owner({ fast = true })
+    PricesTo({ ["Bolt of Mageweave"] = 1000 })
+    mock.fire("AUCTION_HOUSE_SHOW")
+    Train()
+    Shop({})
+    assert(HELD[idByName["Bolt of Mageweave"]] > 22 and not HELD[idByName["Mageweave Cloth"]])
+    PricesTo({ ["Mageweave Cloth"] = 50 })
+    NothingToBuy("bolts bought")
+end
 do
     Owner({ fast = true })
     Shop({})
-    local was = Order()
-    PRICE[idByName["Runecloth"]], PRICE[idByName["Mageweave Cloth"]] = 5000, 9000
-    mock.fire("AUCTION_HOUSE_SHOW")
-    Settle()
-    mock.fire("AUCTION_HOUSE_CLOSED")
-    assert(Order() == was, Order() .. " / " .. was)
     local row = Rows("replan")[1]
     assert(row and Has(row.name.text, "This stays the route you bought for"))
     row.scripts.OnClick(row, "LeftButton")
