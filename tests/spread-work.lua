@@ -131,6 +131,18 @@ local function Same(a, b, where)
     for k in pairs(b) do assert(a[k] ~= nil, where .. "." .. tostring(k) .. " is new") end
 end
 
+-- What steps hold on purpose that the old planner's didn't, by name: what each must be, worked
+-- out from the old step. Anything else new, or a wrong value here, fails in Same.
+local ADDED = {
+    -- 28bbfec (the Level route in plain words): whether every craft of the step gives a point.
+    sure = function(step)
+        for s = step.from, step.to - 1 do
+            if CP.SkillUpChance(s, step.recipe.yellow, step.recipe.grey) < 1 then return false end
+        end
+        return true
+    end,
+}
+
 local learnedSome = 0
 CP.CRAFT_COST = 0 -- the old planner gave a craft's time no cost
 for case = 1, 300 do
@@ -138,6 +150,9 @@ for case = 1, 300 do
     local skill = 100 + math.random(0, 150)
     local target = skill + math.random(1, 120)
     local old, new = Old.Route(skill, target, recipes), CP.Route(skill, target, recipes)
+    for _, step in ipairs(old.steps) do
+        for key, Expected in pairs(ADDED) do step[key] = Expected(step) end
+    end
     Same(old.steps, new.steps, "case " .. case .. " steps")
     assert(#old.learn == #new.learn, "case " .. case)
     for i, r in ipairs(old.learn) do assert(new.learn[i] == r, "case " .. case .. " learn order") end
