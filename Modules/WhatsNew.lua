@@ -29,6 +29,11 @@ local function CraftProfit(self) return self.craftProfitSupported end
 -- the page it doesn't show. A feature may also have `shown(self)`, for one only
 -- some clients have.
 local NOTES = {
+    { version = "1.70.0", fix = "Stat Drinks: rums, Gordok Green Grog and Kreeg's Stout Beatdown now have their own reminder icon and switch.", page = "remindersSettings" },
+    { version = "1.70.0", fix = "Craft Profit: the Level route's choices are now Save gold and Save time, and say what each one earns or costs." },
+    { version = "1.70.0", fix = "Craft Profit: the Level route's shopping list adds spare materials for crafts that give no skill point." },
+    { version = "1.70.0", fix = "Craft Profit: when you're short of materials, the next step says how many you can craft and what to get for the rest." },
+    { version = "1.70.0", fix = "Craft Profit: once you buy materials for a Level route, it stays on that route." },
     { version = "1.69.0", feature = "Other consumables: one reminder icon for the jujus, Zanza potions, rums and scrolls in your bags. Its switch is in the Reminders settings.", page = "remindersSettings" },
     { version = "1.69.0", feature = "Dragonbreath Chili: a reminder icon appears when you carry it and lack its buff; right-click it to eat. Its switch is in the Reminders settings.", page = "remindersSettings" },
     { version = "1.69.0", fix = "Reminder icon lists show the time left on each buff you already have.", page = "remindersSettings" },
