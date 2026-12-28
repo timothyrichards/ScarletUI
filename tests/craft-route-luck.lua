@@ -30,7 +30,8 @@ local function Settle()
 end
 
 -- o: line (the skill line, else Tailoring), skill, max, target, fast (that route is picked), held (item =
--- count), price (item = copper, false for none), without (recipe IDs the game doesn't have).
+-- count), price (item = copper, false for none), without (recipe IDs the game doesn't have),
+-- tool (what the recipes learned from an item need besides).
 local function Load(o)
     mock.reset()
     recipes, profName = {}, PROFESSIONS[o.line or 197]
@@ -107,6 +108,7 @@ local function Load(o)
         GetRecipeRequirements = function(id)
             local r, needs = byID[id], {}
             if r[6] then needs[1] = { name = r[6], type = 0, met = false } end
+            if o.tool and type(r[5]) == "table" and not r[5][2] then needs[#needs + 1] = { name = o.tool, type = 1, met = false } end
             for _, name in ipairs(r[7]) do needs[#needs + 1] = { name = name, type = 1, met = (HELD[idByName[name]] or 0) > 0 } end
             return needs
         end,
@@ -171,11 +173,12 @@ local function Shop(bought)
     mock.wait(1)
 end
 
--- A trainer visit that learns all the route wants and the skill allows.
-local function Train()
+-- A trainer visit that learns all the route wants and the skill allows. upTo: what the trainer's recipes
+-- need at most (any).
+local function Train(upTo)
     local services = {}
     for _, r in ipairs(recipes) do
-        if r[5] ~= true and r[5][2] then services[#services + 1] = r end
+        if r[5] ~= true and r[5][2] and r[5][1] <= (upTo or 300) then services[#services + 1] = r end
     end
     IsTradeskillTrainer = function() return true end
     GetNumTrainerServices = function() return #services end
@@ -318,6 +321,11 @@ do
     route.unknown.materials = true
     assert(Plain(CP.FooterText(route, true)):find("plus things with no known price.", 1, true))
     route = { spend = 0, spareSpend = 0, recipesCost = 0, sales = 0, unknown = { recipes = true }, todo = true }
+    -- What waits for a trainer: an amount of its own, never in what is paid first.
+    local waits = { spend = 100000, spareSpend = 0, recipesCost = 0, sales = 300000, laterSpend = 50000, unknown = { recipes = true } }
+    assert(Plain(CP.FooterText(waits)) == "You pay 10g first, plus recipes with no known price. Later about 5g more, "
+        .. "for recipes no trainer has shown you yet. Vendors then pay you 30g.")
+    assert(Plain(CP.FooterText(waits, true)) == "You pay 10g first, later 5g and recipes with no known price. Vendors pay you 30g.")
     assert(CP.FooterText(route) == "You still pay for recipes with no known price.")
     assert(CP.FooterText({ spend = 0, spareSpend = 0, recipesCost = 0, sales = 0, todo = true }) == "You pay nothing first.")
     assert(Plain(CP.FooterText({ spend = 0, spareSpend = 0, recipesCost = 0, sales = 0 })) == "You have all it needs.")
@@ -358,14 +366,14 @@ for _, fast in ipairs({ true, false }) do
     Screen("first look")
     -- The sums on the screen add up: what it earns is what vendors pay less what is paid for the usual crafts.
     for _, route in ipairs({ list.route.cheapRoute, list.route.fastRoute }) do
-        assert(math.abs(route.spend - route.spareSpend + route.recipesCost - route.sales - route.total) < 1)
+        assert(math.abs(route.spend - route.spareSpend + route.laterSpend + route.recipesCost - route.sales - route.total) < 1)
     end
     local tip = Tip(list.choices[1])
     assert(tip:find("In all it earns [%dgs ]+%. That comes from selling what you make to a vendor%. You pay [%dgs ]+ first"), tip)
     Shop({})
     Screen("after shopping")
     -- Bought, the trainer never seen: the fees are still to pay.
-    assert(Has(list.total.text, "You still pay for recipes with no known price. Vendors then pay you"), list.total.text)
+    assert(Plain(list.total.text):find("^You still pay for recipes with no known price%. Later [%dgs ]+ more%. Vendors pay you"), list.total.text)
     Train()
     Screen("after shopping and the trainer")
     assert(Has(list.total.text, "You pay ") and list.route.recipesCost > 0, list.total.text)
@@ -508,7 +516,7 @@ do
     assert(not Has(list.say.text, "Buy "), list.say.text)
     mock.fire("MERCHANT_CLOSED")
     -- A tool for a later step.
-    Load({ line = 185, skill = 1, max = 75, target = 300 })
+    Load({ line = 185, skill = 1, max = 75, target = 300, tool = "Flint and Tinder" })
     local tool
     for _, buy in ipairs(list.route.buys) do if ITEMS[buy.id][1] == "Flint and Tinder" then tool = buy end end
     assert(tool and tool.buy == 1, "a tool to buy is on the shopping list")
@@ -672,6 +680,8 @@ for _, fast in ipairs({ true, false }) do
             mock.fire("AUCTION_HOUSE_SHOW")
             mock.wait(1)
             LookAll(name .. " at the auction house")
+            Train(skill + 20) -- the rest needs a higher trainer
+            LookAll(name .. " after a low trainer")
         end
     end
 end
