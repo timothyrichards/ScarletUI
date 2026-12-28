@@ -789,8 +789,7 @@ function CraftProfit.Reserve(steps, via, held, again)
     local reserve = {}
     if not risky.any then return reserve end
 
-    -- waiting: for a recipe no trainer has shown, whose materials aren't bought yet (see Shopping).
-    local stock, need, made, waiting = {}, {}, {}, false
+    local stock, need, made = {}, {}, {}
     local function Take(id, n, depth)
         local recipe = depth < 3 and (via(id) or made[id])
         local have = stock[id] or recipe and held(id) or 0
@@ -798,7 +797,7 @@ function CraftProfit.Reserve(steps, via, held, again)
         stock[id], n = have - take, n - take
         if n <= 0 then return end
         if not recipe then
-            if not waiting then need[id] = (need[id] or 0) + n end
+            need[id] = (need[id] or 0) + n
             return
         end
         local yield = recipe.yield or 1
@@ -812,8 +811,8 @@ function CraftProfit.Reserve(steps, via, held, again)
         for id in pairs(need) do need[id] = 0 end
         for i, step in ipairs(steps) do
             local r, crafts = step.recipe, Crafts(i, step)
-            waiting = r.unseen
-            for _, reagent in ipairs(r.reagents) do Take(reagent.id, reagent.count * crafts, 0) end
+            -- A recipe no trainer has shown waits: nothing is bought for it, and it gets what the others leave (see Shopping).
+            for _, reagent in ipairs(r.unseen and NONE or r.reagents) do Take(reagent.id, reagent.count * crafts, 0) end
             if r.output and used[r.output] then
                 stock[r.output] = (stock[r.output] or held(r.output) or 0) + math.floor(crafts * (r.yield or 1))
                 made[r.output] = not r.unseen and r or nil
@@ -903,13 +902,55 @@ function CraftProfit.Shopping(steps, buy, via, held, tools, reserve, stocked, ha
         end
         return entry
     end
+    -- What the steps that don't wait take of what is held and of what earlier steps made, by item: played
+    -- out on its own first, so a step that waits leaves it alone, crafted materials too.
+    -- ponytail: without their tools' materials (what those lack is handed back below), and a step that waits also leaves
+    -- alone what a later step will make in time, so what waits can be a little too much, never what is to be bought.
+    local own, waiting = {}, false
+    for _, step in ipairs(steps) do waiting = waiting or step.recipe.unseen end
+    if waiting then
+        local has = {}
+        local function Has(id)
+            if not has[id] then has[id], own[id] = { held = held(id) or 0, made = 0 }, { held = 0, made = 0 } end
+            return has[id]
+        end
+        local function Take(id, n, depth)
+            local stock = Has(id)
+            for _, pile in ipairs({ "held", "made" }) do
+                local take = math.min(stock[pile], n)
+                stock[pile], own[id][pile], n = stock[pile] - take, own[id][pile] + take, n - take
+            end
+            local recipe = n > 0 and depth < 3 and via(id)
+            if not recipe then return end
+            local times = math.ceil(n / (recipe.yield or 1) - 1e-9)
+            stock.held = stock.held + times * (recipe.yield or 1) - n
+            for _, reagent in ipairs(recipe.reagents) do Take(reagent.id, reagent.count * times, depth + 1) end
+        end
+        for _, step in ipairs(steps) do
+            Pause("shopping list")
+            local r = step.recipe
+            for _, reagent in ipairs(r.unseen and NONE or r.reagents) do Take(reagent.id, reagent.count * step.crafts, 0) end
+            if r.output then
+                local stock = Has(r.output)
+                stock.made = stock.made + math.floor(step.crafts * (r.yield or 1))
+            end
+        end
+    end
+    -- How much of n a step may take from a pile that holds have.
+    local function Share(id, pile, have, n, waits)
+        local mine = own[id]
+        if waits then return math.min(math.max(have - (mine and mine[pile] or 0), 0), n) end
+        local take = math.min(have, n)
+        if mine then mine[pile] = math.max(mine[pile] - take, 0) end
+        return take
+    end
     local Craft
     local function Need(id, n, depth, step, by)
         local entry, waits = Entry(id), step.recipe.unseen or by.input and by.input.unseen
-        local take = math.min(left[id], n)
+        local take = Share(id, "held", left[id], n, waits)
         local pile = waits and "heldLater" or "held"
         left[id], entry[pile], n = left[id] - take, entry[pile] + take, n - take
-        take = math.min(made[id] or 0, n)
+        take = Share(id, "made", made[id] or 0, n, waits)
         if take > 0 then
             made[id], entry.made, n = made[id] - take, entry.made + (waits and 0 or take), n - take
             reused[#reused + 1] = { id = id, count = take, by = by }
@@ -1166,6 +1207,40 @@ end
 -- Secret values (Forever) count as unknown: never compared.
 local function Readable(value)
     if value ~= nil and not (issecretvalue and issecretvalue(value)) then return value end
+end
+
+-- The profession of the trainer whose window is open, for a list that shows none of its services: the one
+-- whose recipes they (who) showed before, else the character's own one their title names ("Expert Tailor").
+-- ponytail: English titles, told as in IsRankService; elsewhere such a first visit says nothing.
+function CraftProfit.TrainerOf(who)
+    for prof, lists in pairs(who and CharStore("trainerLists") or NONE) do if lists[who] then return prof end end
+    for _, key in ipairs(who and { "learn", "trainerKnown" } or NONE) do
+        for _, record in pairs(Store(key)) do if record.who == who and record.prof then return record.prof end end
+    end
+    local unit = C_TooltipInfo and C_TooltipInfo.GetUnit and C_TooltipInfo.GetUnit("npc")
+    local title = unit and unit.lines and unit.lines[2] and Readable(unit.lines[2].leftText)
+    for word in (type(title) == "string" and title or ""):gmatch("%a+") do
+        for prof in pairs(Cache().professions) do if word:sub(1, 3) == prof:sub(1, 3) then return prof end end
+    end
+end
+
+-- The highest skill on a trainer's list, never lower than on an earlier visit: known recipes drop off it (its
+-- Already Known box). listed: the highest shown now. Else what they showed before, else, with nothing to
+-- go by, what a trainer asks for the recipes this character knows, as it is those the list hides.
+function CraftProfit.ListTop(prof, who, listed)
+    local lists = CharStore("trainerLists")[prof]
+    local top = math.max(listed, lists and lists[who or "?"] or 0)
+    for _, key in ipairs(who and { "learn", "trainerKnown" } or NONE) do
+        for _, record in pairs(Store(key)) do
+            if record.who == who and record.prof == prof then top = math.max(top, record.skill or 0) end
+        end
+    end
+    local saved = top == 0 and Cache().professions[prof]
+    for _, r in ipairs(saved and saved.recipes or NONE) do
+        local yellow = r.learned ~= false and not CraftProfit.NotTrainers(r.id) and CraftProfit.YellowGrey(r.id)
+        if yellow then top = math.max(top, CraftProfit.TrainerSkill(prof, yellow) or 0) end
+    end
+    return top
 end
 
 -- A skill rank to keep, or nil when it isn't a plain number (secret on Forever).
@@ -3904,13 +3979,16 @@ local function RecordTrainer()
             -- Unavailable services are listed only while that filter is ticked.
             if kind == "unavailable" and prof and not isRank then Store("trainerUnavailable")[prof], more[prof] = true, true end
         end
-        if name and prof and not isRank then highest[prof] = math.max(highest[prof] or 0, rank or 0) end
+        if name and prof then highest[prof] = math.max(highest[prof] or 0, not isRank and rank or 0) end
     end
+    -- A character who knows all this trainer teaches sees an empty list, or only the next rank.
+    local taught = all and not next(highest) and CraftProfit.TrainerOf(who)
+    if taught then highest[taught] = 0 end
     for prof, skill in pairs(highest) do
         if all or not Ticked and more[prof] then
             local lists = CharStore("trainerLists")
             lists[prof] = lists[prof] or {}
-            lists[prof][who or "?"] = skill
+            lists[prof][who or "?"] = CraftProfit.ListTop(prof, who, skill)
         end
     end
     -- The route's note on a plan changed by this visit compares with the plan before it.

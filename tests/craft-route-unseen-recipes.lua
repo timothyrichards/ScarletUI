@@ -20,9 +20,9 @@ local CP, list, db, book, HELD, SKILL, LEARNED, line
 local function Real(r) return type(r[5]) == "table" and r[5][2] and r[5][1] or nil end -- a trainer's skill for it
 
 -- A visit: shows(r) picks what this trainer teaches of the profession, by their name. boxes: which
--- filter boxes are ticked (false: a client that doesn't tell).
+-- filter boxes are ticked (false: a client that doesn't tell). extra: { rank = a rank service besides, title = the trainer's }.
 local ALL = { available = true, unavailable = true, used = false }
-local function Visit(who, shows, boxes)
+local function Visit(who, shows, boxes, extra)
     boxes = boxes == nil and ALL or boxes
     local services = {}
     for _, r in ipairs(RECIPES[line]) do
@@ -30,6 +30,8 @@ local function Visit(who, shows, boxes)
         local kind = skill and (LEARNED[r[1]] and "used" or skill <= SKILL and "available" or "unavailable")
         if skill and shows(r) and (boxes or ALL)[kind] then services[#services + 1] = { r[2], kind, skill, r[5][2] } end
     end
+    if extra and extra.rank then services[#services + 1] = { extra.rank, "unavailable", 200, 50000 } end
+    C_TooltipInfo.GetUnit = extra and extra.title and function() return { lines = { { leftText = who }, { leftText = extra.title } } } end or nil
     IsTradeskillTrainer = function() return true end
     GetTrainerServiceTypeFilter = boxes and function(kind) return boxes[kind] end or nil
     UnitName = function(unit) return unit == "npc" and who or "Me" end
@@ -300,6 +302,44 @@ db.global = other
 Visit("Nobody", function() return false end)
 assert(BoltRow().cols[2].text == "not seen" and not Row("teach this"))
 
+-- A player who knows all that trainer teaches: with Already Known not ticked the list is empty, or has
+-- only the next rank. It is a whole list all the same.
+local function KnowsAll(skill, visits)
+    local known = { [LEGGINGS] = true }
+    for _, r in ipairs(RECIPES[197]) do known[r[1]] = Real(r) and Ordinary(r) or nil end
+    Load({ line = 197, skill = skill, max = 225, target = 225, known = known, char = OnlyBolt() })
+    visits()
+end
+local function Told(what)
+    assert(Row("Learn Bolt of Runecloth") and Row(NOT_HERE), what)
+    assert(not Row("see your trainer before you buy"), what .. ": the player has read that list")
+end
+KnowsAll(188, function() Visit("Georgio Bolero", Ordinary, nil, { rank = "Artisan Tailor" }) end)
+Told("only the next rank listed")
+KnowsAll(188, function() Visit("Georgio Bolero", Ordinary, nil, { title = "Expert Tailor" }) end)
+Told("nothing listed, the first visit")
+assert(db.char.craftProfit.trainerLists.Tailoring["Georgio Bolero in Felwood"] >= 180, "it goes up to what the player learned")
+KnowsAll(214, function() Visit("Georgio Bolero", Ordinary, nil, { title = "Expert Tailor" }) end)
+assert(list.say.text == "Find a higher Tailoring trainer for Bolt of Runecloth", list.say.text)
+-- Nothing listed and nothing that tells the profession, or a box not ticked: nothing is said.
+KnowsAll(188, function() Visit("Georgio Bolero", Ordinary) end)
+assert(BoltRow() and not Row("teach this") and Row("see your trainer before you buy"))
+KnowsAll(188, function() Visit("Georgio Bolero", Ordinary, { available = true }, { title = "Expert Tailor" }) end)
+assert(not Row("teach this"))
+-- Known by what they showed before, without a title; and the list never gets shorter as its recipes are learned.
+Player({ skill = 172, visits = function() Visit("Georgio Bolero", Ordinary) end })
+local lists = db.char.craftProfit.trainerLists.Tailoring
+assert(lists["Georgio Bolero in Felwood"] == 180)
+for _, upTo in ipairs({ 150, 185 }) do -- most of them learned, then all
+    for _, r in ipairs(RECIPES[197]) do if Real(r) and Real(r) <= upTo then LEARNED[r[1]] = true end end
+    SKILL = 188
+    Visit("Georgio Bolero", function(r) return Ordinary(r) and Real(r) <= 160 end)
+    assert(lists["Georgio Bolero in Felwood"] == 180, lists["Georgio Bolero in Felwood"])
+end
+db.char.craftProfit.trainerLists = nil -- what an alt saw: its records still name the trainer and how far they go
+Visit("Georgio Bolero", Ordinary)
+assert(db.char.craftProfit.trainerLists.Tailoring["Georgio Bolero in Felwood"] == 180)
+
 -- 4. The route leans on what no trainer has shown only where that pays ------------
 -- A recipe the player knows wins while it costs up to a quarter more; the same recipe seen wins at once.
 do
@@ -380,6 +420,36 @@ do
         function() return 12 end)
     assert(#buys == 1 and buys[1].held == 10 and buys[1].buy == 0 and spend == 0 and not short)
     assert(#later == 1 and later[1].count == 8 and laterSpend == 80)
+end
+-- A material the player crafts too: 10 bolts held go to the known step, wherever it stands, and no cloth
+-- is bought because of the other one. The same for what an earlier step made.
+do
+    local BOLTS, CLOTH = 7, 5
+    local craft = { id = 9, output = BOLTS, yield = 1, reagents = { { id = CLOTH, count = 2 } } }
+    local function Step(id, unseen, crafts) return { crafts = crafts or 10, recipe = { recipe = { id = id }, unseen = unseen, reagents = { { id = BOLTS, count = 1 } } } } end
+    local function Shop(steps, held)
+        local buys, crafts, _, reused, _, _, _, later = CP.Shopping(steps, function() return 10 end, function(id) return id == BOLTS and craft or nil end,
+            function(id) return id == BOLTS and held or 0 end)
+        local now = 0
+        for _, buy in ipairs(buys) do now = now + buy.buy end
+        return now, later[1] and later[1].count or 0, #crafts, reused
+    end
+    for _, steps in ipairs({ { Step(1, "new"), Step(2) }, { Step(2), Step(1, "new") } }) do
+        local now, later, crafts = Shop(steps, 10)
+        assert(now == 0 and later == 20 and crafts == 0, ("buy %d now, %d later"):format(now, later))
+        now, later = Shop(steps, 14) -- the 4 left over go to the one that waits
+        assert(now == 0 and later == 12, ("buy %d now, %d later"):format(now, later))
+        now, later = Shop(steps, 4) -- the known step's own shortfall
+        assert(now == 12 and later == 20, ("buy %d now, %d later"):format(now, later))
+    end
+    local maker = { crafts = 10, recipe = { recipe = { id = 3 }, output = BOLTS, yield = 1, reagents = {} } }
+    local now, later, _, reused = Shop({ maker, Step(1, "new"), Step(2) }, 0)
+    assert(now == 0 and later == 20 and #reused == 1 and reused[1].by.recipe.recipe.id == 2, "what a step made too")
+    -- Nor spare cloth for the other one's luck.
+    local function Risky(id, unseen) return { from = 100, to = 110, crafts = 20, recipe = { recipe = { id = id }, unseen = unseen, yellow = 90, grey = 130, reagents = { { id = CLOTH, count = 2 } } } } end
+    local function Held() return 45 end
+    local alone, both = CP.Reserve({ Risky(2) }, function() end, Held), CP.Reserve({ Risky(1, "new"), Risky(2) }, function() end, Held)
+    assert(alone[CLOTH] == both[CLOTH], ("spares: %s alone, %s with the other"):format(tostring(alone[CLOTH]), tostring(both[CLOTH])))
 end
 
 -- 6. The route somebody bought for ---------------------------------------------------
