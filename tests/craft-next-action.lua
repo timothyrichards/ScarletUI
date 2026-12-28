@@ -105,7 +105,7 @@ ScarletUI = {
 db.factionrealm.craftProfitPriced = { [100] = true } -- an old save's list, cleared at setup
 mock.helpers()
 dofile("Modules/CraftProfit.lua")
-local Money = ScarletUI.CraftProfit.Money
+local Money = ScarletUI.CraftProfit.Gold
 ScarletUI:SetupCraftProfit()
 assert(db.factionrealm.craftProfitPriced == nil)
 book.Open()
@@ -163,7 +163,7 @@ for _, f in ipairs(mock.frames) do assert(f.text ~= "Next action", "the old butt
 assert(list.hint.points[1][1] == "TOPLEFT" and list.hint.points[2][1] == "TOPRIGHT", "the hint on the top line")
 assert(list.say.points[1][1] == "BOTTOMLEFT" and list.say.points[2][1] == "BOTTOMRIGHT", "the step on the bottom line")
 local text = Hover()
-assert(Has(text, "Next step") and Has(text, "Does the next thing in the list for wherever you are")
+assert(Has(text, "Next step") and Has(text, "Does the next thing in the list for where you are")
     and Has(text, "makes an Auctionator shopping list of what to buy at the auction house"), text)
 
 -- 3. The next step is buying the plans at the auction house: the button makes the
@@ -186,11 +186,15 @@ assert(Calls() == 2 and Made() == "Plans: Iron Mace x1, Copper Bar x27", Made())
 -- The bottom right button makes the same list.
 list.export.scripts.OnClick(list.export)
 assert(Calls() == 3 and Made() == "Plans: Iron Mace x1, Copper Bar x27", Made())
--- The plans bought from their listing wait in the mail: collected first, off the list.
+-- The plans bought from their listing wait in the mail, off the list. While the player is at the
+-- auction house the bars come first; away from it the mailbox does.
 Buying("PlaceBid", 8, 5000)
 mock.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 7) -- another listing
 assert(db.char.craftProfit.bought[900] == nil)
 mock.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 8)
+mock.wait(1)
+Bar("Buy 27 Copper Bar at the auction house", MAKE, "Make list", true, "Copper Bar")
+mock.fire("AUCTION_HOUSE_CLOSED")
 mock.wait(1)
 Bar("Collect your auction house purchases from the mailbox", "Go to a mailbox first", "Collect", false, "Learn Iron Mace")
 list.export.scripts.OnClick(list.export)
@@ -280,7 +284,8 @@ mock.fire("TRAINER_CLOSED")
 IsPlayerSpell = function(id) return id == 2 end -- learned there, before the profession window reads it again
 mock.fire("BAG_UPDATE_DELAYED")
 mock.wait(1)
-Bar("Craft Iron Mace", "This client can't open recipes. Open Blacksmithing first", "Craft", false, "Iron Mace") -- 3 bars make one
+local PART = "Craft 1 of 15 Iron Mace" -- 3 bars make one
+Bar(PART, "This client can't open recipes. Open Blacksmithing first. For the other 14: buy 27 Copper Bar", "Craft", false, "Iron Mace")
 BAGS[100], HELD[100] = 0, 0
 mock.fire("BAG_UPDATE_DELAYED")
 mock.wait(1)
@@ -325,9 +330,9 @@ mock.fire("TRADE_SKILL_SHOW")
 book.Open()
 mock.wait(1)
 before = Calls()
-Bar("Craft 3x Iron Mace", "", "Craft", true, "Iron Mace")
+Bar("Craft 3 of 15 Iron Mace", "For the other 12: collect 10 Copper Bar from the mailbox, buy 14 Copper Bar", "Craft", true, "Iron Mace")
 text = Hover()
-assert(Enabled() and Has(text, "Click: Craft 3x Iron Mace"), text)
+assert(Enabled() and Has(text, "Click: Craft 3 of 15 Iron Mace"), text)
 assert(Calls() == before)
 Click()
 assert(calls[#calls][1] == "CraftRecipe" and calls[#calls][2] == 2 and calls[#calls][3] == 3)
@@ -341,14 +346,15 @@ assert(not Enabled() and Has(text, "You can't craft Iron Mace right now")
 local count = C_TradeSkillUI.GetCraftableCount
 C_TradeSkillUI.GetCraftableCount = nil
 text = Hover()
-assert(Enabled() and Has(text, "Click: Craft 3x Iron Mace"), text)
+assert(Enabled() and Has(text, "Click: Craft 3 of 15 Iron Mace"), text)
 C_TradeSkillUI.GetCraftableCount = count
 -- Window closed, on a client that can't open recipes: disabled, Next says to open it, and why.
 mock.fire("TRADE_SKILL_CLOSE")
 text = Hover()
-assert(not Enabled() and Has(text, "Next: Craft Iron Mace") and Has(text, "Open Blacksmithing first")
+assert(not Enabled() and Has(text, "Next: Craft 3 of 15 Iron Mace") and Has(text, "Open Blacksmithing first")
     and Has(text, "This client can't open recipes"), text)
-Bar("Craft Iron Mace", "This client can't open recipes. Open Blacksmithing first", "Craft", false, "Iron Mace")
+local OTHERS = ". For the other 12: collect 10 Copper Bar from the mailbox, buy 14 Copper Bar"
+Bar("Craft 3 of 15 Iron Mace", "This client can't open recipes. Open Blacksmithing first" .. OTHERS, "Craft", false, "Iron Mace")
 -- Where the client can (Forever's C_TradeSkillUI.OpenRecipe): one click opens the window at
 -- the step's recipe, loading Blizzard's professions UI first; the next click crafts.
 local loads, page = 0, ProfessionsFrame
@@ -358,7 +364,7 @@ C_TradeSkillUI.OpenRecipe = function(id) Call("OpenRecipe", id) end
 before = Calls()
 text = Hover()
 assert(Enabled() and Has(text, "Click: Open Blacksmithing at Iron Mace"), text)
-Bar("Craft Iron Mace", "Open Blacksmithing at Iron Mace", "Open", true, "Iron Mace")
+Bar("Craft 3 of 15 Iron Mace", "Open Blacksmithing at Iron Mace" .. OTHERS, "Open", true, "Iron Mace")
 assert(Calls() == before, "hovering never acts")
 -- In combat it doesn't open and says why.
 mock.combat(true)
@@ -375,7 +381,7 @@ mock.fire("TRADE_SKILL_SHOW")
 book.Open()
 mock.wait(1)
 text = Hover()
-assert(Enabled() and Has(text, "Click: Craft 3x Iron Mace"), text)
+assert(Enabled() and Has(text, "Click: Craft 3 of 15 Iron Mace"), text)
 C_TradeSkillUI.OpenRecipe, ProfessionsFrame_LoadUI, ProfessionsFrame = nil, nil, page
 -- No materials: disabled, the bars still in the mailbox.
 available = 0
@@ -389,7 +395,7 @@ mock.fire("TRADE_SKILL_CLOSE")
 HELD[100] = 1
 mock.fire("BAG_UPDATE_DELAYED")
 mock.wait(1)
-Bar("Buy 29 Copper Bar from a merchant", "Go to a merchant who sells it and buy it there", "Buy", false, "Copper Bar")
+Bar("Buy 29 Copper Bar from a merchant", "Go to a merchant who sells it", "Buy", false, "Copper Bar")
 HELD[100] = 6
 mock.fire("BAG_UPDATE_DELAYED")
 mock.wait(1)

@@ -228,16 +228,16 @@ assert(not route.fast and route == route.cheapRoute and route.fastRoute.steps[1]
 local cheapCrafts, fastCrafts = route.cheapRoute.skillCrafts, route.fastRoute.skillCrafts
 assert(fastCrafts < cheapCrafts)
 -- Each choice shows its route's cost and crafts.
-assert(cheap.text.text:find(("Cheap|r %s, %d crafts"):format(CP.Money(route.cheapRoute.total), cheapCrafts), 1, true), cheap.text.text)
-assert(quick.text.text:find(("Fast|r %s, %d crafts"):format(CP.Money(route.fastRoute.total), fastCrafts), 1, true), quick.text.text)
-assert(cheap.text.text:find("|cffffd100Cheap", 1, true), "the chosen route's name is gold")
-assert(quick.text.text:find("|cff999999Fast", 1, true))
-assert(route.sales == 0 and not list.total.text:find("pay back", 1, true), "vendors pay nothing: left out")
+assert(cheap.text.text:find(("Save gold:|r %s, %d crafts"):format(CP.Paid(route.cheapRoute.total), cheapCrafts), 1, true), cheap.text.text)
+assert(quick.text.text:find(("Save time:|r %s, %d crafts"):format(CP.Paid(route.fastRoute.total), fastCrafts), 1, true), quick.text.text)
+assert(cheap.text.text:find("|cffffd100Save gold", 1, true), "the chosen route's name is gold")
+assert(quick.text.text:find("|cff999999Save time", 1, true))
+assert(route.sales == 0 and not list.total.text:find("Vendors", 1, true), "vendors pay nothing: left out")
 -- The tooltip has the difference.
 quick.scripts.OnEnter(quick)
 local text = table.concat(tip, "\n")
-assert(text:find(("Fast saves %d crafts and costs %s more."):format(cheapCrafts - fastCrafts,
-    CP.Money(route.fastRoute.total - route.cheapRoute.total)), 1, true), text)
+assert(text:find(("Next to Save gold: %d fewer crafts, but you pay %s more."):format(cheapCrafts - fastCrafts,
+    CP.Gold(route.fastRoute.total - route.cheapRoute.total)), 1, true), text)
 -- The Next step bar and the Auctionator export follow the Cheap route.
 list.next.scripts.OnEnter(list.next)
 assert(list.say.text:find("Peacebloom", 1, true), list.say.text)
@@ -251,16 +251,17 @@ mock.wait(1)
 assert(db.char.craftProfit.routeFast == true and db.global.craftProfit.routeFast == nil)
 assert(list.route.fast and list.route == list.route.fastRoute)
 steps = Rows("step")
-assert(#steps == 1 and steps[1].name.text == "Healing Potion" and steps[1].cols[3].text == "~" .. fastCrafts)
+assert(#steps == 1 and steps[1].name.text == "Healing Potion" and steps[1].cols[3].text == "about " .. fastCrafts)
 local buys = Rows("buy")
-assert(#buys == 1 and buys[1].name.text == "Briarthorn" and buys[1].cols[3].text == "buy " .. fastCrafts)
-assert(quick.text.text:find("|cffffd100Fast", 1, true) and cheap.text.text:find("|cff999999Cheap", 1, true))
+assert(#buys == 1 and buys[1].name.text == "Briarthorn" and buys[1].entry.buy.buySpare == buys[1].entry.buy.spare
+    and buys[1].cols[3].text == ("buy %d (%d spare)"):format(fastCrafts + buys[1].entry.buy.spare, buys[1].entry.buy.spare))
+assert(quick.text.text:find("|cffffd100Save time", 1, true) and cheap.text.text:find("|cff999999Save gold", 1, true))
 list.next.scripts.OnEnter(list.next)
 assert(list.say.text:find("Briarthorn", 1, true), list.say.text)
 exported = nil
 list.export.scripts.OnClick(list.export)
 assert(exported and #exported.items == 1 and exported.items[1].name == "Briarthorn"
-    and exported.items[1].quantity == fastCrafts)
+    and exported.items[1].quantity == fastCrafts + buys[1].entry.buy.spare)
 -- It stays across redraws and another click on it, and Cheap comes back with a click on Cheap.
 Redraw()
 Pick(quick)
