@@ -168,8 +168,10 @@ local function Bags()
     C_TooltipInfo.GetHyperlink = function(link)
         Read("tooltip", link)
         local enchant = link:match("item:%d+:(%d+)")
-        return enchant and { lines = { lines[1], lines[2], lines[3], lines[4], lines[5], { leftText = "Enchant " .. enchant } } } or Tooltip()
+        return enchant and { lines = { lines[1], lines[2], lines[3], lines[4], lines[5], { leftText = "Enchant " .. enchant, leftColor = { r = 0, g = 1, b = 0 } } } } or Tooltip()
     end
+    local Hyperlink = C_TooltipInfo.GetHyperlink
+    mock.scanTooltip(function(link) return Hyperlink(link).lines end)
     GetNumBankSlots = function() return 7, true end
     -- Blizzard's item button helpers, which Bag.lua draws its slots with: a texture, a count and a border each.
     SetItemButtonTexture = function() mock.charge(mock.COST.SetTexture) end
