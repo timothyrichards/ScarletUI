@@ -225,13 +225,18 @@ local function Readable(text)
     return type(text) == "string" and not (issecretvalue and issecretvalue(text)) and text ~= ""
 end
 
+-- An item link's tooltip lines as { text, color }, for Fishing.lua too. `secret` is
+-- set on the list when a line was left out because its text is a secret value.
+-- C_TooltipInfo has functions on Forever and Retail only; elsewhere a hidden tooltip is read.
 local scanTooltip
 local function TooltipLines(link)
     local lines = {}
     if C_TooltipInfo and C_TooltipInfo.GetHyperlink then
         local data = C_TooltipInfo.GetHyperlink(link)
         for _, line in ipairs(data and data.lines or {}) do
-            if Readable(line.leftText) then
+            if issecretvalue and issecretvalue(line.leftText) then
+                lines.secret = true
+            elseif Readable(line.leftText) then
                 local color = line.leftColor
                 lines[#lines + 1] = { text = line.leftText, color = color and { r = color.r, g = color.g, b = color.b } }
             end
@@ -256,6 +261,7 @@ local function TooltipLines(link)
     scanTooltip:Hide()
     return lines
 end
+EnchantText.TooltipLines = TooltipLines
 
 -- Enchant text by enchant ID. Only found texts are kept: an enchant that can't be
 -- read yet (item data still loading) is read again on the next update.

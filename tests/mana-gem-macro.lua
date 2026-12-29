@@ -37,9 +37,12 @@ local function Load(client, class, level)
             return count
         end,
     }
-    C_TooltipInfo = { GetItemByID = function(id)
-        return { lines = { { leftText = ITEMS[id][3] and "Conjured Item" or "x" }, { leftText = s.text or ITEMS[id][2] } } }
-    end }
+    local function Lines(id)
+        return { { leftText = ITEMS[id][3] and "Conjured Item" or "x" }, { leftText = s.text or ITEMS[id][2] } }
+    end
+    C_TooltipInfo = { GetItemByID = function(id) return { lines = Lines(id) } end }
+    WorldFrame = CreateFrame("Frame", "WorldFrame")
+    mock.scanTooltip(function(link) return Lines(tonumber(link:match("item:(%d+)"))) end)
     C_Container = {
         GetContainerNumSlots = function(bag) return bag == 0 and #s.bags or 0 end,
         GetContainerItemInfo = function(_, slot) return { itemID = s.bags[slot][1], stackCount = s.bags[slot][2] } end,

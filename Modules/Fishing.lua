@@ -81,12 +81,12 @@ end
 local usable = {} -- itemID = the last answer, kept while the tooltip can't be read
 local function CanUse(itemID)
     -- Asks for an item that isn't loaded; GET_ITEM_INFO_RECEIVED follows.
-    local lines = GetItemInfo(itemID) and (C_TooltipInfo.GetHyperlink("item:" .. itemID) or {}).lines
-    if not lines or IsSecret(lines) or not lines[1] then return usable[itemID] end
+    local lines = GetItemInfo(itemID) and ScarletUI.EnchantText.TooltipLines("item:" .. itemID)
+    if not lines or lines.secret or not lines[1] then return usable[itemID] end
     local met = true
     for _, line in ipairs(lines) do
-        local color = line.leftColor
-        if IsSecret(color) or color and IsSecret(color.r) then return usable[itemID] end
+        local color = line.color
+        if color and IsSecret(color.r) then return usable[itemID] end
         if color and color.r > 0.9 and color.g < 0.2 then met = false end
     end
     usable[itemID] = met

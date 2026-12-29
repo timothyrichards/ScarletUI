@@ -16,6 +16,11 @@
 --                      template's parts (children, mixin methods) on each frame
 --                      made from it; mock.reset() clears them, keeping the
 --                      built-in InsetFrameTemplate (every client has it)
+--   mock.scanTooltip(Lines)  makes hidden tooltips (GameTooltipTemplate) readable, as
+--                      code reads them on Era, TBC and Mists, which have no
+--                      C_TooltipInfo: SetHyperlink(link) shows Lines(link), a list
+--                      like C_TooltipInfo's data.lines, on the tooltip's named
+--                      font strings. Call it after mock.reset()
 --   mock.fire(event, ...)  calls OnEvent on every frame registered for it
 --                      (unit events: only frames registered for that unit)
 --   mock.combat(on)    switches InCombatLockdown. It sends no events: send
@@ -192,7 +197,9 @@ local API = {
     { "PlayerFrame_GetManaBar",               "n?",   "n?", "n?", "y?",   "y?" },
     { "C_SpecializationInfo",                 "n?",   "n?", "y?", "y",    "y?" },  -- SpecGearSets.lua, Gimmicks.lua
     { "C_Traits",                             "n?",   "n?", "y?", "y",    "y?" },  -- Gimmicks.lua, Forever only
-    { "C_TooltipInfo",                        "y?",   "y?", "y?", "y",    "y?" },  -- faedacc
+    -- Blizzard's generated API docs (wow-ui-source, December 2026) list no C_TooltipInfo
+    -- function for Era, TBC and Mists.
+    { "C_TooltipInfo",                        "n",    "n",  "n",  "y",    "y" },
     { "TooltipDataProcessor",                 "y?",   "y?", "y?", "y?",   "y?" },
     { "EventRegistry",                        "y?",   "y?", "y?", "y",    "y" },  -- CraftProfit.lua, ItemLevel.lua
     { "Menu",                                 "y?",   "y?", "y?", "y",    "y?" }, -- unit-menu.lua's Forever
@@ -941,6 +948,25 @@ function mock.helpers()
         if fake[key] == nil then fake[key] = value end
     end
     ScarletUI = fake
+end
+
+function mock.scanTooltip(Lines)
+    mock.templates.GameTooltipTemplate = function(tip)
+        local shown = {}
+        function tip:SetOwner(owner) self.owner = owner end
+        function tip:ClearLines() shown = {} end
+        function tip:NumLines() return #shown end
+        function tip:SetHyperlink(link)
+            assert(self.owner, "a tooltip without an owner shows nothing")
+            mock.charge(mock.COST["C_TooltipInfo.GetHyperlink"]) -- builds the same lines
+            shown = Lines(link)
+            for i, line in ipairs(shown) do
+                local color = line.leftColor or { r = 1, g = 1, b = 1 }
+                _G[self.name .. "TextLeft" .. i] = { GetText = function() return line.leftText end,
+                    GetTextColor = function() return color.r, color.g, color.b end }
+            end
+        end
+    end
 end
 
 -- The profession window (Blizzard_Professions on Forever), as far as Craft Profit's page uses it.

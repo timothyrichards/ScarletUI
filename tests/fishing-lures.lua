@@ -1,6 +1,8 @@
 -- Run from the addon root: python tools/run-tests.py fishing-lures
 -- Fishing mode's lures: the key, the sign and the list use only lures the character
--- can use now, told by the red requirement line of the game's own item tooltip.
+-- can use now, told by the red requirement line of the game's own item tooltip:
+-- C_TooltipInfo's on Forever, a hidden GameTooltip's on Era, TBC and Mists, which have
+-- no C_TooltipInfo.
 local mock = dofile("tests/mock.lua")
 local addon = dofile("tests/fixtures/addon.lua")(mock)
 local BAUBLE, CRAWLERS, BRIGHT, ATTRACTOR, POLE = 6529, 6530, 6532, 6533, 6256
@@ -23,6 +25,20 @@ local function Fire(event, ...)
 end
 
 local skill, bags, loading, secret, module
+-- The game's tooltip for an item link, as C_TooltipInfo gives its lines.
+local function Lines(link)
+    local id = tonumber(link:match("^item:(%d+)"))
+    if not NEEDS[id] then return {} end
+    if loading[id] then return { { leftText = "Retrieving item information", leftColor = RED } } end
+    local lines = { { leftText = "Item " .. id, leftColor = WHITE }, { leftText = "Use: ...", leftColor = GREEN } }
+    if NEEDS[id] > 0 then
+        local text, color = "Requires Fishing (" .. NEEDS[id] .. ")", skill < NEEDS[id] and RED or WHITE
+        if secret == "text" then text = mock.SECRET end
+        if secret == "color" then color = { r = mock.SECRET, g = mock.SECRET, b = mock.SECRET } end
+        lines[3] = { leftText = text, leftColor = color }
+    end
+    return lines
+end
 local function Load(client, held, rank, picked)
     skill, bags, loading, secret = rank, {}, {}, false -- empty bags while the addon loads
     ScarletUIDB = nil
@@ -39,18 +55,12 @@ local function Load(client, held, rank, picked)
         UnitCastingInfo = function() end
         IsPlayerMoving = function() return false end
         C_Spell.GetSpellName = function(id) return id == 7620 and "Fishing" or "Spell " .. id end
-        C_TooltipInfo.GetHyperlink = function(link)
-            local id = tonumber(link:match("^item:(%d+)"))
-            if not NEEDS[id] then return end
-            if loading[id] then return { lines = { { leftText = "Retrieving item information", leftColor = RED } } } end
-            local lines = { { leftText = "Item " .. id, leftColor = WHITE }, { leftText = "Use: ...", leftColor = GREEN } }
-            if NEEDS[id] > 0 then
-                local color = skill < NEEDS[id] and RED or WHITE
-                if secret then color = { r = mock.SECRET, g = mock.SECRET, b = mock.SECRET } end
-                lines[3] = { leftText = "Requires Fishing (" .. NEEDS[id] .. ")", leftColor = color }
-            end
-            return { lines = lines }
+        if client == "FOREVER" then
+            C_TooltipInfo.GetHyperlink = function(link) return { lines = Lines(link) } end
+            return
         end
+        assert(C_TooltipInfo == nil, client .. " has no C_TooltipInfo")
+        mock.scanTooltip(Lines)
     end)
     module = ScarletUI.db.global.fishingModule
     module.lure = picked
@@ -161,9 +171,11 @@ end)
 Check("an unreadable tooltip keeps the last answer", function(client)
     if client ~= "FOREVER" then return end -- the only one with secret values
     Load(client, { ATTRACTOR, CRAWLERS, BAUBLE }, 60)
-    secret = true
-    Fire("BAG_UPDATE_DELAYED")
-    Equal(List(), CRAWLERS .. "," .. BAUBLE, "the list")
+    for _, what in ipairs({ "text", "color" }) do
+        secret = what
+        Fire("BAG_UPDATE_DELAYED")
+        Equal(List(), CRAWLERS .. "," .. BAUBLE, "the list with a secret " .. what)
+    end
 end)
 
 if failures[1] then error(#failures .. " failed:\n" .. table.concat(failures, "\n"), 0) end
