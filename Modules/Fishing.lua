@@ -1,11 +1,11 @@
 -- Fishing mode: while a fishing pole is in the main hand, one key (Space by
 -- default) casts Fishing, and for the length of the cast the same key is
 -- Interact With Target, which hooks the bobber. With no lure on the pole, the
--- key applies a lure from the bags first. The key keeps its normal action in
--- combat and while moving, since neither allows fishing.
+-- key first applies the best lure in the bags that the character can use. The key
+-- keeps its normal action in combat and while moving, since neither allows fishing.
 -- A small panel marks the mode while the pole is equipped: the addon's name over
--- the Fishing icon, the lure the key applies, which opens a list of the lures in
--- the bags, and the Fishing skill with its cap.
+-- the Fishing icon, the lure the key applies, which opens a list of the usable
+-- lures in the bags, and the Fishing skill with its cap.
 -- Everything protected goes through a secure button and override bindings,
 -- which can only change out of combat; the bar itself only stores a choice.
 local BUTTON = "ScarletUIFishingButton"
@@ -21,6 +21,7 @@ local NONE = 0 -- picked in place of an item ID: apply no lure
 local IsSecret = issecretvalue or function() return false end
 local GetItemInfoInstant = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
 local GetItemCount = C_Item and C_Item.GetItemCount or GetItemCount
+local GetItemInfo = C_Item and C_Item.GetItemInfo or GetItemInfo
 
 -- Item ID = fishing skill bonus.
 -- ponytail: hand-kept list; a lure missing here is never applied. Read the
@@ -73,15 +74,34 @@ local function FishingSkill()
     end
 end
 
--- Lures in the bags as itemID = { bag, slot } of one stack, and the one the key
--- applies: NONE if that was picked, the picked lure while the bags hold it,
+-- Whether the character can use a lure now: its tooltip has no red line, the way
+-- every client shows a requirement that isn't met ("Requires Fishing (100)"). That
+-- needs no skill rank, which Era and TBC hide under a collapsed header. A lure that
+-- was never readable counts as unusable: a wrong yes is an error on every press.
+local usable = {} -- itemID = the last answer, kept while the tooltip can't be read
+local function CanUse(itemID)
+    -- Asks for an item that isn't loaded; GET_ITEM_INFO_RECEIVED follows.
+    local lines = GetItemInfo(itemID) and (C_TooltipInfo.GetHyperlink("item:" .. itemID) or {}).lines
+    if not lines or IsSecret(lines) or not lines[1] then return usable[itemID] end
+    local met = true
+    for _, line in ipairs(lines) do
+        local color = line.leftColor
+        if IsSecret(color) or color and IsSecret(color.r) then return usable[itemID] end
+        if color and color.r > 0.9 and color.g < 0.2 then met = false end
+    end
+    usable[itemID] = met
+    return met
+end
+
+-- Usable lures in the bags as itemID = { bag, slot } of one stack, and the one the
+-- key applies: NONE if that was picked, the picked lure while it is among them,
 -- otherwise the biggest bonus.
 local function FindLures(picked)
     local found, best = {}, nil
     for bag = BACKPACK_CONTAINER, NUM_BAG_SLOTS do
         for slot = 1, C_Container.GetContainerNumSlots(bag) do
             local itemID = C_Container.GetContainerItemID(bag, slot)
-            if LURES[itemID] and not found[itemID] then
+            if LURES[itemID] and not found[itemID] and CanUse(itemID) then
                 found[itemID] = { bag, slot }
                 if not best or LURES[itemID] > LURES[best] then best = itemID end
             end
@@ -119,18 +139,17 @@ function ScarletUI:SetupFishing()
         else
             macro = "/cast " .. SpellName(FISHING)
             local module = self.db.global.fishingModule
-            -- The enchant shows up a moment after the lure cast succeeds.
-            local wanted = module.autoLure and not GetWeaponEnchantInfo() and GetTime() - lastCast > 1
-            local found, itemID = FindLures(module.lure)
-            local lure = wanted and found[itemID]
-            -- ponytail: a lure that cannot be used (skill too low) would block
-            -- fishing, so a press after a failed lure casts instead. That wastes
-            -- every other press; compare skill requirements if it comes up.
-            if lure and not lureTried then
-                lureTried = true
-                macro = "/use " .. lure[1] .. " " .. lure[2] .. "\n/use " .. MAIN_HAND
-            else
-                lureTried = false
+            -- The enchant shows up a moment after the lure cast succeeds. A press after
+            -- a lure that didn't start its cast fishes, so no failure blocks fishing.
+            local wanted = module.autoLure and not lureTried and not GetWeaponEnchantInfo() and GetTime() - lastCast > 1
+            lureTried = false
+            if wanted then
+                local found, itemID = FindLures(module.lure)
+                local lure = found[itemID]
+                if lure then
+                    lureTried = true
+                    macro = "/use " .. lure[1] .. " " .. lure[2] .. "\n/use " .. MAIN_HAND
+                end
             end
         end
         button:SetAttribute("macrotext", macro)
@@ -271,7 +290,7 @@ function ScarletUI:SetupFishing()
     end)
 
     -- Next to it, the lure the key applies. Clicking it opens a list of the
-    -- lures in the bags and a no-lure entry, stacked upward from the panel's top.
+    -- usable lures in the bags and a no-lure entry, stacked upward from the panel's top.
     local list = CreateFrame("Frame", nil, bar)
     list:SetAllPoints(current)
     list:Hide()
@@ -311,9 +330,10 @@ function ScarletUI:SetupFishing()
 
     local function RefreshBar()
         local module = self.db.global.fishingModule
-        local found, applied = FindLures(module.lure)
         local shown = module.enabled and PoleEquipped()
-        local hasLure = shown and module.autoLure and applied
+        local found, applied
+        if shown and module.autoLure then found, applied = FindLures(module.lure) end
+        local hasLure = applied ~= nil
         bar:SetShown(shown)
         local rank, maxRank = FishingSkill()
         if rank and lastRank and rank > lastRank then
@@ -394,7 +414,7 @@ function ScarletUI:SetupFishing()
         end
     end
 
-    frame:SetScript("OnEvent", function(_, event, _, _, spellID)
+    frame:SetScript("OnEvent", function(_, event, itemID, loaded, spellID)
         if event == "PLAYER_REGEN_DISABLED" then
             -- Fires before the combat lockdown, so the key can still be released.
             ClearOverrideBindings(frame)
@@ -405,6 +425,9 @@ function ScarletUI:SetupFishing()
             return
         elseif event == "BAG_UPDATE_DELAYED" or event == "SKILL_LINES_CHANGED" then
             RefreshBar()
+            return
+        elseif event == "GET_ITEM_INFO_RECEIVED" then
+            if loaded and not IsSecret(itemID) and LURES[itemID] then RefreshBar() end
             return
         elseif event == "UNIT_SPELLCAST_START" then
             lureTried = false
@@ -425,7 +448,7 @@ function ScarletUI:SetupFishing()
     end)
     for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_REGEN_DISABLED",
         "PLAYER_REGEN_ENABLED", "PLAYER_STARTED_MOVING", "PLAYER_STOPPED_MOVING", "PLAYER_LOGOUT",
-        "BAG_UPDATE_DELAYED", "SKILL_LINES_CHANGED" }) do
+        "BAG_UPDATE_DELAYED", "SKILL_LINES_CHANGED", "GET_ITEM_INFO_RECEIVED" }) do
         frame:RegisterEvent(event)
     end
     for _, event in ipairs({ "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP",

@@ -1173,6 +1173,8 @@ IsPlayerMoving = function() return false end
 GetInventoryItemID = function() return poleID end
 C_Item = { GetItemInfoInstant = function(id) return id, nil, nil, nil, nil, 2, id == 6256 and 20 or 7 end }
 GetItemCount = function() return 5 end
+C_Item.GetItemInfo = function(id) return "Item " .. id end
+C_TooltipInfo = { GetHyperlink = function() return { lines = { { leftColor = { r = 1, g = 1, b = 1 } } } } end } -- no red: usable
 C_Spell.GetSpellName = function(id) return (id == 7620 or id == 7731) and "Fishing" or "Other" end
 UnitCastingInfo = function() return casting or nil end
 GetWeaponEnchantInfo = function() return enchanted end
