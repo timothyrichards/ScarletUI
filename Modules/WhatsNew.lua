@@ -29,6 +29,8 @@ local function CraftProfit(self) return self.craftProfitSupported end
 -- the page it doesn't show. A feature may also have `shown(self)`, for one only
 -- some clients have.
 local NOTES = {
+    { version = "1.70.1", fix = "Craft Profit: the Level route no longer sends you to a trainer who doesn't teach the recipe." },
+    { version = "1.70.1", fix = "Craft Profit: a recipe's materials join the Level route's shopping list only once a trainer has shown you that recipe." },
     { version = "1.70.0", fix = "Stat Drinks: rums, Gordok Green Grog and Kreeg's Stout Beatdown now have their own reminder icon and switch.", page = "remindersSettings" },
     { version = "1.70.0", fix = "Craft Profit: the Level route's choices are now Save gold and Save time, and say what each one earns or costs." },
     { version = "1.70.0", fix = "Craft Profit: the Level route's shopping list adds spare materials for crafts that give no skill point." },
