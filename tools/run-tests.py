@@ -1,10 +1,11 @@
 # Runs the tests named, as tests/cvars.lua, cvars.lua or cvars, each in a fresh Lua 5.1 state:
 #   python tools/run-tests.py cvars welcome
-# or every tests/*.lua, as Argus does once per change and tools/release.py per release:
+# or every tests/*.lua, as only tools/release.py does:
 #   python tools/run-tests.py
+# Argus runs the tests related to a change, by their paths. The last line says how many ran and passed.
 # Needs lupa (pip install lupa): there is no lua.exe here. Some tests load the gitignored
 # Libs folder; a worktree without one reads the main checkout's in place, copying nothing.
-import glob, os, sys
+import glob, os, sys, time
 
 try:
     import lupa.lua51 as lua
@@ -60,7 +61,7 @@ if sys.argv[1:]:
     if unknown:
         sys.exit("No tests run: no test file in tests/ matches " + ", ".join(map(repr, unknown)))
     tests = sorted({named(name) for name in sys.argv[1:]})
-failed = []
+failed, started = [], time.monotonic()
 # Every test file, fixtures too, for tests/source-lint.lua (Lua can't list a folder).
 test_files = sorted(p.replace("\\", "/") for p in glob.glob("tests/**/*.lua", recursive=True))
 for path in tests:
@@ -79,4 +80,7 @@ if failed:
     if not libs:
         print("The Libs folder is missing here and in the main checkout: tests that load it can't run")
     print("%d failed: %s" % (len(failed), " ".join(failed)))
+# In pytest's words, which Argus reads the counts from.
+print("%s%d passed of %d test files run in %.1fs" % ("%d failed, " % len(failed) if failed else "",
+      len(tests) - len(failed), len(tests), time.monotonic() - started))
 sys.exit(1 if failed else 0)
