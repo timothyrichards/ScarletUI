@@ -224,10 +224,10 @@ registered in its tables. Blizzard's frames therefore don't snap to our boxes.
 
 ## Development and checks
 
-Argus runs the full suite (`python tools/run-tests.py`) itself, once for each change,
-after the review. While working, a coder runs only the tests for what it changed, by
-name. A reviewer runs none of the suite. No other session runs the full suite either,
-except for a release (see Releasing). To run single tests:
+A change runs only the tests related to it; only a release runs them all, through
+`tools/release.py` (see Releasing). Argus picks a change's related test files and runs
+them itself after the review. While working, a coder runs only the tests for what it
+changed, by name. A reviewer runs none. To run tests by name:
 
 ```sh
 python tools/run-tests.py cvars welcome   # tests/cvars.lua and tests/welcome.lua
@@ -235,6 +235,7 @@ python tools/run-tests.py cvars welcome   # tests/cvars.lua and tests/welcome.lu
 
 Each file gets a fresh Lua 5.1 state. The command exits non-zero and names the failing
 files if any test fails or can't run, and runs nothing if a name matches no test file.
+Its last line says how many ran and passed.
 It needs Python's `lupa` package (there is no standalone Lua on the dev PC) and the
 gitignored `Libs/` folder. A worktree without `Libs` reads the main checkout's in place:
 don't copy or link it.
@@ -318,7 +319,7 @@ merging" rule. If Argus holds the merge, wait for its go-ahead.
 
 1. Update your branch from `master` and resolve any conflicts.
 2. If step 1 brought in changes that touch yours, run the tests for what you changed
-   again, by name. Argus runs the full suite. A failure that also happens on `master`
+   again, by name. A failure that also happens on `master`
    without your change doesn't block the merge; mention it in your report.
 3. Merge into `master`. Never push.
 4. Say in your report what players would notice, or that they would notice nothing.
