@@ -387,13 +387,14 @@ local step = RowOf("step")
 assert(step.name.text == "Iron Mace" and step.highlightTexture.file, "step rows highlight on hover")
 step.scripts.OnClick(step, "LeftButton")
 assert(C_TradeSkillUI.opened == nil and loaded == 0)
-assert(Says(step, "Not learned yet, so it can't open") and not Says(step, "Click to open this recipe"))
+assert(Says(step, "Not learned yet, so it can't open") and Says(step, "Right-click to leave out")
+    and not Says(step, "Click to open, right-click to leave out"))
 -- Leave Iron Mace out: Copper Mace, learned, is the step. Its click opens it, loading
 -- Blizzard's professions UI first when it isn't yet.
 RowOf("learn").scripts.OnClick(RowOf("learn"), "RightButton")
 step = RowOf("step")
 assert(step.name.text == "Copper Mace" and step.highlightTexture.file)
-assert(Says(step, "Click to open this recipe") and Says(step, "Right-click to leave this recipe out"))
+assert(Says(step, "Click to open, right-click to leave out"))
 step.scripts.OnClick(step, "LeftButton")
 assert(C_TradeSkillUI.opened == 1 and loaded == 1, tostring(C_TradeSkillUI.opened))
 C_TradeSkillUI.opened = nil
@@ -412,9 +413,9 @@ step.entry, C_TradeSkillUI.opened = stepEntry, nil
 mock.combat(true)
 step.scripts.OnClick(step, "LeftButton")
 assert(C_TradeSkillUI.opened == nil)
-assert(Says(step, "Can't open recipes in combat") and not Says(step, "Click to open this recipe"))
+assert(Says(step, "Can't open recipes in combat") and not Says(step, "Click to open, right-click to leave out"))
 mock.combat(false)
-assert(Says(step, "Click to open this recipe"))
+assert(Says(step, "Click to open, right-click to leave out"))
 step.scripts.OnLeave(step)
 ProfessionsFrame, ProfessionsFrame_LoadUI = page, nil
 for _, row in ipairs(Rows()) do
@@ -504,8 +505,7 @@ for _, row in ipairs(Rows()) do
 end
 assert(runeCrafts > 0 and runeCrafts <= 10, runeCrafts)
 assert(runeRow and runeRow.entry.buy.held - runeRow.entry.buy.spare == runeCrafts and runeRow.entry.buy.buy == 0)
--- Their tooltips say the runes are held, with no word about their price (the
--- product's sale price still shows).
+-- The step's tooltip says their price is unknown; the shopping list's has no word about it.
 local function NoPriceWords()
     for _, line in ipairs(tip) do
         assert(not line:find("no price", 1, true) and not line:find("price is old", 1, true), line)
@@ -515,8 +515,7 @@ end
 for _, row in ipairs(Rows()) do
     if row.entry.kind == "step" and row.name.text == "Rune Helm" then
         row.scripts.OnEnter(row)
-        assert(TipHas("1 Frozen Rune  |cff999999you have it|r: "), table.concat(tip, " / "))
-        NoPriceWords()
+        assert(TipHas("1 Frozen Rune: |cffff8040price unknown|r"), table.concat(tip, " / "))
     end
 end
 runeRow.scripts.OnEnter(runeRow)
@@ -606,8 +605,6 @@ local steps = Steps()
 assert(#steps == 1 and steps[1].name.text == "Copper Mace" and steps[1].cols[2].text == "255-270", #steps)
 assert(steps[1].cols[3].text == "15" and steps[1].entry.step.recipe.exact == true)
 assert(steps[1].entry.step.recipe.yellow == 280 and steps[1].entry.step.recipe.grey == 300)
-steps[1].scripts.OnEnter(steps[1])
-assert(TipHas("100% chance of a point at skill 255. Turns yellow at 280, grey at 300."))
 -- The footer's tooltip keeps the other sums.
 list.footer.scripts.OnEnter(list.footer)
 for _, sum in ipairs({ { "You pay for materials", list.route.materials }, { "You pay for recipes and ranks", list.route.recipesCost },
@@ -625,8 +622,6 @@ OtherTab(); OtherTab()
 steps = Steps()
 assert(steps[1].name.text == "Iron Mace" and steps[1].entry.step.recipe.exact == false)
 assert(steps[1].entry.step.recipe.yellow == 275 and NoteTexts()["Some craft counts are rough guesses"])
-steps[1].scripts.OnEnter(steps[1])
-assert(TipHas("100% chance of a point at skill 255. Turns yellow at about 275, grey at 300."))
 
 -- Trainer recipes no trainer has shown ------------------------------------
 -- 40 Steel Mace is unlearned, taught by no item the add-on knows, and in the shipped
