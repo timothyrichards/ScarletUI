@@ -164,6 +164,9 @@ ScarletUI:SetupNameplates()
 assert(hooked.CompactUnitFrame_UpdateHealthColor, "Forever didn't post-hook Blizzard's health colors")
 assert(handlers.NAME_PLATE_UNIT_ADDED and handlers.UNIT_THREAT_LIST_UPDATE)
 assert(not handlers.UNIT_AURA and not handlers.PLAYER_TARGET_CHANGED, "Forever registered aura or arrow events")
+-- Forever hides auras at times and then errors on a lookup: nothing here may make one.
+UnitDebuff = function() error("Forever looked up a nameplate's auras") end
+UnitBuff = UnitDebuff
 
 raid, members, assignments = false, 2, {}
 names = { player = "Me", Player = "Me", party1 = "Other", nameplate1 = "Boss" }

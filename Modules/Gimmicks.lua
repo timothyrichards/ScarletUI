@@ -760,7 +760,8 @@ end
 
 -- ponytail: a probe, it only logs. In combat the Echo buff cannot be found by
 -- its spell, but it might be followed by the instance ID read out of combat.
--- This records what a fight shows of that; build on it or remove it.
+-- This records what a fight shows of that; build on it or remove it. The one aura
+-- lookup not through ScarletUI.ReadAura: a refusal is caught and logged (`ok`).
 local echoID
 local function AuraProbe(info)
     if not InCombatLockdown() then return end
@@ -780,24 +781,25 @@ local function AuraProbe(info)
 end
 
 -- Out of combat the Echo buffs and the seal are readable: put the count back in step.
+-- While the game hides auras there too, the last count stands.
 local function Resync()
-    if InCombatLockdown() then return end
+    if InCombatLockdown() or ScarletUI.AurasHidden() then return end
     echoID = nil
     local had = tostring(state.seal) .. " " .. tostring(state.stacks)
     local line = ""
     state.stacks = 0
     for id, seal in pairs(ECHOES) do
-        local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, id)
+        local _, aura = ScarletUI.ReadAura("GetPlayerAuraBySpellID", id)
         local name = C_Spell.GetSpellName(seal)
-        if ok and aura and name and not IsSecret(aura) and not IsSecret(aura.applications) and not IsSecret(aura.expirationTime) then
+        if aura and name and not IsSecret(aura.applications) and not IsSecret(aura.expirationTime) then
             state.seal, state.stacks, state.expires = name, math.max(1, aura.applications or 0), aura.expirationTime
             echoID = aura.auraInstanceID
             line = line .. id .. "x" .. state.stacks .. " "
         end
     end
     for i = 1, 40 do
-        local ok, aura = pcall(C_UnitAuras.GetBuffDataByIndex, "player", i)
-        if not ok or not aura then break end
+        local _, aura = ScarletUI.ReadAura("GetBuffDataByIndex", "player", i)
+        if not aura then break end
         local name = aura.name
         if name and not IsSecret(name) and name:find("^Seal of ") then activeSeal = name end
     end
