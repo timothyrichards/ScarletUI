@@ -12,8 +12,13 @@
 -- The plain text is matched by talent name: each line is checked against the
 -- names the game gives this character's talents (in the client's language, so
 -- an export in another language matches nothing). No positions are involved.
--- Wowhead documents none of the format and no sample was public when this was
--- written, so these are assumptions, to check against a real paste:
+-- Wowhead documents none of the format. Its calculator's script (getBuildText
+-- in TalentCalcClassic.js, read 2026-12-29) writes a "Priest Talents (21/5/0)"
+-- line, the level needed, "Talented: 5/5" (the legacy perk, not a talent of
+-- the class: skipped, by the name the game gives it), the build's link, then
+-- per tree its name and "- <talent> 5/5: <description>" lines, final ranks
+-- only. The order is in the link alone: it is taken from there when the link's
+-- ranks are exactly the ones read by name. Text from elsewhere is read too, so:
 --   A1 a talent's line starts with its name, maybe after a list marker
 --      ("1.", "-", "*", a bullet, "Level 10:" in any language).
 --   A2 its rank is the first number after the name, with at most one word
@@ -23,7 +28,8 @@
 --   A3 descriptions are lines of their own, or come after the rank; a line
 --      that starts with a talent name followed by several words is a description.
 --   A4 a learning order lists a talent once per rank. When every talent is on
---      one line only, the text has final ranks only and shows without an order.
+--      one line only, the text has final ranks only: without a link that fits
+--      them it shows without an order.
 --   A5 an order comes before any summary: a line that doesn't raise a talent
 --      past what the lines before gave it adds nothing.
 -- Anything else (headers, totals, links, blank lines) is ignored, except a
@@ -176,12 +182,16 @@ local function FindTalent(body, candidates)
 end
 
 -- Reads a pasted plain-text build (see A1 to A5 above). Pure: trees is
--- TreeNodes' result, NameOf(info) a talent's name or nil. Returns the same
+-- TreeNodes' result, NameOf(info) a talent's name or nil, perk the Talented
+-- perk's name or nil (a line about it is skipped). Returns the same
 -- shape as ParseTalentLink, keyed by TreeNodes' slots, plus unmatched (lines
 -- that looked like talents but weren't, quoted for a message) and incomplete
 -- (some node had no name yet); or nil and a message.
-function ScarletUI.ParseTalentText(text, trees, NameOf)
+function ScarletUI.ParseTalentText(text, trees, NameOf, perk)
     local candidates, incomplete = {}, nil
+    if not (issecretvalue and issecretvalue(perk)) and type(perk) == "string" and perk ~= "" then
+        candidates[1] = { name = perk:lower(), isPerk = true }
+    end
     for t = 1, 3 do
         for index, info in ipairs(trees[t] or {}) do
             local name = NameOf(info)
@@ -207,7 +217,9 @@ function ScarletUI.ParseTalentText(text, trees, NameOf)
                 c = FindTalent(body, candidates)
             end
         end
-        if c then
+        if c and c.isPerk then
+            -- Not one of the class's talents: nothing to read or report.
+        elseif c then
             local rest, lead = body:sub(#c.name + 1), line:sub(1, #line - #body)
             local between, number = rest:match("^(%D-)(%d+)")
             local rank -- nil: one more rank; false: not a talent line
@@ -245,7 +257,15 @@ function ScarletUI.ParseTalentText(text, trees, NameOf)
     if #order == 0 then
         return nil, NOTHING_FOUND .. (first and (' The first line was: "%s".'):format(first) or "")
     end
-    return { trees = taken, counts = { 0, 0, 0 }, order = hasOrder and order or nil,
+    if not hasOrder then
+        local link = ScarletUI.ParseTalentLink(text)
+        order = link and link.order
+        for t = 1, order and 3 or 0 do
+            for index, rank in pairs(link.trees[t]) do if taken[t][index] ~= rank then order = nil end end
+            for index, rank in pairs(taken[t]) do if link.trees[t][index] ~= rank then order = nil end end
+        end
+    end
+    return { trees = taken, counts = { 0, 0, 0 }, order = order,
         unmatched = unmatched, incomplete = incomplete }
 end
 
@@ -346,10 +366,12 @@ end
 -- A saved build, link or text, read for this character. trees: TreeNodes'
 -- result (nil or "secret" fail a text build).
 local function IsLink(saved) return not saved:find("[\r\n]") and saved:find("wowhead%.com/") ~= nil end
+local TALENTED = 1225474 -- the legacy perk's spell (TraitNode 110298, wago.tools build 1.60.1.71619)
 local function ReadBuild(saved, trees, configID)
     if IsLink(saved) then return ScarletUI.ParseTalentLink(saved) end
     if type(trees) ~= "table" then return nil, UNREADABLE end
-    return ScarletUI.ParseTalentText(saved, trees, function(info) return (Spell(configID, info)) end)
+    return ScarletUI.ParseTalentText(saved, trees, function(info) return (Spell(configID, info)) end,
+        C_Spell.GetSpellName(TALENTED))
 end
 
 local GOLD, DIM, GREEN, WHITE = { 1, 0.82, 0 }, { 0.8, 0.65, 0.1, 0.3 }, { 0.2, 1, 0.2 }, { 1, 1, 1 }
