@@ -29,7 +29,7 @@ local function CraftProfit(self) return self.craftProfitSupported end
 -- the page it doesn't show. A feature may also have `shown(self)`, for one only
 -- some clients have.
 local NOTES = {
-    { version = "1.70.2", fix = "Talent Build: a build copied from Wowhead as plain text keeps its talent order, also with the Talented legacy perk.", page = "generalSettings.interface.talents" },
+    { version = "1.70.3", fix = "Talent Build: a build copied from Wowhead as plain text keeps its talent order, also with the Talented legacy perk.", page = "generalSettings.interface.talents" },
     { version = "1.70.2", fix = "Fishing: the key and its lure list use only lures your Fishing skill allows, so \"You can't use that item\" no longer appears.", page = "fishingSettings" },
     { version = "1.70.1", fix = "Craft Profit: the Level route no longer sends you to a trainer who doesn't teach the recipe." },
     { version = "1.70.1", fix = "Craft Profit: a recipe's materials join the Level route's shopping list only once a trainer has shown you that recipe." },
