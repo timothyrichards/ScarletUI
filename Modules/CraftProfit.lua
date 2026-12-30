@@ -1481,39 +1481,39 @@ end
 local function ShowRouteTooltip(row)
     local entry = row.entry
     if entry.kind == "step" then
-        local step, input = entry.step, entry.step.recipe
-        local recipe = input.recipe
+        local step, recipe = entry.step, entry.step.recipe.recipe
+        -- An auction price's mark, when it isn't from today.
+        local function Aged(days)
+            return days == 0 and "" or ("  |cffff8040%s|r"):format(days and "old price" or "price age unknown")
+        end
         GameTooltip:AddLine(recipe.name)
         GameTooltip:AddLine(("Skill %d to %d: %s%s"):format(step.from, step.to, step.sure and "" or "about ",
             Plural(step.crafts, "craft")), 1, 1, 1)
-        if not step.sure then
-            GameTooltip:AddLine("Not every craft gives a skill point here, so it can take a few more or fewer.", 1, 1, 1, true)
-        end
-        GameTooltip:AddLine(("%d%% chance of a point at skill %d. Turns yellow at %s%d, grey at %d."):format(
-            CraftProfit.SkillUpChance(step.from, input.yellow, input.grey) * 100, step.from,
-            input.exact and "" or "about ", input.yellow, input.grey),
-            unpack(GREY))
         local _, hours = CraftProfit.CooldownCrafts(recipe.id)
         if hours then GameTooltip:AddLine(("It has a %s cooldown."):format(CooldownText(hours)), unpack(OLD)) end
         local tools, stations = Requirements(recipe.id)
         for _, tool in ipairs(tools) do stations[#stations + 1] = tool.name end
         if stations[1] then GameTooltip:AddLine("Needs: " .. table.concat(stations, ", "), 1, 1, 1, true) end
-        GameTooltip:AddLine("Each craft:", 1, 0.82, 0)
-        AddReagents(recipe.reagents, 1)
+        for _, reagent in ipairs(recipe.reagents) do
+            local price, _, old = RouteBuy(reagent.id), PriceSource(reagent.id)
+            GameTooltip:AddDoubleLine(("%d %s%s"):format(reagent.count, ItemName(reagent.id),
+                old and Aged(select(2, AuctionPrice(reagent.id))) or ""),
+                price and CraftProfit.Gold(price * reagent.count) or "|cffff8040price unknown|r", 1, 1, 1, 1, 1, 1)
+        end
         if recipe.output then
+            local sells = recipe.yield == 1 and "Sells " or ("Makes %g, sold "):format(recipe.yield)
             local vendor = VendorSell(recipe.output)
-            GameTooltip:AddDoubleLine(("Makes %g %s: a vendor pays you"):format(recipe.yield, ItemName(recipe.output)),
-                vendor and CraftProfit.Gold(vendor * recipe.yield) or "?", 0.6, 1, 0.6, 1, 1, 1)
-            local price, days = ScarletUI:AuctionPrice(recipe.output)
-            if price then
-                GameTooltip:AddDoubleLine(("The auction house pays you, after its cut (%s)"):format(AgeText(days)),
-                    CraftProfit.Gold(price * CraftProfit.AH_CUT * recipe.yield), 0.6, 0.6, 0.6, 1, 1, 1)
+            GameTooltip:AddDoubleLine(sells .. "to a vendor", vendor and CraftProfit.Gold(vendor * recipe.yield) or "?",
+                0.6, 1, 0.6, 1, 1, 1)
+            local price, days = AuctionPrice(recipe.output)
+            if price and vendor and price * CraftProfit.AH_CUT > vendor then
+                GameTooltip:AddDoubleLine(sells .. "at auction" .. Aged(days),
+                    CraftProfit.Gold(price * CraftProfit.AH_CUT * recipe.yield), 0.6, 1, 0.6, 1, 1, 1)
             end
-            GameTooltip:AddLine("The route counts on the vendor.", unpack(GREY))
         end
         local blocked = StepOpenBlock(recipe)
-        if blocked then GameTooltip:AddLine(blocked, unpack(OLD)) else GameTooltip:AddLine("Click to open this recipe", unpack(GREY)) end
-        GameTooltip:AddLine("Right-click to leave this recipe out", unpack(GREY))
+        if blocked then GameTooltip:AddLine(blocked, unpack(OLD)) end
+        GameTooltip:AddLine(blocked and "Right-click to leave out" or "Click to open, right-click to leave out", unpack(GREY))
     elseif entry.kind == "learn" then
         local input, learn = entry.input, entry.input.learnInfo
         GameTooltip:AddLine("Learn " .. input.recipe.name)
