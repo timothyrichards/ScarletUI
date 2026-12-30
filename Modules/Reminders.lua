@@ -201,30 +201,37 @@ local CAMP = {
     { label = "Skinning", items = { 279979 } },                  -- Camp Chair
 }
 
--- Only asked out of combat, where the player's own auras are readable; a
--- secret answer counts as buffed so the reminder stays quiet. Forever's Well
--- Fed spells are asked for by ID, any other by the name they all share.
--- Returns the aura found (possibly secret), or nothing.
+-- ScarletUI.ReadAura (Helpers.lua), noting in `unread` that an aura couldn't be
+-- read: the icon that asked then looks again once the game stops hiding them.
+local unread = false
+local function ReadAura(getter, ...)
+    local readable, aura = ScarletUI.ReadAura(getter, ...)
+    if not readable then unread = true end
+    return readable, aura
+end
+
+-- Only asked out of combat. Forever's Well Fed spells are asked for by ID, any
+-- other by the name they all share. Returns true and the aura found (nil: none),
+-- or false when it can't be told, which counts as buffed so the reminder stays quiet.
 local function WellFedAura()
     for _, spellID in ipairs(WELL_FED) do
-        local aura = C_UnitAuras.GetPlayerAuraBySpellID(spellID)
-        if IsSecret(aura) or aura ~= nil then return aura end
+        local readable, aura = ReadAura("GetPlayerAuraBySpellID", spellID)
+        if not readable or aura then return readable, aura end
     end
-    local name, byName = SpellName(WELL_FED_NAME), C_UnitAuras.GetAuraDataBySpellName
-    local aura = name and byName and byName("player", name)
-    if IsSecret(aura) or aura then return aura end
+    local name = SpellName(WELL_FED_NAME)
+    if not (name and C_UnitAuras.GetAuraDataBySpellName) then return true end
+    return ReadAura("GetAuraDataBySpellName", "player", name)
 end
 
 -- Whether the buff of a use spell is up: true and its aura, false, or nil when
--- it can't be told (a secret answer). `name`, if known, is the buff's: ranks of
--- one buff share it. Asked out of combat only.
+-- it can't be told. `name`, if known, is the buff's: ranks of one buff share it.
+-- Asked out of combat only.
 local function UseBuff(spellID, name)
-    local aura = C_UnitAuras.GetPlayerAuraBySpellID(spellID)
-    if IsSecret(aura) then return nil end
-    if aura then return true, aura end
-    local byName = C_UnitAuras.GetAuraDataBySpellName
-    aura = byName and type(name) == "string" and byName("player", name)
-    if IsSecret(aura) then return nil end
+    local readable, aura = ReadAura("GetPlayerAuraBySpellID", spellID)
+    if readable and not aura and type(name) == "string" and C_UnitAuras.GetAuraDataBySpellName then
+        readable, aura = ReadAura("GetAuraDataBySpellName", "player", name)
+    end
+    if not readable then return nil end
     if aura then return true, aura end
     return false
 end
@@ -288,16 +295,16 @@ ScarletUI.BuffFoodLevel = FoodLevel
 -- The use spell's own aura is hidden, but it also applies the ordinary Food
 -- (433) or Drink (430) aura, which ends when the player stands up. Every rank
 -- shares the name. Nothing when the answer cannot be trusted: a client with
--- secret values (Forever) keeps the player's auras from addons in combat, where
--- the lookup comes back secret or as nil, as if the meal had ended.
+-- secret values (Forever) keeps the player's auras from addons in combat.
 local function HasEatingAura()
     if issecretvalue and (InCombatLockdown() or UnitAffectingCombat("player")) then return nil end
     local byName = C_UnitAuras.GetAuraDataBySpellName
     for _, spellID in ipairs({ 433, 430 }) do
         local name = byName and C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spellID)
-        local aura = name and byName("player", name)
-        if IsSecret(aura) then return nil end
-        if aura ~= nil then return true end
+        local readable, aura = true, nil
+        if name then readable, aura = ReadAura("GetAuraDataBySpellName", "player", name) end
+        if not readable then return nil end
+        if aura then return true end
     end
     return false
 end
@@ -789,6 +796,7 @@ local function CreateReminder(spec)
     icon.Place = PlaceBar
     icon.page = spec.page or "buffs"
     icon.active = false
+    local blind = false -- whether the last look met auras it couldn't read
     -- For the Edit Mode sample: whether it is switched on (and its spell known), and how it looks.
     function icon.On() return spec.Settings().enabled and (not icon.Known or icon.Known()) end
     function icon.Face() return spec.label, spec.Picture() end
@@ -810,10 +818,12 @@ local function CreateReminder(spec)
         recheck = nil
         local settings = spec.Settings()
         local items, shown, macro, hint, count, left
+        unread = false
         -- The dead and ghosts cannot use items.
         if settings.enabled and not UnitIsDeadOrGhost("player") then
             items, shown, macro, hint, count, left = spec.Find(settings, Recheck)
         end
+        blind = unread
         icon.items = items or {}
         -- Whether it has something to show; LayOutBar shows it on its page.
         icon.active = shown ~= nil
@@ -875,6 +885,13 @@ local function CreateReminder(spec)
 
     -- Hidden frames still receive events.
     icon:SetScript("OnEvent", function(_, event, ...)
+        if event == "ADDON_RESTRICTION_STATE_CHANGED" then
+            -- Fires after a restriction ends: auras may be readable again, and nothing
+            -- else says so.
+            local _, state = ...
+            if blind and state == Enum.AddOnRestrictionState.Inactive then icon.Update() end
+            return
+        end
         Heard(icon, event)
         if event == "PLAYER_REGEN_DISABLED" then
             -- Fires before the combat lockdown, so the button can still hide.
@@ -898,6 +915,7 @@ local function CreateReminder(spec)
         "PLAYER_REGEN_ENABLED", "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST" }) do
         icon:RegisterEvent(event)
     end
+    if C_RestrictedActions then icon:RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED") end
     for _, event in ipairs(spec.events or {}) do icon:RegisterEvent(event) end
     for _, event in ipairs(spec.unitEvents or {}) do icon:RegisterUnitEvent(event, "player") end
     return icon
@@ -936,9 +954,9 @@ function ScarletUI:SetupXPFood()
             timer:SetParent(icon)
             -- A meal cut short in combat, where the Food aura could not be read, ends now.
             if wellFedAt and sawEating and HasEatingAura() == false then StopEating() end
-            local aura, left = WellFedAura(), nil
-            -- A secret answer can't be tested or read: counted as buffed.
-            if IsSecret(aura) then return end
+            local readable, aura = WellFedAura()
+            if not readable then return end
+            local left
             if aura then
                 left = AuraLow(aura, Recheck)
                 if not left then return end
@@ -951,7 +969,7 @@ function ScarletUI:SetupXPFood()
             return foods, shown, shown and "/use item:" .. shown, nil, nil, left
         end,
         -- Every food gives the one Well Fed, so they all show its time.
-        TimeLeft = function() return (AuraLeft(WellFedAura())) end,
+        TimeLeft = function() return (AuraLeft(select(2, WellFedAura()))) end,
         -- Clicking the picked food again goes back to the best one.
         Pick = function(settings, itemID)
             settings.food = settings.food ~= itemID and itemID or nil
@@ -1199,10 +1217,13 @@ end
 local function PlayerBuffs()
     local buffs = {}
     for index = 1, 255 do
-        local aura = C_UnitAuras.GetAuraDataByIndex("player", index, "HELPFUL")
-        if IsSecret(aura) then return end
+        local readable, aura = ReadAura("GetAuraDataByIndex", "player", index, "HELPFUL")
+        if not readable then return end
         if not aura then break end
-        if IsSecret(aura.spellId) then return end
+        if IsSecret(aura.spellId) then
+            unread = true
+            return
+        end
         buffs[aura.spellId] = aura
     end
     return buffs
@@ -1253,7 +1274,7 @@ local function OnUseFailed(infos, event, message, spellID)
 end
 
 -- Whether a stronger buff blocks the elixir; `aura` is its own buff, if up.
--- Buffs up beside its own don't block it. A secret answer counts as still up.
+-- Buffs up beside its own don't block it. One that can't be read counts as still up.
 local function Blocked(elixir, aura)
     local sets, blocked = blockers[elixir.spell], false
     if not sets then return false end
@@ -1262,9 +1283,9 @@ local function Blocked(elixir, aura)
         local set, all = sets[index], true
         local beside = ownUp and not set[elixir.spell]
         for spellID in pairs(set) do
-            local other = C_UnitAuras.GetPlayerAuraBySpellID(spellID)
-            local up = IsSecret(other) or other ~= nil
-            if beside and up then set[spellID] = nil end
+            local readable, other = ReadAura("GetPlayerAuraBySpellID", spellID)
+            local up = not readable or other ~= nil
+            if beside and other then set[spellID] = nil end
             all = all and up
         end
         if not next(set) then table.remove(sets, index) end
@@ -1647,7 +1668,7 @@ local function UseOnSelf(itemID) return "/use [@player] item:" .. itemID end
 -- The seconds left on an OTHERS item's buff, by the buff's own spell: ranks of a
 -- scroll share its name.
 local function OtherTimeLeft(itemID)
-    return (AuraLeft(C_UnitAuras.GetPlayerAuraBySpellID(OTHERS[itemID].spell)))
+    return (AuraLeft(select(2, ReadAura("GetPlayerAuraBySpellID", OTHERS[itemID].spell))))
 end
 
 function ScarletUI:SetupDrinkReminder()
@@ -2053,13 +2074,13 @@ local function CreateClassBuff(buff, names)
     local icon, timer, due
 
     -- Whether `unit` has the buff of any chain, and which; every rank shares
-    -- its name. A secret or unreadable answer counts as buffed.
+    -- its name. An unreadable answer counts as buffed.
     local function Buffed(unit)
         for index in ipairs(buff.chains) do
             if names[index] then
-                local ok, aura = pcall(C_UnitAuras.GetAuraDataBySpellName, unit, names[index], "HELPFUL")
-                if not ok or IsSecret(aura) then return true end
-                if aura ~= nil then return true, index end
+                local readable, aura = ReadAura("GetAuraDataBySpellName", unit, names[index], "HELPFUL")
+                if not readable then return true end
+                if aura then return true, index end
             end
         end
         return false

@@ -135,6 +135,10 @@ item-level overlays and the independent CVar controls when changing related code
   formatted and shown, but never compared, added, measured, saved, or published;
   keep the last readable value instead. A secret or failed lookup counts as the
   quiet answer (buffed, no threat).
+- Forever and Retail hide auras in combat and in encounters, keystone dungeons and PvP
+  matches: a lookup by index then errors, one by name or spell ID says nothing is there.
+  Read auras only through `ScarletUI.ReadAura` (`Helpers.lua`), which tells "none" from
+  "can't be read" (`tests/hidden-auras.lua`).
 
 ## Saved settings
 

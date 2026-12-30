@@ -18,6 +18,26 @@ function ScarletUI:ShowReloadDialog()
     StaticPopup_Show('SCARLET_UI_RELOAD_DIALOG')
 end
 
+-- Whether the game keeps auras from addons right now. That is not only in combat:
+-- also in encounters, keystone dungeons and PvP matches (SecretWhenUnitAuraRestricted
+-- in Blizzard's generated API docs).
+function ScarletUI.AurasHidden()
+    local ask = C_Secrets and C_Secrets.ShouldAurasBeSecret
+    return ask ~= nil and ask()
+end
+
+-- Every aura lookup goes through here: C_UnitAuras[getter](...). Returns true and
+-- the aura (nil: none), or false when it can't be told. While auras are hidden
+-- Forever and Retail raise an error for a lookup by index and answer one by name or
+-- spell ID with nothing, as if the buff were missing, so it asks before it looks.
+-- The pcall is for a lookup refused all the same.
+function ScarletUI.ReadAura(getter, ...)
+    if ScarletUI.AurasHidden() then return false end
+    local ok, aura = pcall(C_UnitAuras[getter], ...)
+    if not ok or issecretvalue and issecretvalue(aura) then return false end
+    return true, aura
+end
+
 local cachedVersionText, cachedInterfaceVersion
 
 function ScarletUI:GetWoWVersion()

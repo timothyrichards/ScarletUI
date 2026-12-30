@@ -1043,6 +1043,9 @@ local function HideAuraIcons(nameplate, key)
     end
 end
 
+-- Era, TBC and Mists only, where auras are never secret (Blizzard's API docs flag aura
+-- lookups on Forever and Retail alone), so UnitDebuff and UnitBuff need no guard.
+-- Forever has no aura icons (ThreatOnly) and Retail doesn't load this file.
 function ScarletUI:CheckUnitAuras(unitId)
     self:CheckUnitDebuffs(unitId)
     self:CheckUnitBuffs(unitId)
